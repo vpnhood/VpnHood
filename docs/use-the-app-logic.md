@@ -62,6 +62,39 @@ else if (state.CanDisconnect)
 3. **The API is the app's whole surface:** beside `api.App`, its VPN profiles and their servers (`api.VpnProfiles`),
    the account (`api.Account`), billing (`api.Billing`) and the person's proxies (`api.ProxyEndPoints`).
 
+## Offer the location's options
+
+A location can offer the person several ways to connect: free, free for a rewarded ad, a premium trial, premium for a
+rewarded ad, or premium bought or with a code. Which of them, and for how long, comes from the policy that the access
+key carries for the person's country, as far as your build allows: an option with a rewarded ad needs an app that shows
+rewarded ads, and buying premium an app that sells it. The location's options say what is left:
+
+```csharp Snippet:AppLogicConnectPlan
+// the location the person picked, with what its policy and this build allow there
+var state = await api.App.GetState(cancellationToken);
+var location = state.VpnProfile?.SelectedLocationInfo;
+
+// a trial or a rewarded ad on offer: your screen asks the person which way to
+// connect, as a rewarded ad is always their choice; otherwise an ordinary connection
+var planId = location?.Options.Prompt == true
+    ? await askThePerson(location.Options, cancellationToken)
+    : ConnectPlanId.Normal;
+
+await api.App.Connect(vpnProfileId: null, serverLocation: location?.ServerLocation,
+    planId, cancellationToken);
+```
+
+1. **Each option has its minutes.** `Normal`, `NormalByRewardedAd`, `PremiumByTrial` and `PremiumByRewardedAd` are
+   the minutes of the `ConnectPlanId` of the same name: 0 for no time limit, null where it is not offered.
+   `CanGoPremium` says whether premium can be bought or had with a code here, for your purchase screen.
+2. **Ask only when `Prompt` is set,** that is, when a trial or a rewarded ad is on offer: list the options and connect
+   with the one the person picks. A rewarded ad plays as the connection starts, and it must always be the person's
+   choice ([A rewarded ad is the person's choice](ads.md#a-rewarded-ad-is-the-persons-choice)). A premium key's
+   locations never ask.
+3. **The server's side has the last word.** The minutes are for your screen to show: the server holds the real time,
+   and refuses an option its policy does not offer. In VpnHood MANAGER, an access key profile's
+   [Policies](https://www.vpnhood.com/vpnhood-manager/docs/policies/) set them, country by country.
+
 ## The sample
 
 [AppLogicSample.MauiForm](https://github.com/vpnhood/VpnHood.App.Samples/tree/main/AppLogicSample.MauiForm) runs these

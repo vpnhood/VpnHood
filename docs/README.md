@@ -19,7 +19,7 @@ you are trying to do.
 | Find where some code lives, or what a platform app is made of | [source-layout.md](source-layout.md) |
 | Ship a set of files with the app — images, fonts, words, a database | [assets.md](assets.md) |
 | Know exactly which credential goes where in CI | [cicd/deployment.md](cicd/deployment.md) |
-| Understand what free / trial / ad / premium mean in the app | [connection-options.md](connection-options.md) |
+| Understand what free / trial / ad / premium mean in the app | [Policies](https://www.vpnhood.com/vpnhood-manager/docs/policies/), in VpnHood MANAGER's docs |
 | Understand accounts, subscriptions, refunds | [accounts/account-lifecycle.md](accounts/account-lifecycle.md) |
 | Install, run or script the Linux client (desktop or headless) | [linux/](linux/README.md) |
 | Work on the iOS app or its VPN extension | [ios/](ios/README.md) |
@@ -53,7 +53,7 @@ Store policy and legal checkpoints a publisher must clear:
 
 | Document | What it covers |
 | --- | --- |
-| [connection-options.md](connection-options.md) | What a user is offered per location: free, ad-unlocked, trial, purchase, code; and where an app shows premium, or never does. |
+| [connection-options.md](connection-options.md) | Where an app shows premium, or never does; what a user is offered per location is on MANAGER's Policies page. |
 | [ads.md](ads.md) | How ads work, for the business: the server's side decides when a session needs an ad and what it earns, the app which ads it shows; where an ad loads, before the VPN, beside it or through it, and why; what ads through the VPN risk; more time for a rewarded ad, and how the server checks one; adding an ad network, and the networks that do not accept VPN apps. |
 | [accounts/account-lifecycle.md](accounts/account-lifecycle.md) | Sign-in, subscriptions, access codes, renewals, refunds — the business flow end to end. |
 

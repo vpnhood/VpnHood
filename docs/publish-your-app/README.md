@@ -247,7 +247,7 @@ It needs no store products there, and Microsoft takes no fee on those sales
 ([Microsoft Store](microsoft-store.md#6-purchases)).
 
 What the user sees for each option — free, trial, ad-supported, paid — is explained in
-[connection options](../connection-options.md).
+[Policies](https://www.vpnhood.com/vpnhood-manager/docs/policies/), in VpnHood MANAGER's docs.
 
 ---
 
@@ -306,6 +306,6 @@ The failures we hit most often, and what they actually mean:
 | Countries to switch off | [legal/developer/APP_STORE_TERRITORIES.md](../legal/developer/APP_STORE_TERRITORIES.md) |
 | Encryption paperwork | [legal/developer/APP_STORE_EXPORT_COMPLIANCE.md](../legal/developer/APP_STORE_EXPORT_COMPLIANCE.md) |
 | Privacy questionnaire and policy rules | [legal/developer/APP_STORE_PRIVACY.md](../legal/developer/APP_STORE_PRIVACY.md) |
-| What free / trial / premium mean in the app | [connection-options.md](../connection-options.md) |
+| What free / trial / premium mean in the app | [Policies](https://www.vpnhood.com/vpnhood-manager/docs/policies/) |
 | Accounts, subscriptions, refunds | [accounts/account-lifecycle.md](../accounts/account-lifecycle.md) |
 | iOS build and signing internals | [ios/build-deploy-and-provisioning.md](../ios/build-deploy-and-provisioning.md) |

@@ -20,7 +20,7 @@ session needs first:
 
 These rules live on the server's side, so they change without a new release of the app. In VpnHood MANAGER, an access
 key's settings say whether its ordinary connections show an ad, and the client policies say, country by country, which
-choices the person gets and how long each lasts ([Connection Options](connection-options.md)).
+choices the person gets and how long each lasts ([Policies](https://www.vpnhood.com/vpnhood-manager/docs/policies/)).
 
 ## What the person sees
 
@@ -103,10 +103,10 @@ stays free.
 
 These are the server's rules. In VpnHood MANAGER they are the client policies, set country by country: how long a free
 connection lasts, how long one that a rewarded ad starts lasts, and how much premium a rewarded ad buys
-([Connection Options](connection-options.md)). Keep the free connection on wherever a rewarded ad is offered:
-without it, the rewarded ad would be the only way to connect. In MANAGER, each rewarded ad during a connection that a
-rewarded ad started adds that connection's time again; during a plain free connection, it buys premium, where the
-policy offers premium for a rewarded ad.
+([Policies](https://www.vpnhood.com/vpnhood-manager/docs/policies/)). Keep the free connection on wherever a rewarded ad
+is offered: without it, the rewarded ad would be the only way to connect. In MANAGER, each rewarded ad during a
+connection that a rewarded ad started adds that connection's time again; during a plain free connection, it buys
+premium, where the policy offers premium for a rewarded ad.
 
 ## How the server checks a rewarded ad
 
@@ -184,4 +184,5 @@ to start from.
 ## See also
 
 - [What Happens on Connect](connect.md) — the ad's step among the others, and the errors a connect can end with
-- [Connection Options in a VpnHood App](connection-options.md) — the choices a person gets, and what each costs them
+- [Policies in VpnHood MANAGER](https://www.vpnhood.com/vpnhood-manager/docs/policies/) — the choices a person gets,
+  country by country, and how to set them

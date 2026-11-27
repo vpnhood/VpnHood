@@ -1,5 +1,6 @@
 using VpnHood.AppLogic.Api;
 using VpnHood.AppLogic.Api.App;
+using VpnHood.AppLogic.Api.VpnProfiles;
 using VpnHood.AppLogic.App;
 using VpnHood.Core.Client.Abstractions;
 
@@ -49,6 +50,27 @@ internal static class AppLogicGuideExample
                 cancellationToken);
         else if (state.CanDisconnect)
             await api.App.Disconnect(cancellationToken);
+        #endregion
+    }
+
+    // askThePerson stands for the app's own screen, which lists the location's options and returns the one picked
+    internal static async Task ConnectWithAPlan(VpnHoodApi api,
+        Func<ServerLocationOptions, CancellationToken, Task<ConnectPlanId>> askThePerson,
+        CancellationToken cancellationToken)
+    {
+        #region Snippet:AppLogicConnectPlan
+        // the location the person picked, with what its policy and this build allow there
+        var state = await api.App.GetState(cancellationToken);
+        var location = state.VpnProfile?.SelectedLocationInfo;
+
+        // a trial or a rewarded ad on offer: your screen asks the person which way to
+        // connect, as a rewarded ad is always their choice; otherwise an ordinary connection
+        var planId = location?.Options.Prompt == true
+            ? await askThePerson(location.Options, cancellationToken)
+            : ConnectPlanId.Normal;
+
+        await api.App.Connect(vpnProfileId: null, serverLocation: location?.ServerLocation,
+            planId, cancellationToken);
         #endregion
     }
 }

@@ -162,7 +162,7 @@ sells as the website edition does, through your billing portal.
 - **Your payment provider pays you,** not Microsoft: its payouts cover sales through its own
   commerce engine only (App Developer Agreement 6(c)).
 - **The trial** your access policy grants shows here as in the other editions
-  ([connection options](../connection-options.md)); there is no ad-paid free tier, as the Windows
+  ([Policies](https://www.vpnhood.com/vpnhood-manager/docs/policies/)); there is no ad-paid free tier, as the Windows
   edition shows no ads (step 5, Store listings).
 
 ---

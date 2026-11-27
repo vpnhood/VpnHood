@@ -1,6 +1,6 @@
 # VpnHood! CONNECT - Privacy Policy
 
-*Effective: 2026-11-03.*
+*Effective: 2026-11-27.*
 
 **OmegaHood LLC** ("we", "us", or "our") is the controller of the data described in this policy. This policy applies to the official **VpnHood! CONNECT** app and to the VPN servers we operate. Unlike VpnHood! CLIENT, CONNECT comes with its own built-in access and does not let you add another provider's server, so the servers you use are ours and this policy covers them.
 
@@ -14,12 +14,12 @@ Except on Apple devices, the app can collect **pseudonymous usage and diagnostic
 
 Some data depends on **where you installed the app from**, because those builds contain different components:
 
-| | App&nbsp;Store (iPhone, iPad, Apple&nbsp;TV) | Windows, Linux | Google&nbsp;Play (Android) | Our&nbsp;website (Android) |
-| --- | --- | --- | --- | --- |
-| Pseudonymous analytics | no | yes | yes | yes |
-| Crash reports | no | no | yes | no |
-| Advertisements | no | no | yes | no |
-| Optional sign-in and purchases | yes | yes | yes | yes |
+| | App&nbsp;Store (iPhone, iPad, Apple&nbsp;TV) | Windows, Linux | Google&nbsp;Play (Android) | Galaxy&nbsp;Store (Android) | Our&nbsp;website (Android) |
+| --- | --- | --- | --- | --- | --- |
+| Pseudonymous analytics | no | yes | yes | yes | yes |
+| Crash reports | no | no | yes | no | no |
+| Advertisements | no | no | yes | yes | no |
+| Optional sign-in and purchases | yes | yes | yes | yes | yes |
 
 ### Your Client ID
 
@@ -62,11 +62,13 @@ The Google Play build sends automatic crash reports through Google Firebase Cras
 
 Crash reports follow the same switch as analytics, though turning it off takes effect for them the next time the app starts. Your choice is remembered from one launch to the next.
 
-### Advertisements (Google Play build)
+### Advertisements (Google Play and Galaxy Store builds)
 
-The Google Play build shows advertisements, including rewarded ads you may choose to watch to extend a session. Ads are delivered by **Google AdMob**, which collects its own data under Google's policies to select and measure ads. AdMob's own data collection is not controlled by the analytics switch; the ad results our analytics record (above) are. Ads are not shown in every country. You can limit ad personalisation in your Google account settings and in your device's ads settings.
+The Google Play and Galaxy Store builds show advertisements, including rewarded ads you may choose to watch to extend a session. Ads are delivered by **Google AdMob**, which collects its own data under Google's policies to select and measure ads. AdMob's own data collection is not controlled by the analytics switch; the ad results our analytics record (above) are. Ads are not shown in every country. You can limit ad personalisation in your Google account settings and in your device's ads settings.
 
 In the European Economic Area, the United Kingdom and Switzerland, the app first asks you, in Google's own form, whether AdMob may use your data for ads, such as to personalise them. If you say no, you still see ads, but they are not personalised. You can change your answer at any time in **Settings → Privacy → Ad privacy choices**.
+
+On the Galaxy Store build, ads are personalised only if you say yes in that form; everywhere else, it shows only ads that are not personalised.
 
 ### Optional sign-in and purchases
 
@@ -167,7 +169,7 @@ record with us.
 
 These companies process data on our behalf or in their own right, and only for the purposes described above:
 
-- **Google LLC** — Google Analytics, through Firebase on the Google Play build (pseudonymous analytics and ratings, builds other than the App Store's, and the advertising ID, Google Play build), Firebase Crashlytics (crash reports, Google Play build), Google Forms (feedback you choose to send), AdMob (advertising, Google Play build), and Google Sign-In and Google Play billing (optional accounts and purchases, Google Play build)
+- **Google LLC** — Google Analytics, through Firebase on the Google Play build (pseudonymous analytics and ratings, builds other than the App Store's, and the advertising ID, Google Play build), Firebase Crashlytics (crash reports, Google Play build), Google Forms (feedback you choose to send), AdMob (advertising, Google Play and Galaxy Store builds), and Google Sign-In and Google Play billing (optional accounts and purchases, Google Play build)
 - **Apple Inc.** — Sign in with Apple and App Store billing (optional accounts and purchases, App Store build)
 - **Hosting and payment providers** — infrastructure needed to run the VPN and account services, and payment processing for website purchases
 

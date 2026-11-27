@@ -67,21 +67,25 @@ public class App(IntPtr javaReference, JniHandleOwnership transfer)
     }
 
     // AdMob's units are settings; where they name none, the head loads Google's test units and warns,
-    // so a build without the private settings still has ads to test with.
+    // so a build without the private settings still has ads to test with. Galaxy Store allows no ads based
+    // on user data without the person's yes (distribution guide 3.1.7), so they are non-personalized unless
+    // the person has answered Google's consent form, which asks only where the law wants it.
     private static AppAdProviderItem[] CreateAppAdProviderItems(ConnectAppConfigs appConfigs, bool useAdMob)
     {
         var items = new List<AppAdProviderItem>();
         if (useAdMob) {
             items.Add(new AppAdProviderItem {
                 AdProvider = AdMobInterstitialAdProvider.Create(appConfigs.AdMobSamsungInterstitialAdUnitId ??
-                    UseAdMobTestAdUnit(nameof(appConfigs.AdMobSamsungInterstitialAdUnitId), AdMobTestAdUnitIds.Interstitial)),
+                    UseAdMobTestAdUnit(nameof(appConfigs.AdMobSamsungInterstitialAdUnitId), AdMobTestAdUnitIds.Interstitial),
+                    personalizeOnlyWithConsent: true),
                 ExcludeCountryCodes = ["CN", "RU"],
                 ProviderName = "AdMob"
             });
 
             items.Add(new AppAdProviderItem {
                 AdProvider = AdMobRewardedAdProvider.Create(appConfigs.AdMobSamsungRewardedAdUnitId ??
-                    UseAdMobTestAdUnit(nameof(appConfigs.AdMobSamsungRewardedAdUnitId), AdMobTestAdUnitIds.Rewarded)),
+                    UseAdMobTestAdUnit(nameof(appConfigs.AdMobSamsungRewardedAdUnitId), AdMobTestAdUnitIds.Rewarded),
+                    personalizeOnlyWithConsent: true),
                 ExcludeCountryCodes = ["CN", "RU"],
                 ProviderName = "AdMob-Rewarded"
             });

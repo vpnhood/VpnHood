@@ -11,7 +11,12 @@ namespace VpnHood.AppLogic.Ads.AdMob.Android;
 
 /// <summary>Provides AdMob's rewarded ads.</summary>
 /// <param name="adUnitId">The AdMob ad unit's ID; <see cref="AdMobTestAdUnitIds"/> has Google's test units.</param>
-public class AdMobRewardedAdProvider(string adUnitId) : IAdProvider
+/// <param name="personalizeOnlyWithConsent">
+/// Whether an ad may be personalized only with the person's yes, as Galaxy Store's distribution guide wants (3.1.7): the
+/// ad is then non-personalized unless the person has answered Google's consent form, which asks only where the law
+/// wants it. Off by default.
+/// </param>
+public class AdMobRewardedAdProvider(string adUnitId, bool personalizeOnlyWithConsent = false) : IAdProvider
 {
     private RewardedAd? _loadedAd;
     /// <inheritdoc/>
@@ -38,10 +43,11 @@ public class AdMobRewardedAdProvider(string adUnitId) : IAdProvider
 
     /// <summary>Creates a provider of AdMob's rewarded ads.</summary>
     /// <param name="adUnitId">The AdMob ad unit's ID.</param>
+    /// <param name="personalizeOnlyWithConsent">Whether an ad may be personalized only with the person's yes.</param>
     /// <returns>The provider.</returns>
-    public static AdMobRewardedAdProvider Create(string adUnitId)
+    public static AdMobRewardedAdProvider Create(string adUnitId, bool personalizeOnlyWithConsent = false)
     {
-        var ret = new AdMobRewardedAdProvider(adUnitId);
+        var ret = new AdMobRewardedAdProvider(adUnitId, personalizeOnlyWithConsent);
         return ret;
     }
 
@@ -68,7 +74,7 @@ public class AdMobRewardedAdProvider(string adUnitId) : IAdProvider
         _loadedAd = null;
 
         var adLoadCallback = new MyRewardedAdLoadCallback();
-        var adRequest = new AdRequest.Builder().Build();
+        var adRequest = AdMobUtil.CreateAdRequest(personalizeOnlyWithConsent);
         await AndroidUtils.RunOnUiThread(activity, () => RewardedAd.Load(activity, adUnitId, adRequest, adLoadCallback))
             .WaitAsync(cancellationToken)
             .ConfigureAwait(false);

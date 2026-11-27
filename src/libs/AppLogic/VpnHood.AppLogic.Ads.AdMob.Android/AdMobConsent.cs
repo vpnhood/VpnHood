@@ -72,6 +72,11 @@ internal static class AdMobConsent
     public static bool CanRequestAds =>
         UserMessagingPlatform.GetConsentInformation(Application.Context).CanRequestAds();
 
+    // the person has answered Google's consent form, which asks only where the law wants it
+    public static bool IsObtained =>
+        UserMessagingPlatform.GetConsentInformation(Application.Context).ConsentStatus ==
+        ConsentInformationConsentStatus.Obtained;
+
     // the person has answered a form that Google requires a way back to
     public static bool IsPrivacyOptionsRequired {
         get {

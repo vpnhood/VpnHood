@@ -1,5 +1,6 @@
 ﻿using Google.Android.Gms.Ads;
 using Google.Android.Gms.Ads.Initialization;
+using Google.Ads.Mediation.Admob;
 using VpnHood.Net.Toolkit.Extensions;
 using VpnHood.Net.Toolkit.Utils;
 using VpnHood.AppLogic.Abstractions.Ads.AdExceptions;
@@ -11,6 +12,21 @@ internal static class AdMobUtil
     private static readonly AsyncLock InitLock = new();
     public static bool IsInitialized { get; private set; }
     public static TimeSpan DefaultAdTimeSpan { get; } = TimeSpan.FromMinutes(20);
+
+    // An ad's request. Where ads may be personalized only with the person's yes (Galaxy Store's distribution
+    // guide 3.1.7), it asks for a non-personalized ad (AdMob's npa) unless the person has answered Google's
+    // consent form, whose answer then decides; that form asks only where the law wants it.
+    public static AdRequest CreateAdRequest(bool personalizeOnlyWithConsent)
+    {
+        var builder = new AdRequest.Builder();
+        if (personalizeOnlyWithConsent && !AdMobConsent.IsObtained) {
+            using var extras = new Bundle();
+            extras.PutString("npa", "1");
+            builder.AddNetworkExtrasBundle(Java.Lang.Class.FromType(typeof(AdMobAdapter)), extras);
+        }
+
+        return builder.Build();
+    }
 
     // Every ad comes through here, so none is asked for before the person's consent where one is due;
     // the app has usually gathered it before the ad's timed load, which finds it done.

@@ -143,7 +143,9 @@ Galaxy Store allows no update from outside the store (1.1.8) and no download of 
   takes no acceptance of your terms.
 - A Connect-shaped app **shows ads as its Play build does**, through an AdMob app of its own, which
   AdMob links to the Galaxy Store listing by its package: its id in the head's project
-  (`VhAdMobApplicationId`), its units in the settings (`AdMobSamsung…`). It **sells as its website
+  (`VhAdMobApplicationId`), its units in the settings (`AdMobSamsung…`). Its ads are not personalized
+  unless the person has answered Google's consent form (`personalizeOnlyWithConsent`), as Galaxy Store
+  allows no ads based on user data without the person's yes (3.1.7). It **sells as its website
   build does**: a typed code, and the portal's checkout in the browser, which signs in with the portal's
   password, not Google's (an Android Google sign-in client is bound to Play's package and key). Samsung
   recommends its own in-app purchase (1.1.10) and requires none; the listing says that the app shows

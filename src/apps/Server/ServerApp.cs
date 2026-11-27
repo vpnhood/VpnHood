@@ -6,7 +6,6 @@ using Ga4.Trackers;
 using Ga4.Trackers.Ga4Tags;
 using Microsoft.Extensions.Logging;
 using VpnHood.Core.Server.Platforms.Linux;
-using VpnHood.Core.Server.Platforms.Win;
 using VpnHood.Core.Common;
 using VpnHood.Core.Common.Exceptions;
 using VpnHood.Net.Quic.MsQuic;
@@ -15,7 +14,6 @@ using VpnHood.Core.Server.Access.Managers;
 using VpnHood.Core.Server.Access.Managers.FileAccessManagers;
 using VpnHood.Core.Server.Access.Managers.HttpAccessManagers;
 using VpnHood.Core.Server.OsConfiguration;
-using VpnHood.Core.Server.SystemInformation;
 using VpnHood.Net.Toolkit.Extensions;
 using VpnHood.Net.Toolkit.Logging;
 using VpnHood.Net.Toolkit.Net;
@@ -361,12 +359,7 @@ public class ServerApp : IDisposable
     {
         var stopToken = _stopCts.Token;
 
-        // SystemInfoProvider
-        // none on other systems, where the server reads what .NET gives alone
-        ISystemInfoProvider? systemInfoProvider = RuntimeInformation.IsOSPlatform(OSPlatform.Linux)
-            ? new LinuxSystemInfoProvider()
-            : RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? new WinSystemInfoProvider() : null;
-
+        // the server reads its machine itself; its OS's settings it changes only through a provider it is given
         IOsConfigurationProvider? osConfigurationProvider = RuntimeInformation.IsOSPlatform(OSPlatform.Linux)
             ? new LinuxOsConfigurationProvider()
             : null;
@@ -381,7 +374,6 @@ public class ServerApp : IDisposable
             var server = new VpnHoodServer(AccessManager, new ServerOptions {
                 Tracker = _tracker,
                 VpnAdapter = _vpnAdapter,
-                SystemInfoProvider = systemInfoProvider,
                 OsConfigurationProvider = osConfigurationProvider,
                 QuicServer = MsQuicServer.IsSupported ? new MsQuicServer() : null,
                 StoragePath = InternalStoragePath,

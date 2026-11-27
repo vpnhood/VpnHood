@@ -15,10 +15,6 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<PackageReference Include="System.Diagnostics.PerformanceCounter" Version="11.0.0" />
-	</ItemGroup>
-
-	<ItemGroup>
 		<InternalsVisibleTo Include="VpnHood.Test" />
 		<InternalsVisibleTo Include="VpnHood.Test.KestrelParity" />
 		<InternalsVisibleTo Include="VpnHood.AppLogic.Test" />

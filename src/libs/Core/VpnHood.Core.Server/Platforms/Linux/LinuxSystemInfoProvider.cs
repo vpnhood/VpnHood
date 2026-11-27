@@ -1,4 +1,5 @@
-﻿using System.Runtime.InteropServices;
+﻿using System.Globalization;
+using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
 using VpnHood.Core.Server.SystemInformation;
 using VpnHood.Net.Toolkit.Logging;
@@ -7,26 +8,28 @@ namespace VpnHood.Core.Server.Platforms.Linux;
 
 /// <summary>Reads a Linux machine's OS, memory and processors' use for the server, from <c>/proc</c> and
 /// <c>/etc/os-release</c>.</summary>
-public class LinuxSystemInfoProvider : ISystemInfoProvider
+internal class LinuxSystemInfoProvider : ISystemInfoProvider
 {
     private static long? GetMemInfoValue(string key)
     {
         try {
-            var meminfo = File.ReadAllText("/proc/meminfo");
-            var memTotalLine = meminfo.Split('\n').FirstOrDefault(line => line.StartsWith($"{key}:", StringComparison.Ordinal));
-            if (memTotalLine == null)
-                return null;
-
-            var tokenize = memTotalLine.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
-            if (tokenize.Length < 1)
-                return null;
-
-            return long.Parse(tokenize[1]) * 1000;
+            return ParseMemInfoValue(File.ReadAllText("/proc/meminfo"), key);
         }
         catch (Exception ex) {
-            VhLogger.Instance.LogWarning(ex, $"Could not read {key} form /proc/meminfo.");
+            VhLogger.Instance.LogWarning(ex, "Could not read {Key} from /proc/meminfo.", key);
             return null;
         }
+    }
+
+    // a line such as "MemTotal:       16303520 kB", whose kB is the kernel's 1024 bytes
+    internal static long? ParseMemInfoValue(string meminfo, string key)
+    {
+        var line = meminfo.Split('\n').FirstOrDefault(x => x.StartsWith($"{key}:", StringComparison.Ordinal));
+        var tokens = line?.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
+        if (tokens is not { Length: >= 2 })
+            return null;
+
+        return long.Parse(tokens[1], CultureInfo.InvariantCulture) * 1024;
     }
 
     private long _lastCpuTotalTime;
@@ -70,7 +73,7 @@ public class LinuxSystemInfoProvider : ISystemInfoProvider
             return (int)usage;
         }
         catch (Exception ex) {
-            VhLogger.Instance.LogWarning(ex, "Could not read CPU usage form /proc/stat.");
+            VhLogger.Instance.LogWarning(ex, "Could not read CPU usage from /proc/stat.");
             return null;
         }
     }

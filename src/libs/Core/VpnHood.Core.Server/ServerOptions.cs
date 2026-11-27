@@ -29,7 +29,8 @@ public class ServerOptions
     public ITracker? Tracker { get; init; }
 
     /// <summary>
-    /// Gets what tells the server of its machine, or <see langword="null"/> for a basic one, of what .NET knows.
+    /// Gets what tells the server of its machine, or <see langword="null"/> for the server's own: its OS's reader on
+    /// Linux and Windows, and a basic one, of what .NET knows, elsewhere.
     /// </summary>
     public ISystemInfoProvider? SystemInfoProvider { get; init; }
     internal NetFilter NetFilter { get; init; } = new();

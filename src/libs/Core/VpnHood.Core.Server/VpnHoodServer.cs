@@ -94,7 +94,7 @@ public class VpnHoodServer : IAsyncDisposable, IDisposable
         AccessManager = accessManager;
         _netFilter = options.NetFilter;
         _nonPublicNetworks = options.NonPublicNetworks;
-        _systemInfoProvider = options.SystemInfoProvider ?? new BasicSystemInfoProvider();
+        _systemInfoProvider = options.SystemInfoProvider ?? SystemInfoProviderFactory.Create();
         _socketFactory = new ConfiguringSocketFactory(new BindingSocketFactory(options.SocketFactory));
         SessionManager = new SessionManager(accessManager,
             socketFactory: _socketFactory,

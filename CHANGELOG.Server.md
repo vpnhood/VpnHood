@@ -7,7 +7,8 @@
 * Update: TcpIdleTimeout of zero or less in a server's SessionOptions is no limit, where it closed each forwarded TCP connection at the next look
 * Fix: TcpConnectTimeout, ChannelIdleTimeout and NetScanTimeout in a server's SessionOptions take a number of seconds, as its other times do, where one given so failed the whole configuration; a server's times take a number in quotes as seconds too, where "30" read as 30 days
 * Fix: With LogAnonymizer off, a VpnHoodServer's log of its settings no longer shows its ServerSecret
-* Fix: A Windows VpnHoodServer whose performance counters are broken starts, where it stopped; it reports its total memory whatever fails, and each other reading as unknown where that one fails, with one warning for each, where one failure made the memory unknown and the processors' use 0 and logged a warning at every status
+* Fix: A Windows VpnHoodServer reads its memory and processors' use through the system's own calls, not its performance counters, so one whose counters are broken starts and reports both, where it stopped; a reading that fails is unknown, with one warning, where one failure made the memory unknown and the processors' use 0 and logged a warning at every status
+* Fix: A Linux VpnHoodServer reports its memory in full, total and available, where it reported each 2.3% low
 * Fix: `gen` refuses a negative -maxTraffic or -maxClient, where the key it made was refused at every connect
 
 # v9.1.878

@@ -736,13 +736,11 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             await ConnectWithCurrentProfile(isDiagnose: false, cancellationToken);
     }
 
+    // a failure goes to the caller, which shows it: logged here alone, a disconnect that failed looked done
     public async Task Disconnect(CancellationToken cancellationToken)
     {
         try {
             await VhApp.Api.App.Disconnect(cancellationToken);
-        }
-        catch (Exception ex) {
-            VhLogger.Instance.LogError(ex, "Could not disconnect.");
         }
         finally {
             await Reload(cancellationToken);
@@ -768,7 +766,10 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         var serverLocation = selected?.ServerLocation;
         var isPremium = (info?.IsPremiumLocationSelected ?? false) || selected?.Options is { HasPremium: true, HasFree: false };
         if (selected?.Options is { HasPremium: false, HasFree: true }) isPremium = false;
-        if (VhApp.IsPremiumUser && !isPremium) {
+
+        // to the premium side only where the profile has one: a premium key with no premium location lost the
+        // person's chosen location to the automatic choice, and the connect saved that
+        if (VhApp.IsPremiumUser && !isPremium && info?.LocationInfos.Any(x => x.Options.HasPremium) == true) {
             isPremium = true;
             serverLocation = null;
         }
@@ -864,7 +865,18 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     // ReconnectRequiredAlert: a fresh session on the same server
     public async Task Reconnect(CancellationToken cancellationToken)
     {
-        await Disconnect(cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested(); // the stop below honours no token
+        // A failed disconnect goes on to the connect, which ends what is left of the session itself, as it did while
+        // Disconnect swallowed every failure; stopping there left the person disconnected, behind a block that stayed.
+        try {
+            await Disconnect(cancellationToken);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested) {
+            // a canceled reconnect stops here: its connect opened the servers page before it read the token
+            VhLogger.Instance.LogWarning(ex, "Could not disconnect before the reconnect; connecting all the same.");
+        }
+
+        cancellationToken.ThrowIfCancellationRequested(); // the connect opened the servers page before it read it
         await ConnectWithCurrentProfile(isDiagnose: false, cancellationToken);
     }
 
@@ -1046,11 +1058,16 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         var host = Host ?? throw new InvalidOperationException("The main view is not attached.");
         using var loading = host.Loading();
         await VhApp.Api.Account.Delete(cancellationToken);
-        if (IsConnected)
-            await VhApp.Api.App.Disconnect(cancellationToken);
-        await VhApp.LoadAccount(false, cancellationToken);
-        await ReloadInfo(cancellationToken);
-        host.GoHome();
+        try {
+            if (IsConnected)
+                await VhApp.Api.App.Disconnect(cancellationToken);
+        }
+        finally {
+            // the account is gone whatever the disconnect did: one that failed skipped this, and the view kept it
+            await VhApp.LoadAccount(false, cancellationToken);
+            await ReloadInfo(cancellationToken);
+            host.GoHome();
+        }
     }
 
     // signed out only (keyring plan §7): the device's copy is the only one there is

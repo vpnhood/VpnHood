@@ -52,7 +52,9 @@ public class AppSettingsService
         SplitIpViaAppSettings = new SplitIpViaAppSettings(splitStorage.OpenStorage("ips_via_app"));
         SplitIpViaDeviceSettings = new SplitIpViaDeviceSettings(splitStorage.OpenStorage("ips_via_device"));
         SplitDomainSettings = new SplitDomainSettings(splitStorage.OpenStorage("domains"));
-        OldUserSettings = Settings.UserSettings;
+        // a copy, as each save makes: the object itself was changed in place, by the app or a UI in its process, and
+        // the first save of a run judged the change against itself, so it saw none
+        OldUserSettings = JsonUtils.JsonClone(Settings.UserSettings);
 
         // load remote settings
         if (remoteSettingsUrl != null) {

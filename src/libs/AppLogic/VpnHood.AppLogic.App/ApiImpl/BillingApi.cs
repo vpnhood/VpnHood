@@ -9,9 +9,11 @@ namespace VpnHood.AppLogic.App.ApiImpl;
 
 internal sealed class BillingApi(VpnHoodApp app) : IBillingApi
 {
+    // NotSupportedException, as the other calls without their backend throw, where it was a bare Exception. Each call
+    // awaits, so this failure too comes in its task, where it came before the task to a caller that keeps the task.
     private BillingService BillingService =>
         app.Services.AccountService?.BillingService ??
-        throw new Exception("Billing service is not available at this moment.");
+        throw new NotSupportedException("The app has no billing: no account backend, or one with no store.");
 
     public async Task<IReadOnlyList<SubscriptionPlan>> GetSubscriptionPlans(CancellationToken cancellationToken)
     {
@@ -21,18 +23,18 @@ internal sealed class BillingApi(VpnHoodApp app) : IBillingApi
 
     // the window this process has, if any: the desktop service never has one, and a store that
     // needs one says so
-    public Task Purchase(PurchaseParams purchaseParams, CancellationToken cancellationToken)
+    public async Task Purchase(PurchaseParams purchaseParams, CancellationToken cancellationToken)
     {
-        return BillingService.Purchase(AppUiContext.Context, purchaseParams.ToProvider(), cancellationToken);
+        await BillingService.Purchase(AppUiContext.Context, purchaseParams.ToProvider(), cancellationToken).Vhc();
     }
 
-    public Task<bool> RestorePurchase(CancellationToken cancellationToken)
+    public async Task<bool> RestorePurchase(CancellationToken cancellationToken)
     {
-        return BillingService.RestorePurchase(AppUiContext.Context, cancellationToken);
+        return await BillingService.RestorePurchase(AppUiContext.Context, cancellationToken).Vhc();
     }
 
-    public Task OpenSubscriptionManagement(CancellationToken cancellationToken)
+    public async Task OpenSubscriptionManagement(CancellationToken cancellationToken)
     {
-        return BillingService.OpenSubscriptionManagement(AppUiContext.Context, cancellationToken);
+        await BillingService.OpenSubscriptionManagement(AppUiContext.Context, cancellationToken).Vhc();
     }
 }

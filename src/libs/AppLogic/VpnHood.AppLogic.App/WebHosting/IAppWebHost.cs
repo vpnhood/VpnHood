@@ -14,7 +14,9 @@ public interface IAppWebHost : IDisposable
     /// <remarks>
     /// The first call binds; a later one is its caller's sign that it could not reach the host, after a failed load or
     /// a resume, and costs one real connect. The remote host also reads its addresses again, as a network can change
-    /// under an open pairing screen. Nothing is bound until a caller asks.
+    /// under an open pairing screen. Nothing is bound until a caller asks. A call that fails, at its unpacking or at a
+    /// bind that took nothing, as with no LAN yet, throws, and the host binds by itself once it can, until
+    /// <see cref="Stop"/>, raising <see cref="Restarted"/>. A canceled call asks for nothing.
     /// </remarks>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>A task whose result is the address to load.</returns>
@@ -39,7 +41,8 @@ public interface IAppWebHost : IDisposable
     event EventHandler? Restarted;
 
     /// <summary>
-    /// Gets a value indicating whether the host is bound now, or held open for the life of the process.
+    /// Gets a value indicating whether the host is bound now, or held open for the life of the process; never once it
+    /// is disposed.
     /// </summary>
     bool IsActive { get; }
 
@@ -52,8 +55,8 @@ public interface IAppWebHost : IDisposable
 
     /// <summary>
     /// Gets the addresses to dial in at, the best guess first, each with whatever the listener asks for on the first
-    /// request: none before the host starts, and none after it stops unless it is always on. They change when the host
-    /// binds again.
+    /// request: none before the host starts, none while a start has bound nothing, and none after it stops unless it
+    /// is always on. They change when the host binds again.
     /// </summary>
     IReadOnlyList<Uri> Urls { get; }
 

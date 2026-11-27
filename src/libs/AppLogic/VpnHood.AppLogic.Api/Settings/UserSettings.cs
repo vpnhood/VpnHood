@@ -21,7 +21,10 @@ public class UserSettings
     /// <summary>Gets or sets the language the person chose for the UI, by its culture name, or <see langword="null"/> for the system's.</summary>
     public string? CultureCode { get; set; }
 
-    /// <summary>Gets or sets the client's country as the server last reported it, which the app takes as its region, or <see langword="null"/> for the device's.</summary>
+    /// <summary>
+    /// Gets or sets the client's country as the server last reported it, which the app takes as its region, or
+    /// <see langword="null"/> for the device's. The app keeps its own: a UI's value on a save is not taken.
+    /// </summary>
     public string? CountryCode { get; set; }
 
     /// <summary>Gets or sets the current VPN profile's ID, or <see langword="null"/>.</summary>
@@ -77,11 +80,14 @@ public class UserSettings
 
     /// <summary>
     /// Gets or sets text of debug switches the developer gave, such as <c>/disable-WebSocket</c>, or
-    /// <see langword="null"/>.
+    /// <see langword="null"/>. Set on the device itself: a save from another device that changes it is refused.
     /// </summary>
     public string? DebugData1 { get; set; }
 
-    /// <summary>Gets or sets a second text of debug switches the developer gave, or <see langword="null"/>.</summary>
+    /// <summary>
+    /// Gets or sets a second text of debug switches the developer gave, or <see langword="null"/>, set on the device
+    /// itself as <see cref="DebugData1"/> is.
+    /// </summary>
     public string? DebugData2 { get; set; }
 
     /// <summary>Gets or sets a value indicating whether the log redacts identifying values: addresses, endpoints, networks, IDs and host names. The default is <see langword="true"/>; a debug build logs them, and the app's own options may require the redaction.</summary>

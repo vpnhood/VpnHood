@@ -1,6 +1,7 @@
 ﻿using System.Collections.Concurrent;
 using System.IO.Compression;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -83,9 +84,16 @@ internal class VpnHoodAppWebHost : IAppWebHost
 
     // What the last EnsureStarted asked for, which is not what _listeners holds: a listener can die or
     // fail to bind. Recovery aims at this, so a listener that is gone is missed even when nothing is
-    // left to notice it. Empty until the first EnsureStarted and again after a Stop, which is what
-    // keeps the watchdog from reviving a host the screen let go of.
+    // left to notice it. Empty until the first EnsureStarted and again after a Stop.
     private IReadOnlyList<IPAddress> _addresses = [];
+
+    // The intent to run, from a start until a Stop, which is what keeps the watchdog from reviving a host the screen
+    // let go of. Not _addresses: a start that bound nothing, as with no LAN yet, asked for none, so it looked like a
+    // stopped host, and the watchdog let it be; the watchdog binds it once it has an address.
+    private bool _isStartRequested;
+
+    // a retry that fails says so once, until the host binds or stops: the watchdog tries every five seconds
+    private bool _isRetryFailing;
     private IReadOnlyList<Uri> _urls = [];
     private Timer? _watchdogTimer;
     private int _port;
@@ -109,7 +117,7 @@ internal class VpnHoodAppWebHost : IAppWebHost
     // this very address.
     private bool AllowAnyOrigin => _isRemote && !IsTokenRequired;
 
-    public bool IsActive => IsAlwaysOn || _listeners.Count > 0;
+    public bool IsActive => !_disposed && (IsAlwaysOn || _listeners.Count > 0); // a disposed always-on one was still on
 
     // Those of the last EnsureStarted; nothing here touches the network.
     public IReadOnlyList<Uri> Urls => _urls;
@@ -148,7 +156,11 @@ internal class VpnHoodAppWebHost : IAppWebHost
     {
         Task.Run(async () => {
             try {
-                await RestartIfUnreachable().Vhc();
+                // a start that bound nothing binds now if it can, where the resume found no listener to look at
+                if (IsStartPending())
+                    await RetryStart().Vhc();
+                else
+                    await RestartIfUnreachable().Vhc();
             }
             catch (Exception ex) {
                 VhLogger.Instance.LogError(ex, "The web host's resume check failed.");
@@ -172,30 +184,63 @@ internal class VpnHoodAppWebHost : IAppWebHost
         var addresses = await GetAddresses().Vhc();
         cancellationToken.ThrowIfCancellationRequested();
 
+        // The intent and the watchdog first, so a start that fails, at its unpacking or its bind, is tried again: the
+        // watchdog was armed only after a bind that worked. Its retry binds alone, and the page is read at its first
+        // request then. A canceled start gives the intent back as it was, as nobody waits for it.
+        bool wasRequested;
+        lock (_lock) {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            wasRequested = _isStartRequested;
+            _isStartRequested = true;
+        }
+
+        StartWatchdog();
+
         // The page before the socket: an unpacking that fails belongs to whoever called EnsureStarted
         // rather than to whichever request happened to arrive first. The first read of index.html is
         // what extracts the page. A build that placed no page still serves the API, which is all the
         // window needs; a request for the page then fails naming the missing file. The miss is looked
-        // for, and warned about, once.
-        if (_indexHtml == null && !_isIndexHtmlMissing)
-            _indexHtml = await TryReadIndexHtml(cancellationToken).Vhc();
+        // for, and warned about, once. Only while nothing is bound: a host the watchdog bound after an unpacking that
+        // failed reads its page at the first request, where each poll's start unpacked it again.
+        if (_indexHtml == null && !_isIndexHtmlMissing && GetListeners().Count == 0) {
+            try {
+                _indexHtml = await TryReadIndexHtml(cancellationToken).Vhc();
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+                // it may clear the intent, never set it: a Stop that came meanwhile stands
+                lock (_lock)
+                    _isStartRequested &= wasRequested;
+
+                throw;
+            }
+        }
 
         bool wasBound;
         lock (_lock) {
             ObjectDisposedException.ThrowIf(_disposed, this);
+            _isStartRequested = true; // again, as a bound host is a wanted one, a Stop during the unpacking or not
             wasBound = _listeners.Count > 0;
             _addresses = addresses;
-            if (!wasBound || !addresses.ToHashSet().SetEquals(_listeners.Select(x => x.Address)))
-                BindListeners(addresses);
-
-            _urls = _listeners.Select(x => BuildUrl(x.Address)).ToArray();
+            try {
+                if (!wasBound || !addresses.ToHashSet().SetEquals(_listeners.Select(x => x.Address))) {
+                    BindListeners(addresses);
+                    _isRetryFailing = false;
+                }
+            }
+            finally {
+                // the listeners as they are, also after a bind that failed: a pairing screen whose LAN went showed
+                // the old address, which nothing answered any more
+                _urls = _listeners.Select(x => BuildUrl(x.Address)).ToArray();
+            }
         }
 
-        StartWatchdog();
         if (wasBound)
             await RestartIfUnreachable().Vhc();
 
-        return _urls[0];
+        // none where the check let a listener go and bound nothing, or a Stop came: the first of none threw
+        // IndexOutOfRangeException
+        return _urls.FirstOrDefault() ??
+               throw new InvalidOperationException("The web host could not be bound on any address.");
     }
 
     // The local host's address never moves, so it is read once. The remote one re-reads every time: a
@@ -205,14 +250,18 @@ internal class VpnHoodAppWebHost : IAppWebHost
     private async Task<IReadOnlyList<IPAddress>> GetAddresses()
     {
         return _isRemote
-            ? await IPAddressUtil.GetLanAddresses(AddressFamily.InterNetwork).Vhc()
+            ? await GetLanAddresses().Vhc()
             : [IPAddress.Loopback];
     }
+
+    // the device's LAN addresses, which a test gives instead
+    internal Func<Task<IReadOnlyList<IPAddress>>> GetLanAddresses { get; set; } =
+        () => IPAddressUtil.GetLanAddresses(AddressFamily.InterNetwork);
 
     // Keeps a listener whose address is still advertised, drops the ones that are not, adds the rest. A
     // phone paired before its address moved stays paired: the token and the port are the host's, not
     // the listener's. Under the lock.
-    private void BindListeners(IReadOnlyList<IPAddress> addresses)
+    private void BindListeners(IReadOnlyList<IPAddress> addresses, LogLevel bindFailureLevel = LogLevel.Warning)
     {
         _port = ResolvePort();
         _token = _isRemote
@@ -223,8 +272,12 @@ internal class VpnHoodAppWebHost : IAppWebHost
         foreach (var listener in _listeners.Except(kept))
             listener.Dispose();
 
+        // The ones let go leave at once: a bind below that throws, as the free port's lookup on an address the device
+        // lost meanwhile, left them in, and the host showed their addresses and took itself for bound.
+        _listeners = kept;
+
         var wanted = addresses.Where(x => kept.All(y => !y.Address.Equals(x))).ToArray();
-        var added = TryBind(wanted, _port, out var lastError);
+        var added = TryBind(wanted, _port, bindFailureLevel, out var lastError);
 
         // The configured port is a contract, but a port nothing can take is worse than one a developer
         // has to look up: a TV that can print no address pairs with nobody. So when it is the whole
@@ -233,9 +286,11 @@ internal class VpnHoodAppWebHost : IAppWebHost
         // that is showing its address.
         if (_isRemote && kept.Count == 0 && added.Count == 0 && wanted.Length > 0) {
             _port = VhUtils.GetFreeTcpEndPoint(wanted[0]).Port;
-            VhLogger.Instance.LogWarning("Remote access could not take port {ConfiguredPort}; using {Port} instead.",
+            VhLogger.Instance.Log(bindFailureLevel,
+                "Remote access could not take port {ConfiguredPort}; using {Port} instead.",
                 _createParams.WebHostPort, _port);
-            added = TryBind(wanted, _port, out lastError);
+
+            added = TryBind(wanted, _port, bindFailureLevel, out lastError);
         }
 
         _listeners = [.. kept, .. added];
@@ -245,7 +300,8 @@ internal class VpnHoodAppWebHost : IAppWebHost
 
     // An address that vanished between the enumeration and the bind is logged and skipped; the others
     // still serve. None at all is the caller's problem, not this one's.
-    private List<WebServerListener> TryBind(IReadOnlyList<IPAddress> addresses, int port, out Exception? lastError)
+    private List<WebServerListener> TryBind(IReadOnlyList<IPAddress> addresses, int port, LogLevel failureLevel,
+        out Exception? lastError)
     {
         lastError = null;
         var bound = new List<WebServerListener>();
@@ -258,7 +314,8 @@ internal class VpnHoodAppWebHost : IAppWebHost
             }
             catch (Exception ex) {
                 lastError = ex;
-                VhLogger.Instance.LogWarning(ex, "Could not bind the web host on {EndPoint}.", new IPEndPoint(address, port));
+                VhLogger.Instance.Log(failureLevel, ex, "Could not bind the web host on {EndPoint}.",
+                    new IPEndPoint(address, port));
                 listener.Dispose();
             }
         }
@@ -305,7 +362,7 @@ internal class VpnHoodAppWebHost : IAppWebHost
     }
 
     // Recovery for whichever listeners this host has. Armed at the first EnsureStarted and never
-    // disarmed: a host that was stopped has no listeners, so a tick does nothing.
+    // disarmed: a host that was stopped wants nothing, so a tick does nothing.
     private void StartWatchdog()
     {
         lock (_lock) {
@@ -329,7 +386,7 @@ internal class VpnHoodAppWebHost : IAppWebHost
     // retries an address that failed to bind last time, since _addresses says what should be up.
     // An address the device no longer has (not in present) waits: a bind there fails every time, and
     // _addresses keeps it, so the first signal that finds it back binds it. Returns whether anything
-    // was rebound. Under the lock.
+    // was rebound. Under the lock. A wanted host with no listener at all goes through RetryStart instead.
     private bool RebindListeners(IReadOnlyList<WebServerListener> lost, IReadOnlyList<IPAddress> present)
     {
         if (_disposed || _addresses.Count == 0)
@@ -351,10 +408,15 @@ internal class VpnHoodAppWebHost : IAppWebHost
             listener.Dispose();
 
         // none of its addresses on the device: nothing can bind until one is back
-        if (wanted.Length > 0)
-            BindListeners(wanted);
+        try {
+            if (wanted.Length > 0)
+                BindListeners(wanted);
+        }
+        finally {
+            // the listeners as they are, also after a bind that failed, which left the old addresses until a tick
+            _urls = _listeners.Select(x => BuildUrl(x.Address)).ToArray();
+        }
 
-        _urls = _listeners.Select(x => BuildUrl(x.Address)).ToArray();
         return true;
     }
 
@@ -366,6 +428,11 @@ internal class VpnHoodAppWebHost : IAppWebHost
     private async Task RestartIfDown()
     {
         try {
+            if (IsStartPending()) {
+                await RetryStart().Vhc();
+                return;
+            }
+
             var lost = FindLostListeners();
             if (lost == null)
                 return;
@@ -381,6 +448,50 @@ internal class VpnHoodAppWebHost : IAppWebHost
         catch (Exception ex) {
             VhLogger.Instance.LogError(ex, "The web host's watchdog failed.");
         }
+    }
+
+    // a start asked for that has no listener, as one that bound nothing
+    private bool IsStartPending()
+    {
+        lock (_lock)
+            return !_disposed && _isStartRequested && _listeners.Count == 0;
+    }
+
+    // The bind of a start that bound nothing, on the addresses the device has now; none yet waits for the next tick,
+    // and a stop or a start in between ends it.
+    private async Task RetryStart()
+    {
+        var addresses = await GetAddresses().Vhc();
+        if (addresses.Count == 0)
+            return;
+
+        lock (_lock) {
+            if (_disposed || !_isStartRequested || _listeners.Count > 0)
+                return;
+
+            _addresses = addresses;
+            try {
+                BindListeners(addresses, _isRetryFailing ? LogLevel.Debug : LogLevel.Warning);
+            }
+            catch (Exception ex) {
+                VhLogger.Instance.Log(_isRetryFailing ? LogLevel.Debug : LogLevel.Warning, ex,
+                    "The {Name} web host could not bind again; it tries at the next tick.",
+                    _isRemote ? "remote" : "local");
+
+                _isRetryFailing = true;
+                return;
+            }
+            finally {
+                _urls = _listeners.Select(x => BuildUrl(x.Address)).ToArray();
+            }
+
+            _isRetryFailing = false;
+        }
+
+        VhLogger.Instance.LogInformation("The {Name} web host is bound again, on the addresses the device has now.",
+            _isRemote ? "remote" : "local");
+
+        Restarted?.Invoke(this, EventArgs.Empty);
     }
 
     // The listeners that stopped, or null while every address this host wants has a live one
@@ -438,8 +549,8 @@ internal class VpnHoodAppWebHost : IAppWebHost
     }
 
     // No early-out on an empty listener list: a host whose last rebind bound nothing still wants its
-    // addresses, and it is exactly that intent Stop has to take away. Clearing _addresses is what ends
-    // recovery; disposing an empty list costs nothing.
+    // addresses, and it is exactly that intent Stop has to take away. Clearing _isStartRequested and
+    // _addresses is what ends recovery; disposing an empty list costs nothing.
     private void StopInternal()
     {
         lock (_lock) {
@@ -452,6 +563,8 @@ internal class VpnHoodAppWebHost : IAppWebHost
             _listeners = [];
             _addresses = [];
             _urls = [];
+            _isStartRequested = false;
+            _isRetryFailing = false;
         }
     }
 
@@ -658,6 +771,13 @@ internal class VpnHoodAppWebHost : IAppWebHost
             return;
         }
 
+        // index.html by its name is the page the root gets: the file as it lies is the template, which left the
+        // app's name, logo and colours unfilled
+        if (localPath.Equals("index.html", StringComparison.OrdinalIgnoreCase)) {
+            await SendIndexHtml(context).Vhc();
+            return;
+        }
+
         // The page's own file, for this device and a paired one alike; any other path is
         // the UI's to route, and gets index.html.
         await using var file = await _webRoot.TryOpenReadAsync(localPath, context.Token).Vhc();
@@ -673,9 +793,16 @@ internal class VpnHoodAppWebHost : IAppWebHost
             return;
         }
 
+        await SendIndexHtml(context).Vhc();
+    }
+
+    private async Task SendIndexHtml(HttpContextBase context)
+    {
         // the charset said here too: a page without its own meta would garble a non-ASCII app name
         context.Response.ContentType = "text/html; charset=utf-8";
-        await context.Response.Send(_indexHtml ?? await ReadIndexHtml(context.Token).Vhc()).Vhc();
+        // kept once read: a host bound after its start's unpacking failed reads the page here
+        _indexHtml ??= await ReadIndexHtml(context.Token).Vhc();
+        await context.Response.Send(_indexHtml).Vhc();
     }
 
     private static async Task Send(HttpContextBase context, string name, Stream stream, bool isFingerprinted)
@@ -706,11 +833,14 @@ internal class VpnHoodAppWebHost : IAppWebHost
         await Send(context, name, unpacked, isFingerprinted).Vhc();
     }
 
+    // gzip by name, with a quality above 0: "gzip;q=0" refuses it, which the name alone took for a yes
     private static bool AcceptsGzip(HttpRequestBase request)
     {
         var acceptEncoding = request.Headers.Get("Accept-Encoding");
-        return acceptEncoding != null && acceptEncoding.Split(',')
-            .Any(x => x.Split(';')[0].Trim().Equals("gzip", StringComparison.OrdinalIgnoreCase));
+        return acceptEncoding != null && acceptEncoding.Split(',').Any(x =>
+            StringWithQualityHeaderValue.TryParse(x.Trim(), out var encoding) &&
+            encoding.Value.Equals("gzip", StringComparison.OrdinalIgnoreCase) &&
+            encoding.Quality is not 0);
     }
 
     private async Task<string?> TryReadIndexHtml(CancellationToken cancellationToken)

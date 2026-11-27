@@ -37,15 +37,19 @@ internal static class AppDtoConverterExtensions
         };
     }
 
-    public static AppSessionInfo ToAppDto(this SessionInfo sessionInfo)
+    // the location's regions by the profile's locations, as the state's own copy has them: this one said one region
+    // whatever the key held
+    public static AppSessionInfo ToAppDto(this SessionInfo sessionInfo, VpnProfileInfo? vpnProfileInfo)
     {
+        var serverLocationInfo = sessionInfo.ServerLocationInfo;
         return new AppSessionInfo {
             AccessInfo = sessionInfo.AccessInfo?.ToAppDto(),
             DnsConfig = sessionInfo.DnsConfig.ToAppDto(),
             IsLocalNetworkAllowed = sessionInfo.IsLocalNetworkAllowed,
             IsTrafficSplitByServer = sessionInfo.IsTrafficSplitByServer,
             IsIpV6SupportedByServer = sessionInfo.IsIpV6SupportedByServer,
-            ServerLocationInfo = sessionInfo.ServerLocationInfo?.ToAppDto(),
+            ServerLocationInfo = serverLocationInfo?.ToAppDto(
+                vpnProfileInfo?.HasMultipleRegion(serverLocationInfo.CountryCode) == true),
             ServerVersion = sessionInfo.ServerVersion,
             IsPremiumSession = sessionInfo.IsPremiumSession,
             SuppressedTo = sessionInfo.SuppressedTo.ToAppDto(),
@@ -107,7 +111,7 @@ internal static class AppDtoConverterExtensions
     }
 
     // The shape a UI reads a location as; the UI names the country from its code.
-    public static CurrentServerLocationInfo ToAppDto(this ServerLocationInfo value, bool hasMultipleRegions = false)
+    public static CurrentServerLocationInfo ToAppDto(this ServerLocationInfo value, bool hasMultipleRegions)
     {
         return new CurrentServerLocationInfo {
             CountryCode = value.CountryCode,
@@ -122,7 +126,7 @@ internal static class AppDtoConverterExtensions
 
     // The same location, already in the contract's shape: the profile's list is built once and the
     // state points at one of its entries, so nothing is re-derived and no engine type is needed.
-    public static CurrentServerLocationInfo ToAppDto(this ServerLocationItem value, bool hasMultipleRegions = false)
+    public static CurrentServerLocationInfo ToAppDto(this ServerLocationItem value, bool hasMultipleRegions)
     {
         return new CurrentServerLocationInfo {
             CountryCode = value.CountryCode,

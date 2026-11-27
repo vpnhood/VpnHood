@@ -113,17 +113,30 @@ public class VpnProfileService
     internal void Delete(Guid vpnProfileId)
     {
         lock (_storeLock) {
-            var item =
-                _vpnProfiles.SingleOrDefault(x => x.VpnProfileId == vpnProfileId)
-                ?? throw new NotExistsException();
-
-            // BuiltInToken should not be removed
-            if (item.IsBuiltIn)
-                throw new InvalidOperationException("Can not delete built-In tokens.");
-
+            var item = GetDeletable(vpnProfileId);
             _vpnProfiles.Remove(item);
             Save();
         }
+    }
+
+    // What Delete refuses, asked before a delete's disconnect: a built-in profile's delete disconnected the
+    // VPN, then threw.
+    internal void ThrowIfNotDeletable(Guid vpnProfileId)
+    {
+        lock (_storeLock)
+            GetDeletable(vpnProfileId);
+    }
+
+    private VpnProfile GetDeletable(Guid vpnProfileId)
+    {
+        var item = _vpnProfiles.SingleOrDefault(x => x.VpnProfileId == vpnProfileId)
+                   ?? throw new NotExistsException($"VpnProfile does not exist. VpnProfileId: {vpnProfileId}");
+
+        // BuiltInToken should not be removed
+        if (item.IsBuiltIn)
+            throw new InvalidOperationException("Can not delete built-In tokens.");
+
+        return item;
     }
 
     internal void TryRemoveByTokenId(string tokenId)
@@ -183,7 +196,16 @@ public class VpnProfileService
     {
         var item = FindById(vpnProfileId)
                    ?? throw new NotExistsException(
-                       "VpnProfile does not exists. VpnProfileId: {vpnProfileId}");
+                       $"VpnProfile does not exist. VpnProfileId: {vpnProfileId}");
+
+        // what may be refused, read before any field changes: a refused update left the fields before it changed
+        // in memory, and the next save wrote them. The access code in its NORMALIZED form: Validate strips the
+        // dashes, so the same code typed again as "1614-2791-…" would otherwise read as a different credential and
+        // clear a refusal that still applies to it.
+        var customServerEndpoints = updateParams.CustomServerEndpoints?.Value?.Select(ParseEndPoint).ToArray();
+        var accessCode = string.IsNullOrEmpty(updateParams.AccessCode?.Value)
+            ? null
+            : AccessCodeUtils.Validate(updateParams.AccessCode.Value);
 
         // update name
         if (updateParams.VpnProfileName != null) {
@@ -197,7 +219,7 @@ public class VpnProfileService
             item.IsFavorite = updateParams.IsFavorite.Value;
 
         if (updateParams.CustomServerEndpoints != null)
-            item.CustomServerEndpoints = updateParams.CustomServerEndpoints.Value?.Select(ParseEndPoint).ToArray();
+            item.CustomServerEndpoints = customServerEndpoints;
 
         if (updateParams.IsCustomServerEndpointsEnabled != null)
             item.IsCustomServerEndpointsEnabled = updateParams.IsCustomServerEndpointsEnabled.Value;
@@ -212,13 +234,6 @@ public class VpnProfileService
             item.SelectedLocation = updateParams.SelectedLocation;
 
         if (updateParams.AccessCode != null) {
-            // compare the NORMALIZED forms. Validate strips the dashes, so the same code typed again
-            // as "1614-2791-…" would otherwise read as a different credential and clear a refusal
-            // that still applies to it.
-            var accessCode = string.IsNullOrEmpty(updateParams.AccessCode.Value)
-                ? null
-                : AccessCodeUtils.Validate(updateParams.AccessCode.Value);
-
             if (accessCode != item.AccessCode) {
                 item.AccessCode = accessCode;
 

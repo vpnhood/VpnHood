@@ -61,8 +61,9 @@ public static class ProxyEndPointParser
     /// A new endpoint: the address's own parts, its credentials too, and the original's where the address leaves them
     /// out; the original's user name and password trimmed, the address's kept as written.
     /// </returns>
-    /// <exception cref="ArgumentException">The host is empty or no valid address.</exception>
-    /// <exception cref="NotSupportedException">The address's scheme is no proxy protocol.</exception>
+    /// <exception cref="ArgumentException">
+    /// The host is empty or no valid address, or the address's scheme is no proxy protocol.
+    /// </exception>
     public static ProxyEndPoint Normalize(ProxyEndPoint proxyEndPoint)
     {
         var defaults = new ProxyEndPointDefaults {

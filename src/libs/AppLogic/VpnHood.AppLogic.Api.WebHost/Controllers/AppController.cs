@@ -149,6 +149,20 @@ internal class AppController(IAppApi api) : ControllerBase
 
         mapper.AddStatic(HttpMethod.PUT, baseUrl + "user-settings", async ctx => {
             var body = ctx.ReadJson<UserSettings>();
+
+            // The debug commands are the device's own: a paired device could write the one that turns on the
+            // developer's open door, always on and asking no token, and it was saved for good. A change from another
+            // device is refused, 403 as the remote access's own calls; the same values, as a round trip sends, pass.
+            if (ctx.IsRemote()) {
+                var current = (await api.GetInfo(ctx.Token).Vhc()).UserSettings;
+                if (!IsSameText(body.DebugData1, current.DebugData1) || !IsSameText(body.DebugData2, current.DebugData2))
+                    throw new UnauthorizedAccessException("The debug commands are set on the device itself.");
+
+                // the device's own, as an empty field written over none read as a debug command
+                body.DebugData1 = current.DebugData1;
+                body.DebugData2 = current.DebugData2;
+            }
+
             await api.SetUserSettings(body, ctx.Token).Vhc();
             await ctx.SendNoContent().Vhc();
         });
@@ -212,6 +226,12 @@ internal class AppController(IAppApi api) : ControllerBase
             await api.StopRemoteAccess(ctx.Token).Vhc();
             await ctx.SendNoContent().Vhc();
         });
+    }
+
+    // an empty field and none are the same: a UI that sends "" for an empty one was refused at every save
+    private static bool IsSameText(string? value, string? other)
+    {
+        return string.IsNullOrEmpty(value) ? string.IsNullOrEmpty(other) : value == other;
     }
 
     // Mapped to 403 by the route mapper.

@@ -1,4 +1,5 @@
 ﻿using System.Net;
+using VpnHood.AppLogic.Api.App;
 using VpnHood.AppLogic.App.VpnProfiles;
 using VpnHood.AppLogic.Api.VpnProfiles;
 using VpnHood.AppLogic.Api.Premium;
@@ -8,6 +9,7 @@ using VpnHood.Core.Common.Tokens;
 using ClientPolicy = VpnHood.Core.Common.Tokens.ClientPolicy;
 using VpnHood.Net.Toolkit.Exceptions;
 using VpnHood.Net.Toolkit.Utils;
+using VpnHood.Test;
 
 // ReSharper disable DisposeOnUsingVariable
 namespace VpnHood.AppLogic.Test.Tests;
@@ -196,17 +198,21 @@ public class VpnProfileTest : TestAppBase
         token.ServerToken.ServerLocations = ["us/california"];
         var vpnProfile = app.VpnProfileService.ImportAccessKey(token.ToAccessKey());
         app.UserSettings.VpnProfileId = vpnProfile.VpnProfileId;
-        // update access code
+        // update access code, with a premium location chosen
         var accessCode = TestAppHelper.BuildAccessCode();
-        app.VpnProfileService.Update(vpnProfile.VpnProfileId, new VpnProfileUpdateParams {
-            AccessCode = accessCode
-        });
-
-
-        // remove access code
         vpnProfile = app.VpnProfileService.Update(vpnProfile.VpnProfileId, new VpnProfileUpdateParams {
-            AccessCode = null
+            AccessCode = accessCode,
+            IsPremiumLocationSelected = new Patch<bool>(true),
+            SelectedLocation = "us/california"
         });
+        Assert.IsTrue(vpnProfile.IsPremiumLocationSelected);
+
+        // remove access code: a null Patch changes nothing, which this test sent, so it removed nothing and found the
+        // defaults; a Patch of null removes it
+        vpnProfile = app.VpnProfileService.Update(vpnProfile.VpnProfileId, new VpnProfileUpdateParams {
+            AccessCode = new Patch<string?>(null)
+        });
+        Assert.IsNull(vpnProfile.AccessCode);
         Assert.IsFalse(vpnProfile.IsPremiumLocationSelected);
         Assert.IsTrue(ServerLocationInfo.IsAutoLocation(vpnProfile.SelectedLocation));
     }
@@ -775,5 +781,74 @@ public class VpnProfileTest : TestAppBase
         Assert.IsFalse(purchaseOptions.CanGoPremiumByCode);
         Assert.IsFalse(purchaseOptions.IsStoreAvailable);
         Assert.IsNull(purchaseOptions.StoreError, "a build that sells nothing has no store to fail");
+    }
+
+    // an unmanaged key's locations kept the draft's default options, whose HasFree was false where every one is free
+    [TestMethod]
+    public async Task An_unmanaged_keys_locations_are_free()
+    {
+        await using var app = TestAppHelper.CreateClientApp();
+        var token = CreateToken();
+        token.ServerToken.ServerLocations = ["US", "FR/Paris"];
+        var vpnProfile = app.VpnProfileService.ImportAccessKey(token.ToAccessKey());
+
+        var locations = vpnProfile.ToInfo(app.Descriptor).LocationInfos;
+        Assert.IsNotEmpty(locations);
+        Assert.IsTrue(locations.All(x => x.Options is { HasFree: true, HasPremium: false, Normal: 0 }));
+    }
+
+    // the delete disconnected first, then refused the built-in profile, so the VPN went down for nothing
+    [TestMethod]
+    public async Task A_built_in_profile_refuses_a_delete_before_any_disconnect()
+    {
+        await using var server = await TestHelper.CreateServer();
+        var token = await TestHelper.CreateAccessToken(server);
+        var appOptions = TestAppHelper.CreateAppOptions();
+        appOptions.AccessKeys = [token.ToAccessKey()];
+        await using var app = TestAppHelper.CreateClientApp(appOptions: appOptions);
+        var vpnProfileId = app.VpnProfileService.List().Single().VpnProfileId;
+        await app.Connect(vpnProfileId, cancellationToken: TestCt);
+        await app.WaitForState(AppConnectionState.Connected, TestCt);
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            app.Api.VpnProfiles.Delete(vpnProfileId, TestCt));
+
+        Assert.AreEqual(AppConnectionState.Connected, app.State.ConnectionState);
+    }
+
+    // the fields before the refused one stayed changed in memory, and the next save wrote them
+    [TestMethod]
+    public async Task A_refused_update_changes_nothing()
+    {
+        await using var app = TestAppHelper.CreateClientApp();
+        var vpnProfile = app.VpnProfileService.ImportAccessKey(CreateToken().ToAccessKey());
+        var name = vpnProfile.VpnProfileName;
+        var isFavorite = vpnProfile.IsFavorite;
+        var updateParams = new VpnProfileUpdateParams {
+            VpnProfileName = new Patch<string?>("Renamed"),
+            IsFavorite = new Patch<bool>(!isFavorite),
+            CustomServerEndpoints = new Patch<string[]?>(["not an endpoint"])
+        };
+
+        Assert.ThrowsExactly<FormatException>(() =>
+            app.VpnProfileService.Update(vpnProfile.VpnProfileId, updateParams));
+
+        var stored = app.VpnProfileService.Get(vpnProfile.VpnProfileId);
+        Assert.AreEqual(name, stored.VpnProfileName);
+        Assert.AreEqual(isFavorite, stored.IsFavorite);
+    }
+
+    // the message carried "{vpnProfileId}" as text, its $ missing
+    [TestMethod]
+    public async Task A_missing_profile_is_named_by_its_id()
+    {
+        await using var app = TestAppHelper.CreateClientApp();
+        var vpnProfileId = Guid.NewGuid();
+        var updateParams = new VpnProfileUpdateParams { IsFavorite = new Patch<bool>(true) };
+
+        var ex = Assert.ThrowsExactly<NotExistsException>(() =>
+            app.VpnProfileService.Update(vpnProfileId, updateParams));
+
+        StringAssert.Contains(ex.Message, vpnProfileId.ToString());
     }
 }

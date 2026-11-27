@@ -42,6 +42,9 @@ public interface IAppApi
     Task<AppInfo> Configure(ConfigParams configParams, CancellationToken cancellationToken);
 
     /// <summary>Gets the app's information: its descriptor, features, settings, VPN profiles, state and languages.</summary>
+    /// <remarks>
+    /// The settings in it are a copy, in process as over HTTP: a change to them applies at <see cref="SetUserSettings"/>.
+    /// </remarks>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>A task whose result is the information.</returns>
     /// <exception cref="VpnHood.Net.Toolkit.ApiClients.ApiException">
@@ -174,8 +177,8 @@ public interface IAppApi
     /// <c>SessionException</c>), the VPN service's failure, an ad the session required that failed (the app's ad
     /// exceptions), or the system's own VPN failure, as where there is no window to ask for the VPN permission. The state
     /// keeps it as its last error, but for a refusal while the app installs an update, which leaves the last error as it
-    /// was, and a connect a newer one replaced. A token canceled while the connect runs may come as
-    /// <see cref="NoInternetException"/>, as the check after the failure finds no internet.
+    /// was, and a connect a newer one replaced. A token canceled while the connect runs comes as
+    /// <see cref="OperationCanceledException"/>, with no check of the internet.
     /// </remarks>
     /// <param name="vpnProfileId">The VPN profile to connect with, or <see langword="null"/> for the current one.</param>
     /// <param name="serverLocation">The server location to connect to, or <see langword="null"/> for the profile's.</param>
@@ -202,8 +205,7 @@ public interface IAppApi
     /// </exception>
     /// <exception cref="OperationCanceledException">
     /// A disconnect ended the connect, or the person refused the system's VPN permission, as the app's
-    /// <c>UserCanceledException</c>; or <paramref name="cancellationToken"/> was canceled, over HTTP, or while the connect
-    /// waited for a disconnect.
+    /// <c>UserCanceledException</c>; or <paramref name="cancellationToken"/> was canceled.
     /// </exception>
     Task Connect(Guid? vpnProfileId, string? serverLocation, ConnectPlanId planId, CancellationToken cancellationToken);
 
@@ -215,8 +217,8 @@ public interface IAppApi
     /// <c>SessionException</c>), the VPN service's failure, an ad the session required that failed (the app's ad
     /// exceptions), or the system's own VPN failure, as where there is no window to ask for the VPN permission. The state
     /// keeps it as its last error, but for a refusal while the app installs an update, which leaves the last error as it
-    /// was, and a connect a newer one replaced. A token canceled during the internet check
-    /// before the connect may come as <see cref="NoInternetException"/>.
+    /// was, and a connect a newer one replaced. A token canceled during the internet check before the connect comes as
+    /// <see cref="OperationCanceledException"/>, not as no internet.
     /// </remarks>
     /// <param name="vpnProfileId">The VPN profile to connect with, or <see langword="null"/> for the current one.</param>
     /// <param name="serverLocation">The server location to connect to, or <see langword="null"/> for the profile's.</param>
@@ -245,8 +247,7 @@ public interface IAppApi
     /// </exception>
     /// <exception cref="OperationCanceledException">
     /// A disconnect ended the connect, or the person refused the system's VPN permission, as the app's
-    /// <c>UserCanceledException</c>; or <paramref name="cancellationToken"/> was canceled, over HTTP, or while the connect
-    /// waited for a disconnect.
+    /// <c>UserCanceledException</c>; or <paramref name="cancellationToken"/> was canceled.
     /// </exception>
     Task Diagnose(Guid? vpnProfileId, string? serverLocation, ConnectPlanId planId, CancellationToken cancellationToken);
 
@@ -261,10 +262,17 @@ public interface IAppApi
     /// <see cref="VpnHood.Net.Toolkit.ApiClients.ApiException.ExceptionTypeName"/> names, or answered with an error
     /// it does not name.
     /// </exception>
+    /// <exception cref="TimeoutException">
+    /// The VPN service did not stop and is still up; the rest of the disconnect ran, the kill switch's part too.
+    /// </exception>
     /// <exception cref="OperationCanceledException">
     /// <paramref name="cancellationToken"/> was canceled: over HTTP always, in process where the call honours it.
     /// </exception>
-    /// <remarks>A VPN service that fails to stop is logged, not thrown: the task completes all the same.</remarks>
+    /// <remarks>
+    /// Each part runs whatever the other did: the VPN service's stop, then the kill switch's block as the disconnect
+    /// leaves it. Where both fail, the kill switch's failure comes, and the stop's is logged. A service that has let
+    /// its session go and is still tearing it down is no failure.
+    /// </remarks>
     Task Disconnect(CancellationToken cancellationToken);
 
     /// <summary>Clears the last error the state shows, as the person has seen it, and ends the diagnose mode's request.</summary>
@@ -295,10 +303,19 @@ public interface IAppApi
     Task ClearReconnectRequired(CancellationToken cancellationToken);
 
     /// <summary>Sets the person's settings, and saves them.</summary>
-    /// <remarks>A change the connected VPN can take applies at once; one it cannot raises the state's request to reconnect.</remarks>
+    /// <remarks>
+    /// A change the connected VPN can take applies at once; one it cannot raises the state's request to reconnect. The
+    /// country (<see cref="Settings.UserSettings.CountryCode"/>) stays the app's, the server's word, whatever the
+    /// settings given say. The app keeps a copy: a change to the object given, after the call, is not the app's.
+    /// </remarks>
     /// <param name="userSettings">The settings.</param>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>A task that represents the asynchronous operation.</returns>
+    /// <exception cref="UnauthorizedAccessException">
+    /// The call came over HTTP from another device and changes the debug commands
+    /// (<see cref="Settings.UserSettings.DebugData1"/>, <see cref="Settings.UserSettings.DebugData2"/>), which
+    /// are set on the device itself; nothing is saved.
+    /// </exception>
     /// <exception cref="VpnHood.Net.Toolkit.ApiClients.ApiException">
     /// Over HTTP, the app failed with an exception of a type the transport does not rebuild, which
     /// <see cref="VpnHood.Net.Toolkit.ApiClients.ApiException.ExceptionTypeName"/> names, or answered with an error
@@ -547,11 +564,13 @@ public interface IAppApi
     Task InternalAdError(string errorMessage, CancellationToken cancellationToken);
 
     /// <summary>Gets the remote access's state, as the pairing screen polls it.</summary>
-    /// <remarks>Where the remote access is on, it binds again where the device's addresses changed; it starts nothing that is off.</remarks>
+    /// <remarks>
+    /// Where the remote access is on, it binds again where the device's addresses changed; a bind that takes nothing,
+    /// as with no LAN address, leaves the state with no address, and the remote access binds by itself once it can. It
+    /// starts nothing that is off.
+    /// </remarks>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>A task whose result is the state.</returns>
-    /// <exception cref="ObjectDisposedException">The web host was disposed.</exception>
-    /// <exception cref="InvalidOperationException">The web host has no web content, or nothing could bind, as with no LAN address.</exception>
     /// <exception cref="UnauthorizedAccessException">
     /// The call came over HTTP from another device: the remote access is controlled from the device itself.
     /// </exception>
@@ -583,6 +602,12 @@ public interface IAppApi
     /// <exception cref="OperationCanceledException">
     /// <paramref name="cancellationToken"/> was canceled: over HTTP always, in process where the call honours it.
     /// </exception>
+    /// <remarks>
+    /// A start that fails, as with no LAN address yet, still stands: the web host binds once it can, until
+    /// <see cref="StopRemoteAccess"/>, so a UI polls <see cref="GetRemoteAccess"/> for the address, and stops the
+    /// remote access when its screen goes, also after a failed start, or a phone paired before could reach the app
+    /// with no screen showing it.
+    /// </remarks>
     Task<RemoteAccessState> StartRemoteAccess(CancellationToken cancellationToken);
 
     /// <summary>Stops the remote access, and lets the screen sleep again.</summary>

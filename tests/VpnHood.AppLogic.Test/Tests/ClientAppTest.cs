@@ -1,4 +1,5 @@
-﻿using System.Net;
+﻿using System.Globalization;
+using System.Net;
 using System.Net.Sockets;
 using VpnHood.AppLogic.Api.App;
 using VpnHood.AppLogic.Api.Exceptions;
@@ -556,5 +557,99 @@ public class ClientAppTest : TestAppBase
         Assert.AreEqual(3, accessManager.UserReview.Rating);
         Assert.AreEqual(app.Descriptor.Version, accessManager.UserReview.AppVersion);
         Assert.IsGreaterThanOrEqualTo(beforeSetRateTime, accessManager.UserReview.Time);
+    }
+
+    // the session's own copy of its location took the converter's default, and said one region where the key has two
+    // in the country, which the state's own copy said right
+    [TestMethod]
+    public async Task The_sessions_location_says_its_country_has_regions()
+    {
+        using var accessManager = await TestHelper.CreateAccessManager(serverLocation: "US/california");
+        await using var server = await TestHelper.CreateServer(accessManager);
+        var token = await accessManager.CreateToken(TestCt);
+        token.ServerToken.ServerLocations = ["US/california", "US/texas"];
+
+        // whichever the automatic choice names, this server takes it
+        foreach (var serverLocation in new[] { "*/*", "US/*", "US/california" })
+            accessManager.ServerLocations[serverLocation] = null;
+
+        await using var clientApp = TestAppHelper.CreateClientApp();
+        var vpnProfile = clientApp.VpnProfileService.ImportAccessKey(token.ToAccessKey());
+        await clientApp.Connect(vpnProfile.VpnProfileId, cancellationToken: TestCt);
+        await clientApp.WaitForState(AppConnectionState.Connected, TestCt);
+
+        var state = clientApp.State;
+        Assert.IsTrue(state.ServerLocationInfo?.HasMultipleRegions, "the state's own copy");
+        Assert.IsTrue(state.SessionInfo?.ServerLocationInfo?.HasMultipleRegions);
+    }
+
+    // A save that cleared the country kept the one before it in force until a restart. A run that starts with the
+    // country stored is the hard case: until its first save, the settings' old copy is the new one itself.
+    [TestMethod]
+    [DoNotParallelize] // sets the process-wide AppRegionInfo
+    public async Task A_cleared_country_gives_the_device_region_back()
+    {
+        var country = RegionInfo.CurrentRegion.Name == "JP" ? "FR" : "JP";
+        var appOptions = TestAppHelper.CreateAppOptions();
+        try {
+            await using (var firstRun = TestAppHelper.CreateClientApp(appOptions)) {
+                firstRun.UserSettings.CountryCode = country;
+                firstRun.SettingsService.Save();
+            }
+
+            await using var app = TestAppHelper.CreateClientApp(
+                TestAppHelper.CreateAppOptions(storagePath: appOptions.StorageFolderPath));
+
+            Assert.AreEqual(country, AppRegionInfo.CurrentRegion.Name, "the stored country at the start");
+
+            app.UserSettings.CountryCode = null;
+            app.SettingsService.Save();
+            Assert.AreEqual(RegionInfo.CurrentRegion.Name, AppRegionInfo.CurrentRegion.Name);
+        }
+        finally {
+            AppRegionInfo.Reset();
+        }
+    }
+
+    // a UI's copy of the settings older than the server's report wrote its country over the server's, and the app
+    // lost the region at the next start: the country is the server's word
+    [TestMethod]
+    [DoNotParallelize] // sets the process-wide AppRegionInfo
+    public async Task A_ui_save_keeps_the_country_the_server_reported()
+    {
+        var country = RegionInfo.CurrentRegion.Name == "JP" ? "FR" : "JP";
+        await using var app = TestAppHelper.CreateClientApp();
+        try {
+            var uiCopy = JsonUtils.JsonClone(app.UserSettings);
+            app.UserSettings.CountryCode = country; // as the server reports it
+            app.SettingsService.Save();
+
+            uiCopy.CultureCode = "fa";
+            await app.Api.App.SetUserSettings(uiCopy, TestCt);
+
+            Assert.AreEqual("fa", app.UserSettings.CultureCode, "the rest of the save stands");
+            Assert.AreEqual(country, app.UserSettings.CountryCode);
+            Assert.AreEqual(country, AppRegionInfo.CurrentRegion.Name);
+        }
+        finally {
+            AppRegionInfo.Reset();
+        }
+    }
+
+    // In the app's own process the API handed out the settings object the app holds, and kept the one it was given:
+    // a UI's change took effect unsaved, before the save or after it.
+    [TestMethod]
+    public async Task The_settings_a_ui_reads_and_saves_are_copies()
+    {
+        await using var app = TestAppHelper.CreateClientApp();
+        var settings = (await app.Api.App.GetInfo(TestCt)).UserSettings;
+        settings.IsQuickLaunchPrompted = !app.UserSettings.IsQuickLaunchPrompted;
+        Assert.AreNotEqual(settings.IsQuickLaunchPrompted, app.UserSettings.IsQuickLaunchPrompted, "a read copy");
+
+        await app.Api.App.SetUserSettings(settings, TestCt);
+        Assert.AreEqual(settings.IsQuickLaunchPrompted, app.UserSettings.IsQuickLaunchPrompted, "the save");
+
+        settings.IsQuickLaunchPrompted = !settings.IsQuickLaunchPrompted;
+        Assert.AreNotEqual(settings.IsQuickLaunchPrompted, app.UserSettings.IsQuickLaunchPrompted, "a saved copy");
     }
 }

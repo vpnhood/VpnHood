@@ -76,6 +76,7 @@ public interface IVpnProfilesApi
     /// <exception cref="OperationCanceledException">
     /// <paramref name="cancellationToken"/> was canceled: over HTTP always, in process where the call honours it.
     /// </exception>
+    /// <remarks>An update it refuses changes nothing.</remarks>
     Task<VpnProfileInfo> Update(Guid vpnProfileId, VpnProfileUpdateParams updateParams, CancellationToken cancellationToken);
 
     /// <summary>Deletes a VPN profile, and disconnects first where it is the one connected.</summary>
@@ -84,6 +85,10 @@ public interface IVpnProfilesApi
     /// <returns>A task that represents the asynchronous operation.</returns>
     /// <exception cref="InvalidOperationException">The VPN profile is built into the app.</exception>
     /// <exception cref="VpnHood.Net.Toolkit.Exceptions.NotExistsException">No VPN profile has <paramref name="vpnProfileId"/>.</exception>
+    /// <exception cref="TimeoutException">
+    /// The VPN profile is the connected one, and the disconnect before the delete left the VPN service up; the profile
+    /// stays.
+    /// </exception>
     /// <exception cref="VpnHood.Net.Toolkit.ApiClients.ApiException">
     /// Over HTTP, the app failed with an exception of a type the transport does not rebuild, which
     /// <see cref="VpnHood.Net.Toolkit.ApiClients.ApiException.ExceptionTypeName"/> names, or answered with an error
@@ -92,7 +97,11 @@ public interface IVpnProfilesApi
     /// <exception cref="OperationCanceledException">
     /// <paramref name="cancellationToken"/> was canceled: over HTTP always, in process where the call honours it.
     /// </exception>
-    /// <remarks>It disconnects first where the VPN profile is the connected one, even where the delete then fails.</remarks>
+    /// <remarks>
+    /// A built-in or missing VPN profile is refused before anything else, so a connected VPN stays up; the connected
+    /// one is disconnected first, as <see cref="IAppApi.Disconnect"/> does, and stays disconnected where the save that
+    /// follows fails.
+    /// </remarks>
     Task Delete(Guid vpnProfileId, CancellationToken cancellationToken);
 
     /// <summary>Gets where the person can buy a premium plan for a VPN profile.</summary>

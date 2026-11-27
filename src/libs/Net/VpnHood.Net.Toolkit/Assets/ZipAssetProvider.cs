@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using System.IO.Compression;
 using Microsoft.Extensions.Logging;
 using VpnHood.Net.Toolkit.Extensions;
+using VpnHood.Net.Toolkit.Logging;
 using VpnHood.Net.Toolkit.Streams;
 using VpnHood.Net.Toolkit.Utils;
 
@@ -21,6 +23,11 @@ namespace VpnHood.Net.Toolkit.Assets;
 /// two processes, each write their copy to a folder of their own and move it into place, and a version already there is
 /// taken as it stands; a race between them is not fully guarded.
 /// </para>
+/// <para>
+/// A move the system refuses for a moment, as Windows does while a scanner holds a file just written, is tried again
+/// for about five seconds; a folder of the version without its marker, as a cleanup stopped half-way leaves, is
+/// replaced.
+/// </para>
 /// </remarks>
 /// <param name="zip">The zip.</param>
 /// <param name="extractFolderPath">The folder the zip is extracted into, the provider's alone.</param>
@@ -29,10 +36,20 @@ public class ZipAssetProvider(IAsset zip, string extractFolderPath) : IAssetProv
     private const string MarkerFileName = ".version";
     private const string TempExtension = ".tmp";
 
+    // Windows refuses a folder's move while anything holds one of its files open, as a scanner or the indexer may for a
+    // moment after the write: the move is tried again for about five seconds, its wait doubling, where the first start
+    // after an install failed with it, 3 to 17 times in 6,000 on one machine.
+    private static readonly TimeSpan MoveRetryTime = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan FirstMoveRetryDelay = TimeSpan.FromMilliseconds(50);
+    private static readonly TimeSpan MaxMoveRetryDelay = TimeSpan.FromMilliseconds(500);
+
     // No extraction takes this long, so an unfinished copy older than this is a leftover: its writer is gone.
     private static readonly TimeSpan UnfinishedCopyTimeout = TimeSpan.FromHours(1);
     private readonly SemaphoreSlim _extractLock = new(1, 1);
     private FolderAssetProvider? _folder;
+
+    // the move into place, which a test makes fail as Windows does
+    internal Action<string, string> MoveDirectory { get; init; } = Directory.Move;
 
     /// <inheritdoc/>
     /// <remarks>The first call extracts the zip, unless its version is there already.</remarks>
@@ -66,21 +83,23 @@ public class ZipAssetProvider(IAsset zip, string extractFolderPath) : IAssetProv
                 // A folder of this copy's own, so two extractions running at once - a second instance,
                 // a second process - write to different places and neither sees the other's half-copy.
                 var tempPath = Path.Combine(extractFolderPath, $"{version}.{Guid.NewGuid():N}{TempExtension}");
-                await using (var archive = new ZipArchive(seekable, ZipArchiveMode.Read, leaveOpen: true))
-                    await archive.ExtractToDirectoryAsync(tempPath, overwriteFiles: true, cancellationToken).Vhc();
-
-                // last, so a folder that has it is a folder that was finished
-                await File.WriteAllTextAsync(Path.Combine(tempPath, MarkerFileName), version, cancellationToken).Vhc();
-
-                // The move itself tells whether the other one got there first, at any moment up to it: a look
-                // before the move could still miss it. Its copy is this copy, since the name stands for the bytes.
                 try {
-                    Directory.Move(tempPath, folderPath);
+                    await using (var archive = new ZipArchive(seekable, ZipArchiveMode.Read, leaveOpen: true))
+                        await archive.ExtractToDirectoryAsync(tempPath, overwriteFiles: true, cancellationToken).Vhc();
+
+                    // last, so a folder that has it is a folder that was finished
+                    await File.WriteAllTextAsync(Path.Combine(tempPath, MarkerFileName), version, cancellationToken)
+                        .Vhc();
                 }
-                catch (IOException) when (IsExtracted(folderPath)) {
-                    VhInvoker.TryInvoke("delete the extra assets copy", LogLevel.Debug,
+                catch {
+                    // a copy that failed goes now, where each start that failed left one for an hour
+                    VhInvoker.TryInvoke("delete the unfinished assets copy", LogLevel.Debug,
                         () => Directory.Delete(tempPath, true));
+
+                    throw;
                 }
+
+                await MoveIntoPlace(tempPath, folderPath, cancellationToken).Vhc();
             }
 
             // What is left of older versions, and of copies that never finished. After the move, not
@@ -92,6 +111,45 @@ public class ZipAssetProvider(IAsset zip, string extractFolderPath) : IAssetProv
         }
         finally {
             _extractLock.Release();
+        }
+    }
+
+    // The move itself tells whether the other one got there first, at any moment up to it: a look before the move
+    // could still miss it. Its copy is this copy, since the name stands for the bytes.
+    private async Task MoveIntoPlace(string tempPath, string folderPath, CancellationToken cancellationToken)
+    {
+        var stopwatch = Stopwatch.StartNew();
+        var delay = FirstMoveRetryDelay;
+        try {
+            while (true) {
+                try {
+                    MoveDirectory(tempPath, folderPath);
+                    return;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && IsExtracted(folderPath)) {
+                    VhInvoker.TryInvoke("delete the extra assets copy", LogLevel.Debug,
+                        () => Directory.Delete(tempPath, true));
+                    return;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException &&
+                                           stopwatch.Elapsed < MoveRetryTime) {
+                    // A folder of this version without its marker, which a cleanup stopped half-way leaves, is no
+                    // copy, and it blocked the move for good. A finished copy is never one: the marker comes first.
+                    if (Directory.Exists(folderPath) && !IsExtracted(folderPath))
+                        VhInvoker.TryInvoke("delete an unfinished assets copy in the way", LogLevel.Debug,
+                            () => Directory.Delete(folderPath, true));
+
+                    VhLogger.Instance.LogDebug(ex, "Could not move the assets copy into place; trying again.");
+                    await Task.Delay(delay, cancellationToken).Vhc();
+                    delay = TimeSpan.FromTicks(Math.Min(delay.Ticks * 2, MaxMoveRetryDelay.Ticks));
+                }
+            }
+        }
+        catch {
+            // the copy that never got into place goes now, where it waited an hour for a later start's cleanup
+            VhInvoker.TryInvoke("delete the assets copy that could not be moved", LogLevel.Debug,
+                () => Directory.Delete(tempPath, true));
+            throw;
         }
     }
 

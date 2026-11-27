@@ -1,12 +1,15 @@
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using VpnHood.AppLogic.Api.App;
+using VpnHood.AppLogic.Api.HttpClients;
 using VpnHood.AppLogic.Api.WebHost;
 using VpnHood.AppLogic.App;
 using VpnHood.AppLogic.App.Settings;
+using VpnHood.AppLogic.App.Utils;
 using VpnHood.AppLogic.App.WebHosting;
 using VpnHood.AppLogic.Abstractions.UiContexts;
 using VpnHood.AppLogic.Test.Providers;
@@ -324,6 +327,175 @@ public class WebServerTest : TestAppBase
         using var plain = await http.GetAsync(new Uri(localUrl, "/main.js"), TestCt);
         Assert.IsEmpty(plain.Content.Headers.ContentEncoding);
         CollectionAssert.AreEqual(script, await plain.Content.ReadAsByteArrayAsync(TestCt));
+    }
+
+    // "gzip;q=0" refuses gzip, which the encoding's name alone took for a yes
+    [TestMethod]
+    public async Task A_browser_that_refuses_gzip_gets_the_file_unpacked()
+    {
+        var script = "console.log('page');"u8.ToArray();
+        var appOptions = CreateWebHostOptions(isDebugMode: false);
+        appOptions.WebRootZipAsset = TestAppHelper.CreateZip("web-root",
+            ("index.html", Encoding.UTF8.GetBytes($"<html><title>{PageTitle}</title></html>")),
+            ("main.js.gz", Gzip(script)));
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        var localUrl = await RequireHost(app.LocalWebHost, "local").EnsureStarted(TestCt);
+        using var http = new HttpClient(); // asks for no encoding and unpacks nothing itself
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(localUrl, "/main.js"));
+        request.Headers.AcceptEncoding.Add(new StringWithQualityHeaderValue("gzip", 0));
+        using var response = await http.SendAsync(request, TestCt);
+
+        Assert.IsEmpty(response.Content.Headers.ContentEncoding);
+        CollectionAssert.AreEqual(script, await response.Content.ReadAsByteArrayAsync(TestCt));
+    }
+
+    // the file as it lies was sent for index.html by its name: the template, the app's name and logo unfilled
+    [TestMethod]
+    public async Task Index_html_by_its_name_is_the_page_the_root_gets()
+    {
+        var appOptions = CreateWebHostOptions(isDebugMode: false);
+        appOptions.WebRootZipAsset = TestAppHelper.CreateWebRootZip("{appName}|{logoUrl}");
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        var localUrl = await RequireHost(app.LocalWebHost, "local").EnsureStarted(TestCt);
+        using var http = new HttpClient();
+
+        Assert.AreEqual(await http.GetStringAsync(localUrl, TestCt),
+            await http.GetStringAsync(new Uri(localUrl, "/index.html"), TestCt));
+    }
+
+    // A paired device could write the debug command that turns on the developer's open door, always on and asking no
+    // token, and it was saved for good: the debug commands are the device's own.
+    [TestMethod]
+    public async Task A_paired_device_cannot_set_the_debug_commands()
+    {
+        var appOptions = CreateWebHostOptions(isDebugMode: false);
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        var pairUrl = await RequireHost(app.RemoteWebHost, "remote").EnsureStarted(TestCt);
+        using var http = new HttpClient { BaseAddress = new Uri($"http://{pairUrl.Host}:{pairUrl.Port}/") };
+        http.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", pairUrl.Query["?pair=".Length..]);
+        var api = VpnHoodApiHttpFactory.Create(http);
+
+        // a round trip of the settings saves
+        var settings = (await api.App.GetInfo(TestCt)).UserSettings;
+        settings.CultureCode = "fa";
+        await api.App.SetUserSettings(settings, TestCt);
+        Assert.AreEqual("fa", app.UserSettings.CultureCode);
+
+        // a change of the debug commands is refused, the whole save with it
+        settings.DebugData1 = DebugCommands.RemoteAccess;
+        settings.CultureCode = "de";
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => api.App.SetUserSettings(settings, TestCt));
+        Assert.IsNull(app.UserSettings.DebugData1);
+        Assert.AreEqual("fa", app.UserSettings.CultureCode);
+    }
+
+    // a start with no LAN bound nothing and armed no watchdog, so remote access stayed down once the LAN was back,
+    // until something asked for it again; always-on developer access asks only once, at the app's start
+    [TestMethod]
+    public async Task Remote_access_asked_for_with_no_lan_comes_up_with_the_lan()
+    {
+        var appOptions = CreateWebHostOptions(isDebugMode: false);
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        var remote = (VpnHoodAppWebHost)RequireHost(app.RemoteWebHost, "remote");
+        IReadOnlyList<IPAddress> lanAddresses = [];
+        remote.GetLanAddresses = () => Task.FromResult(lanAddresses);
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => remote.EnsureStarted(TestCt));
+        Assert.IsEmpty(remote.Urls);
+
+        // the LAN is back: the watchdog, every 5 seconds, binds the start that failed
+        lanAddresses = [IPAddress.Loopback];
+        await AssertEqualsWait(1, () => remote.Urls.Count, "remote access came up with the LAN", timeout: 15000);
+
+        // and a stop is still the end of it
+        await remote.Stop(TestCt);
+        lanAddresses = [IPAddress.Loopback];
+        await Task.Delay(TimeSpan.FromSeconds(6), TestCt);
+        Assert.IsEmpty(remote.Urls);
+    }
+
+    // A poll that had read the host as up bound it again after a stop that came meanwhile, as the pairing screen's own
+    // close, and the listener stayed with nobody to stop it.
+    [TestMethod]
+    public async Task A_stop_during_a_poll_stays_a_stop()
+    {
+        var appOptions = CreateWebHostOptions(isDebugMode: false);
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        var remote = (VpnHoodAppWebHost)RequireHost(app.RemoteWebHost, "remote");
+        remote.GetLanAddresses = () => Task.FromResult<IReadOnlyList<IPAddress>>([IPAddress.Loopback]);
+        await app.Api.App.StartRemoteAccess(TestCt);
+
+        // the poll waits in its read of the addresses as the stop comes
+        var addressRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var addressRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        remote.GetLanAddresses = async () => {
+            addressRead.TrySetResult();
+            await addressRelease.Task;
+            return [IPAddress.Loopback];
+        };
+
+        var poll = app.Api.App.GetRemoteAccess(TestCt);
+        await addressRead.Task.WaitAsync(TestCt);
+        var stop = app.Api.App.StopRemoteAccess(TestCt);
+        addressRelease.SetResult();
+        await poll;
+        await stop;
+
+        Assert.IsFalse(remote.IsActive);
+        Assert.IsEmpty(remote.Urls);
+    }
+
+    // A bind that threw on an address the device had lost by then, as the free port's lookup does, left the listener it
+    // had let go in place: the poll answered with an address nothing answered, and the host took itself for bound.
+    [TestMethod]
+    public async Task A_bind_that_throws_leaves_no_old_address()
+    {
+        // the case needs an address this machine cannot bind, so the free port's lookup throws
+        var lostAddress = IPAddress.Parse("192.0.2.1");
+        if (CanBind(lostAddress))
+            Assert.Inconclusive($"This machine binds {lostAddress}, so its free port's lookup throws nothing.");
+
+        var appOptions = CreateWebHostOptions(isDebugMode: false);
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        var remote = (VpnHoodAppWebHost)RequireHost(app.RemoteWebHost, "remote");
+        IReadOnlyList<IPAddress> lanAddresses = [IPAddress.Loopback];
+        remote.GetLanAddresses = () => Task.FromResult(lanAddresses);
+        await app.Api.App.StartRemoteAccess(TestCt);
+        Assert.AreEqual(1, remote.Urls.Count);
+
+        // the LAN moved to an address the device does not have by the bind (TEST-NET-1)
+        lanAddresses = [lostAddress];
+        var state = await app.Api.App.GetRemoteAccess(TestCt);
+        Assert.IsEmpty(state.Urls);
+        Assert.IsFalse(remote.IsActive);
+    }
+
+    private static bool CanBind(IPAddress address)
+    {
+        try {
+            var listener = new TcpListener(address, 0);
+            listener.Start();
+            listener.Stop();
+            return true;
+        }
+        catch (SocketException) {
+            return false;
+        }
+    }
+
+    // a disposed always-on host said it was on, and a poll that held it across the app's close answered so
+    [TestMethod]
+    public async Task A_disposed_always_on_host_is_off()
+    {
+        var appOptions = CreateWebHostOptions(isDebugMode: true);
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        var remote = RequireHost(app.RemoteWebHost, "remote");
+        Assert.IsTrue(remote.IsAlwaysOn);
+
+        remote.Dispose();
+        Assert.IsFalse(remote.IsActive);
     }
 
     private static byte[] Gzip(byte[] bytes)

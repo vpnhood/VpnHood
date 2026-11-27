@@ -67,8 +67,14 @@ internal class Diagnoser
 
     public async Task CheckPureNetwork(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         VhLogger.Instance.LogInformation("Checking the Internet connection...");
-        if (!await NetworkCheck(successOnAny: true, checkPing: true, checkUdp: true, cancellationToken).Vhc())
+        var isOnline = await NetworkCheck(successOnAny: true, checkPing: true, checkUdp: true, cancellationToken).Vhc();
+
+        // A canceled check is no verdict: its probes failed for the cancel, which read as no internet, or one passed
+        // before it, which read as a network that works under a connect its caller had canceled.
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!isOnline)
             throw new NoInternetException();
     }
 
@@ -76,8 +82,13 @@ internal class Diagnoser
     {
         VhLogger.Instance.LogInformation("Checking the Vpn Connection...");
         await Task.Delay(2000, cancellationToken).Vhc(); // connections can not be established on android immediately
-        if (!await NetworkCheck(successOnAny: false, checkPing: true, checkUdp: true, cancellationToken).Vhc())
+        var isStable = await NetworkCheck(successOnAny: false, checkPing: true, checkUdp: true, cancellationToken).Vhc();
+
+        // as for the network: a canceled check is no verdict
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!isStable)
             throw new NoStableVpnException();
+
         VhLogger.Instance.LogInformation("VPN has been established and tested successfully.");
     }
 

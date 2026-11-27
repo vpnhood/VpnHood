@@ -1,5 +1,14 @@
 # Latest
 
+* Fix: A promotion shows from its start until its end, where it showed only before it started
+* Fix: On Windows, the app opens at its first start after an install or an update, where a virus scanner that held one of its new files for a moment could stop it #windows
+* Fix: A phone paired with the app can no longer turn on the developer's always-open remote access, which asks for no pairing
+* Fix: When a disconnect fails, as where the VPN does not stop or the system refuses the kill switch's change, the app says so, where it looked done
+* Fix: On a premium server whose locations are all free, the app connects to the location you chose, where it took one itself and forgot yours
+* Fix: The phone pairing screen shows its address once the network is there, also where it opened without one or lost it, where it kept an error or an address nothing answered
+* Fix: Leaving the phone pairing screen turns the remote access off, where a check the screen made at that moment could turn it on again
+* Fix: On Android, CLIENT offers to reconnect for a setting that needs it, such as the split tunneling, also at the first change after it opened, where it offered nothing then #android
+
 # v9.1.880
 
 * Fix: A rewarded ad that fails before the VPN connects is tried again once the VPN is up, where the connect stopped at the first failure #android #ios #connect

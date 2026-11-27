@@ -30,12 +30,10 @@ internal static class ServerLocationItemBuilder
 
         var drafts = AddCategoryGaps(token.ServerToken.ServerLocations ?? [], policy?.FreeLocations);
 
-        // check is any items has premium tag
-        var isManaged = drafts.Any(x => x.Tags.Contains(ServerRegisteredTags.Premium)) || policy != null;
-        if (isManaged) {
-            foreach (var draft in drafts)
-                RecalculateOptions(draft, policy, vpnProfile.IsPremium, appDescriptor); // treat non-public as premium
-        }
+        // every location's options, an unmanaged key's too, whose locations are all free: it kept the draft's default,
+        // whose HasFree and HasUnblockable were false whatever its tags said
+        foreach (var draft in drafts)
+            RecalculateOptions(draft, policy, vpnProfile.IsPremium, appDescriptor); // treat non-public as premium
 
         // show unblockable only if the policy is set
         if (policy?.UnblockableOnly == true)

@@ -8,8 +8,12 @@ using VpnHood.AppLogic.Api.Settings;
 using VpnHood.AppLogic.Api.SplitTunneling;
 using VpnHood.AppLogic.Api.Updaters;
 using VpnHood.AppLogic.App.DtoConverters;
+using VpnHood.AppLogic.App.Services.Updaters;
+using Microsoft.Extensions.Logging;
 using VpnHood.Net.Toolkit.Exceptions;
 using VpnHood.Net.Toolkit.Extensions;
+using VpnHood.Net.Toolkit.Logging;
+using VpnHood.Net.Toolkit.Utils;
 using VpnHood.AppLogic.App.WebHosting;
 using VpnHood.AppLogic.Api;
 using VpnHood.AppLogic.Abstractions.UiContexts;
@@ -22,6 +26,10 @@ namespace VpnHood.AppLogic.App.ApiImpl;
 // listener and still pairs.
 internal sealed class AppApi(VpnHoodApp app) : IAppApi
 {
+    // The three remote-access calls one at a time: a poll that had read the host as up bound it again after a stop
+    // that came meanwhile, as the pairing screen's own close, and the listener stayed with nobody to stop it.
+    private readonly AsyncLock _remoteAccessLock = new();
+
     private IAppWebHost RemoteWebHost => app.RemoteWebHost ??
         throw new NotSupportedException("Remote access needs a web host, and this app was given none.");
 
@@ -39,56 +47,51 @@ internal sealed class AppApi(VpnHoodApp app) : IAppApi
 
     public Task<AppInfo> GetInfo(CancellationToken cancellationToken)
     {
-        var ret = new AppInfo {
+        return ApiTask.Run(() => new AppInfo {
             Descriptor = app.Descriptor,
             IntentFeatures = app.Services.DeviceUiProvider.ToIntentFeatures(app.Services.UserReviewProvider),
-            UserSettings = app.UserSettings,
+            UserSettings = JsonUtils.JsonClone(app.UserSettings), // a copy, as over HTTP: the app's own changed unsaved
             VpnProfileInfos = app.VpnProfileService.List().Select(x => x.ToInfo(app.Descriptor)).ToArray(),
             State = app.GetState(AppUiContext.Context),
             AvailableCultureInfos = app.Services.CultureProvider.AvailableCultures
                 .Select(x => new UiCultureInfo(x))
                 .ToArray()
-        };
-
-        return Task.FromResult(ret);
+        });
     }
 
     public Task<SplitIpsViaApp> GetSplitIpsViaApp(CancellationToken cancellationToken)
     {
-        return Task.FromResult(app.SettingsService.SplitIpViaAppSettings.Get());
+        return ApiTask.Run(() => app.SettingsService.SplitIpViaAppSettings.Get());
     }
 
     public Task SetSplitIpsViaApp(SplitIpsViaApp value, CancellationToken cancellationToken)
     {
-        app.SettingsService.SplitIpViaAppSettings.Set(value);
-        return Task.CompletedTask;
+        return ApiTask.Run(() => app.SettingsService.SplitIpViaAppSettings.Set(value));
     }
 
     public Task<SplitIpsViaDevice> GetSplitIpsViaDevice(CancellationToken cancellationToken)
     {
-        return Task.FromResult(app.SettingsService.SplitIpViaDeviceSettings.Get());
+        return ApiTask.Run(() => app.SettingsService.SplitIpViaDeviceSettings.Get());
     }
 
     public Task SetSplitIpsViaDevice(SplitIpsViaDevice value, CancellationToken cancellationToken)
     {
-        app.SettingsService.SplitIpViaDeviceSettings.Set(value);
-        return Task.CompletedTask;
+        return ApiTask.Run(() => app.SettingsService.SplitIpViaDeviceSettings.Set(value));
     }
 
     public Task<SplitDomains> GetSplitDomains(CancellationToken cancellationToken)
     {
-        return Task.FromResult(app.SettingsService.SplitDomainSettings.Get());
+        return ApiTask.Run(() => app.SettingsService.SplitDomainSettings.Get());
     }
 
     public Task SetSplitDomains(SplitDomains value, CancellationToken cancellationToken)
     {
-        app.SettingsService.SplitDomainSettings.Set(value);
-        return Task.CompletedTask;
+        return ApiTask.Run(() => app.SettingsService.SplitDomainSettings.Set(value));
     }
 
     public Task<AppState> GetState(CancellationToken cancellationToken)
     {
-        return Task.FromResult(app.GetState(AppUiContext.Context));
+        return ApiTask.Run(() => app.GetState(AppUiContext.Context));
     }
 
     public Task Connect(Guid? vpnProfileId,
@@ -119,81 +122,72 @@ internal sealed class AppApi(VpnHoodApp app) : IAppApi
         return app.Disconnect();
     }
 
-    public Task<VersionCheckResult> VersionCheck(CancellationToken cancellationToken)
-    {
-        if (app.Services.UpdaterService is null)
-            throw new NotSupportedException("App Updater is not supported.");
+    // each call awaits, so an app without an updater fails in the task, as the calls' other failures come
+    private AppUpdaterService UpdaterService =>
+        app.Services.UpdaterService ?? throw new NotSupportedException("App Updater is not supported.");
 
-        return app.Services.UpdaterService.CheckForUpdate(AppUiContext.Context, true, cancellationToken);
+    public async Task<VersionCheckResult> VersionCheck(CancellationToken cancellationToken)
+    {
+        return await UpdaterService.CheckForUpdate(AppUiContext.Context, true, cancellationToken).Vhc();
     }
 
-    public Task VersionCheckPostpone(CancellationToken cancellationToken)
+    public async Task VersionCheckPostpone(CancellationToken cancellationToken)
     {
-        if (app.Services.UpdaterService is null)
-            throw new NotSupportedException("App Updater is not supported.");
-
-        return app.Services.UpdaterService.Postpone(cancellationToken);
+        await UpdaterService.Postpone(cancellationToken).Vhc();
     }
 
-    public Task StartUpdate(CancellationToken cancellationToken)
+    public async Task StartUpdate(CancellationToken cancellationToken)
     {
-        if (app.Services.UpdaterService is null)
-            throw new NotSupportedException("App Updater is not supported.");
-
-        return app.Services.UpdaterService.StartUpdate(AppUiContext.Context, cancellationToken);
+        await UpdaterService.StartUpdate(AppUiContext.Context, cancellationToken).Vhc();
     }
 
-    public Task CompleteUpdate(CancellationToken cancellationToken)
+    public async Task CompleteUpdate(CancellationToken cancellationToken)
     {
-        if (app.Services.UpdaterService is null)
-            throw new NotSupportedException("App Updater is not supported.");
-
-        return app.Services.UpdaterService.CompleteUpdate(AppUiContext.Context, cancellationToken);
+        await UpdaterService.CompleteUpdate(AppUiContext.Context, cancellationToken).Vhc();
     }
 
-    public Task<bool> GetAutomaticUpdate(CancellationToken cancellationToken)
+    public async Task<bool> GetAutomaticUpdate(CancellationToken cancellationToken)
     {
-        if (app.Services.UpdaterService is null)
-            throw new NotSupportedException("App Updater is not supported.");
-
-        return app.Services.UpdaterService.IsAutomaticUpdateOn(cancellationToken);
+        return await UpdaterService.IsAutomaticUpdateOn(cancellationToken).Vhc();
     }
 
-    public Task SetAutomaticUpdate(bool value, CancellationToken cancellationToken)
+    public async Task SetAutomaticUpdate(bool value, CancellationToken cancellationToken)
     {
-        if (app.Services.UpdaterService is null)
-            throw new NotSupportedException("App Updater is not supported.");
-
-        return app.Services.UpdaterService.SetAutomaticUpdate(value, cancellationToken);
+        await UpdaterService.SetAutomaticUpdate(value, cancellationToken).Vhc();
     }
 
     public Task ClearLastError(CancellationToken cancellationToken)
     {
-        app.ClearLastError();
-        return Task.CompletedTask;
+        return ApiTask.Run(app.ClearLastError);
     }
 
     public Task ClearReconnectRequired(CancellationToken cancellationToken)
     {
-        app.ClearReconnectRequired();
-        return Task.CompletedTask;
+        return ApiTask.Run(app.ClearReconnectRequired);
     }
 
-    public Task ExtendByRewardedAd(CancellationToken cancellationToken)
+    public async Task ExtendByRewardedAd(CancellationToken cancellationToken)
     {
-        return app.AdManager.ExtendByRewardedAd(AppUiContext.Context, cancellationToken);
+        await app.AdManager.ExtendByRewardedAd(AppUiContext.Context, cancellationToken).Vhc();
     }
 
-    public Task ShowAdPrivacyOptions(CancellationToken cancellationToken)
+    public async Task ShowAdPrivacyOptions(CancellationToken cancellationToken)
     {
-        return app.AdManager.ShowAdPrivacyOptions(AppUiContext.Context, cancellationToken);
+        await app.AdManager.ShowAdPrivacyOptions(AppUiContext.Context, cancellationToken).Vhc();
     }
 
     public Task SetUserSettings(UserSettings userSettings, CancellationToken cancellationToken)
     {
-        app.SettingsService.Settings.UserSettings = userSettings;
-        app.SettingsService.Save();
-        return Task.CompletedTask;
+        return ApiTask.Run(() => {
+            // a copy, as over HTTP: the caller's object, kept, changed the app's settings unsaved after the call
+            var settings = JsonUtils.JsonClone(userSettings);
+
+            // The country is the server's word, never a UI's: a UI's copy older than the server's report wrote its
+            // null over it, and the app lost the region at the next start.
+            settings.CountryCode = app.UserSettings.CountryCode;
+            app.SettingsService.Settings.UserSettings = settings;
+            app.SettingsService.Save();
+        });
     }
 
     public async Task<string> Log(CancellationToken cancellationToken)
@@ -222,20 +216,17 @@ internal sealed class AppApi(VpnHoodApp app) : IAppApi
 
     public Task SetUserReview(AppUserReview userReview, CancellationToken cancellationToken)
     {
-        app.SetUserReview(userReview.Rating, userReview.ReviewText);
-        return Task.CompletedTask;
+        return ApiTask.Run(() => app.SetUserReview(userReview.Rating, userReview.ReviewText));
     }
 
     public Task InternalAdDismiss(ShowAdResult result, CancellationToken cancellationToken)
     {
-        app.AdManager.AdService.InternalAdDismiss(result.ToProvider());
-        return Task.CompletedTask;
+        return ApiTask.Run(() => app.AdManager.AdService.InternalAdDismiss(result.ToProvider()));
     }
 
     public Task InternalAdError(string errorMessage, CancellationToken cancellationToken)
     {
-        app.AdManager.AdService.InternalAdError(new Exception(errorMessage));
-        return Task.CompletedTask;
+        return ApiTask.Run(() => app.AdManager.AdService.InternalAdError(new Exception(errorMessage)));
     }
 
     public Task<IReadOnlyList<string>> GetSupportedSplitCountries(CancellationToken cancellationToken)
@@ -250,8 +241,17 @@ internal sealed class AppApi(VpnHoodApp app) : IAppApi
     public async Task<RemoteAccessState> GetRemoteAccess(CancellationToken cancellationToken)
     {
         var host = RemoteWebHost;
-        if (host.IsActive)
-            await host.EnsureStarted(cancellationToken).Vhc();
+        using var scope = await _remoteAccessLock.LockAsync(cancellationToken).Vhc();
+        if (host.IsActive) {
+            try {
+                await host.EnsureStarted(cancellationToken).Vhc();
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested) {
+                // The host as it is, where the bind took nothing, as on a LAN that went: the poll's failure kept the
+                // screen on the old address, which nothing answered. The host binds by itself once it can.
+                VhLogger.Instance.LogDebug(ex, "The remote access's poll could not bind it again.");
+            }
+        }
 
         return BuildRemoteAccessState(host);
     }
@@ -259,7 +259,20 @@ internal sealed class AppApi(VpnHoodApp app) : IAppApi
     public async Task<RemoteAccessState> StartRemoteAccess(CancellationToken cancellationToken)
     {
         var host = RemoteWebHost;
-        await host.EnsureStarted(cancellationToken).Vhc();
+        using var scope = await _remoteAccessLock.LockAsync(cancellationToken).Vhc();
+        try {
+            await host.EnsureStarted(cancellationToken).Vhc();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+            throw; // a canceled start asks for nothing, so it keeps no screen on
+        }
+        catch {
+            // A start that failed stands until a stop: the host binds once it can, under a screen that must stay on,
+            // as the TV slept under the person on the phone.
+            await KeepScreenOn(host, true).Vhc();
+            throw;
+        }
+
         await KeepScreenOn(host, true).Vhc();
         return BuildRemoteAccessState(host);
     }
@@ -267,6 +280,7 @@ internal sealed class AppApi(VpnHoodApp app) : IAppApi
     public async Task StopRemoteAccess(CancellationToken cancellationToken)
     {
         var host = RemoteWebHost;
+        using var scope = await _remoteAccessLock.LockAsync(cancellationToken).Vhc();
         await host.Stop(cancellationToken).Vhc();
         await KeepScreenOn(host, false).Vhc();
     }

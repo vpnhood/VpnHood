@@ -4,24 +4,28 @@ using VpnHood.Net.Toolkit.Extensions;
 
 namespace VpnHood.AppLogic.App.ApiImpl;
 
+// Each call's failure in its task, a missing window's too, as the calls that await give theirs: it came at the call,
+// before the task.
 internal sealed class IntentsApi(VpnHoodApp app) : IIntentsApi
 {
-    public Task<bool> RequestQuickLaunch(CancellationToken cancellationToken)
+    public async Task<bool> RequestQuickLaunch(CancellationToken cancellationToken)
     {
-        return app.Services.DeviceUiProvider.RequestQuickLaunch(AppUiContext.RequiredContext, cancellationToken);
+        return await app.Services.DeviceUiProvider
+            .RequestQuickLaunch(AppUiContext.RequiredContext, cancellationToken).Vhc();
     }
 
-    public Task<bool> RequestNotification(CancellationToken cancellationToken)
+    public async Task<bool> RequestNotification(CancellationToken cancellationToken)
     {
-        return app.Services.DeviceUiProvider.RequestNotification(AppUiContext.RequiredContext, cancellationToken);
+        return await app.Services.DeviceUiProvider
+            .RequestNotification(AppUiContext.RequiredContext, cancellationToken).Vhc();
     }
 
-    public Task RequestUserReview(CancellationToken cancellationToken)
+    public async Task RequestUserReview(CancellationToken cancellationToken)
     {
         if (app.Services.UserReviewProvider is null)
             throw new NotSupportedException("User review is not supported.");
 
-        return app.Services.UserReviewProvider.RequestReview(AppUiContext.RequiredContext, cancellationToken);
+        await app.Services.UserReviewProvider.RequestReview(AppUiContext.RequiredContext, cancellationToken).Vhc();
     }
 
     // One name, so a second report replaces the first rather than piling up in the device's cache
@@ -35,31 +39,31 @@ internal sealed class IntentsApi(VpnHoodApp app) : IIntentsApi
     public Task OpenKillSwitchSettings(CancellationToken cancellationToken)
     {
         _ = cancellationToken;
-        app.Services.DeviceUiProvider.OpenKillSwitchSettings(AppUiContext.RequiredContext);
-        return Task.CompletedTask;
+        return ApiTask.Run(() =>
+            app.Services.DeviceUiProvider.OpenKillSwitchSettings(AppUiContext.RequiredContext));
     }
 
     public Task OpenAlwaysOnSettings(CancellationToken cancellationToken)
     {
-        app.Services.DeviceUiProvider.OpenAlwaysOnSettings(AppUiContext.RequiredContext);
-        return Task.CompletedTask;
+        return ApiTask.Run(() =>
+            app.Services.DeviceUiProvider.OpenAlwaysOnSettings(AppUiContext.RequiredContext));
     }
 
     public Task OpenSettings(CancellationToken cancellationToken)
     {
-        app.Services.DeviceUiProvider.OpenSettings(AppUiContext.RequiredContext);
-        return Task.CompletedTask;
+        return ApiTask.Run(() =>
+            app.Services.DeviceUiProvider.OpenSettings(AppUiContext.RequiredContext));
     }
 
     public Task OpenAppSettings(CancellationToken cancellationToken)
     {
-        app.Services.DeviceUiProvider.OpenAppSettings(AppUiContext.RequiredContext);
-        return Task.CompletedTask;
+        return ApiTask.Run(() =>
+            app.Services.DeviceUiProvider.OpenAppSettings(AppUiContext.RequiredContext));
     }
 
     public Task OpenAppNotificationSettings(CancellationToken cancellationToken)
     {
-        app.Services.DeviceUiProvider.OpenAppNotificationSettings(AppUiContext.RequiredContext);
-        return Task.CompletedTask;
+        return ApiTask.Run(() =>
+            app.Services.DeviceUiProvider.OpenAppNotificationSettings(AppUiContext.RequiredContext));
     }
 }

@@ -5,8 +5,8 @@ namespace VpnHood.AppLogic.Api;
 /// <summary>Represents the app's API for the person's account: the sign-in, the account, and its deletion.</summary>
 /// <remarks>
 /// Where the app has no account backend, <see cref="Get"/> and <see cref="GetPasswordResetUrl"/> return
-/// <see langword="null"/>, and the other calls fail. A failure comes as <see cref="IAppApi"/> describes, in process and
-/// over HTTP.
+/// <see langword="null"/>, and the other calls fail with <see cref="NotSupportedException"/>. A failure comes as
+/// <see cref="IAppApi"/> describes, in process and over HTTP.
 /// </remarks>
 public interface IAccountApi
 {
@@ -23,7 +23,8 @@ public interface IAccountApi
     /// </exception>
     /// <exception cref="ArgumentException">The sign-in options do not fit the method.</exception>
     /// <exception cref="NotSupportedException">
-    /// The app offers no such sign-in method, or the method's provider does not take the request.
+    /// The app has no account backend, or offers no such sign-in method, or the method's provider does not take the
+    /// request.
     /// </exception>
     /// <exception cref="VpnHood.Net.Toolkit.ApiClients.ApiException">
     /// The account backend refused the request; or, over HTTP, the app failed with an exception of a type the transport
@@ -43,7 +44,8 @@ public interface IAccountApi
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>A task that represents the asynchronous operation.</returns>
     /// <exception cref="NotSupportedException">
-    /// A premium code waits to be uploaded, and the account backend keeps no codes on the account.
+    /// The app has no account backend; or a premium code waits to be uploaded, and the account backend keeps no codes
+    /// on the account.
     /// </exception>
     /// <exception cref="InvalidOperationException">
     /// The account's refresh found no current VPN profile, or several and none selected.
@@ -61,7 +63,8 @@ public interface IAccountApi
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>A task that completes once the account is deleted and the device signed out.</returns>
     /// <exception cref="NotSupportedException">
-    /// A premium code waits to be uploaded, and the account backend keeps no codes on the account.
+    /// The app has no account backend; or a premium code waits to be uploaded, and the account backend keeps no codes
+    /// on the account.
     /// </exception>
     /// <exception cref="InvalidOperationException">
     /// The account's refresh found no current VPN profile, or several and none selected.
@@ -83,7 +86,8 @@ public interface IAccountApi
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>A task that represents the asynchronous operation.</returns>
     /// <exception cref="NotSupportedException">
-    /// A premium code waits to be uploaded, and the account backend keeps no codes on the account.
+    /// The app has no account backend; or a premium code waits to be uploaded, and the account backend keeps no codes
+    /// on the account.
     /// </exception>
     /// <exception cref="InvalidOperationException">
     /// The account's refresh found no current VPN profile, or several and none selected.

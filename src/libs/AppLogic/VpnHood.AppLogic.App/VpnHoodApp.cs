@@ -561,10 +561,13 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             // the always-on switch, and the profile, which may be another plan
             _alwaysOnService.ApplySettings();
 
-            // apply the last known client country (reported by the server); fall back to the device region
+            // apply the last known client country (reported by the server); fall back to the device region, also
+            // where a save clears the country, which left the one before it in force until a restart
             if (UserSettings.CountryCode != null)
                 VhInvoker.TryInvoke("apply the client's country", LogLevel.Warning,
                     () => AppRegionInfo.CurrentRegion = new RegionInfo(UserSettings.CountryCode));
+            else if (oldUserSettings.CountryCode != null)
+                AppRegionInfo.Reset();
 
             // the trackers follow the first-run terms and the usage-data switch
             Services.TrackerService.ApplySettings();
@@ -718,7 +721,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             ConfigTime = Settings.ConfigTime,
             AccountTime = Services.AccountService?.AccountTime,
             SessionStatus = connectionInfo?.SessionStatus?.ToAppDto(AdManager.CanExtendByRewardedAd),
-            SessionInfo = connectionInfo?.SessionInfo?.ToAppDto(),
+            SessionInfo = connectionInfo?.SessionInfo?.ToAppDto(vpnProfileInfo),
             ServerLocationInfo = StateHelper.GetServerLocationInfo(connectionInfo?.SessionInfo, vpnProfileInfo),
             ProxyConnectorStatus = lastConnectionInfo.ProxyConnectorStatus?.ToAppDto(),
             ConnectionState = connectionState,
@@ -774,7 +777,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
         var remoteSettings = SettingsService.RemoteSettings;
         if (CurrentVpnProfileInfo?.IsPremium == true ||
             remoteSettings?.PromotionImageUrl is null ||
-            remoteSettings.PromotionStartDate < FastDateTime.UtcNow ||
+            remoteSettings.PromotionStartDate > FastDateTime.UtcNow ||
             remoteSettings.PromotionEndDate is null ||
             remoteSettings.PromotionEndDate < FastDateTime.UtcNow)
             return false;
@@ -1040,8 +1043,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
     /// system's own VPN failure, as where there is no window to ask for the VPN permission. The state keeps it as its
     /// last error (<see cref="AppState.LastError"/>), but for a refusal while the app installs an update, a connect a
     /// newer one replaced, and one its caller tries again (<see cref="ConnectOptions.IsRetried"/>). A token canceled
-    /// while the connect runs may come as <see cref="NoInternetException"/>, as the check after the failure finds no
-    /// internet.
+    /// while the connect runs comes as <see cref="OperationCanceledException"/>, with no check of the internet.
     /// </remarks>
     /// <param name="uiContext">
     /// The caller's window, which asks the person for the VPN permission and for notifications, or
@@ -1250,8 +1252,10 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
         catch (Exception ex) {
             // check no internet connection, use the original cancellation token to avoid timeout exception; not for
             // a try its caller makes again, whose error nobody sees: the check only words that error, and holds
-            // the next try
+            // the next try; nor where the caller canceled, as each probe failed for the cancel, which came back as
+            // no internet
             if (Config.AutoDiagnose && !_appPersistState.HasDiagnoseRequested && !connectOptions.IsRetried &&
+                !cancellationToken.IsCancellationRequested &&
                 ex is not UserCanceledException && ex is not SessionException) {
                 VhLogger.Instance.LogDebug("Start checking client network...");
 
@@ -1783,16 +1787,26 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
     /// <exception cref="System.Runtime.InteropServices.ExternalException">
     /// The system refused the kill switch's change: Linux's <c>nft</c>, or Windows' filtering engine.
     /// </exception>
+    /// <exception cref="TimeoutException">
+    /// The VPN service did not stop and is still up; the rest of the disconnect ran, the kill switch's part too. Where
+    /// the kill switch failed as well, its failure comes, and the stop's is only logged.
+    /// </exception>
     public async Task Disconnect()
     {
         _alwaysOnService.PersonDisconnecting();
+        bool isStopped;
         try {
-            await DisconnectCore(connectNumber: null).Vhc();
+            isStopped = await DisconnectCore(connectNumber: null).Vhc();
         }
         finally {
             if (_killSwitchService != null)
                 await _killSwitchService.PersonDisconnected(CancellationToken.None).Vhc();
         }
+
+        // a stop that failed was only logged, so the disconnect came back done with the VPN still up, and a caller
+        // that went on, as a delete of the connected profile, went on with it
+        if (!isStopped)
+            throw new TimeoutException("The VPN service did not stop.");
     }
 
     // No session runs or starts, so a kill switch's block up is no connect's. Not ConnectionState's None: it says
@@ -1800,39 +1814,36 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
     internal bool IsSessionless => !_isConnecting && !ConnectionInfo.IsStarted();
 
     private readonly AsyncLock _disconnectLock = new();
-    private async Task DisconnectCore(int? connectNumber)
+
+    // Whether the VPN service stopped, or has let its session go and is tearing it down, which the state already shows
+    // as no connection: only one still up after the stop's wait is a failed disconnect.
+    private async Task<bool> DisconnectCore(int? connectNumber)
     {
         using var scopeLock = await _disconnectLock.LockAsync(CancellationToken.None).Vhc();
         if (_isDisconnecting)
-            return; // already disconnecting
+            return true; // already disconnecting
 
         // a newer connect began while this connect's waited here: it disconnects what is left itself
         if (connectNumber != null && connectNumber != _connectNumber)
-            return;
+            return true;
 
         try {
             // set _isDisconnecting
             VhLogger.Instance.LogInformation("Disconnect has been requested.");
-            _appPersistState.IsReconnectRequired = false; // the flag only describes a running session
 
             // store states before setting _isDisconnecting
             var state = State;
 
-            // save SuccessfulConnectionsCount
-            if (FastDateTime.UtcNow > state.SessionInfo?.CreatedTime.AddMinutes(15) && // 15 minutes
-                state.SessionStatus?.SessionTraffic is { } traffic && traffic.Sent + traffic.Received > 5_000_000) // 5MB
-                _appPersistState.SuccessfulConnectionsCount++;
+            // a successful session: 15 minutes and 5 MB
+            var isSuccessfulSession = FastDateTime.UtcNow > state.SessionInfo?.CreatedTime.AddMinutes(15) &&
+                                      state.SessionStatus?.SessionTraffic is { } traffic &&
+                                      traffic.Sent + traffic.Received > 5_000_000;
 
-            // set review needed after disconnecting. It must be in connected state
+            // review needed after disconnecting. It must be in connected state
             var sessionUserReviewRecommended = ConnectionInfo.SessionStatus?.UserReviewRecommended ?? 0;
-            if (state.ConnectionState is AppConnectionState.Connected &&
-                _appPersistState.LastError is null && Config.AllowRecommendUserReviewByServer &&
-                Descriptor.IsUserReviewSupported && sessionUserReviewRecommended > 0)
-                _userReviewRecommended = sessionUserReviewRecommended;
-
-            // set user review recommended if debug command is enabled
-            if (HasDebugCommand(DebugCommands.UserReview))
-                _userReviewRecommended = 2;
+            var isUserReviewRecommended = state.ConnectionState is AppConnectionState.Connected &&
+                                          _appPersistState.LastError is null && Config.AllowRecommendUserReviewByServer &&
+                                          Descriptor.IsUserReviewSupported && sessionUserReviewRecommended > 0;
 
             // set after performing on disconnect task, because it will change the state
             _isDisconnecting = true;
@@ -1844,12 +1855,29 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             _showAdCts.Dispose();
 
             // stop VpnService if it is running
-            await _vpnServiceManager.TryStop().Vhc();
+            var isStopped = await _vpnServiceManager.TryStop().Vhc() || !ConnectionInfo.IsStarted();
+
+            // The session's end, once it ended: a stop that failed cleared the reconnect bar of a session still up,
+            // and a second try counted the session again.
+            if (isStopped) {
+                _appPersistState.IsReconnectRequired = false; // the flag only describes a running session
+                if (isSuccessfulSession)
+                    _appPersistState.SuccessfulConnectionsCount++;
+
+                if (isUserReviewRecommended)
+                    _userReviewRecommended = sessionUserReviewRecommended;
+
+                // set user review recommended if debug command is enabled
+                if (HasDebugCommand(DebugCommands.UserReview))
+                    _userReviewRecommended = 2;
+            }
 
             // the service's last word, which a revoke just before may be, though the app had not seen it yet; a
             // connect's own disconnect is left out, as a person's connect ends the revoke
             if (connectNumber is null)
                 _alwaysOnService.DisconnectEnded(ConnectionInfo);
+
+            return isStopped;
         }
         finally {
             _isDisconnecting = false;

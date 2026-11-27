@@ -6,14 +6,15 @@ namespace VpnHood.AppLogic.Api;
 
 /// <summary>Represents the app's API for the in-app purchase: the plans, the purchase and its restore.</summary>
 /// <remarks>
-/// Where the app has no account backend, every call fails. A failure comes as <see cref="IAppApi"/> describes, in
-/// process and over HTTP.
+/// Where the app has no account backend, or one with no store, every call fails with
+/// <see cref="NotSupportedException"/>. A failure comes as <see cref="IAppApi"/> describes, in process and over HTTP.
 /// </remarks>
 public interface IBillingApi
 {
     /// <summary>Gets the plans the app may sell, as the store prices them.</summary>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>A task whose result is the plans.</returns>
+    /// <exception cref="NotSupportedException">The app has no account backend, or one with no store.</exception>
     /// <exception cref="InvalidOperationException">The account backend names no store for the app.</exception>
     /// <exception cref="VpnHood.Net.Toolkit.ApiClients.ApiException">
     /// The account backend refused the request; or, over HTTP, the app failed with an exception of a type the transport
@@ -35,7 +36,9 @@ public interface IBillingApi
     /// The store cannot sell now, the signed-in account changed meanwhile, or the order was not settled.
     /// </exception>
     /// <exception cref="ArgumentException">The store does not know the plan.</exception>
-    /// <exception cref="NotSupportedException">The store does not take the purchase.</exception>
+    /// <exception cref="NotSupportedException">
+    /// The app has no account backend, or one with no store, or the store does not take the purchase.
+    /// </exception>
     /// <exception cref="System.Security.Authentication.AuthenticationException">Nobody is signed in.</exception>
     /// <exception cref="VpnHood.Net.Toolkit.Exceptions.AlreadyExistsException">The account is premium already.</exception>
     /// <exception cref="VpnHood.Net.Toolkit.ApiClients.ApiException">
@@ -58,6 +61,7 @@ public interface IBillingApi
     /// A task whose result is <see langword="true"/> where a purchase was restored, or <see langword="false"/> where none
     /// was; a subscription bought on the web comes back through the account instead.
     /// </returns>
+    /// <exception cref="NotSupportedException">The app has no account backend, or one with no store.</exception>
     /// <exception cref="InvalidOperationException">The signed-in account changed meanwhile, or the order was not settled.</exception>
     /// <exception cref="System.Security.Authentication.AuthenticationException">Nobody is signed in.</exception>
     /// <exception cref="VpnHood.Net.Toolkit.ApiClients.ApiException">
@@ -73,7 +77,10 @@ public interface IBillingApi
     /// <summary>Opens the store's screen for managing the subscription.</summary>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>A task that represents the asynchronous operation.</returns>
-    /// <exception cref="NotSupportedException">The device cannot show the store's subscription management.</exception>
+    /// <exception cref="NotSupportedException">
+    /// The app has no account backend, or one with no store, or the device cannot show the store's subscription
+    /// management.
+    /// </exception>
     /// <exception cref="VpnHood.Net.Toolkit.ApiClients.ApiException">
     /// Over HTTP, the app failed with an exception of a type the transport does not rebuild, which
     /// <see cref="VpnHood.Net.Toolkit.ApiClients.ApiException.ExceptionTypeName"/> names, or answered with an error

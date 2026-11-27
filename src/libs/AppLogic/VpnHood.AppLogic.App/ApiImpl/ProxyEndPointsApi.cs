@@ -20,8 +20,7 @@ internal sealed class ProxyEndPointsApi(VpnHoodApp app) : IProxyEndPointsApi
 
     public Task<AppProxyEndPointInfo?> GetDevice(CancellationToken cancellationToken)
     {
-        var result = ProxyEndPointService.GetDeviceProxy();
-        return Task.FromResult(result);
+        return ApiTask.Run(() => ProxyEndPointService.GetDeviceProxy());
     }
 
     public Task<ListResult<AppProxyEndPointInfo>> List(
@@ -50,16 +49,17 @@ internal sealed class ProxyEndPointsApi(VpnHoodApp app) : IProxyEndPointsApi
         return ProxyEndPointService.Get(proxyEndPointId, cancellationToken);
     }
 
+    // a text it cannot read fails in the task, as the calls that await give their failures
     public Task<AppProxyEndPointInfo> Parse(string text, ProxyEndPointDefaults defaults, CancellationToken cancellationToken)
     {
-        var parsed = ProxyEndPointParser.ParseHostToUrl(text, defaults.ToEngine());
-        var endpoint = ProxyEndPointParser.FromUrl(parsed);
-        var info = new AppProxyEndPointInfo {
-            EndPoint = endpoint.ToAppDto(),
-            CountryCode = null
-        };
-
-        return Task.FromResult(info);
+        return ApiTask.Run(() => {
+            var parsed = ProxyEndPointParser.ParseHostToUrl(text, defaults.ToEngine());
+            var endpoint = ProxyEndPointParser.FromUrl(parsed);
+            return new AppProxyEndPointInfo {
+                EndPoint = endpoint.ToAppDto(),
+                CountryCode = null
+            };
+        });
     }
 
     public Task<AppProxyEndPointInfo> Update(string proxyEndPointId, ProxyEndPoint proxyEndPoint, CancellationToken cancellationToken)

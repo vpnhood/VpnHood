@@ -9,9 +9,11 @@ namespace VpnHood.AppLogic.App.ApiImpl;
 
 internal sealed class AccountApi(VpnHoodApp app) : IAccountApi
 {
+    // NotSupportedException, as the other calls without their backend throw, where it was a bare Exception. Each call
+    // awaits, so this failure too comes in its task, where it came before the task to a caller that keeps the task.
     private AccountService AccountService =>
         app.Services.AccountService ??
-        throw new Exception("Account service is not available at this moment.");
+        throw new NotSupportedException("The app has no account backend.");
 
     public async Task<Account?> Get(CancellationToken cancellationToken)
     {
@@ -22,9 +24,9 @@ internal sealed class AccountApi(VpnHoodApp app) : IAccountApi
         return account?.ToAppDto();
     }
 
-    public Task Refresh(CancellationToken cancellationToken)
+    public async Task Refresh(CancellationToken cancellationToken)
     {
-        return AccountService.Refresh(cancellationToken: cancellationToken);
+        await AccountService.Refresh(cancellationToken: cancellationToken).Vhc();
     }
 
     public Task<Uri?> GetPasswordResetUrl(CancellationToken cancellationToken)
@@ -46,13 +48,13 @@ internal sealed class AccountApi(VpnHoodApp app) : IAccountApi
         return result.ToAppDto();
     }
 
-    public Task SignOut(CancellationToken cancellationToken)
+    public async Task SignOut(CancellationToken cancellationToken)
     {
-        return AccountService.AuthenticationService.SignOut(AppUiContext.Context, cancellationToken);
+        await AccountService.AuthenticationService.SignOut(AppUiContext.Context, cancellationToken).Vhc();
     }
 
-    public Task Delete(CancellationToken cancellationToken)
+    public async Task Delete(CancellationToken cancellationToken)
     {
-        return AccountService.DeleteAccount(AppUiContext.Context, cancellationToken);
+        await AccountService.DeleteAccount(AppUiContext.Context, cancellationToken).Vhc();
     }
 }

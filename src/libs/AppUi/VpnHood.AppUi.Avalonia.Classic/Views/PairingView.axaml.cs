@@ -23,6 +23,12 @@ public partial class PairingView : UserControl, IPage, IDisposable
     private bool _isRefreshFailing;
     private bool _disposed;
 
+    // the start's failure, shown until the host has an address: one that bound nothing binds by itself once it can
+    private string? _startError;
+
+    // the number of the newest page's start: a page that went stops again only where no newer page started since
+    private static int _lastStartNumber;
+
     // The hint is what the page shows when it was opened for a job a remote cannot do -
     // adding a server, say: it names the page to open on the phone (RemoteAccessHint).
     public PairingView(MainView host, string? hint = null)
@@ -56,15 +62,32 @@ public partial class PairingView : UserControl, IPage, IDisposable
 
     private async Task Start(CancellationToken cancellationToken)
     {
+        var startNumber = Interlocked.Increment(ref _lastStartNumber);
         try {
             var state = await VhApp.Api.App.StartRemoteAccess(cancellationToken);
             Apply(state);
-            _timer.Start();
         }
         catch (Exception ex) {
             VhLogger.Instance.LogError(ex, "Could not start remote access.");
+            _startError = ex.Message;
             AddressText.Text = ex.Message;
         }
+        finally {
+            // polled whether or not the start bound: the host binds a start that bound nothing, as with no LAN yet,
+            // once it can, and the page then shows its address, where it kept the error for good
+            if (!_disposed)
+                _timer.Start();
+            else if (startNumber == Volatile.Read(ref _lastStartNumber))
+                StopAgain();
+        }
+    }
+
+    // The page went while its start ran, as Back during the first open's unpacking: the start bound and kept the
+    // screen on after the page's stop, with nobody left to stop it. Not where a newer page started meanwhile, whose
+    // session the stop would end. An always-on host takes no stop.
+    private static void StopAgain()
+    {
+        VhApp.Api.App.StopRemoteAccess(CancellationToken.None).Forget("Could not stop remote access.");
     }
 
     private async Task Refresh(CancellationToken cancellationToken)
@@ -87,9 +110,12 @@ public partial class PairingView : UserControl, IPage, IDisposable
     {
         _isAlwaysOn = state.IsAlwaysOn;
         var url = state.Urls.FirstOrDefault();
+        if (url != null)
+            _startError = null;
+
         Qr.Text = url?.AbsoluteUri;
         AddressText.Text = url == null
-            ? Strings.Current.RemoteAccessStarting
+            ? _startError ?? Strings.Current.RemoteAccessStarting
             : string.Join("\n", state.Urls.Select(x => x.AbsoluteUri));
         ConnectedText.Text = state.ConnectedDevices.Length == 0
             ? Strings.Current.RemoteAccessNoDevice

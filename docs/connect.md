@@ -120,9 +120,9 @@ Before the error reaches the UI, the app tries two things:
 - **A newer server list.** An access key may carry update URLs. When a connect fails, the app fetches the key's server
   list from them, and if it has changed, connects once more with it. So you can move your servers without handing out
   new keys.
-- **The device's own internet.** When a connect fails other than by the server's refusal, the app checks whether the
-  device can reach the internet at all, and if it cannot, the error is `NoInternetException`: the person's network,
-  not your server, is the problem.
+- **The device's own internet.** When a connect fails other than by the server's refusal or a cancel, the app checks
+  whether the device can reach the internet at all, and if it cannot, the error is `NoInternetException`: the person's
+  network, not your server, is the problem. A canceled connect stays a cancel, as every probe would fail for it.
 
 ## See also
 

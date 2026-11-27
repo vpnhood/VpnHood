@@ -28,8 +28,10 @@ public interface IProxyEndPointsApi
     /// <param name="proxyEndPoint">The proxy.</param>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>A task whose result is the proxy, with its state.</returns>
-    /// <exception cref="NotSupportedException">The scheme names no proxy protocol the app speaks.</exception>
-    /// <exception cref="ArgumentException">The proxy's address is empty, not valid, or has no scheme or no host.</exception>
+    /// <exception cref="ArgumentException">
+    /// The proxy's address is empty, not valid, or has no scheme or no host, or its scheme names no proxy protocol the
+    /// app speaks.
+    /// </exception>
     /// <exception cref="VpnHood.Net.Toolkit.ApiClients.ApiException">
     /// Over HTTP, the app failed with an exception of a type the transport does not rebuild, which
     /// <see cref="VpnHood.Net.Toolkit.ApiClients.ApiException.ExceptionTypeName"/> names, or answered with an error
@@ -45,8 +47,10 @@ public interface IProxyEndPointsApi
     /// <param name="proxyEndPoint">The proxy as it is to be.</param>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>A task whose result is the proxy, with its state.</returns>
-    /// <exception cref="NotSupportedException">The scheme names no proxy protocol the app speaks.</exception>
-    /// <exception cref="ArgumentException">The proxy's address is empty, not valid, or has no scheme or no host.</exception>
+    /// <exception cref="ArgumentException">
+    /// The proxy's address is empty, not valid, or has no scheme or no host, or its scheme names no proxy protocol the
+    /// app speaks.
+    /// </exception>
     /// <exception cref="KeyNotFoundException">No proxy has <paramref name="proxyEndPointId"/>.</exception>
     /// <exception cref="VpnHood.Net.Toolkit.ApiClients.ApiException">
     /// Over HTTP, the app failed with an exception of a type the transport does not rebuild, which
@@ -193,9 +197,9 @@ public interface IProxyEndPointsApi
     /// <param name="defaults">What the text leaves out, as the protocol and port.</param>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>A task whose result is the proxy, without a state.</returns>
-    /// <exception cref="NotSupportedException">The scheme names no proxy protocol the app speaks.</exception>
     /// <exception cref="ArgumentException">
-    /// The text is empty, not valid, or has no host; or it names no scheme and no port the defaults can place.
+    /// The text is empty, not valid, or has no host; or it names no scheme and no port the defaults can place; or its
+    /// scheme names no proxy protocol the app speaks.
     /// </exception>
     /// <exception cref="VpnHood.Net.Toolkit.ApiClients.ApiException">
     /// Over HTTP, the app failed with an exception of a type the transport does not rebuild, which

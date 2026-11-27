@@ -92,6 +92,48 @@ public class KillSwitchTest : TestAppBase
         await AssertEqualsWait(false, () => app.State.IsKillSwitchBlocking);
     }
 
+    // A disconnect runs its two parts whatever the other did: an unblock the system refuses comes out, after the VPN's
+    // stop, as a block that stays leaves the person offline, which a log line alone would not tell them.
+    [TestMethod]
+    public async Task An_unblock_the_system_refuses_fails_the_disconnect_after_its_stop()
+    {
+        await using var server = await TestHelper.CreateServer();
+        var token = await TestHelper.CreateAccessToken(server);
+        var killSwitch = new TestVpnKillSwitch();
+        await using var app = CreateApp(CreateDevice(killSwitch), KillSwitchMode.UntilDisconnect);
+        var vpnProfile = app.VpnProfileService.ImportAccessKey(token.ToAccessKey());
+        await app.Connect(vpnProfile.VpnProfileId, cancellationToken: TestCt);
+        await app.WaitForState(AppConnectionState.Connected, TestCt);
+
+        killSwitch.UnblockException = new UnauthorizedAccessException("The firewall refused the change.");
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => app.Disconnect());
+        await app.WaitForState(AppConnectionState.None, TestCt);
+        killSwitch.UnblockException = null;
+    }
+
+    // A UI in the app's own process changed the settings object the app holds, and a run's first save judged the
+    // change against that same object: the switch turned off kept the lockdown's block up.
+    [TestMethod]
+    public async Task Lockdown_turned_off_at_a_runs_first_save_lifts_the_block()
+    {
+        var killSwitch = new TestVpnKillSwitch();
+        var appOptions = TestAppHelper.CreateAppOptions();
+        await using (var firstRun = TestAppHelper.CreateClientApp(appOptions, CreateDevice(killSwitch))) {
+            firstRun.UserSettings.KillSwitch = KillSwitchMode.Lockdown;
+            firstRun.SettingsService.Save();
+            await AssertEqualsWait(true, () => killSwitch.IsUp);
+        }
+
+        await using var app = TestAppHelper.CreateClientApp(
+            TestAppHelper.CreateAppOptions(storagePath: appOptions.StorageFolderPath), CreateDevice(killSwitch));
+        await AssertEqualsWait(true, () => killSwitch.IsUp, "the lockdown's block at the start");
+
+        var settings = (await app.Api.App.GetInfo(TestCt)).UserSettings;
+        settings.KillSwitch = KillSwitchMode.Off;
+        await app.Api.App.SetUserSettings(settings, TestCt);
+        await AssertEqualsWait(false, () => killSwitch.IsUp);
+    }
+
     // Lockdown chosen with no session: the block goes up at once; the switch turned off lifts it.
     [TestMethod]
     public async Task Lockdown_chosen_while_disconnected_blocks_at_once()

@@ -8,6 +8,69 @@ namespace VpnHood.Test.Tests;
 [TestClass]
 public class ZipAssetProviderTest : TestBase
 {
+    // Windows refuses a folder's move while something holds a file of it open, as a scanner may for a moment after
+    // the write, which failed the first start after an install: the move is tried again
+    [TestMethod]
+    public async Task A_move_into_place_the_system_refuses_for_a_moment_is_tried_again()
+    {
+        var folderPath = Path.Combine(TestHelper.WorkingPath, Guid.NewGuid().ToString());
+        var zipPath = await WriteZip(folderPath, stamped: true, "a.txt", "hello");
+        var refusals = 2;
+        var assetProvider = new ZipAssetProvider(new FileAsset(zipPath), Path.Combine(folderPath, "extracted")) {
+            MoveDirectory = (source, destination) => {
+                if (refusals-- > 0)
+                    throw new UnauthorizedAccessException($"Access to the path '{source}' is denied.");
+
+                Directory.Move(source, destination);
+            }
+        };
+
+        Assert.AreEqual("hello", await ReadEntry(assetProvider, "a.txt"));
+        Assert.AreEqual(-1, refusals, "moved at the third try");
+    }
+
+    // Another instance finished the version first, and each move met a refusal, not the folder that is there: the
+    // finished copy is taken, where the move was tried again for five seconds and then failed.
+    [TestMethod]
+    public async Task A_finished_copy_in_place_is_taken_whichever_refusal_the_move_meets()
+    {
+        var folderPath = Path.Combine(TestHelper.WorkingPath, Guid.NewGuid().ToString());
+        var zipPath = await WriteZip(folderPath, stamped: true, "a.txt", "hello");
+        var moves = 0;
+        var assetProvider = new ZipAssetProvider(new FileAsset(zipPath), Path.Combine(folderPath, "extracted")) {
+            MoveDirectory = (source, destination) => {
+                // the other instance's copy, its marker in it, lands as this move comes
+                if (moves++ == 0)
+                    foreach (var file in Directory.GetFiles(source, "*", SearchOption.AllDirectories)) {
+                        var target = Path.Combine(destination, Path.GetRelativePath(source, file));
+                        Directory.CreateDirectory(Path.GetDirectoryName(target) ?? destination);
+                        File.Copy(file, target);
+                    }
+
+                throw new UnauthorizedAccessException($"Access to the path '{source}' is denied.");
+            }
+        };
+
+        Assert.AreEqual("hello", await ReadEntry(assetProvider, "a.txt"));
+        Assert.AreEqual(1, moves, "the finished copy at once");
+    }
+
+    // a folder of the version without its marker, as a cleanup stopped half-way leaves, blocked the move into place for
+    // good, as a move does not replace a folder
+    [TestMethod]
+    public async Task An_unfinished_copy_in_the_versions_place_is_replaced()
+    {
+        var folderPath = Path.Combine(TestHelper.WorkingPath, Guid.NewGuid().ToString());
+        var extractPath = Path.Combine(folderPath, "extracted");
+        var zipPath = await WriteZip(folderPath, stamped: true, "a.txt", "hello");
+        var zip = new FileAsset(zipPath);
+        var versionPath = Path.Combine(extractPath, await ZipStamp.ReadAsync(zip, TestCt));
+        Directory.CreateDirectory(versionPath);
+        await File.WriteAllTextAsync(Path.Combine(versionPath, "a.txt"), "half", TestCt);
+
+        Assert.AreEqual("hello", await ReadEntry(new ZipAssetProvider(zip, extractPath), "a.txt"));
+    }
+
     // a zip's entries are extracted once, then read from the copy as files
     [TestMethod]
     public async Task An_entry_reads_from_the_extracted_copy()

@@ -8,7 +8,7 @@ namespace VpnHood.AppLogic.Test.Tests;
 // docs/use-the-app-logic.md, the guide "Your own screens over the app's logic", is a copy of the Snippet regions here,
 // made by pub/lib/Update-Snippets.ps1; the NuGet publish fails when a copy differs. Edit a region, then run the script.
 // Compiled with the tests and never run: the app starts in a UI framework's host, which hands these to its platform.
-// VpnHood.App.Samples' AppLibSample.MauiForm runs the same calls.
+// VpnHood.App.Samples' AppLogicSample.MauiForm runs the same calls.
 internal static class AppLogicGuideExample
 {
     internal static AppInitParams CreateInitParams(bool isDebugMode)

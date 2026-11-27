@@ -64,7 +64,7 @@ else if (state.CanDisconnect)
 
 ## The sample
 
-[AppLibSample.MauiForm](https://github.com/vpnhood/VpnHood.App.Samples/tree/main/AppLibSample.MauiForm) runs these
+[AppLogicSample.MauiForm](https://github.com/vpnhood/VpnHood.App.Samples/tree/main/AppLogicSample.MauiForm) runs these
 calls under a MAUI page of its own, on Android and Windows.
 
 ## See also

@@ -25,7 +25,10 @@ public class Tunnel : PacketTransportBase
     /// </summary>
     public int PacketChannelCount => _channelManager.PacketChannelCount;
 
-    /// <summary>Gets the number of stream forwarding channels the tunnel holds.</summary>
+    /// <summary>
+    /// Gets the number of the tunnel's stream forwarding channels under way; an ended one its cleanup has yet to take
+    /// is not counted.
+    /// </summary>
     public int StreamForwardingChannelCount => _channelManager.StreamForwardingChannelCount;
 
     /// <summary>Removes the tunnel's channels of a type, its UDP channel aside.</summary>

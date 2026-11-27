@@ -1,4 +1,6 @@
+using System.Text;
 using VpnHood.Core.Server;
+using VpnHood.Core.Server.ProbeResistance;
 
 namespace VpnHood.Test.Tests.Servers;
 
@@ -20,5 +22,32 @@ public class DownloadServiceTest : TestBase
         Assert.IsNotNull(DownloadService.ResolveFilePath(downloadsPath, "/downloads/file.txt", out _, out _));
         Assert.IsNull(DownloadService.ResolveFilePath(downloadsPath, "/downloads/../downloads-private/secret.txt",
             out _, out _));
+    }
+
+    // The path was not decoded, so a file whose name the URL escapes, such as one with a space, was never found; it is
+    // decoded before the folder check, so an escaped climb stays outside too
+    [TestMethod]
+    public void A_download_whose_name_the_url_escapes_is_found()
+    {
+        var downloadsPath = Path.Combine(TestHelper.WorkingPath, "downloads");
+        var privatePath = Path.Combine(TestHelper.WorkingPath, "downloads-private");
+        Directory.CreateDirectory(downloadsPath);
+        Directory.CreateDirectory(privatePath);
+        File.WriteAllText(Path.Combine(downloadsPath, "my file.txt"), "public");
+        File.WriteAllText(Path.Combine(privatePath, "secret.txt"), "secret");
+
+        Assert.IsNotNull(DownloadService.ResolveFilePath(downloadsPath, "/downloads/my%20file.txt", out _, out _));
+        Assert.IsNull(DownloadService.ResolveFilePath(downloadsPath, "/downloads/..%2Fdownloads-private%2Fsecret.txt",
+            out _, out _));
+        Assert.IsNull(DownloadService.ResolveFilePath(downloadsPath, "/downloads/my%00file.txt", out _, out _));
+    }
+
+    // a name beyond ASCII went in the encoded form alone, which Safari shows as it is
+    [TestMethod]
+    public void A_download_reply_names_the_file_in_utf8_too()
+    {
+        var reply = Encoding.ASCII.GetString(WebReplies.Download(10, "application/octet-stream", "файл.txt"));
+
+        StringAssert.Contains(reply, "filename*=utf-8''%D1%84%D0%B0%D0%B9%D0%BB.txt");
     }
 }

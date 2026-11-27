@@ -19,7 +19,8 @@ public class TunnelOptions
 
     /// <summary>
     /// Gets how long a stream forwarding channel may pass no bytes either way before the tunnel closes it, or
-    /// <see langword="null"/>, the default, for no limit.
+    /// <see langword="null"/>, the default, or zero or less, such as <see cref="Timeout.InfiniteTimeSpan"/>, for no
+    /// limit.
     /// </summary>
     /// <remarks>
     /// The tunnel looks at each run of its cleanup, every <see cref="VpnHood.Net.Toolkit.Jobs.JobOptions.DefaultInterval"/>.

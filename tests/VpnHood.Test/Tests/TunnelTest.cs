@@ -1012,4 +1012,64 @@ public class TunnelTest : TestBase
         Assert.IsInstanceOfType<ObjectDisposedException>(addingChannel.AddError);
         Assert.AreEqual(PacketChannelState.Disposed, lateChannel.State);
     }
+
+    // An ended forwarded connection counted until the tunnel's cleanup, every 30 seconds, against the session's limit,
+    // so a session of many short connections, or one at its limit, was refused for it
+    [TestMethod]
+    public void An_ended_forwarded_connection_leaves_the_count_at_once()
+    {
+        using var tunnel = new Tunnel(TestHelper.CreateTunnelOptions());
+        var endedChannel = new TestStreamForwardingChannel();
+        tunnel.AddChannel(endedChannel);
+        tunnel.AddChannel(new TestStreamForwardingChannel());
+
+        endedChannel.Dispose();
+
+        Assert.AreEqual(1, tunnel.StreamForwardingChannelCount);
+    }
+
+    // A limit of zero or less, Timeout.InfiniteTimeSpan among them, closed every forwarded connection quiet for any
+    // time at each cleanup, where it reads as no limit
+    [TestMethod]
+    [DataRow(0)]
+    [DataRow(-1)]
+    [DataRow(-60_000)]
+    public async Task A_stream_forwarding_idle_limit_of_zero_or_less_is_none(int idleTimeoutMs)
+    {
+        using var tunnel = new Tunnel(new TunnelOptions {
+            MaxPacketChannelCount = TransportDefaults.MaxPacketChannelCount,
+            Mtu = TransportDefaults.MtuClient,
+            StreamForwardingIdleTimeout = TimeSpan.FromMilliseconds(idleTimeoutMs)
+        });
+
+        var quietChannel = new TestStreamForwardingChannel { LastActivityTime = FastDateTime.UtcNow.AddHours(-2) };
+        tunnel.AddChannel(quietChannel);
+
+        // an ended packet channel only the cleanup takes out, after its idle check, which shows a cleanup has run
+        await AssertCleanupRuns(tunnel);
+
+        Assert.AreEqual(PacketChannelState.Connected, quietChannel.State);
+    }
+
+    // A limit as large as TimeSpan.MaxValue made each cleanup throw before it took out the ended channels
+    [TestMethod]
+    public async Task The_largest_stream_forwarding_idle_limit_leaves_the_cleanup_working()
+    {
+        using var tunnel = new Tunnel(new TunnelOptions {
+            MaxPacketChannelCount = TransportDefaults.MaxPacketChannelCount,
+            Mtu = TransportDefaults.MtuClient,
+            StreamForwardingIdleTimeout = TimeSpan.MaxValue
+        });
+
+        tunnel.AddChannel(new TestStreamForwardingChannel());
+        await AssertCleanupRuns(tunnel);
+    }
+
+    private async Task AssertCleanupRuns(Tunnel tunnel)
+    {
+        var endedChannel = new TestPacketChannel();
+        tunnel.AddChannel(endedChannel);
+        endedChannel.Dispose();
+        await AssertEqualsWait(0, () => tunnel.PacketChannelCount);
+    }
 }

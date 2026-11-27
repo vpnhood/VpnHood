@@ -171,13 +171,24 @@ internal class DownloadService(string? downloadsPath)
         relativePath = queryIndex >= 0 ? pathAfterDownloads[..queryIndex] : pathAfterDownloads;
         queryString = queryIndex >= 0 ? pathAfterDownloads[(queryIndex + 1)..] : string.Empty;
 
+        // the name as the URL escapes it, a space as %20, decoded before the folder check below, never after it
+        relativePath = Uri.UnescapeDataString(relativePath);
+
         // Sanitize to allow nested folders but prevent traversal
         relativePath = relativePath.TrimStart('/');
         if (string.IsNullOrWhiteSpace(relativePath))
             return null;
 
         var rootFullPath = Path.GetFullPath(downloadsPath);
-        var filePath = Path.GetFullPath(Path.Combine(rootFullPath, relativePath));
+
+        // a name no path can take, as one with a null character, is no file, at Debug as probes send such names;
+        // Path.Combine checks no character, and an out parameter such as relativePath can't go into a lambda
+        var combinedPath = Path.Combine(rootFullPath, relativePath);
+        var filePath = VhInvoker.TryInvoke("resolve a download's path", LogLevel.Debug,
+            () => Path.GetFullPath(combinedPath));
+
+        if (filePath == null)
+            return null;
 
         // Inside the folder, by its path and a separator: the bare path let a sibling folder whose name begins with it
         // through, such as downloads-private. Case counts, as on Linux another case is another folder

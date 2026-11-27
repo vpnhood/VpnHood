@@ -180,6 +180,54 @@ public class ServerNetFilterConfigTest : TestBase
         Assert.IsFalse(loopbackService.Pending(), "The server connected to its own loopback for a client.");
     }
 
+    // A session the server recovered at its start was made before its first configuration, with the filter it starts
+    // with, which blocks nothing: the server's loopback, its private networks and a cloud's metadata were open to it
+    // for as long as it lived
+    [TestMethod]
+    public async Task A_session_recovered_at_a_restart_is_refused_the_servers_loopback()
+    {
+        // not 127.0.0.1: these servers listen there, and so block it as their own address
+        using var loopbackService = new TcpListener(IPAddress.Parse("127.33.0.1"), 0);
+        loopbackService.Start();
+
+        var fileAccessManagerOptions = TestHelper.CreateFileAccessManagerOptions();
+        fileAccessManagerOptions.NetFilterOptions.IncludeLocalNetwork = false;
+        using var accessManager1 = await TestHelper.CreateAccessManager(fileAccessManagerOptions);
+        await using var server1 = await TestHelper.CreateServer(accessManager1);
+        var token = await TestHelper.CreateAccessToken(server1);
+        await using var client = await TestHelper.CreateClient(token, vpnAdapter: new TestNullVpnAdapter());
+        var session = (ClientSession)client.RequiredSession;
+
+        // the server restarts, and recovers the session at its start
+        await server1.DisposeAsync();
+        accessManager1.Dispose();
+        using var accessManager2 =
+            await TestHelper.CreateAccessManager(fileAccessManagerOptions, accessManager1.StoragePath);
+        await using var server2 = await TestHelper.CreateServer(accessManager2);
+        Assert.IsNotNull(server2.SessionManager.GetSessionById(session.Config.SessionId));
+
+        // the session reaches a public host, so a refusal below is the filter's
+        var publicRequest = new TcpForwardingChannelRequest {
+            RequestId = UniqueIdFactory.Create(),
+            SessionId = session.Config.SessionId,
+            SessionKey = session.Config.SessionKey,
+            DestinationEndPoint = MockEps.TcpDataEndPoint1
+        };
+        await using (await session.SendRequest<SessionResponse>(publicRequest, TestCt)) {
+        }
+
+        var request = new TcpForwardingChannelRequest {
+            RequestId = UniqueIdFactory.Create(),
+            SessionId = session.Config.SessionId,
+            SessionKey = session.Config.SessionKey,
+            DestinationEndPoint = (IPEndPoint)loopbackService.LocalEndpoint
+        };
+
+        var ex = await Assert.ThrowsAsync<Exception>(() => session.SendRequest<SessionResponse>(request, TestCt));
+        Assert.IsNotInstanceOfType<OperationCanceledException>(ex, "The request was canceled, not refused.");
+        Assert.IsFalse(loopbackService.Pending(), "The server connected to its own loopback for a recovered session.");
+    }
+
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]

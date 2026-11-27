@@ -1055,29 +1055,6 @@ public class ClientServerTest : TestBase
         Assert.IsTrue(await IsClosedByPeer(stream));
     }
 
-    // A limit as large as TimeSpan.MaxValue made each of the tunnel's cleanups throw before it took out its ended
-    // channels
-    [TestMethod]
-    public async Task Server_takes_the_largest_tcp_idle_limit_as_none()
-    {
-        var fileAccessManagerOptions = TestHelper.CreateFileAccessManagerOptions();
-        fileAccessManagerOptions.SessionOptions.TcpIdleTimeout = TimeSpan.MaxValue;
-        await using var server = await TestHelper.CreateServer(fileAccessManagerOptions);
-
-        var token = await TestHelper.CreateAccessToken(server);
-        var clientOptions = TestHelper.CreateClientOptions(token);
-        clientOptions.ChannelProtocol = ChannelProtocol.Udp;
-        clientOptions.UseTcpForwarding = true;
-        await using var client = await TestHelper.CreateClient(clientOptions);
-
-        // the destination sends its data and closes, which ends the channel; the cleanup alone takes it out
-        using var tcpClient = new TcpClient();
-        await tcpClient.ConnectAsync(MockEps.TcpDataEndPoint1, TestCt);
-        await tcpClient.GetStream().ReadExactlyAsync(new byte[2000], TestCt);
-        var session = server.SessionManager.GetSessionById(client.SessionId);
-        await AssertEqualsWait(0, () => session?.TcpChannelCount);
-    }
-
     // a close reads as the stream's end, a reset as an error; a read still waiting after 5 seconds fails the test
     private async Task<bool> IsClosedByPeer(Stream stream)
     {

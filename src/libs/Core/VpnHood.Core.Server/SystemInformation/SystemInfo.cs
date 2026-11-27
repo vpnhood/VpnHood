@@ -10,19 +10,19 @@ public class SystemInfo
 
     /// <summary>
     /// Gets the machine's memory in all, in bytes, as the provider reads it, or <see langword="null"/> where it reads
-    /// none; a provider may give 0 where its reading failed.
+    /// none, as where its reading failed.
     /// </summary>
     public required long? TotalMemory { get; init; }
 
     /// <summary>
-    /// Gets the memory available now, in bytes, as the provider reads it, or <see langword="null"/> where it reads none;
-    /// a provider may give 0 where its reading failed.
+    /// Gets the memory available now, in bytes, as the provider reads it, or <see langword="null"/> where it reads
+    /// none, as where its reading failed.
     /// </summary>
     public required long? AvailableMemory { get; init; }
 
     /// <summary>
-    /// Gets the processors' use, in percent, as the provider samples it, or <see langword="null"/> where it samples none;
-    /// a provider may give 0 where its reading failed.
+    /// Gets the processors' use, in percent, as the provider samples it, or <see langword="null"/> where it samples
+    /// none, as where its reading failed.
     /// </summary>
     public required int? CpuUsage { get; init; }
 

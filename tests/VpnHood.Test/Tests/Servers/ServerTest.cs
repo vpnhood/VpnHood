@@ -19,7 +19,9 @@ using VpnHood.Net.Toolkit.Net;
 using VpnHood.Net.Toolkit.Utils;
 using VpnHood.Core.Tunneling;
 using VpnHood.Core.Tunneling.Channels;
+using VpnHood.Core.Tunneling.Messaging;
 using VpnHood.Core.Tunneling.Utils;
+using VpnHood.Test.AccessManagers;
 using VpnHood.Test.Device;
 using VpnHood.Test.Extensions;
 using VpnHood.Test.Providers;
@@ -103,6 +105,29 @@ public class ServerTest : TestBase
         await VhTestUtil.AssertEqualsWait(ServerState.Ready, () => server.State, cancellationToken: TestCt);
     }
 
+    // A cancel that came once the server was ready, during the status it sends then, put it back to Waiting, so its
+    // next run configured it again
+    [TestMethod]
+    public async Task A_start_canceled_once_the_server_is_ready_leaves_it_ready()
+    {
+        using var accessManager = await TestHelper.CreateAccessManager();
+        accessManager.StatusUpdateHold.IsHeld = true;
+        await using var server = await TestHelper.CreateServer(accessManager, autoStart: false);
+        using var startCts = CancellationTokenSource.CreateLinkedTokenSource(TestCt);
+        var start = server.Start(startCts.Token);
+        await VhTestUtil.AssertEqualsWait(1, () => accessManager.StatusUpdateHold.HeldCount,
+            "The status after the configuration should be under way.", cancellationToken: TestCt);
+        Assert.AreEqual(ServerState.Ready, server.State);
+
+        // the start's cancel ends the access manager's call under way
+        startCts.Cancel();
+        accessManager.StatusUpdateException = new OperationCanceledException(startCts.Token);
+        accessManager.StatusUpdateHold.IsHeld = false;
+        accessManager.StatusUpdateHold.Release();
+        await Assert.ThrowsAsync<OperationCanceledException>(() => start);
+        Assert.AreEqual(ServerState.Ready, server.State);
+    }
+
     // the anonymous report of the configuration hid the TCP and UDP endpoints, not the QUIC ones
     [TestMethod]
     public void The_anonymous_configuration_report_hides_every_endpoint()
@@ -115,6 +140,50 @@ public class ServerTest : TestBase
 
         var report = VpnHoodServer.GetServerConfigReport(serverConfig, isAnonymous: true);
         Assert.IsFalse(report.Contains("203.0.113.", StringComparison.Ordinal), report);
+    }
+
+    // the server's secret was hidden in the anonymous report alone, so with LogAnonymizer off each configuration
+    // logged it
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void The_configuration_report_hides_the_server_secret(bool isAnonymous)
+    {
+        var serverConfig = new ServerConfig { ServerSecret = VhUtils.GenerateKey() };
+
+        var report = VpnHoodServer.GetServerConfigReport(serverConfig, isAnonymous);
+        Assert.IsFalse(report.Contains(Convert.ToBase64String(serverConfig.ServerSecret), StringComparison.Ordinal),
+            report);
+    }
+
+    // three of the session's timeouts read only the text form, so a number of seconds, as their siblings take, failed
+    // the whole configuration's read
+    [TestMethod]
+    public void The_session_timeouts_read_a_number_of_seconds()
+    {
+        var sessionOptions = JsonSerializer.Deserialize<SessionOptions>(
+                                 """{ "TcpConnectTimeout": 30, "ChannelIdleTimeout": 40, "NetScanTimeout": 50 }""") ??
+                             throw new InvalidOperationException("No options were read.");
+
+        Assert.AreEqual(TimeSpan.FromSeconds(30), sessionOptions.TcpConnectTimeout);
+        Assert.AreEqual(TimeSpan.FromSeconds(40), sessionOptions.ChannelIdleTimeout);
+        Assert.AreEqual(TimeSpan.FromSeconds(50), sessionOptions.NetScanTimeout);
+    }
+
+    // TimeSpan.Parse read a number in quotes as days, so "30" was 30 days, and from "50" every connection failed
+    [TestMethod]
+    public void A_session_time_in_quotes_reads_as_seconds_or_its_text_form()
+    {
+        var json = """
+                   { "TcpConnectTimeout": "30", "ChannelIdleTimeout": "00:00:40", "Timeout": "1.5" }
+                   """;
+
+        var sessionOptions = JsonSerializer.Deserialize<SessionOptions>(json) ??
+                             throw new InvalidOperationException("No options were read.");
+
+        Assert.AreEqual(TimeSpan.FromSeconds(30), sessionOptions.TcpConnectTimeout);
+        Assert.AreEqual(TimeSpan.FromSeconds(40), sessionOptions.ChannelIdleTimeout);
+        Assert.AreEqual(TimeSpan.FromSeconds(1.5), sessionOptions.Timeout);
     }
 
     // a VPN adapter whose NAT translates no IPv4 threw InvalidProgramException, the runtime's type for invalid code
@@ -628,6 +697,54 @@ public class ServerTest : TestBase
         );
 
         Assert.AreEqual(1, accessManager.SessionGetCounter, "session must be recovered once.");
+    }
+
+    // A recovery that failed for any reason removed the session's record, so one request the access manager failed, or
+    // one with the session's ID and a wrong key, ended the session for good
+    [TestMethod]
+    public async Task A_session_recovers_after_its_access_manager_failed_a_recovery()
+    {
+        using var accessManager = TestHttpAccessManager.Create(await TestHelper.CreateAccessManager());
+        await using var server = await TestHelper.CreateServer(accessManager);
+        var token = await TestHelper.CreateAccessToken(server);
+        await using var client = await TestHelper.CreateClient(vpnAdapter: new TestNullVpnAdapter(), token: token);
+
+        // the server lets the session go, as its idle removal does, and its access manager fails the first recovery
+        // with an error of its own, which leaves the client's session open, as maintenance would not
+        await server.SessionManager.RemoveSession(server.GetSession(client), TestCt);
+        accessManager.HttpAccessManagerServer.HttpExceptionStatusCode = HttpStatusCode.InternalServerError;
+        await Assert.ThrowsAsync<Exception>(() => client.UpdateSessionStatus(TestCt));
+
+        // the next request recovers it
+        accessManager.HttpAccessManagerServer.HttpExceptionStatusCode = null;
+        await client.UpdateSessionStatus(TestCt);
+        Assert.IsNotNull(server.SessionManager.GetSessionById(client.SessionId));
+    }
+
+    // The access manager's answer that a session is gone carries no key, so a key check before its verdict kept the
+    // record, and each later request asked the access manager again for a session it had ended
+    [TestMethod]
+    public async Task A_session_its_access_manager_ended_is_refused_without_asking_it_again()
+    {
+        using var accessManager = await TestHelper.CreateAccessManager();
+        await using var server = await TestHelper.CreateServer(accessManager);
+        var token = await TestHelper.CreateAccessToken(server);
+        await using var client = await TestHelper.CreateClient(vpnAdapter: new TestNullVpnAdapter(), token: token);
+        var session = server.GetSession(client);
+
+        // the access manager has the session no more, and the server lets it go, as its idle removal does
+        accessManager.SessionService.Sessions.TryRemove(session.SessionId, out _);
+        await server.SessionManager.RemoveSession(session, TestCt);
+
+        var request = new SessionStatusRequest {
+            RequestId = UniqueIdFactory.Create(),
+            SessionId = session.SessionId,
+            SessionKey = session.SessionKey
+        };
+        var endPoints = new IPEndPointPair(IPEndPoint.Parse("127.0.0.1:443"), IPEndPoint.Parse("127.0.0.2:5000"));
+        await Assert.ThrowsAsync<SessionException>(() => server.SessionManager.GetSession(request, endPoints, TestCt));
+        await Assert.ThrowsAsync<SessionException>(() => server.SessionManager.GetSession(request, endPoints, TestCt));
+        Assert.AreEqual(1, accessManager.SessionGetCounter);
     }
 
     [TestMethod]

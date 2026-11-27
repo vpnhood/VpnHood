@@ -469,7 +469,10 @@ public class FileAccessManagerTest : TestBase
     public async Task A_new_session_asks_for_its_access_keys_ad()
     {
         var storagePath = Path.Combine(TestHelper.WorkingPath, Guid.NewGuid().ToString());
-        var options = new FileAccessManagerOptions { TcpEndPoints = [IPEndPoint.Parse("127.0.0.1:8000")] };
+        var options = new FileAccessManagerOptions {
+            TcpEndPoints = [IPEndPoint.Parse("127.0.0.1:8000")],
+            UseExternalLocationService = false
+        };
         using var accessManager = await FileAccessManager.Create(storagePath, options, TestCt);
         var accessToken = await accessManager.AccessTokenService.Create(TestCt, adRequirement: AdRequirement.Flexible);
 
@@ -478,6 +481,19 @@ public class FileAccessManagerTest : TestBase
 
         Assert.AreEqual(SessionErrorCode.Ok, session.ErrorCode);
         Assert.AreEqual(AdRequirement.Flexible, session.AdRequirement);
+    }
+
+    // a negative quota read as used up, so the key was refused at its first connect, and a negative device count
+    // failed every connect
+    [TestMethod]
+    public async Task An_access_key_refuses_a_negative_quota_or_device_count()
+    {
+        using var accessManager = await TestHelper.CreateAccessManager();
+
+        await Assert.ThrowsExactlyAsync<ArgumentOutOfRangeException>(() =>
+            accessManager.AccessTokenService.Create(TestCt, maxTrafficByteCount: -1));
+        await Assert.ThrowsExactlyAsync<ArgumentOutOfRangeException>(() =>
+            accessManager.AccessTokenService.Create(TestCt, maxClientCount: -1));
     }
 
     public SessionRequestEx CreateSessionRequestEx(Token token, string? clientId = null)

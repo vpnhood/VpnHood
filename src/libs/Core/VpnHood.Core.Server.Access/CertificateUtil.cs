@@ -58,19 +58,27 @@ public static class CertificateUtil
     /// <summary>Gets the certificate a domain presents in its TLS handshake, without checking it.</summary>
     /// <param name="domain">The domain, which is also the name the handshake asks for.</param>
     /// <param name="port">The port. The default is 443.</param>
+    /// <param name="timeout">
+    /// How long the connection and its handshake may take together, or <see langword="null"/>, the default, for 30
+    /// seconds; <see cref="Timeout.InfiniteTimeSpan"/> for no limit.
+    /// </param>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>A task whose result is the certificate.</returns>
     /// <remarks>The connection's and the handshake's own errors pass through, a cancel's too.</remarks>
     /// <exception cref="ArgumentException">The domain is empty.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// The timeout is negative, other than infinite, or too long.
+    /// </exception>
+    /// <exception cref="TimeoutException">The connection and its handshake took longer than the timeout.</exception>
     /// <exception cref="InvalidOperationException">The domain presented no certificate.</exception>
     public static async Task<X509Certificate2> GetCertificateFromDomain(string domain, int port = 443,
-        CancellationToken cancellationToken = default)
+        TimeSpan? timeout = null, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(domain);
 
         using var tcpClient = new TcpClient();
-        await tcpClient.ConnectAsync(domain, port, cancellationToken).Vhc();
-        return await GetCertificate(tcpClient, domain, cancellationToken).Vhc();
+        return await GetCertificate(tcpClient, token => tcpClient.ConnectAsync(domain, port, token), domain,
+            timeout, cancellationToken).Vhc();
     }
 
     /// <summary>
@@ -78,6 +86,10 @@ public static class CertificateUtil
     /// </summary>
     /// <param name="endPoint">The address and port to connect to.</param>
     /// <param name="hostName">The name the handshake asks for.</param>
+    /// <param name="timeout">
+    /// How long the connection and its handshake may take together, or <see langword="null"/>, the default, for 30
+    /// seconds; <see cref="Timeout.InfiniteTimeSpan"/> for no limit.
+    /// </param>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>A task whose result is the certificate.</returns>
     /// <remarks>
@@ -85,32 +97,57 @@ public static class CertificateUtil
     /// connection's and the handshake's own errors pass through, a cancel's too.
     /// </remarks>
     /// <exception cref="ArgumentException">The host name is empty.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// The timeout is negative, other than infinite, or too long.
+    /// </exception>
+    /// <exception cref="TimeoutException">The connection and its handshake took longer than the timeout.</exception>
     /// <exception cref="InvalidOperationException">The host presented no certificate.</exception>
     public static async Task<X509Certificate2> GetCertificateFromEndPoint(IPEndPoint endPoint, string hostName,
-        CancellationToken cancellationToken)
+        TimeSpan? timeout = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(endPoint);
         ArgumentException.ThrowIfNullOrWhiteSpace(hostName);
 
         using var tcpClient = new TcpClient(endPoint.AddressFamily);
-        await tcpClient.ConnectAsync(endPoint, cancellationToken).Vhc();
-        return await GetCertificate(tcpClient, hostName, cancellationToken).Vhc();
+        return await GetCertificate(tcpClient, token => tcpClient.ConnectAsync(endPoint, token), hostName,
+            timeout, cancellationToken).Vhc();
     }
 
-    private static async Task<X509Certificate2> GetCertificate(TcpClient tcpClient, string hostName,
+    // A time of its own: a host that takes the connection and never answers its hello, as where a network drops it,
+    // would hold the call for good, where the HTTP request this replaced ended at its client's 100 seconds
+    private static async Task<X509Certificate2> GetCertificate(TcpClient tcpClient,
+        Func<CancellationToken, ValueTask> connect, string hostName, TimeSpan? timeout,
         CancellationToken cancellationToken)
     {
-        // the certificate is what is asked for, whoever signed it
-        await using var sslStream = new SslStream(tcpClient.GetStream(), leaveInnerStreamOpen: false,
-            userCertificateValidationCallback: (_, _, _, _) => true);
+        // refused here, as the timer takes whole milliseconds and would read -1.5 ms as the infinite -1
+        var handshakeTimeout = timeout ?? TimeSpan.FromSeconds(30);
+        if (handshakeTimeout < TimeSpan.Zero && handshakeTimeout != Timeout.InfiniteTimeSpan)
+            throw new ArgumentOutOfRangeException(nameof(timeout), handshakeTimeout,
+                "The timeout is negative, other than infinite.");
 
-        await sslStream.AuthenticateAsClientAsync(
-            new SslClientAuthenticationOptions { TargetHost = hostName }, cancellationToken).Vhc();
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(handshakeTimeout);
+        try {
+            await connect(timeoutCts.Token).Vhc();
 
-        // a copy, as the stream's goes with it
-        return sslStream.RemoteCertificate is { } certificate
-            ? new X509Certificate2(certificate)
-            : throw new InvalidOperationException("The host presented no certificate.");
+            // the certificate is what is asked for, whoever signed it
+            await using var sslStream = new SslStream(tcpClient.GetStream(), leaveInnerStreamOpen: false,
+                userCertificateValidationCallback: (_, _, _, _) => true);
+
+            await sslStream.AuthenticateAsClientAsync(
+                new SslClientAuthenticationOptions { TargetHost = hostName }, timeoutCts.Token).Vhc();
+
+            // a copy; the one the stream shows is the reader's to let go, as the stream keeps no hold of it then
+            using var remoteCertificate = sslStream.RemoteCertificate;
+            return remoteCertificate != null
+                ? new X509Certificate2(remoteCertificate)
+                : throw new InvalidOperationException("The host presented no certificate.");
+        }
+        catch (OperationCanceledException ex) when (timeoutCts.IsCancellationRequested &&
+                                                    !cancellationToken.IsCancellationRequested) {
+            throw new TimeoutException(
+                $"The host did not finish its TLS handshake within {handshakeTimeout.TotalSeconds} seconds.", ex);
+        }
     }
 
     /// <summary>Makes a copy of a certificate whose private key is kept and can be exported.</summary>

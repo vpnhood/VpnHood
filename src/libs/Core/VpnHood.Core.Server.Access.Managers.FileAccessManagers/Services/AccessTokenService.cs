@@ -52,6 +52,9 @@ public class AccessTokenService
     /// </param>
     /// <param name="adRequirement">The ad it asks for (<see cref="AccessToken.AdRequirement"/>). The default is none.</param>
     /// <returns>A task whose result is the access key.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="maxClientCount"/> or <paramref name="maxTrafficByteCount"/> is negative.
+    /// </exception>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
     /// <exception cref="IOException">The file could not be written.</exception>
     public async Task<AccessToken> Create(
@@ -63,6 +66,10 @@ public class AccessTokenService
         Traffic? maxSpeedMbps = null,
         AdRequirement adRequirement = AdRequirement.None)
     {
+        // refused here: a negative quota reads as used up, and a negative device count fails every connect
+        ArgumentOutOfRangeException.ThrowIfNegative(maxClientCount);
+        ArgumentOutOfRangeException.ThrowIfNegative(maxTrafficByteCount);
+
         // generate key
         using var aes = Aes.Create();
         aes.KeySize = 128;

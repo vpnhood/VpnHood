@@ -22,7 +22,7 @@ public class CertificateUtilTest : TestBase
         var serving = ServeTls(listener, certificate);
 
         using var presented = await CertificateUtil.GetCertificateFromDomain(
-            IPAddress.Loopback.ToString(), ((IPEndPoint)listener.LocalEndpoint).Port, TestCt);
+            IPAddress.Loopback.ToString(), ((IPEndPoint)listener.LocalEndpoint).Port, cancellationToken: TestCt);
 
         await serving;
         Assert.AreEqual(certificate.Thumbprint, presented.Thumbprint);
@@ -38,7 +38,7 @@ public class CertificateUtilTest : TestBase
         listener.Stop();
 
         await Assert.ThrowsExactlyAsync<SocketException>(() =>
-            CertificateUtil.GetCertificateFromDomain(IPAddress.Loopback.ToString(), port, TestCt));
+            CertificateUtil.GetCertificateFromDomain(IPAddress.Loopback.ToString(), port, cancellationToken: TestCt));
     }
 
     // a cancel threw a bare Exception, as every error of the request was swallowed
@@ -50,6 +50,28 @@ public class CertificateUtilTest : TestBase
 
         await Assert.ThrowsAsync<OperationCanceledException>(() =>
             CertificateUtil.GetCertificateFromDomain("localhost", cancellationToken: cancellationTokenSource.Token));
+    }
+
+    // a host that took the connection and never answered its hello held the call for good, where the HTTP request it
+    // replaced ended at its client's 100 seconds
+    [TestMethod]
+    public async Task GetCertificateFromDomain_gives_up_on_a_host_that_never_answers()
+    {
+        // the listener's backlog takes the connection, and nothing answers it
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+
+        await Assert.ThrowsExactlyAsync<TimeoutException>(() => CertificateUtil.GetCertificateFromDomain(
+            IPAddress.Loopback.ToString(), ((IPEndPoint)listener.LocalEndpoint).Port,
+            timeout: TimeSpan.FromMilliseconds(500), cancellationToken: TestCt));
+    }
+
+    // the timer takes whole milliseconds, so a timeout of -1.5 ms, as a spent budget may be, read as the infinite -1
+    [TestMethod]
+    public async Task GetCertificateFromDomain_refuses_a_negative_timeout()
+    {
+        await Assert.ThrowsExactlyAsync<ArgumentOutOfRangeException>(() => CertificateUtil.GetCertificateFromDomain(
+            "localhost", timeout: TimeSpan.FromMilliseconds(-1.5), cancellationToken: TestCt));
     }
 
     [TestMethod]
@@ -126,7 +148,7 @@ public class CertificateUtilTest : TestBase
         var serving = ServeTls(listener, certificate);
 
         using var presented = await CertificateUtil.GetCertificateFromEndPoint(
-            (IPEndPoint)listener.LocalEndpoint, "site.example", TestCt);
+            (IPEndPoint)listener.LocalEndpoint, "site.example", cancellationToken: TestCt);
 
         Assert.AreEqual("site.example", await serving);
         Assert.AreEqual(certificate.Thumbprint, presented.Thumbprint);

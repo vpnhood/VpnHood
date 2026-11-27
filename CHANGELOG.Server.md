@@ -1,3 +1,15 @@
+# Latest
+
+* Fix: A VpnHoodServer restarted with sessions under way holds them to its filters and settings, where those it recovered at its start had no filter for as long as they lasted: their users could reach the server's own loopback, its private networks and a cloud's instance metadata, and the session settings they took, such as TcpIdleTimeout, were the defaults
+* Fix: A session the server let go while idle recovers at its next request after its access manager failed one recovery, or after someone's request with its ID and a wrong key, where the server dropped its record and the session ended
+* Fix: A forwarded TCP connection that ended no longer counts against its session's MaxTcpChannelCount for up to half a minute, which refused a session of many short connections well under its limit
+* Fix: A VpnHoodServer serves a download whose name its URL escapes, such as one with a space, where it found no such file, and names a file beyond ASCII in UTF-8 too, which every browser reads
+* Update: TcpIdleTimeout of zero or less in a server's SessionOptions is no limit, where it closed each forwarded TCP connection at the next look
+* Fix: TcpConnectTimeout, ChannelIdleTimeout and NetScanTimeout in a server's SessionOptions take a number of seconds, as its other times do, where one given so failed the whole configuration; a server's times take a number in quotes as seconds too, where "30" read as 30 days
+* Fix: With LogAnonymizer off, a VpnHoodServer's log of its settings no longer shows its ServerSecret
+* Fix: A Windows VpnHoodServer whose performance counters are broken starts, where it stopped; it reports its total memory whatever fails, and each other reading as unknown where that one fails, with one warning for each, where one failure made the memory unknown and the processors' use 0 and logged a warning at every status
+* Fix: `gen` refuses a negative -maxTraffic or -maxClient, where the key it made was refused at every connect
+
 # v9.1.878
 
 * Fix: A session goes on with the time it had when its access manager refuses the rewarded ad of an extension, where the server ended it while the app still showed it connected

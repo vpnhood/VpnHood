@@ -30,7 +30,7 @@ public class SessionOptions
     /// <summary>
     /// Gets or sets how long a forwarded TCP connection may pass no bytes either way before the server closes it, or
     /// <see langword="null"/> for 1 hour, the server's own default for TCP through its VPN adapter on Linux
-    /// (<see cref="OsOptions.ConnectionTrackingTcpIdleTimeout"/>).
+    /// (<see cref="OsOptions.ConnectionTrackingTcpIdleTimeout"/>); zero or less for no limit.
     /// </summary>
     /// <remarks>
     /// It ends one whose destination took it and never answers, and one whose client went without a close, as a phone
@@ -113,12 +113,14 @@ public class SessionOptions
     /// seconds; a client waits a little longer for the server's answer.
     /// </summary>
     /// <remarks>A request on a kept connection has <see cref="ChannelIdleTimeout"/> instead.</remarks>
+    [JsonConverter(typeof(TimeSpanConverter))]
     public TimeSpan? TcpConnectTimeout { get; set; }
 
     /// <summary>
     /// Gets or sets how long the server keeps a client's idle connection open for its next request, which then has
     /// that long again, or <see langword="null"/> for 40 seconds; the client is told a little less.
     /// </summary>
+    [JsonConverter(typeof(TimeSpanConverter))]
     public TimeSpan? ChannelIdleTimeout { get; set; }
 
     /// <summary>
@@ -148,6 +150,7 @@ public class SessionOptions
     /// Gets or sets how long an endpoint counts toward <see cref="NetScanLimit"/>, or <see langword="null"/>, as that
     /// one may be, for no limit.
     /// </summary>
+    [JsonConverter(typeof(TimeSpanConverter))]
     public TimeSpan? NetScanTimeout { get; set; }
 
     /// <summary>

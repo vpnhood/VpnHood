@@ -28,7 +28,11 @@ internal static class WebReplies
     // Kestrel doesn't know; the connection closes after the file
     public static byte[] Download(long contentLength, string contentType, string fileName)
     {
-        var disposition = new ContentDispositionHeaderValue("attachment") { FileName = fileName };
+        // the UTF-8 form too, which browsers take before the other's encoded form, for a name beyond ASCII
+        var disposition = new ContentDispositionHeaderValue("attachment") {
+            FileName = fileName,
+            FileNameStar = fileName
+        };
         var reply = new StringBuilder();
         reply.Append(CultureInfo.InvariantCulture, $"HTTP/1.1 200 OK\r\nContent-Length: {contentLength}\r\n");
         reply.Append("Connection: close\r\n");

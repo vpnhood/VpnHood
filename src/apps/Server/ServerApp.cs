@@ -362,9 +362,10 @@ public class ServerApp : IDisposable
         var stopToken = _stopCts.Token;
 
         // SystemInfoProvider
-        ISystemInfoProvider systemInfoProvider = RuntimeInformation.IsOSPlatform(OSPlatform.Linux)
+        // none on other systems, where the server reads what .NET gives alone
+        ISystemInfoProvider? systemInfoProvider = RuntimeInformation.IsOSPlatform(OSPlatform.Linux)
             ? new LinuxSystemInfoProvider()
-            : new WinSystemInfoProvider();
+            : RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? new WinSystemInfoProvider() : null;
 
         IOsConfigurationProvider? osConfigurationProvider = RuntimeInformation.IsOSPlatform(OSPlatform.Linux)
             ? new LinuxOsConfigurationProvider()

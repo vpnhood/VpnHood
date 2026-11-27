@@ -47,10 +47,12 @@ internal class ChannelManager : IDisposable
         }
     }
 
+    // the ones under way: an ended one stays listed until the cleanup, and a session's limit, which counts these,
+    // refused a session of many short connections for it
     public int StreamForwardingChannelCount {
         get {
             lock (_channelListLock)
-                return _streamForwardingChannels.Count;
+                return _streamForwardingChannels.Count(x => x.State == PacketChannelState.Connected);
         }
     }
 
@@ -218,7 +220,8 @@ internal class ChannelManager : IDisposable
     // so that connection is not reused, and a chunk the speed limit holds counts as idle
     private void RemoveIdleStreamForwardingChannels()
     {
-        if (_streamForwardingIdleTimeout is not { } idleTimeout || _disposed)
+        // zero or less is no limit, Timeout.InfiniteTimeSpan among them, where it would close every quiet one
+        if (_streamForwardingIdleTimeout is not { } idleTimeout || idleTimeout <= TimeSpan.Zero || _disposed)
             return;
 
         // the time passed, not a cutoff, which a limit as large as TimeSpan.MaxValue would make throw

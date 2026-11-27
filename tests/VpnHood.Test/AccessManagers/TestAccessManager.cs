@@ -45,6 +45,7 @@ public class TestAccessManager : FileAccessManager
     public string? AcmeHttp01KeyToken { get; set; }
     public string? AcmeHttp01KeyAuthorization { get; set; }
     public Exception? ServerConfigureException { get; set; }
+    public Exception? StatusUpdateException { get; set; }
     public TestHold StatusUpdateHold { get; } = new();
     public TestHold ConfigureHold { get; } = new();
     public TestHold UsageHold { get; } = new();
@@ -77,6 +78,9 @@ public class TestAccessManager : FileAccessManager
     {
         // ReSharper disable once MethodSupportsCancellation
         await StatusUpdateHold.WaitIfHeld();
+        if (StatusUpdateException != null)
+            throw StatusUpdateException;
+
         var ret = await base.Server_UpdateStatus(serverStatus, cancellationToken);
         LastServerStatus = serverStatus;
         if (serverStatus.EndPointStatuses != null)

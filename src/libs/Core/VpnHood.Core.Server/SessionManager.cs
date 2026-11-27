@@ -50,6 +50,7 @@ public class SessionManager : IAsyncDisposable, IDisposable, ISessionResponseHan
     private readonly SessionUsageReporter _usageReporter;
     private readonly VirtualIpManager _virtualIpManager;
     private byte[] _serverSecret;
+    private bool _sessionsRecovered;
 
     internal NetFilter NetFilter { get; set; }
     internal Version ServerVersion { get; }
@@ -245,11 +246,21 @@ public class SessionManager : IAsyncDisposable, IDisposable, ISessionResponseHan
     /// </summary>
     public void Report()
     {
-        // a closed session stays a while before it goes, neither active nor idle
+        // each session counted once, from one look: a closed one, by its disposal or its answer's error, stays a while
+        // before it goes, neither active nor idle
+        var minSessionActivityTime = FastDateTime.UtcNow - SessionOptions.TimeoutValue;
         var sessions = Sessions.Values.ToArray();
-        var idleCount = GetIdleSessions().Length;
-        var closedCount = sessions.Count(x => x.IsDisposed);
-        var activeCount = sessions.Length - idleCount - closedCount;
+        var activeCount = 0;
+        var idleCount = 0;
+        var closedCount = 0;
+        foreach (var session in sessions) {
+            if (session.IsDisposed || session.Response.ErrorCode != SessionErrorCode.Ok)
+                closedCount++;
+            else if (session.LastActivityTime < minSessionActivityTime)
+                idleCount++;
+            else
+                activeCount++;
+        }
 
         VhLogger.Instance.LogInformation(
             "Sessions Status. " +
@@ -279,33 +290,56 @@ public class SessionManager : IAsyncDisposable, IDisposable, ISessionResponseHan
         ], cancellationToken);
     }
 
+    // the sessions the server had before its restart, once: a later call does nothing, but after a run a cancel
+    // ended, which it goes on with. A failure, as the access manager's, is logged and not thrown, so the server's
+    // configuration goes on: a server with no old sessions works, and a client's next request recovers its own
     internal async Task RecoverSessions(CancellationToken cancellationToken)
     {
-        // recover all sessions
-        var responseExs = await _accessManager.Session_GetAll(cancellationToken).Vhc();
-        foreach (var responseEx in responseExs) {
-            // a closed session's record is gone for good, though the access manager may still list it for a while
-            if (await _sessionLocalService.Find(responseEx.SessionId, cancellationToken).Vhc() == null) {
-                VhLogger.Instance.LogDebug("Skipping a closed session. SessionId: {SessionId}",
-                    VhLogger.FormatSessionId(responseEx.SessionId));
-                continue;
-            }
+        if (_sessionsRecovered)
+            return;
 
-            try {
-                var session = await BuildSessionFromResponseEx(responseEx, true, cancellationToken).Vhc();
-                if (!Sessions.TryAdd(session.SessionId, session)) {
-                    DisposeSession(session);
-                    throw new Exception("Could not add session to collection.");
+        try {
+            VhLogger.Instance.LogInformation("Recovering the old sessions...");
+            var responseExs = await _accessManager.Session_GetAll(cancellationToken).Vhc();
+            foreach (var responseEx in responseExs) {
+                // recovered by a run that a cancel ended
+                if (Sessions.ContainsKey(responseEx.SessionId))
+                    continue;
+
+                // a closed session's record is gone for good, though the access manager may still list it for a while
+                if (await _sessionLocalService.Find(responseEx.SessionId, cancellationToken).Vhc() == null) {
+                    VhLogger.Instance.LogDebug("Skipping a closed session. SessionId: {SessionId}",
+                        VhLogger.FormatSessionId(responseEx.SessionId));
+                    continue;
+                }
+
+                try {
+                    var session = await BuildSessionFromResponseEx(responseEx, true, cancellationToken).Vhc();
+                    if (!Sessions.TryAdd(session.SessionId, session)) {
+                        DisposeSession(session);
+                        throw new Exception("Could not add session to collection.");
+                    }
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+                    throw;
+                }
+                catch (Exception ex) {
+                    VhLogger.Instance.LogError(ex, "Could not add a session. SessionId: {SessionId}",
+                        VhLogger.FormatSessionId(responseEx.SessionId));
                 }
             }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
-                throw;
-            }
-            catch (Exception ex) {
-                VhLogger.Instance.LogError(ex, "Could not add a session. SessionId: {SessionId}",
-                    VhLogger.FormatSessionId(responseEx.SessionId));
-            }
+
+            VhLogger.Instance.LogInformation("The old sessions have been recovered. SessionCount: {SessionCount}",
+                Sessions.Count);
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+            throw;
+        }
+        catch (Exception ex) {
+            VhLogger.Instance.LogError(ex, "Could not recover old sessions.");
+        }
+
+        _sessionsRecovered = true;
     }
 
     private async Task<Session> RecoverSession(RequestBase sessionRequest, IPEndPointPair ipEndPointPair, CancellationToken cancellationToken)
@@ -334,6 +368,11 @@ public class SessionManager : IAsyncDisposable, IDisposable, ISessionResponseHan
                     ipEndPointPair.LocalEndPoint, ipEndPointPair.RemoteEndPoint.Address, cancellationToken)
                 .Vhc();
 
+            // The access manager ended it, whoever asks, and its answer may carry no key: the record goes, and the
+            // next request fails early with no look-up. An extension's refused ad ends nothing
+            if (sessionResponse.ErrorCode is not (SessionErrorCode.Ok or SessionErrorCode.RewardedAdRejected))
+                await _sessionLocalService.Remove(sessionRequest.SessionId, cancellationToken).Vhc();
+
             // Check session key for recovery
             if (!sessionRequest.SessionKey.Span.SequenceEqual(sessionResponse.SessionKey))
                 throw new ServerSessionException(ipEndPointPair.RemoteEndPoint, new SessionResponse {
@@ -358,13 +397,13 @@ public class SessionManager : IAsyncDisposable, IDisposable, ISessionResponseHan
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
             throw;
         }
+        // so does any other failure: a wrong key shows nothing of the session, which anyone who knows its ID could
+        // otherwise end, and an access manager that could not answer may answer the next request
         catch (Exception ex) {
             VhLogger.Instance.LogInformation(GeneralEventId.Session, ex,
                 "Could not recover a session. SessionId: {SessionId}",
                 VhLogger.FormatSessionId(sessionRequest.SessionId));
 
-            // this will block all other session recovery at early stage
-            await _sessionLocalService.Remove(sessionRequest.SessionId, cancellationToken).Vhc();
             throw;
         }
     }

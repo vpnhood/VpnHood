@@ -158,8 +158,8 @@ public class VpnHoodServer : IAsyncDisposable, IDisposable
     }
 
     /// <summary>
-    /// Starts the server: it recovers the sessions it had before a restart, then configures itself and sends its status
-    /// to the access manager, and keeps doing so.
+    /// Starts the server: it configures itself, recovering at its first configuration the sessions it had before a
+    /// restart, and sends its status to the access manager, and keeps doing so.
     /// </summary>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>
@@ -168,7 +168,10 @@ public class VpnHoodServer : IAsyncDisposable, IDisposable
     /// </returns>
     /// <exception cref="ObjectDisposedException">The server is disposed.</exception>
     /// <exception cref="Exception">The server has started already.</exception>
-    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    /// <exception cref="OperationCanceledException">
+    /// <paramref name="cancellationToken"/> was canceled. The server stays started, and its job's next run goes on
+    /// from where the cancel left it: dispose the server to stop it.
+    /// </exception>
     public async Task Start(CancellationToken cancellationToken)
     {
         using var scope = VhLogger.Instance.BeginScope("Server");
@@ -201,20 +204,6 @@ public class VpnHoodServer : IAsyncDisposable, IDisposable
 
         // Configure
         State = ServerState.Waiting;
-
-        // recover previous sessions
-        try {
-            VhLogger.Instance.LogInformation("Recovering the old sessions...");
-            await SessionManager.RecoverSessions(cancellationToken).Vhc();
-            VhLogger.Instance.LogInformation("The old sessions have been recovered. SessionCount: {SessionCount}",
-                SessionManager.Sessions.Count);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
-            throw;
-        }
-        catch (Exception ex) {
-            VhLogger.Instance.LogError(ex, "Could not recover old sessions.");
-        }
 
         // ReSharper disable once DisposeOnUsingVariable
         scope?.Dispose();
@@ -306,6 +295,11 @@ public class VpnHoodServer : IAsyncDisposable, IDisposable
                 IpMapper = _netFilter.IpMapper
             };
 
+            // The sessions it had before a restart, once, before the listeners take their requests: a session takes
+            // its filter and options at its making, and before the first configuration the filter blocked nothing, the
+            // server's loopback and its private networks included, for as long as such a session lived
+            await SessionManager.RecoverSessions(cancellationToken).Vhc();
+
             // the OS's settings, the listeners' addresses with them before the listeners start
             if (_osConfigurationService != null)
                 await _osConfigurationService.Configure(serverConfig.OsOptions,
@@ -359,10 +353,13 @@ public class VpnHoodServer : IAsyncDisposable, IDisposable
         }
         // a stop's cancellation is not a configuration error: it passes, and the job swallows it. One the server's
         // close made reports the close, as a configuration the close interrupts after its read does. Back to waiting,
-        // so the job's next run configures again: a canceled start left it Configuring, which no run took up
+        // so the job's next run configures again: a canceled start left it Configuring, which no run took up. One
+        // that came once the server was ready, as during the status it sends then, leaves it ready
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
             ObjectDisposedException.ThrowIf(_disposing, this);
-            State = ServerState.Waiting;
+            if (State == ServerState.Configuring)
+                State = ServerState.Waiting;
+
             throw;
         }
         // nor is a refusal once the server's close has begun, which would keep the next start from configuring
@@ -497,6 +494,7 @@ public class VpnHoodServer : IAsyncDisposable, IDisposable
                 nameof(ServerConfig.QuicEndPoints)
             ])
             : JsonUtils.RedactValue(json, [
+                nameof(ServerConfig.ServerSecret), // a secret in either mode: a shared log would give it away
                 nameof(CertificateData.RawData) // it will ruin the report and useless to see
             ]);
     }
@@ -548,18 +546,19 @@ public class VpnHoodServer : IAsyncDisposable, IDisposable
             ? await _osConfigurationService.GetOsStatus(cancellationToken).Vhc()
             : null;
         var systemInfo = _systemInfoProvider.GetSystemInfo();
+        using var process = Process.GetCurrentProcess();
         var serverStatus = new ServerStatus {
             SessionCount = SessionManager.Sessions.Count(x => !x.Value.IsDisposed),
             TcpConnectionCount = SessionManager.Sessions.Values.Sum(x => x.TcpChannelCount),
             UdpConnectionCount = SessionManager.Sessions.Values.Sum(x => x.UdpConnectionCount),
-            ThreadCount = Process.GetCurrentProcess().Threads.Count,
+            ThreadCount = process.Threads.Count,
             AvailableMemory = systemInfo.AvailableMemory,
             TotalSwapMemory = swapMemoryInfo?.TotalSize,
             AvailableSwapMemory = swapMemoryInfo != null ? swapMemoryInfo.TotalSize - swapMemoryInfo.TotalUsed : null,
             TcpCongestionControl = osStatus?.TcpCongestionControl,
             OsStatus = osStatus,
             CpuUsage = systemInfo.CpuUsage,
-            UsedMemory = Process.GetCurrentProcess().WorkingSet64,
+            UsedMemory = process.WorkingSet64,
             TunnelSpeed = new Traffic {
                 Sent = SessionManager.Sessions.Sum(x => x.Value.TrafficMeter.Speed.Sent),
                 Received = SessionManager.Sessions.Sum(x => x.Value.TrafficMeter.Speed.Received)

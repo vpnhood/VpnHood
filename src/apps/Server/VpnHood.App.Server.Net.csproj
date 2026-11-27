@@ -28,7 +28,6 @@
 		<PackageReference Include="NLog" Version="6.2.2" />
 		<PackageReference Include="NLog.Extensions.Logging" Version="6.3.0" />
 		<PackageReference Include="System.CommandLine" Version="3.0.0" />
-		<PackageReference Include="System.Diagnostics.PerformanceCounter" Version="11.0.0" />
 	</ItemGroup>
 	<ItemGroup>
 		<ProjectReference Include="..\..\libs\Net\VpnHood.Net.Quic.MsQuic\VpnHood.Net.Quic.MsQuic.csproj" />

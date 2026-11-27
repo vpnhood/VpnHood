@@ -9,8 +9,10 @@ using VpnHood.Net.Toolkit.Logging;
 // ReSharper disable MemberCanBePrivate.Local
 // ReSharper disable StructCanBeMadeReadOnly
 
-namespace VpnHood.App.Server.Providers.Win;
+namespace VpnHood.Core.Server.Platforms.Win;
 
+/// <summary>Reads a Windows machine's OS, memory and processors' use for the server, from its performance
+/// counters.</summary>
 public class WinSystemInfoProvider : ISystemInfoProvider
 {
     // made at the first reading, not with the provider: on a machine whose counters are broken the server still starts
@@ -22,6 +24,7 @@ public class WinSystemInfoProvider : ISystemInfoProvider
     private bool _hasCpuUsageFailed;
 
     // each reading on its own, and null where it fails, as 0 is a reading
+    /// <inheritdoc/>
     public SystemInfo GetSystemInfo()
     {
         return new SystemInfo {
@@ -33,6 +36,7 @@ public class WinSystemInfoProvider : ISystemInfoProvider
         };
     }
 
+    /// <summary>Gets the OS's description, as .NET gives it, without the word Microsoft.</summary>
     public static string GetOperatingSystemInfo()
     {
         return RuntimeInformation.OSDescription.Replace("Microsoft", "").Trim();

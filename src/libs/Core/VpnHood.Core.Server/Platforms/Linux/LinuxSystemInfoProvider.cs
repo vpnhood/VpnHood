@@ -3,8 +3,10 @@ using Microsoft.Extensions.Logging;
 using VpnHood.Core.Server.SystemInformation;
 using VpnHood.Net.Toolkit.Logging;
 
-namespace VpnHood.App.Server.Providers.Linux;
+namespace VpnHood.Core.Server.Platforms.Linux;
 
+/// <summary>Reads a Linux machine's OS, memory and processors' use for the server, from <c>/proc</c> and
+/// <c>/etc/os-release</c>.</summary>
 public class LinuxSystemInfoProvider : ISystemInfoProvider
 {
     private static long? GetMemInfoValue(string key)
@@ -73,6 +75,7 @@ public class LinuxSystemInfoProvider : ISystemInfoProvider
         }
     }
 
+    /// <inheritdoc/>
     public SystemInfo GetSystemInfo()
     {
         return new SystemInfo {
@@ -84,6 +87,8 @@ public class LinuxSystemInfoProvider : ISystemInfoProvider
         };
     }
 
+    /// <summary>Gets the OS's name from <c>/etc/os-release</c>, or Linux where it gives none, with the machine's
+    /// architecture.</summary>
     public string GetOperatingSystemInfo()
     {
         // os-release may hold comments without '=' (Tumbleweed's do) and blank lines

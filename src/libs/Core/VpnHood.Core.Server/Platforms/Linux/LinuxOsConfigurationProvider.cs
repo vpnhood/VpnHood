@@ -8,7 +8,7 @@ using VpnHood.Net.Toolkit.Utils;
 
 // ReSharper disable StringLiteralTypo
 
-namespace VpnHood.App.Server.Providers.Linux;
+namespace VpnHood.Core.Server.Platforms.Linux;
 
 /// <summary>Reads and changes a Linux machine's OS for the server, through its commands and <c>/proc/sys</c>.</summary>
 public class LinuxOsConfigurationProvider : IOsConfigurationProvider

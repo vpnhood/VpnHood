@@ -106,7 +106,7 @@ secret name (`android_keystore_google.p12` ↔ `ANDROID_KEYSTORE_GOOGLE_BASE64`)
 .user/VpnHoodClient/appsettings.Debug.json                  Debug-config override (optional)
 .user/VpnHoodClient/google/android_keystore_google.p12      signing key   — secret
 .user/VpnHoodClient/google/android_keystore_google_password.txt  store password — secret
-.user/VpnHoodConnect/access_key_ad.txt                      Connect default access key, ad-supported build (Android Google only)
+.user/VpnHoodConnect/access_key_ad.txt                      Connect default access key, ad-supported builds (Android Google and Samsung)
 .user/VpnHoodConnect/access_key_ad.Debug.txt                Debug-config override (optional)
 .user/VpnHoodConnect/access_key_premium.txt                 same, for EVERY ad-free distribution (iOS, Android web APK, Windows setup, Linux)
 .user/VpnHoodConnect/access_key_premium.Debug.txt           Debug-config override (optional)

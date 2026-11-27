@@ -4,9 +4,10 @@ Samsung's Galaxy Store is the store preinstalled on Samsung phones and tablets. 
 page happens in a browser, by hand, in **your** Samsung account. The pipeline builds the Galaxy Store
 APK and keeps it with the publish run, not on your GitHub release; uploading it to the store is yours.
 
-The Galaxy Store build is its own head, `<Product>.Android.Samsung` (today CLIENT's,
-`src/apps/Client/Client.Android.Samsung`). A Connect-shaped app copies it. Galaxy Store reaches
-Samsung's Android devices only: Samsung TVs run Tizen, not Android.
+The Galaxy Store build is its own head, `<Product>.Android.Samsung`: CLIENT's
+`src/apps/Client/Client.Android.Samsung` and CONNECT's `src/apps/Connect/Connect.Android.Samsung`. A
+fork copies its product's. Galaxy Store reaches Samsung's Android devices only: Samsung TVs run Tizen,
+not Android.
 
 Work through it in order. Come back to [start here](README.md) when you are done.
 
@@ -77,12 +78,15 @@ build or a separate one. It cannot be changed after the first release.
 | What a user sees | one app: either store's update installs over the other's | two apps, side by side |
 | Needs | the Galaxy Store APK signed with the **same certificate** Play installs carry | nothing more |
 
-The same package name works only when Play signs your app with **your own** key: an app created with
-your key before Play App Signing, or one whose key you gave Google. A new app's key is Google's
+The heads take **their own** package name, as Samsung recommends
+([cross-store updates](https://developer.samsung.com/galaxy-store/cross-store-updates.html)): their
+project's `<VhAppIdChannel>samsung</VhAppIdChannel>` makes the id `<base>.android.samsung`, so neither
+store overwrites the other's install with its own build. The same package name works only when Play
+signs your app with **your own** key: an app created with your key before Play App Signing, or one
+whose key you gave Google. A new app's key is Google's
 ([Google Play, step 3](google-play.md#3-let-google-hold-your-signing-key)), and then a Galaxy Store
-APK signed with your upload key fails every cross-store update with an error. In that case give the
-Samsung head a package name of its own: add `<VhAppIdChannel>samsung</VhAppIdChannel>` to its project,
-which makes its id `<base>.android.samsung`. Samsung itself recommends a separate package name.
+APK signed with your upload key fails every cross-store update with an error. To make it Play's app
+where you can, drop that line.
 
 The publish script signs the Galaxy Store APK with the Google Play build's key.
 
@@ -117,7 +121,7 @@ is what the review checks. The rules a VPN app meets most often:
 
 The Galaxy Store APK goes to Galaxy Store alone, so your GitHub release does not carry it. The publish
 run keeps it: open the run on your app repository's **Actions** page, download the artifact
-`client-android-samsung-apk` from its *Artifacts* list, unzip it, and upload
+`<app>-android-samsung-apk` (`client-` or `connect-`) from its *Artifacts* list, unzip it, and upload
 `<title>-android-samsung.apk` to Seller Portal as the app's new binary. Samsung reviews it, which takes
 days, and Galaxy Store then updates the app itself.
 
@@ -137,3 +141,10 @@ Galaxy Store allows no update from outside the store (1.1.8) and no download of 
 - It has **no store review prompt**: Google Play's is Google's alone.
 - Its first run shows **the agreement screen**, as the website build's does: Galaxy Store's install
   takes no acceptance of your terms.
+- A Connect-shaped app **shows ads as its Play build does**, through an AdMob app of its own, which
+  AdMob links to the Galaxy Store listing by its package: its id in the head's project
+  (`VhAdMobApplicationId`), its units in the settings (`AdMobSamsung…`). It **sells as its website
+  build does**: a typed code, and the portal's checkout in the browser, which signs in with the portal's
+  password, not Google's (an Android Google sign-in client is bound to Play's package and key). Samsung
+  recommends its own in-app purchase (1.1.10) and requires none; the listing says that the app shows
+  ads and how it sells (1.3.4).

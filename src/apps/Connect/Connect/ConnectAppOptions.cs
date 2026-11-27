@@ -20,6 +20,25 @@ public static class ConnectAppOptions
     // the desktop commands need it before any app exists (DesktopInitParams).
     public const bool IsAddAccessKeySupported = false;
 
+    // The private DNS providers that do not count as an ad blocker in the heads that show ads (Play's and
+    // Galaxy Store's): any other one a person turns on is treated as one (AppAdOptions.RejectAdBlocker).
+    public static string[] AllowedPrivateDnsProviders { get; } = [
+        "one.one.one.one",
+        "family.cloudflare-dns.com",
+        "adult-filter-dns.cleanbrowsing.org",
+        "family-filter-dns.cleanbrowsing.org",
+        "family.dot.dns.yandex.net",
+        "dns.google",
+        "dns.quad9.net",
+        "common.dot.dns.yandex.net",
+        "unfiltered.adguard-dns.com",
+        "dot.sb",
+        "dns.sb",
+        "anycast.uncensoreddns.org",
+        "unicast.uncensoreddns.org",
+        "dot.libredns.gr"
+    ];
+
     public static AppOptions Create(AppOptionsContext context, ConnectAppConfigs appConfigs)
     {
         var packagedAssetProvider = context.PackagedAssetProvider;

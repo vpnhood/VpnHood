@@ -1,6 +1,6 @@
 name: _build_app_android (reusable)
 
-# Builds the Android packages (Google AAB / Web APK / Web arm64 APK, one matrix leg each, and CLIENT's
+# Builds the Android packages (Google AAB / Web APK / Web arm64 APK, one matrix leg each, and the
 # Galaxy Store APK in the Google leg) for client/connect from the vpnhood/VpnHood monorepo (checked out
 # into code/). Called by publish_app.yml.
 # Uploads one `<app>-android-<id>` artifact per leg. Signing keystores + Connect access keys arrive via
@@ -65,9 +65,9 @@ jobs:
       ANDROID_KEYSTORE_CONNECT_GOOGLE_PASSWORD: ${{ inputs.app == 'connect' && secrets.ANDROID_KEYSTORE_GOOGLE_PASSWORD || '' }}
       ANDROID_KEYSTORE_CONNECT_WEB_BASE64: ${{ inputs.app == 'connect' && secrets.ANDROID_KEYSTORE_WEB_BASE64 || '' }}
       ANDROID_KEYSTORE_CONNECT_WEB_PASSWORD: ${{ inputs.app == 'connect' && secrets.ANDROID_KEYSTORE_WEB_PASSWORD || '' }}
-      # Connect embeds a default server access key per entitlement: the Google build is the only
-      # ad-supported one ('ad' key); the web APKs are ad-free ('premium' key, shared with iOS,
-      # Windows and Linux). Empty/unused for the client.
+      # Connect embeds a default server access key per entitlement: the Google build and the Galaxy
+      # Store APK are the ad-supported ones ('ad' key); the web APKs are ad-free ('premium' key, shared
+      # with iOS, Windows and Linux). Empty/unused for the client.
       ACCESS_KEY_AD: ${{ secrets.ACCESS_KEY_AD }}
       ACCESS_KEY_PREMIUM: ${{ secrets.ACCESS_KEY_PREMIUM }}
     steps:
@@ -172,18 +172,17 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           path: ${{ env.MODULE_DIR }}/${{ matrix.outdir }}/**
-      # CLIENT's Galaxy Store APK, in the Play leg: it is signed with the Play build's key, which this
-      # runner already holds, and is CLIENT's alone (Connect has no Samsung head), which a leg of its own
-      # in the shared matrix could not say.
+      # The Galaxy Store APK, in the Play leg: it is signed with the Play build's key, which this runner
+      # already holds, under an id of its own; CONNECT's embeds the ad key, which every leg writes.
       - name: Build Android (Galaxy Store APK)
-        if: matrix.id == 'google-aab' && inputs.app == 'client'
+        if: matrix.id == 'google-aab'
         shell: pwsh
         run: |
           & "$env:GITHUB_WORKSPACE/code/src/apps/$env:PREFIX/$env:PREFIX.Android.Samsung/_publish.ps1"
       # It goes up to Galaxy Store by hand, from this artifact, and on no release: it keeps the repository's
       # own retention, publish_app's clean-up leaves it, and so a re-run finds it and replaces it.
       - uses: actions/upload-artifact@v7
-        if: matrix.id == 'google-aab' && inputs.app == 'client'
+        if: matrix.id == 'google-aab'
         with:
           name: ${{ inputs.app }}-android-samsung-apk
           if-no-files-found: error

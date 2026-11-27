@@ -45,8 +45,8 @@
 	</PropertyGroup>
 
 	<!-- Default access key, embedded as its own resource so it can be sourced from a GitHub secret.
-	     Keys are per-entitlement, not per-store: this Google build is the only ad-supported one, so it
-	     embeds access_key_ad; every other distribution embeds access_key_premium.
+	     Keys are per-entitlement, not per-store: this Google build and the Galaxy Store's are the ad-supported
+	     ones, so they embed access_key_ad; every other distribution embeds access_key_premium.
 	     The configuration-specific file wins (Debug embeds access_key_ad.Debug.txt), otherwise
 	     the base access_key_ad.txt is used. Both are optional: a fork without them has no built-in key
 	     (a Debug build takes the engine's sample, ConnectAppOptions). The product's settings are
@@ -95,7 +95,8 @@
 	<Import Project="..\..\..\libs\AppUi\VpnHood.AppUi.Avalonia.Classic\buildTransitive\VpnHood.AppUi.Avalonia.Classic.targets" />
 
 	<!-- The internal ad's film, which only THIS head can ever show: the internal ad is the fallback
-	     provider registered in App.cs, and no other head registers one. 1.8 MB, so it is not carried
+	     provider registered in App.cs, and the one other head that registers one, Galaxy Store's, shows
+	     the still page. 1.8 MB, so it is not carried
 	     by the shared assets package that nine other heads also build.
 
 	     It comes from the CONNECT product's own repo, where the rest of the promotion material lives

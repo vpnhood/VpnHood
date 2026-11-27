@@ -32,6 +32,7 @@ if ($linux) {
 
 if ($android) {
 	& "$solutionDir/src/apps/Connect/Connect.Android.Google/_publish.ps1";
+	& "$solutionDir/src/apps/Connect/Connect.Android.Samsung/_publish.ps1";
 	& "$solutionDir/src/apps/Connect/Connect.Android.Web/_publish.ps1";
 	& "$solutionDir/src/apps/Connect/Connect.Android.Web/_publish-arm64.ps1";
 }

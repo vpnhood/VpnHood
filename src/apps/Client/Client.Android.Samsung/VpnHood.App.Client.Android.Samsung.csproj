@@ -4,6 +4,10 @@
 		<Description>VpnHood Android Client App</Description>
 		<TargetFramework>net11.0-android37.0</TargetFramework>
 		<OutputType>Exe</OutputType>
+		<!-- An app of its own on Galaxy Store, as Samsung recommends: with Play's id, either store could
+		     overwrite the other's install with its own build, whichever version code is higher
+		     (docs/publish-your-app/galaxy-store.md, 2). Its id says so (../Directory.Build.props). -->
+		<VhAppIdChannel>samsung</VhAppIdChannel>
 		<SupportedOSPlatformVersion>24.0</SupportedOSPlatformVersion>
 		<DebugSymbols>True</DebugSymbols>
 	</PropertyGroup>

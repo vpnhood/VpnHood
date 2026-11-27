@@ -20,8 +20,8 @@ param(
 
 # store: google distribution -> google; web, web-arm64 and fdroid-arm64 share the web key/id (same as
 # the keystore).
-# samsung, the Galaxy Store's APK, is the Play build's app - its id, and its key, which Play signs CLIENT
-# with too (checked 2026-10-31 on Play's own APK) - so either store's install takes the other's update.
+# samsung, the Galaxy Store's APK, is signed with the Play build's key, which the Play leg holds; its id is
+# its own (VhAppIdChannel samsung), as Samsung recommends, so neither store overwrites the other's install.
 $store = if ($distribution -eq 'google' -or $distribution -eq 'samsung') { 'google' } else { 'web' }
 
 # clean up any leftover temp project files
@@ -44,9 +44,10 @@ Assert-PackageTitle $projectFile $appFolder;
 $repoUrl = if ($appConfig.repoUrl) { $appConfig.repoUrl } else { Resolve-PublishRepoUrl -Connect:$connect };
 # Strict: in strict mode the app's shared appsettings must exist (no silent Exists() short-circuit).
 Assert-AppSettings $appFolder;
-# Strict: Connect must carry a default server access key for the store being built ($store already folds
-# web-arm64 into 'web'; inside Assert-DefaultAccessKey 'google' maps to the 'ad' key, 'web' to 'premium').
-Assert-DefaultAccessKey $appFolder $store -Connect:$connect;
+# Strict: Connect must carry a default server access key for the distribution being built. The key goes by
+# the distribution, not the signing key's store: inside Assert-DefaultAccessKey the ad-supported ones, 'google'
+# and 'samsung', map to the 'ad' key, and every other one to 'premium'.
+Assert-DefaultAccessKey $appFolder $distribution -Connect:$connect;
 
 Write-Host "";
 Write-Host "*** Publishing $projectFile ..." -BackgroundColor Blue -ForegroundColor White;

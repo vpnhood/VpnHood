@@ -14,7 +14,8 @@ namespace VpnHood.App.Client.Android.Samsung;
 [Activity(
     // Launchers keep the app's home-screen icon by this Java name. The generated default hashes the
     // namespace and the assembly name, and the publish build's assembly is <project>.csproj.tmp, so it
-    // is pinned to the name the app shipped under.
+    // is pinned: to the Play build's name, which the head took when it was to be Play's app, and keeps
+    // for its first release.
     Name = "crc64fdab4085f153388e.MainActivity",
     MainLauncher = true,
     Label = AppConstants.AppName,

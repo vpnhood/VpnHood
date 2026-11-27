@@ -1,6 +1,6 @@
 # VpnHood.App.Connect
 
-What every distribution of VpnHood Connect shares - Android (Play and web), iOS, Windows and Linux.
+What every distribution of VpnHood Connect shares - Android (Play, Galaxy Store and web), iOS, Windows and Linux.
 It is **not** a library, it is not published, and a forker does not use it: VpnHood Client has its
 own (`../../Client/VpnHood.App.Client`), and a fork writes its own of this shape.
 
@@ -24,7 +24,7 @@ base and name once, in `../Directory.Build.props`, and the build writes them int
 each head and into this project (`AppConstants` - see `docs/source-layout.md`): the ids are each head's
 own, and the options read the rest here, so a head passes none. A head states only what is
 its own - its update feed and its channel's lines - and embeds its own built-in key, since only the
-ad-supported build takes the ad key.
+ad-supported builds, Play's and Galaxy Store's, take the ad key.
 
 ## Why a forker does not reference it
 

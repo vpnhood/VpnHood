@@ -40,25 +40,6 @@ public class App(IntPtr javaReference, JniHandleOwnership transfer)
     // Read at run time rather than as the constant, so a Release build's branches are not unreachable code.
     private static bool IsDebug => AppConstants.IsDebugMode;
 
-    // The private DNS providers that do not count as an ad blocker: any other one a person turns on
-    // is treated as one (AppAdOptions.RejectAdBlocker).
-    private static readonly string[] AllowedPrivateDnsProviders = [
-        "one.one.one.one",
-        "family.cloudflare-dns.com",
-        "adult-filter-dns.cleanbrowsing.org",
-        "family-filter-dns.cleanbrowsing.org",
-        "family.dot.dns.yandex.net",
-        "dns.google",
-        "dns.quad9.net",
-        "common.dot.dns.yandex.net",
-        "unfiltered.adguard-dns.com",
-        "dot.sb",
-        "dns.sb",
-        "anycast.uncensoreddns.org",
-        "unicast.uncensoreddns.org",
-        "dot.libredns.gr"
-    ];
-
     // Called by the platform only in the app's own process: never in the VPN service's or the tile's.
     protected override AppInitParams CreateInitParams()
     {
@@ -92,7 +73,7 @@ public class App(IntPtr javaReference, JniHandleOwnership transfer)
         options.AdOptions = new AppAdOptions {
             PreloadAd = useAdMob,
             RejectAdBlocker = true,
-            AllowedPrivateDnsProviders = AllowedPrivateDnsProviders,
+            AllowedPrivateDnsProviders = ConnectAppOptions.AllowedPrivateDnsProviders,
             ConsentProvider = useAdMob ? new AdMobConsentProvider() : null
         };
         options.UpdaterOptions = new AppUpdaterOptions {
@@ -139,16 +120,16 @@ public class App(IntPtr javaReference, JniHandleOwnership transfer)
         if (useAdMob) {
             // interstitial
             items.Add(new AppAdProviderItem {
-                AdProvider = AdMobInterstitialAdProvider.Create(appConfigs.AdMobInterstitialAdUnitId ??
-                    UseAdMobTestAdUnit(nameof(appConfigs.AdMobInterstitialAdUnitId), AdMobTestAdUnitIds.Interstitial)),
+                AdProvider = AdMobInterstitialAdProvider.Create(appConfigs.AdMobGoogleInterstitialAdUnitId ??
+                    UseAdMobTestAdUnit(nameof(appConfigs.AdMobGoogleInterstitialAdUnitId), AdMobTestAdUnitIds.Interstitial)),
                 ExcludeCountryCodes = ["CN", "RU"],
                 ProviderName = "AdMob"
             });
 
             // rewarded ad
             items.Add(new AppAdProviderItem {
-                AdProvider = AdMobRewardedAdProvider.Create(appConfigs.AdMobRewardedAdUnitId ??
-                    UseAdMobTestAdUnit(nameof(appConfigs.AdMobRewardedAdUnitId), AdMobTestAdUnitIds.Rewarded)),
+                AdProvider = AdMobRewardedAdProvider.Create(appConfigs.AdMobGoogleRewardedAdUnitId ??
+                    UseAdMobTestAdUnit(nameof(appConfigs.AdMobGoogleRewardedAdUnitId), AdMobTestAdUnitIds.Rewarded)),
                 ExcludeCountryCodes = ["CN", "RU"],
                 ProviderName = "AdMob-Rewarded"
             });

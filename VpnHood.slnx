@@ -171,6 +171,9 @@
     <Project Path="src/apps/Connect/Connect.Android.Google/VpnHood.App.Connect.Android.Google.csproj">
       <Deploy />
     </Project>
+    <Project Path="src/apps/Connect/Connect.Android.Samsung/VpnHood.App.Connect.Android.Samsung.csproj">
+      <Deploy />
+    </Project>
     <Project Path="src/apps/Connect/Connect.Android.Web/VpnHood.App.Connect.Android.Web.csproj">
       <Deploy />
     </Project>

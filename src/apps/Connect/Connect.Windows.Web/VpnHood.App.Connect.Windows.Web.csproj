@@ -31,7 +31,7 @@
 	</PropertyGroup>
 
 	<!-- Default access key, embedded as its own resource so it can be sourced from a GitHub secret.
-	     Keys are per-entitlement, not per-store: only the ad-supported build (Android Google) embeds
+	     Keys are per-entitlement, not per-store: only the ad-supported builds (Android Google and Samsung) embed
 	     access_key_ad; every ad-free build — Windows included — embeds access_key_premium.
 	     The configuration-specific file wins (Debug embeds access_key_premium.Debug.txt), otherwise
 	     the base access_key_premium.txt is used. Both are optional here: a fork without them has no

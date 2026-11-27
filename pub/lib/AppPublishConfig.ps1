@@ -92,8 +92,8 @@ function Assert-AppSettings {
 # CLIENT never embeds a key (it prompts for one by design), so this is Connect-only: callers pass -connect.
 # Gated on strict mode like Assert-AppSettings, so a fork with no publish.json still builds keyless.
 #
-# Keys are per-ENTITLEMENT, not per-distribution: the Android Google build is the only ad-supported one
-# and embeds access_key_ad; every other distribution (web, ios — and windows/linux, which share 'web')
+# Keys are per-ENTITLEMENT, not per-distribution: the Android Google and Samsung builds are the ad-supported
+# ones and embed access_key_ad; every other distribution (web, ios — and windows/linux, which share 'web')
 # is ad-free and embeds access_key_premium. Callers still pass their $distribution and the ad/premium
 # mapping lives here, so a new distribution gets the premium key unless this one map says otherwise.
 # The file maps 1:1 to its GitHub secret: ACCESS_KEY_AD / ACCESS_KEY_PREMIUM.
@@ -107,7 +107,7 @@ function Assert-DefaultAccessKey {
 
     if (-not $connect) { return; }
     if (-not (Get-AppPublishConfig $appFolder).exists) { return; }   # no publish.json -> defaults only, no lookups
-    $keyKind = if ($distribution -eq "google") { "ad" } else { "premium" };
+    $keyKind = if ($distribution -eq "google" -or $distribution -eq "samsung") { "ad" } else { "premium" };
     $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot);
     $file = Join-Path (Join-Path "$repoRoot/../.user" $appFolder) "access_key_$keyKind.txt";
     if (-not (Test-Path $file)) {

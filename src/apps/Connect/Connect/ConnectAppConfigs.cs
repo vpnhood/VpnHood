@@ -10,8 +10,12 @@ public class ConnectAppConfigs : AppConfigs
 {
     public Uri? PortalBaseUri { get; set; }
     public string? GoogleSignInClientId { get; set; }
-    public string? AdMobInterstitialAdUnitId { get; set; }
-    public string? AdMobRewardedAdUnitId { get; set; }
+    // AdMob's units, per store: each store's head has an AdMob app of its own, which AdMob links to that
+    // store's listing by its package
+    public string? AdMobGoogleInterstitialAdUnitId { get; set; }
+    public string? AdMobGoogleRewardedAdUnitId { get; set; }
+    public string? AdMobSamsungInterstitialAdUnitId { get; set; }
+    public string? AdMobSamsungRewardedAdUnitId { get; set; }
     public string? ChartboostAppId { get; set; }
     public string? ChartboostAppSignature { get; set; }
     public string? ChartboostAdLocation { get; set; }
@@ -20,7 +24,7 @@ public class ConnectAppConfigs : AppConfigs
 
     // Connect's settings, with the built-in key a head embeds as access_key_default.txt in place of
     // the one the appsettings name. The key is the head's own file, from a secret: only the
-    // ad-supported build takes the ad key.
+    // ad-supported builds, Play's and Galaxy Store's, take the ad key.
     public static ConnectAppConfigs Load(Assembly headAssembly)
     {
         var appConfigs = AppConfigsLoader.Load<ConnectAppConfigs>();

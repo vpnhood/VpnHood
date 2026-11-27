@@ -9,10 +9,10 @@
 		     nor take its update (docs/publish-your-app/galaxy-store.md, 2). Its id says so
 		     (../Directory.Build.props), and Samsung recommends a package of its own too. -->
 		<VhAppIdChannel>samsung</VhAppIdChannel>
-		<!-- Its own AdMob app, not Play's: AdMob links an app to one store's listing, by its package (AdMob
-		     serves Galaxy Store apps). Its id goes here once the AdMob app is made; until then none, so the
-		     build takes Google's sample app id, under which only Google's test ad units serve. -->
-		<VhAdMobApplicationId></VhAdMobApplicationId>
+		<!-- Its own AdMob app, not Play's (../Directory.Build.props): AdMob links an app to one store's listing,
+		     by its package, and serves Galaxy Store apps. "VpnHood! CONNECT (Galaxy Store)" in AdMob; its units
+		     are the settings AdMobSamsung… (ConnectAppConfigs). -->
+		<VhAdMobApplicationId>ca-app-pub-8662231806304184~2233258463</VhAdMobApplicationId>
 		<SupportedOSPlatformVersion>24.0</SupportedOSPlatformVersion>
 		<DebugSymbols>True</DebugSymbols>
 	</PropertyGroup>

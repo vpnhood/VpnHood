@@ -52,7 +52,7 @@ On builds with analytics, when analytics is on, the following is collected:
 - Session start time and duration, and the app screens you visit
 - Connection results — the server location you chose, whether the connection succeeded, and the server address used
 - Usage totals: the amount of VPN traffic and the number of connections, never what they carried; our VPN servers report them too, with the server used and the access key's identifier and name
-- Ad results, on the Google Play build: which ad network served an ad, and whether it was shown, clicked, closed, or failed
+- Ad results, on the Google Play and Galaxy Store builds: which ad network served an ad, and whether it was shown, clicked, closed, or failed
 - A rating you give in the app, with any text you add
 - Error messages shown by the app (their English technical text)
 
@@ -72,11 +72,11 @@ On the Galaxy Store build, ads are personalised only if you say yes in that form
 
 ### Optional sign-in and purchases
 
-You can use the app without an account. Signing in is only ever needed to buy or restore a subscription. Every build can sign in with an email address and a password on our account website, and the store builds also offer their platform's own sign-in:
+You can use the app without an account. Signing in is only ever needed to buy or restore a subscription. Every build can sign in with an email address and a password on our account website, and the App Store and Google Play builds also offer their platform's own sign-in:
 
 - **App Store build (iPhone, iPad and Apple TV)** — **Sign in with Apple**. We receive your **email address**, which may be a private relay address that Apple generates for you (`…@privaterelay.appleid.com`) if you choose to hide your real one; a relay address works exactly as well for us. Payments are processed by **Apple**; we never see your card details.
 - **Google Play build (Android)** — **Sign in with Google**. We receive your **email address and basic public profile information** from Google. Payments are processed by **Google Play**; we never see your card details.
-- **Windows, Linux, and our website's Android build** — the email address and password of your account on our website. The app lists the plans and you buy on our website, where payments are processed by our payment providers; we never see your card details.
+- **Windows, Linux, the Galaxy Store build, and our website's Android build** — the email address and password of your account on our website. The app lists the plans and you buy on our website, where payments are processed by our payment providers; we never see your card details.
 
 In every case we store that email address with your account so your subscription follows you across your devices, and you can delete it at any time — see [Delete Your Account](#delete-your-account).
 
@@ -194,7 +194,7 @@ We are based in the United States, and our providers may process data in the Uni
 
 ## Your Privacy Rights
 
-Depending on where you live, you may ask to access, correct, delete, restrict, or receive a copy of your personal data, or object to certain processing. You may withdraw consent without affecting earlier lawful processing. You may also complain to your local data-protection authority. We do not sell personal information, and outside advertising we do not share it for cross-context behavioural advertising. In the Google Play build, ad delivery by Google AdMob may count as "sharing" under some laws, including California's; you can limit ad personalisation in your Google account settings and in your device's ads settings, and no other build contains advertising. To exercise a right, contact us below; we may need to verify your request.
+Depending on where you live, you may ask to access, correct, delete, restrict, or receive a copy of your personal data, or object to certain processing. You may withdraw consent without affecting earlier lawful processing. You may also complain to your local data-protection authority. We do not sell personal information, and outside advertising we do not share it for cross-context behavioural advertising. In the Google Play and Galaxy Store builds, ad delivery by Google AdMob may count as "sharing" under some laws, including California's; you can limit ad personalisation in your Google account settings and in your device's ads settings, and no other build contains advertising. To exercise a right, contact us below; we may need to verify your request.
 
 ## Android Permissions
 

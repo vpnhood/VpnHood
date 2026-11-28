@@ -3,6 +3,8 @@ using VpnHood.AppLogic.App;
 using VpnHood.AppUi.Avalonia.Classic;
 using VpnHood.AppHosting.Avalonia.Android;
 using VpnHood.AppLogic.App.Android.Constants;
+using VpnHood.AppLogic.App.Services.Updaters;
+using VpnHood.AppLogic.Stores.GalaxyStore;
 
 namespace VpnHood.App.Client.Android.Samsung;
 
@@ -30,12 +32,21 @@ public class App(IntPtr javaReference, JniHandleOwnership transfer)
         };
     }
 
-    // The product's options as they are. The licence agreement keeps its default, on (AppOptions):
-    // Galaxy Store's install takes no acceptance of ours, and its distribution guide (3.1.2) wants the
-    // privacy policy shown in the app. With no updater options there is no updater, so no feed is read,
-    // no notice shows and the drawer has no "Check for update": Galaxy Store updates the app itself.
+    // The product's options, and Galaxy Store's lines on top. The licence agreement keeps its default, on
+    // (AppOptions): Galaxy Store's install takes no acceptance of ours, and its distribution guide (3.1.2)
+    // wants the privacy policy shown in the app. Galaxy Store's review, and its update: the check reads the
+    // version the store has for sale and opens the app's store page, as its guide allows no update from
+    // outside the store (1.1.8); no feed is read, as a feed names downloadable packages.
     private static AppOptions CreateAppOptions(AppOptionsContext context)
     {
-        return ClientAppOptions.Create(context, ClientAppConfigs.Load());
+        var options = ClientAppOptions.Create(context, ClientAppConfigs.Load());
+        options.UserReviewProvider = new GalaxyStoreInAppUserReviewProvider();
+        options.UpdaterOptions = new AppUpdaterOptions {
+            UpdaterProvider = new GalaxyStoreAppUpdaterProvider(options.AppVersion, context.AppId),
+            // the Play build's policy: Galaxy Store's own update gets its chance first, and its page opens once
+            // the app has seen the update for 3 days, as Play's screen comes
+            PromptDelay = TimeSpan.FromDays(3)
+        };
+        return options;
     }
 }

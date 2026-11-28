@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The package names this library's manifest, which the SDK packs only with one; the app keeps its own. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="vpnhood.applogic.stores.galaxystore">
+	<!-- The app's own target (the shared manifest's): a library manifest that names none counts as written for
+	     Android 1, and the merger then gives the app that Android's implied phone and storage permissions. -->
+	<uses-sdk android:targetSdkVersion="36" />
+	<!-- Galaxy Store itself, which the review asks for its version and sends its broadcast to: Android 11
+	     and later hide any app that a manifest does not name (package visibility). Merged into the app's. -->
+	<queries>
+		<package android:name="com.sec.android.app.samsungapps" />
+	</queries>
+</manifest>

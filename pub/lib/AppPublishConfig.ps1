@@ -118,6 +118,33 @@ function Assert-DefaultAccessKey {
     }
 }
 
+# Strict guard for CONNECT's AdMob ad units in the shared appsettings (Assert-AppSettings's file). A head whose
+# unit setting is missing runs Google's test unit and only logs a warning, and one set to a blank id gets no ad at
+# all: both fail OPEN, and the app loader skips a name it does not know, so a setting left under an old name is
+# missing too. The units go by the distribution, as each store has its own AdMob app: 'google' reads the
+# AdMobGoogle... units and 'samsung' the AdMobSamsung... ones; every other distribution shows no AdMob ad.
+# Gated on strict mode like Assert-AppSettings, which has already made sure the file is there.
+function Assert-AdMobAdUnits {
+    param(
+        [Parameter(Mandatory = $true)][string]$appFolder,
+        [Parameter(Mandatory = $true)][string]$distribution,
+        # Only Connect shows AdMob ads; the switch keeps the call sites uniform, as Assert-DefaultAccessKey's.
+        [switch]$connect)
+
+    if (-not $connect) { return; }
+    if (-not (Get-AppPublishConfig $appFolder).exists) { return; }   # no publish.json -> defaults only, no lookups
+    $prefix = switch ($distribution) { "google" { "AdMobGoogle" } "samsung" { "AdMobSamsung" } default { $null } };
+    if ($null -eq $prefix) { return; }
+    $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot);
+    $file = Join-Path (Join-Path "$repoRoot/../.user" $appFolder) "appsettings.json";
+    $settings = Get-Content $file -Raw | ConvertFrom-Json;
+    foreach ($name in @("${prefix}InterstitialAdUnitId", "${prefix}RewardedAdUnitId")) {
+        if ([string]::IsNullOrWhiteSpace($settings.$name)) {
+            Throw "publish.json is present (strict mode) but the shared appsettings has no '$name' for the '$distribution' distribution: '$file'. Without it the app shows Google's test ads, or none for a blank id. In CI this file is written from the APPSETTINGS variable — add the unit there. Locally, add it to that file.";
+        }
+    }
+}
+
 # The app asks for its update feeds by its build's package title (VhAppPackageTitle, from the app's
 # identity, src/apps/<Product>/Directory.Build.props), while the publish names every file after the
 # app's folder. Two names for one thing: should they part, nothing fails, and the app hears of no

@@ -101,6 +101,7 @@
     <Project Path="src/libs/AppLogic/VpnHood.AppLogic.Stores.AppStore/VpnHood.AppLogic.Stores.AppStore.csproj">
       <Build Solution="Debug|*" Project="false" />
     </Project>
+    <Project Path="src/libs/AppLogic/VpnHood.AppLogic.Stores.GalaxyStore.Core/VpnHood.AppLogic.Stores.GalaxyStore.Core.csproj" />
     <Project Path="src/libs/AppLogic/VpnHood.AppLogic.Stores.GooglePlay.Core/VpnHood.AppLogic.Stores.GooglePlay.Core.csproj" />
     <Project Path="src/libs/AppLogic/VpnHood.AppLogic.Stores.GooglePlay/VpnHood.AppLogic.Stores.GooglePlay.csproj" />
     <Project Path="src/libs/AppLogic/VpnHood.AppLogic.Stores.MicrosoftStore.Core/VpnHood.AppLogic.Stores.MicrosoftStore.Core.csproj" />

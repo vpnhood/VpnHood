@@ -88,7 +88,11 @@ whose key you gave Google. A new app's key is Google's
 APK signed with your upload key fails every cross-store update with an error. To make it Play's app
 where you can, drop that line.
 
-The publish script signs the Galaxy Store APK with the Google Play build's key.
+The publish script signs the Galaxy Store APK with the Google Play build's key. Where Play's app key is
+Google's, that is your **upload key**: keep it for Galaxy Store for good, even if you ever reset the upload
+key at Play, as every Galaxy Store update must carry the key of the app's first binary. For the same
+reason the publish refuses to sign the Galaxy Store APK with CI's throwaway key, which a run whose Play
+keystore secret is missing makes.
 
 ---
 
@@ -98,6 +102,14 @@ Seller Portal → *Add New Application* → *Android*. Upload the APK from a pub
 ([every release](#5-every-release)), `<title>-android-samsung.apk`. It holds arm64 and 32-bit arm, for
 old phones; it leaves out x64, since every Samsung phone and tablet is ARM. It targets a recent Android,
 well above Samsung's minimum (target API 33, and a 64-bit binary, in its latest notice).
+
+A Connect-shaped app, which shows ads and sells, needs two more things before that first upload:
+
+- **Its consent message in AdMob.** *Privacy & messaging* → *European regulations*: add the Galaxy Store
+  AdMob app to your message. A message covers only the apps it names, so until it names this one, the
+  Galaxy Store build shows no consent form in Europe.
+- **Its package in the portal**, under `web`, as the website build's is: the portal refuses sign-in,
+  plans and purchase to a package it does not know (`unknown_app`), and Samsung's reviewer tries them.
 
 ---
 
@@ -136,15 +148,24 @@ builds it again and publishes nothing.
 
 Galaxy Store allows no update from outside the store (1.1.8) and no download of other APKs (3.2.2):
 
-- It has **no updater**: no update notice and no *Check for update*. Galaxy Store updates the app
-  itself.
-- It has **no store review prompt**: Google Play's is Google's alone.
+- Its **update check asks Galaxy Store** which version it has for sale and, when that one is newer, opens
+  the app's Galaxy Store page, where the person updates; it reads no feed and downloads nothing. It keeps
+  the Play build's timing: three days for the store's own update first, then the page, and at most once a
+  week after that. Only the screen differs, as Samsung has no update screen to show inside the app.
+  Samsung documents no update API, so the check reads the store website's own data: should that
+  change, the app simply offers no update. That data lists one version for every device, so give the
+  app **one binary** in Seller Portal and release each update to everyone at once: a device the listed
+  binary does not fit would be sent to a page with no update for it.
+- Its **review prompt is Galaxy Store's**: Samsung's review broadcast asks the store whether the person
+  may review, and opens its review screen.
+- Both come from `VpnHood.AppLogic.Stores.GalaxyStore.Core`, which also names Galaxy Store in the app's
+  manifest, as Android 11 and later hide an app no manifest names.
 - Its first run shows **the agreement screen**, as the website build's does: Galaxy Store's install
   takes no acceptance of your terms.
 - A Connect-shaped app **shows ads as its Play build does**, through an AdMob app of its own, which
   AdMob links to the Galaxy Store listing by its package: its id in the head's project
   (`VhAdMobApplicationId`), its units in the settings (`AdMobSamsung…`). Its ads are not personalized
-  unless the person has answered Google's consent form (`personalizeOnlyWithConsent`), as Galaxy Store
+  unless the person has answered Google's consent form (`personalizationRequiresConsent`), as Galaxy Store
   allows no ads based on user data without the person's yes (3.1.7). It **sells as its website
   build does**: a typed code, and the portal's checkout in the browser, which signs in with the portal's
   password, not Google's (an Android Google sign-in client is bound to Play's package and key). Samsung

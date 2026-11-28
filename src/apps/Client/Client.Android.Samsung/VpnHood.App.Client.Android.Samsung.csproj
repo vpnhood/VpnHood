@@ -37,6 +37,8 @@
 
 	<ItemGroup>
 		<ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.App.Android\VpnHood.AppLogic.App.Android.csproj" />
+		<!-- Galaxy Store's own update check and in-app review -->
+		<ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.Stores.GalaxyStore.Core\VpnHood.AppLogic.Stores.GalaxyStore.Core.csproj" />
 		<!-- the VPN service, which the APK carries beside the app -->
 		<ProjectReference Include="..\..\..\libs\Core\VpnHood.Core.Client.VpnServices.Host.Android\VpnHood.Core.Client.VpnServices.Host.Android.csproj" />
 		<!-- The UI this head runs, which MainActivity is the activity of. -->

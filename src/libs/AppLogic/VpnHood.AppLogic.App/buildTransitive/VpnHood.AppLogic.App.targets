@@ -8,6 +8,7 @@
 	     after it in a Debug build:
 
 	       com.example.vpn.android              the Play build
+	       com.example.vpn.android.samsung      the Galaxy Store build
 	       com.example.vpn.android.web.debug    the website's APK, built in Debug
 	       com.example.vpn.windows.web          the website's Windows installer
 	       com.example.vpn.ios                  the App Store build, in Debug too: every iOS bundle id
@@ -15,8 +16,9 @@
 
 	     The platform comes from the target framework; a head on a plain one, as a Linux head is,
 	     states it (VhAppPlatform: linux). A head names its channel when its id carries one
-	     (VhAppIdChannel: web, for the builds a website hands out; a store's build names none, the
-	     store being where its id is registered). The id is ApplicationId on every platform: Android
+	     (VhAppIdChannel: web, for the builds a website hands out, and samsung, for Galaxy Store's,
+	     whose id stays apart from Play's, as Samsung recommends; the other stores' builds name none,
+	     the store being where its id is registered). The id is ApplicationId on every platform: Android
 	     and iOS make their package and bundle of it, and the constants below give it to the code.
 	     Stating ApplicationId overrides the rule, as Publish-AndroidApp.ps1 does with publish.json's.
 

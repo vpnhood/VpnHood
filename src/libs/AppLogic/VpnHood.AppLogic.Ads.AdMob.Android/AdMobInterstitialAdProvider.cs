@@ -10,12 +10,12 @@ namespace VpnHood.AppLogic.Ads.AdMob.Android;
 
 /// <summary>Provides AdMob's interstitial ads.</summary>
 /// <param name="adUnitId">The AdMob ad unit's ID; <see cref="AdMobTestAdUnitIds"/> has Google's test units.</param>
-/// <param name="personalizeOnlyWithConsent">
+/// <param name="personalizationRequiresConsent">
 /// Whether an ad may be personalized only with the person's yes, as Galaxy Store's distribution guide wants (3.1.7): the
 /// ad is then non-personalized unless the person has answered Google's consent form, which asks only where the law
 /// wants it. Off by default.
 /// </param>
-public class AdMobInterstitialAdProvider(string adUnitId, bool personalizeOnlyWithConsent = false) : IAdProvider
+public class AdMobInterstitialAdProvider(string adUnitId, bool personalizationRequiresConsent = false) : IAdProvider
 {
     private InterstitialAd? _loadedAd;
     /// <inheritdoc/>
@@ -31,11 +31,11 @@ public class AdMobInterstitialAdProvider(string adUnitId, bool personalizeOnlyWi
 
     /// <summary>Creates a provider of AdMob's interstitial ads.</summary>
     /// <param name="adUnitId">The AdMob ad unit's ID.</param>
-    /// <param name="personalizeOnlyWithConsent">Whether an ad may be personalized only with the person's yes.</param>
+    /// <param name="personalizationRequiresConsent">Whether an ad may be personalized only with the person's yes.</param>
     /// <returns>The provider.</returns>
-    public static AdMobInterstitialAdProvider Create(string adUnitId, bool personalizeOnlyWithConsent = false)
+    public static AdMobInterstitialAdProvider Create(string adUnitId, bool personalizationRequiresConsent = false)
     {
-        var ret = new AdMobInterstitialAdProvider(adUnitId, personalizeOnlyWithConsent);
+        var ret = new AdMobInterstitialAdProvider(adUnitId, personalizationRequiresConsent);
         return ret;
     }
 
@@ -62,7 +62,7 @@ public class AdMobInterstitialAdProvider(string adUnitId, bool personalizeOnlyWi
         _loadedAd = null;
 
         var adLoadCallback = new MyInterstitialAdLoadCallback();
-        var adRequest = AdMobUtil.CreateAdRequest(personalizeOnlyWithConsent);
+        var adRequest = AdMobUtil.CreateAdRequest(personalizationRequiresConsent);
 
         // AdMob load ad must call from main thread
         await AndroidUtils.RunOnUiThread(activity,

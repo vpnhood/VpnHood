@@ -158,7 +158,7 @@ Policies change, so read a network's own before you sign up.
 The head gives the app its ad networks in its options, `AppOptions.AdProviderItems`, in the order they take turns
 ([How a VpnHood App Starts](app-startup.md) says where a head writes its options). Each network's provider comes from
 its package: AdMob's from `AdMobInterstitialAdProvider.Create` and `AdMobRewardedAdProvider.Create`, with your ad unit's
-id, and `personalizeOnlyWithConsent: true` on a store that allows ads based on user data only with the person's yes, as
+id, and `personalizationRequiresConsent: true` on a store that allows ads based on user data only with the person's yes, as
 Galaxy Store does (its distribution guide, 3.1.7); [Chartboost's](https://github.com/vpnhood/VpnHood.AppLogic.Ads.Chartboost.Android#use) and
 [InMobi's](https://github.com/vpnhood/VpnHood.AppLogic.Ads.InMobi.Android#use) as their READMEs show.
 

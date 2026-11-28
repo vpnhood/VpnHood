@@ -5,6 +5,8 @@ using VpnHood.AppLogic.Ads.AdMob.Android;
 using VpnHood.AppLogic.App;
 using VpnHood.AppLogic.App.Android.Constants;
 using VpnHood.AppLogic.App.Services.Ads;
+using VpnHood.AppLogic.App.Services.Updaters;
+using VpnHood.AppLogic.Stores.GalaxyStore;
 using VpnHood.AppLogic.Portal;
 using VpnHood.AppHosting.Avalonia.Android;
 using VpnHood.AppUi.Avalonia.Classic;
@@ -46,9 +48,9 @@ public class App(IntPtr javaReference, JniHandleOwnership transfer)
     // portal's checkout in the browser. Samsung recommends its own in-app purchase and requires none
     // (distribution guide 1.1.10). The licence agreement keeps its default, on (AppOptions): Galaxy
     // Store's install takes no acceptance of ours, and its guide (3.1.2) wants the privacy policy shown
-    // in the app. With no updater options there is no updater, so no feed is read and the drawer has no
-    // "Check for update": Galaxy Store updates the app itself, and its guide (3.2.2) allows no download
-    // of an APK from inside the app.
+    // in the app. Galaxy Store's review, and its update: the check reads the version the store has for sale
+    // and opens the app's store page, as its guide allows no update from outside the store (1.1.8) and no
+    // download of an APK from inside the app (3.2.2); no feed is read, as a feed names downloadable packages.
     private static AppOptions CreateAppOptions(AppOptionsContext context, ConnectAppConfigs appConfigs)
     {
         var options = ConnectAppOptions.Create(context, appConfigs);
@@ -56,6 +58,13 @@ public class App(IntPtr javaReference, JniHandleOwnership transfer)
         var useAdMob = !AndroidUtils.IsTv();
         options.Premium = ConnectAppOptions.CreatePremium(allowImportAccessCode: true, isPurchaseUrlSupported: true);
         options.AccountProvider = CreateAppAccountProvider(appConfigs, context);
+        options.UserReviewProvider = new GalaxyStoreInAppUserReviewProvider();
+        options.UpdaterOptions = new AppUpdaterOptions {
+            UpdaterProvider = new GalaxyStoreAppUpdaterProvider(options.AppVersion, context.AppId),
+            // the Play build's policy: Galaxy Store's own update gets its chance first, and its page opens once
+            // the app has seen the update for 3 days, as Play's screen comes
+            PromptDelay = TimeSpan.FromDays(3)
+        };
         options.AdProviderItems = CreateAppAdProviderItems(appConfigs, useAdMob);
         options.AdOptions = new AppAdOptions {
             PreloadAd = useAdMob,
@@ -77,7 +86,7 @@ public class App(IntPtr javaReference, JniHandleOwnership transfer)
             items.Add(new AppAdProviderItem {
                 AdProvider = AdMobInterstitialAdProvider.Create(appConfigs.AdMobSamsungInterstitialAdUnitId ??
                     UseAdMobTestAdUnit(nameof(appConfigs.AdMobSamsungInterstitialAdUnitId), AdMobTestAdUnitIds.Interstitial),
-                    personalizeOnlyWithConsent: true),
+                    personalizationRequiresConsent: true),
                 ExcludeCountryCodes = ["CN", "RU"],
                 ProviderName = "AdMob"
             });
@@ -85,7 +94,7 @@ public class App(IntPtr javaReference, JniHandleOwnership transfer)
             items.Add(new AppAdProviderItem {
                 AdProvider = AdMobRewardedAdProvider.Create(appConfigs.AdMobSamsungRewardedAdUnitId ??
                     UseAdMobTestAdUnit(nameof(appConfigs.AdMobSamsungRewardedAdUnitId), AdMobTestAdUnitIds.Rewarded),
-                    personalizeOnlyWithConsent: true),
+                    personalizationRequiresConsent: true),
                 ExcludeCountryCodes = ["CN", "RU"],
                 ProviderName = "AdMob-Rewarded"
             });

@@ -8,8 +8,8 @@ param(
 	# Release repo for Connect (VH_CONNECT_PUBLISH_REPO) vs client; the URL itself is resolved below.
 	[switch]$connect,
 	[String]$archs = "",
-	# An app with no updater (the Samsung head, or a head's VhAppNoUpdate): no feed goes with its APK, as it
-	# reads none, and the publish fails if the APK still asks to install apps.
+	# An app that reads no feed (a Samsung head, whose updater asks Galaxy Store, or a head's VhAppNoUpdate): no
+	# feed goes with its APK, and the publish fails if the APK still asks to install apps.
 	[switch]$noUpdate,
 	# An app with no updater that still reads its own feed for the notice (IzzyOnDroid's, whose client updates
 	# it): the feed goes with its APK after all, holding the notice back this long after the release.
@@ -48,6 +48,8 @@ Assert-AppSettings $appFolder;
 # the distribution, not the signing key's store: inside Assert-DefaultAccessKey the ad-supported ones, 'google'
 # and 'samsung', map to the 'ad' key, and every other one to 'premium'.
 Assert-DefaultAccessKey $appFolder $distribution -Connect:$connect;
+# Strict: Connect's ad-supported builds must name their store's AdMob units, or they ship Google's test ads.
+Assert-AdMobAdUnits $appFolder $distribution -Connect:$connect;
 
 Write-Host "";
 Write-Host "*** Publishing $projectFile ..." -BackgroundColor Blue -ForegroundColor White;
@@ -101,6 +103,17 @@ if ([string]::IsNullOrWhiteSpace($keystoreAlias)) {
 		Throw "Keystore '$keystore' has multiple key entries ($($keyAliases -join ', ')); set Distributions.$store.AndroidKeystoreAlias in publish.json to name the one to use."
 	}
 	$keystoreAlias = $keyAliases[0]
+}
+# A Galaxy Store APK refuses CI's throwaway key (Initialize-CiAndroidSigning.ps1, where the keystore secret is
+# missing): it goes to Galaxy Store by hand, and an app's first binary binds it to its key for good, as Android
+# installs no update signed with another; that key is gone at the run's end. Play would refuse such an upload
+# itself, but a Galaxy APK is checked by no one before Samsung.
+if ($distribution -eq 'samsung') {
+	$keyOwner = (& keytool -list -v -keystore $keystore -storepass $keystorePass -alias $keystoreAlias 2>&1) |
+		ForEach-Object { $_.ToString() } | Where-Object { $_ -match '^Owner:' } | Select-Object -First 1
+	if ($keyOwner -match 'CN=VpnHood CI Ephemeral') {
+		Throw "The Galaxy Store APK would be signed with CI's throwaway key: set the Play keystore secret (ANDROID_KEYSTORE_<APP>_GOOGLE_*) on the publishing repo."
+	}
 }
 if ([string]::IsNullOrWhiteSpace($archs)) {
     $archs = "android-arm64;android-x64;android-arm;"

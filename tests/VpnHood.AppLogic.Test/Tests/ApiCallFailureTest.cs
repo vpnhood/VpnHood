@@ -45,6 +45,7 @@ public class ApiCallFailureTest : TestAppBase
         await AssertFailsInItsTask<UiContextNotAvailableException>(() => api.Intents.OpenSettings(TestCt));
         await AssertFailsInItsTask<UiContextNotAvailableException>(() => api.Intents.RequestQuickLaunch(TestCt));
         await AssertFailsInItsTask<UiContextNotAvailableException>(() => api.Intents.RequestNotification(TestCt));
+        await AssertFailsInItsTask<UiContextNotAvailableException>(() => api.Intents.RequestLocalNetwork(TestCt));
         await AssertFailsInItsTask<Exception>(() => api.VpnProfiles.AddByAccessKey("not a key", TestCt));
         await AssertFailsInItsTask<ArgumentException>(() =>
             api.ProxyEndPoints.Parse("", new ProxyEndPointDefaults(), TestCt));

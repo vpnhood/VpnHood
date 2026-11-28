@@ -232,7 +232,7 @@ them in its own folder:
 | the backup rules: `backup_rules.xml` for Android 11 and older, `data_extraction_rules.xml` for 12 and newer | the library's `Resources/xml/` | a file of the same name in its own `Resources/xml/` |
 | the network security config: Let's Encrypt's root for Android 7.0, plain http to localhost | the library's `Resources/xml/network_security_config.xml` | the same |
 | the `<application>` switches: label, icon, banner, backup on or off, right-to-left, the network security config | `AndroidAppConstants`, which the head's `App.cs` names in its `[Application]` | its own values in that attribute |
-| the VPN's permissions, and the TV and the touchscreen as optional features | the library's `[assembly: UsesPermission]` and `[assembly: UsesFeature]` | none: every VPN app needs them; a head that declares them too gets each once |
+| the VPN's permissions, Android 17's local network permission (Nearby devices) for the pairing screen and a server or proxy on the person's network, and the TV and the touchscreen as optional features | the library's `[assembly: UsesPermission]` and `[assembly: UsesFeature]` | none: every VPN app needs them; a head that declares them too gets each once |
 | the languages Android's per-app language setting offers | the product's `android/locales_config.xml`, which its `Directory.Build.props` names (`VhAppLocaleConfig`) and the build places as `Resources/xml/locales_config.xml`; a head on the shared manifest without it fails to build | the file the product names |
 
 A head's own resource replaces the library's file of that name whole, with nothing of the library's

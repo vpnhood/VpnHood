@@ -38,6 +38,7 @@ public partial class PairingView : UserControl, IPage, IDisposable
         _timer = new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background,
             (_, _) => _ = Refresh(CancellationToken.None));
         RemoteAccessDescText.Text = Strings.Current.RemoteAccessDesc(VhApp.Descriptor.AppName);
+        LocalNetworkText.Text = Strings.Current.RemoteAccessLocalNetworkNotAllowed(VhApp.Descriptor.AppName);
         AddressText.Text = Strings.Current.RemoteAccessStarting;
         HintText.Text = hint;
         HintText.IsVisible = hint != null;
@@ -113,6 +114,14 @@ public partial class PairingView : UserControl, IPage, IDisposable
         if (url != null)
             _startError = null;
 
+        // the remote's ring goes to the button the page now needs; the poll keeps it there while nothing changes
+        var isLocalNetworkBlocked = !state.IsLocalNetworkAllowed;
+        if (isLocalNetworkBlocked && !LocalNetworkPanel.IsVisible)
+            AllowLocalNetworkButton.LandFocus();
+        LocalNetworkPanel.IsVisible = isLocalNetworkBlocked;
+        QrBorder.IsVisible = !isLocalNetworkBlocked;
+        AddressText.IsVisible = !isLocalNetworkBlocked;
+
         Qr.Text = url?.AbsoluteUri;
         AddressText.Text = url == null
             ? _startError ?? Strings.Current.RemoteAccessStarting
@@ -120,6 +129,18 @@ public partial class PairingView : UserControl, IPage, IDisposable
         ConnectedText.Text = state.ConnectedDevices.Length == 0
             ? Strings.Current.RemoteAccessNoDevice
             : Strings.Current.RemoteAccessConnectedFrom(string.Join(", ", state.ConnectedDevices.Select(x => x.ToString())));
+    }
+
+    // the system's question; the page shows the address once the answer lets the network in
+    private async void OnAllowLocalNetworkClick(object? sender, RoutedEventArgs e)
+    {
+        try {
+            await VhApp.Api.Intents.RequestLocalNetwork(CancellationToken.None);
+            await Refresh(CancellationToken.None);
+        }
+        catch (Exception ex) {
+            await this.ReportError(ex);
+        }
     }
 
     private void OnHelpClick(object? sender, RoutedEventArgs e)

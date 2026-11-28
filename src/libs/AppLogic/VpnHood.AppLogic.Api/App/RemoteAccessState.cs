@@ -14,6 +14,13 @@ public class RemoteAccessState
     public required bool IsActive { get; init; }
 
     /// <summary>
+    /// Gets a value indicating whether the system lets the local network reach the app: <see langword="false"/> while
+    /// the person has not allowed it, as Android 17's Nearby devices, so no phone gets an answer at
+    /// <see cref="Urls"/>.
+    /// </summary>
+    public required bool IsLocalNetworkAllowed { get; init; }
+
+    /// <summary>
     /// Gets a value indicating whether the listener is on for the whole run, as in a debug build or with the
     /// <c>/remote-access</c> command, so no screen holds it and closing one changes nothing.
     /// </summary>

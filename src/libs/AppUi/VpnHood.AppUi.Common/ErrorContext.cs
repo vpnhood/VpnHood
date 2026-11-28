@@ -38,6 +38,9 @@ public sealed record ErrorContext
     /// <summary>Gets a value indicating whether custom DNS is sold as premium, so a private DNS that blocks the ad has a page of its own.</summary>
     public bool IsCustomDnsPremiumFeature { get; init; }
 
+    /// <summary>Gets a value indicating whether the app can ask the person to let it reach the local network.</summary>
+    public bool CanRequestLocalNetwork { get; init; }
+
     /// <summary>Gets a value indicating whether the app asks for a report, so every dialog offers it.</summary>
     public bool PromptForLog { get; init; }
 }

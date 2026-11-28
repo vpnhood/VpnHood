@@ -2006,6 +2006,12 @@ public sealed partial class Strings
     /// <summary>VPN connection has been revoked by the system or another VPN app.</summary>
     public string VpnServiceRevokedMsg => Get("VPN_SERVICE_REVOKED_MSG");
 
+    /// <summary>Your server or proxy is on your local network. To reach it, allow Nearby devices for the app.</summary>
+    public string LocalNetworkNotAllowedMsg => Get("LOCAL_NETWORK_NOT_ALLOWED_MSG");
+
+    /// <summary>Allow Nearby devices</summary>
+    public string AllowNearbyDevices => Get("ALLOW_NEARBY_DEVICES");
+
     /// <summary>In use features</summary>
     public string InUseFeatures => Get("IN_USE_FEATURES");
 
@@ -2058,6 +2064,11 @@ public sealed partial class Strings
 
     /// <summary>No device connected yet.</summary>
     public string RemoteAccessNoDevice => Get("REMOTE_ACCESS_NO_DEVICE");
+
+    /// <summary>A phone or computer can reach {appName} only once you allow Nearby devices for it.</summary>
+    /// <param name="appName">The value in place of <c>{appName}</c>.</param>
+    /// <returns>The words, with the values in place.</returns>
+    public string RemoteAccessLocalNetworkNotAllowed(object appName) => Get("REMOTE_ACCESS_LOCAL_NETWORK_NOT_ALLOWED", ("appName", appName));
 
     /// <summary>Trouble using your phone?</summary>
     public string RemoteAccessHelp => Get("REMOTE_ACCESS_HELP");

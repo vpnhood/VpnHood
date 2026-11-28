@@ -22,6 +22,9 @@ public enum ErrorAction
     /// <summary>Diagnose the connection.</summary>
     Diagnose,
 
+    /// <summary>Ask the person to let the app reach the local network, then connect again.</summary>
+    AllowLocalNetwork,
+
     /// <summary>Open the app's log, for the report the app asks for.</summary>
     OpenReport
 }

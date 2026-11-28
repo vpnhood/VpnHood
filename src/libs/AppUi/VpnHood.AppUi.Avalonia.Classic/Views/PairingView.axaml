@@ -45,7 +45,14 @@
           HorizontalAlignment="Center">
 
       <StackPanel Classes="code-pane" Spacing="12" MaxWidth="340">
-        <Border Background="White" CornerRadius="6" Padding="10" HorizontalAlignment="Center">
+        <!-- in the code's place while the system keeps the network from the app (Android 17's Nearby devices):
+             a phone that scanned the code would get no answer -->
+        <StackPanel x:Name="LocalNetworkPanel" Spacing="12" IsVisible="False" Width="276">
+          <TextBlock x:Name="LocalNetworkText" Classes="body" TextWrapping="Wrap" TextAlignment="Center" />
+          <Button x:Name="AllowLocalNetworkButton" Classes="btn-secondary block" Click="OnAllowLocalNetworkClick"
+                  Content="{Binding AllowNearbyDevices, Source={x:Static res:Strings.Current}}" />
+        </StackPanel>
+        <Border x:Name="QrBorder" Background="White" CornerRadius="6" Padding="10" HorizontalAlignment="Center">
           <controls:QrCodeControl x:Name="Qr" Width="256" Height="256" />
         </Border>
         <!-- pinned left to right, as the other-addresses line is: an RTL locale

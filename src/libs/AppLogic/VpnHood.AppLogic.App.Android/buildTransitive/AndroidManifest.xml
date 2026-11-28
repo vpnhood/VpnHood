@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-	<!-- The Android the app is written for: the build compiles against the TFM's API (.NET 11 builds
-	     only against 37), and the target stays at 36 until 37's behaviour changes are checked. -->
-	<uses-sdk android:targetSdkVersion="36" />
+	<!-- The Android the app is written for, the API the build compiles against (the TFM's). On 37 the app
+	     reaches the local network only once the person allows Nearby devices (ACCESS_LOCAL_NETWORK, asked
+	     where it is needed: AndroidDeviceUiProvider.RequestLocalNetwork). -->
+	<uses-sdk android:targetSdkVersion="37" />
 	<application
 		android:localeConfig="@xml/locales_config"
 		android:fullBackupContent="@xml/backup_rules"

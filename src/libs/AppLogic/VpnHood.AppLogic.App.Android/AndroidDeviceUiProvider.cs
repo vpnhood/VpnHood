@@ -1,6 +1,7 @@
 ﻿using Android;
 using Android.Content;
 using Android.Net;
+using Android.OS;
 using Android.Views;
 using Microsoft.Extensions.Logging;
 using Permission = Android.Content.PM.Permission;
@@ -18,8 +19,16 @@ namespace VpnHood.AppLogic.App.Android;
 internal class AndroidDeviceUiProvider : IDeviceUiProvider
 {
     private const int RequestPostNotificationId = 11;
+    private const int RequestLocalNetworkId = 12;
     private TaskCompletionSource<Permission>? _requestPostNotificationsCompletionTask;
+    private TaskCompletionSource<Permission>? _requestLocalNetworkCompletionTask;
     private static bool IsTv => AndroidUtils.IsTv();
+
+    // Android 17 keeps an app that targets it off the local network until the person allows Nearby devices. An app
+    // that targets less keeps it, and must not ask for it (Android's local network permission guide).
+    private static bool IsLocalNetworkRestricted =>
+        OperatingSystem.IsAndroidVersionAtLeast(37) &&
+        Application.Context.ApplicationInfo?.TargetSdkVersion >= (BuildVersionCodes)37;
 
     public bool IsQuickLaunchSupported =>
         OperatingSystem.IsAndroidVersionAtLeast(24) && !IsTv;
@@ -104,6 +113,62 @@ internal class AndroidDeviceUiProvider : IDeviceUiProvider
         }
         finally {
             appUiContext.ActivityEvent.RequestPermissionsResultEvent -= OnRequestPermissionsResult;
+        }
+    }
+
+    public bool IsLocalNetworkAllowed =>
+        !IsLocalNetworkRestricted ||
+        Application.Context.CheckSelfPermission(Manifest.Permission.AccessLocalNetwork) == Permission.Granted;
+
+    public bool IsRequestLocalNetworkSupported => IsLocalNetworkRestricted;
+
+    public async Task<bool> RequestLocalNetwork(IUiContext context, CancellationToken cancellationToken)
+    {
+        var appUiContext = (AndroidUiContext)context;
+        if (!IsRequestLocalNetworkSupported)
+            throw new NotSupportedException("RequestLocalNetwork is not supported on this device.");
+
+        if (IsLocalNetworkAllowed)
+            return true;
+
+        var activity = appUiContext.Activity;
+        var requestTime = DateTime.UtcNow;
+        Permission result;
+        try {
+            appUiContext.ActivityEvent.RequestPermissionsResultEvent += OnRequestPermissionsResult;
+            _requestLocalNetworkCompletionTask = new TaskCompletionSource<Permission>();
+            activity.RequestPermissions([Manifest.Permission.AccessLocalNetwork], RequestLocalNetworkId);
+            result = await _requestLocalNetworkCompletionTask.Task
+                .WaitAsync(cancellationToken)
+                .ConfigureAwait(false);
+        }
+        finally {
+            appUiContext.ActivityEvent.RequestPermissionsResultEvent -= OnRequestPermissionsResult;
+        }
+
+        if (result == Permission.Granted)
+            return true;
+
+        // Once the person refused twice, the system answers no at once and shows nothing: only the app's page in its
+        // settings turns it on then. A no the person has just given opens nothing.
+        if (DateTime.UtcNow - requestTime < TimeSpan.FromSeconds(1) &&
+            !activity.ShouldShowRequestPermissionRationale(Manifest.Permission.AccessLocalNetwork))
+            TryOpenAppDetailsSettings(activity);
+
+        return false;
+    }
+
+    // A TV has the page too, which OpenAppSettings leaves out for its other uses; a device without one opens nothing.
+    private static void TryOpenAppDetailsSettings(Activity activity)
+    {
+        try {
+            var intent = new Intent(global::Android.Provider.Settings.ActionApplicationDetailsSettings);
+            intent.SetData(global::Android.Net.Uri.FromParts("package", activity.PackageName, null));
+            if (activity.PackageManager is { } packageManager && intent.ResolveActivity(packageManager) != null)
+                activity.StartActivity(intent);
+        }
+        catch (Exception ex) {
+            VhLogger.Instance.LogWarning(ex, "Could not open the app's page in the system's settings.");
         }
     }
 
@@ -286,6 +351,15 @@ internal class AndroidDeviceUiProvider : IDeviceUiProvider
 
     private void OnRequestPermissionsResult(object? sender, RequestPermissionsResultArgs e)
     {
+        if (e.RequestCode == RequestLocalNetworkId) {
+            // a request the system canceled comes back with no result, which is no
+            var localNetworkIndex = Array.IndexOf(e.Permissions, Manifest.Permission.AccessLocalNetwork);
+            _requestLocalNetworkCompletionTask?.TrySetResult(localNetworkIndex != -1 && localNetworkIndex < e.GrantResults.Length
+                ? e.GrantResults[localNetworkIndex]
+                : Permission.Denied);
+            return;
+        }
+
         if (e.RequestCode != RequestPostNotificationId)
             return;
 

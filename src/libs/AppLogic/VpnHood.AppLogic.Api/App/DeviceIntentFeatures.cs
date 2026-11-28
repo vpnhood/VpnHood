@@ -22,6 +22,9 @@ public class DeviceIntentFeatures
     /// <summary>Gets a value indicating whether the app can ask the person to let it show notifications.</summary>
     public required bool IsRequestNotificationSupported { get; init; }
 
+    /// <summary>Gets a value indicating whether the app can ask the person to let it reach the local network.</summary>
+    public required bool IsRequestLocalNetworkSupported { get; init; }
+
     /// <summary>Gets a value indicating whether the device has a private DNS setting, which can take the DNS past the VPN.</summary>
     public required bool IsPrivateDnsSettingsSupported { get; init; }
 

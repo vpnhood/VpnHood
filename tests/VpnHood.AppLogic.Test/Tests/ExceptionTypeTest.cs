@@ -38,6 +38,7 @@ public class ExceptionTypeTest
         [ExceptionType.AdBlocker] = typeof(AdBlockerException),
         [ExceptionType.RequestQuickLaunch] = typeof(RequestQuickLaunchException),
         [ExceptionType.VpnServiceRevoked] = typeof(VpnServiceRevokedException),
+        [ExceptionType.LocalNetworkNotAllowed] = typeof(LocalNetworkNotAllowedException),
         [ExceptionType.SplitEntry] = typeof(SplitEntryException),
         [ExceptionType.Billing] = typeof(BillingException)
     };

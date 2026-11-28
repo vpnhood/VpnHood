@@ -20,6 +20,12 @@ internal sealed class IntentsApi(VpnHoodApp app) : IIntentsApi
             .RequestNotification(AppUiContext.RequiredContext, cancellationToken).Vhc();
     }
 
+    public async Task<bool> RequestLocalNetwork(CancellationToken cancellationToken)
+    {
+        return await app.Services.DeviceUiProvider
+            .RequestLocalNetwork(AppUiContext.RequiredContext, cancellationToken).Vhc();
+    }
+
     public async Task RequestUserReview(CancellationToken cancellationToken)
     {
         if (app.Services.UserReviewProvider is null)

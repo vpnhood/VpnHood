@@ -49,7 +49,9 @@ in the same process on a phone, and over HTTP on a desktop.
 
 1. **The app gets ready** (step 1). `VpnHoodApp.Connect` ends a connect already under way, takes the selected
    profile's access key and server location, and turns the settings - split tunneling, DNS, the kill switch - into
-   the VPN service's options.
+   the VPN service's options. Where the server, or the proxies the VPN goes through, are on the local network, it
+   asks for it first: Android 17 keeps an app that targets it off the local network until the person allows Nearby
+   devices, and the connect would then only time out.
 2. **The VPN service starts** (step 2). The device asks the system for the VPN permission, which Android and iOS
    show in their own dialog at the first connect. Then it starts the VPN service, which reads the options and makes
    the platform's adapter and the engine's `VpnHoodClient`. The service writes its state as it goes, and the app
@@ -107,6 +109,7 @@ A failed connect throws from `Connect`, and the app keeps the error as its state
 
 | Where it stops | The error | Why |
 | --- | --- | --- |
+| The local network | `LocalNetworkNotAllowedException` | The server, or every proxy, is on the local network, and Nearby devices is not allowed (Android 17): the person refused, or nobody could be asked, as for always-on. Where the key has other addresses, or there are other proxies, the connect goes on with them instead. |
 | The VPN permission | `UserCanceledException` | The person said no. The next connect asks again. |
 | The VPN service | `VpnServiceTimeoutException` | The service did not come up in 20 seconds. |
 | Finding a server | `UnreachableServerException` | No server of the access key answered. |

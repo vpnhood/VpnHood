@@ -150,6 +150,7 @@ internal static class AppDtoConverterExtensions
             IsQuickLaunchSupported = uiProvider?.IsQuickLaunchSupported ?? false,
             IsRequestQuickLaunchSupported = uiProvider?.IsRequestQuickLaunchSupported ?? false,
             IsRequestNotificationSupported = uiProvider?.IsRequestNotificationSupported ?? false,
+            IsRequestLocalNetworkSupported = uiProvider?.IsRequestLocalNetworkSupported ?? false,
             IsPrivateDnsSettingsSupported = uiProvider?.IsPrivateDnsSettingsSupported ?? false,
             IsKillSwitchSettingsSupported = uiProvider?.IsKillSwitchSettingsSupported ?? false,
             IsSettingsSupported = uiProvider?.IsSettingsSupported ?? false,

@@ -1,5 +1,6 @@
 ﻿using System.Diagnostics;
 using System.Globalization;
+using System.Net;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -38,6 +39,8 @@ using VpnHood.Core.Client.VpnServices.Manager;
 using VpnHood.Core.Common.Exceptions;
 using VpnHood.Core.Common.Messaging;
 using VpnHood.Core.Common.Tokens;
+using VpnHood.Core.Proxies.Management.Abstractions;
+using VpnHood.Core.Proxies.Management.Abstractions.Options;
 using VpnHood.Net.IpLocations;
 using VpnHood.Net.IpLocations.Providers.Offlines;
 using VpnHood.Net.Toolkit.ApiClients;
@@ -1256,7 +1259,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             // no internet
             if (Config.AutoDiagnose && !_appPersistState.HasDiagnoseRequested && !connectOptions.IsRetried &&
                 !cancellationToken.IsCancellationRequested &&
-                ex is not UserCanceledException && ex is not SessionException) {
+                ex is not UserCanceledException && ex is not SessionException && ex is not LocalNetworkNotAllowedException) {
                 VhLogger.Instance.LogDebug("Start checking client network...");
 
                 // use the original cancellation token to avoid the timeout exception consumed by Connect
@@ -1394,6 +1397,10 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
                 cancellationToken).Vhc();
             serviceOptions.ClientOptions.PlanId = planId.ToEngine();
             serviceOptions.ClientOptions.IsAlwaysOn = isAlwaysOn;
+
+            // the local network, where the server or the proxies are on it, before the VPN service tries them
+            var firstHops = await GetFirstHops(profileInfo, token, serviceOptions.ProxyOptions, cancellationToken).Vhc();
+            await EnsureLocalNetworkAllowed(uiContext, firstHops, cancellationToken).Vhc();
 
             VhLogger.Instance.LogDebug(
                 "Launching VpnService ... DiagnoseMode: {DiagnoseMode}, AutoDiagnose: {AutoDiagnose}",
@@ -1595,6 +1602,57 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
         // check if the debug command is enabled
         return userSettings.DebugData1?.Split(' ', StringSplitOptions.RemoveEmptyEntries)
             .Contains(command, StringComparer.OrdinalIgnoreCase) == true;
+    }
+
+    // The first hop of each way the connect may take, which the device reaches itself: the proxies where the VPN goes
+    // through them, else the server's addresses, the person's own where they set them. A null hop is a name, resolved
+    // later, which may be anywhere.
+    private async Task<IReadOnlyList<IPAddress?>> GetFirstHops(VpnProfileInfo profileInfo, Token token,
+        ProxyOptions? proxyOptions, CancellationToken cancellationToken)
+    {
+        switch (proxyOptions?.Mode) {
+            case ProxyMode.Simple when proxyOptions.ProxyEndPoint is { } proxyEndPoint:
+                return [IPAddress.TryParse(proxyEndPoint.Host, out var proxyAddress) ? proxyAddress : null];
+
+            case ProxyMode.Managed:
+                var proxyHosts = await Services.ProxyEndPointService.GetEnabledHosts(cancellationToken).Vhc();
+                return proxyHosts
+                    .Select(x => IPAddress.TryParse(x, out var address) ? address : null)
+                    .ToArray();
+        }
+
+        if (profileInfo is { IsCustomServerEndpointsEnabled: true, CustomServerEndpoints.Length: > 0 })
+            return profileInfo.CustomServerEndpoints.Select(x => (IPAddress?)x.Address).ToArray();
+
+        var hops = token.ServerToken.HostEndPoints?.Select(x => (IPAddress?)x.Address).ToList() ?? [];
+        if (token.ServerToken.IsValidHostName)
+            hops.Add(null);
+
+        return hops;
+    }
+
+    // Android 17 keeps an app that targets it off the local network until the person allows Nearby devices, and the
+    // connect then only times out, as if the server were down: asked here where a hop is on it. A refusal ends the
+    // connect where every hop is, and leaves the others to the VPN service where some are not.
+    private async Task EnsureLocalNetworkAllowed(IUiContext? uiContext, IReadOnlyList<IPAddress?> hops,
+        CancellationToken cancellationToken)
+    {
+        var deviceUiProvider = Services.DeviceUiProvider;
+        var localHopCount = hops.Count(x => x != null && IpNetwork.LocalNetworks.Any(network => network.Contains(x)));
+        if (localHopCount == 0 || deviceUiProvider.IsLocalNetworkAllowed)
+            return;
+
+        if (deviceUiProvider.IsRequestLocalNetworkSupported && uiContext != null && await uiContext.IsActive().Vhc()) {
+            VhLogger.Instance.LogInformation("Asking for the local network, where the server or a proxy is...");
+            if (await deviceUiProvider.RequestLocalNetwork(uiContext, cancellationToken).Vhc())
+                return;
+        }
+
+        if (localHopCount == hops.Count)
+            throw new LocalNetworkNotAllowedException();
+
+        VhLogger.Instance.LogWarning(
+            "The local network is not allowed. The connect tries only the server's or the proxies' other addresses.");
     }
 
     private async Task RequestFeatures(IUiContext? uiContext, CancellationToken cancellationToken)

@@ -24,6 +24,23 @@ public interface IIntentsApi
     /// </exception>
     Task<bool> RequestNotification(CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Asks the person to let the app reach the local network, as Android 17's Nearby devices; where the system no
+    /// longer asks, opens the app's page in the system's settings instead, where the device has one.
+    /// </summary>
+    /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
+    /// <returns>A task whose result is <see langword="true"/> where the app may reach the local network now.</returns>
+    /// <exception cref="NotSupportedException">The device cannot do it.</exception>
+    /// <exception cref="VpnHood.Net.Toolkit.ApiClients.ApiException">
+    /// Over HTTP, the app failed with an exception of a type the transport does not rebuild, which
+    /// <see cref="VpnHood.Net.Toolkit.ApiClients.ApiException.ExceptionTypeName"/> names, or answered with an error
+    /// it does not name.
+    /// </exception>
+    /// <exception cref="OperationCanceledException">
+    /// <paramref name="cancellationToken"/> was canceled: over HTTP always, in process where the call honours it.
+    /// </exception>
+    Task<bool> RequestLocalNetwork(CancellationToken cancellationToken);
+
     /// <summary>Asks the system to add the app's Quick Launch, which the person accepts or refuses.</summary>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>A task whose result is <see langword="true"/> where the Quick Launch is added, or was already.</returns>

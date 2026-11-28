@@ -114,6 +114,10 @@ public enum ExceptionType
     [EnumMember(Value = "VpnServiceRevokedException")]
     VpnServiceRevoked,
 
+    /// <summary>The server or proxy is on the local network, which the person has not let the app reach.</summary>
+    [EnumMember(Value = "LocalNetworkNotAllowedException")]
+    LocalNetworkNotAllowed,
+
     /// <summary>A split tunneling list refused an entry; the error's data carries the entry and why.</summary>
     [EnumMember(Value = "SplitEntryException")]
     SplitEntry,

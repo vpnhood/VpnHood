@@ -53,6 +53,18 @@ public class NullDeviceUiProvider : IDeviceUiProvider
         throw new NotSupportedException();
 
     /// <inheritdoc/>
+    /// <remarks>It is <see langword="true"/>: a platform that blocks the local network is the one that must say so.</remarks>
+    public virtual bool IsLocalNetworkAllowed => true;
+
+    /// <inheritdoc/>
+    public virtual bool IsRequestLocalNetworkSupported => false;
+
+    /// <inheritdoc/>
+    /// <exception cref="NotSupportedException">Always.</exception>
+    public virtual Task<bool> RequestLocalNetwork(IUiContext uiContext, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    /// <inheritdoc/>
     public virtual bool IsPrivateDnsSettingsSupported => false;
 
     /// <inheritdoc/>

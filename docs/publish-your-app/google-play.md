@@ -101,7 +101,11 @@ and **Grow → Store presence**:
      it within the hour. Its styling colours only the title, the buttons and the links: Google's own
      text stays dark gray, so keep the background light (AdMob also refuses colours too faint to read).
    - **Permissions** — a VPN app uses Android's VPN service, and Google asks you to justify it.
-     Answer plainly: the app is a VPN and routes the user's traffic on request.
+     Answer plainly: the app is a VPN and routes the user's traffic on request. The app also asks
+     for Android 17's local network permission (Nearby devices), which Google may ask you to declare
+     too: the app reaches the user's own devices on their request alone - a phone or computer that
+     pairs with it to set it up, as a TV needs, and a server or proxy the user runs on their own
+     network.
 4. **Countries and regions** — choose where the app is available. Several countries restrict or ban
    VPN apps; the reasoning we use for Apple applies equally here:
    [territories](../legal/developer/APP_STORE_TERRITORIES.md).

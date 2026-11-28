@@ -12,6 +12,9 @@ using Android;
 [assembly: UsesPermission(Name = Manifest.Permission.ForegroundServiceSystemExempted)] // required for VPN
 [assembly: UsesPermission(Name = Manifest.Permission.StartForegroundServicesFromBackground)] // required for VPN
 [assembly: UsesPermission(Name = Manifest.Permission.AccessNetworkState)] // for finding network to exclude VPN for own process
+// Android 17's Nearby devices: the app's own traffic to and from the local network - a phone that pairs, a server or a
+// proxy on it - for an app that targets 37
+[assembly: UsesPermission(Name = Manifest.Permission.AccessLocalNetwork)]
 
 // a TV's launcher lists the app, and a TV, which has no touchscreen, may install it
 [assembly: UsesFeature("android.software.leanback", Required = false)]

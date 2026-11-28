@@ -129,6 +129,17 @@ public class AppProxyEndPointService(
         };
     }
 
+    // the hosts of the person's proxies the VPN may go through: the enabled ones
+    internal async Task<IReadOnlyList<string>> GetEnabledHosts(CancellationToken cancellationToken)
+    {
+        var store = await GetStore(cancellationToken).Vhc();
+        var records = await store.List(cancellationToken).Vhc();
+        return records
+            .Where(x => x.EndPoint.IsEnabled)
+            .Select(x => x.EndPoint.Host)
+            .ToArray();
+    }
+
     internal async Task<AppProxyEndPointInfo> Get(string id, CancellationToken cancellationToken)
     {
         var store = await GetStore(cancellationToken).Vhc();

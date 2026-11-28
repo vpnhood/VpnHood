@@ -69,6 +69,7 @@ internal sealed class FakeAppApi(StoreFixture fixture) : IAppApi
     private static readonly RemoteAccessState RemoteAccess = new() {
         IsActive = true,
         IsAlwaysOn = false,
+        IsLocalNetworkAllowed = true,
         Urls = [new Uri("http://192.168.1.20:9090/?pair=k7Qm2xVd")],
         ConnectedDevices = []
     };

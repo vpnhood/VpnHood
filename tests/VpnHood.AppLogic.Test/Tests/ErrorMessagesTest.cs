@@ -16,7 +16,8 @@ public class ErrorMessagesTest
     {
         private readonly Dictionary<string, string> _files = new() {
             ["locales/en.json"] = """
-                { "UNREACHABLE_SERVER_MESSAGE": "No server", "REWARDED_AD_SHOW_ERROR_MSG": "No ad" }
+                { "UNREACHABLE_SERVER_MESSAGE": "No server", "REWARDED_AD_SHOW_ERROR_MSG": "No ad",
+                  "LOCAL_NETWORK_NOT_ALLOWED_MSG": "Allow it" }
                 """,
             ["locales/fa.json"] = """
                 { "UNREACHABLE_SERVER_MESSAGE": "سروری نیست", "REWARDED_AD_SHOW_ERROR_MSG": "تبلیغی نیست" }
@@ -51,6 +52,21 @@ public class ErrorMessagesTest
         var endPoint = ErrorMessages.For(Error(ExceptionType.EndPointDiscovery), new ErrorContext());
         Assert.AreEqual("سروری نیست", Dialog(endPoint).Text);
         CollectionAssert.Contains(Dialog(endPoint).Actions.ToArray(), ErrorAction.Diagnose);
+    }
+
+    // a server or proxy on the local network the system keeps the app from: the button asks for it where the device can
+    [TestMethod]
+    public async Task A_blocked_local_network_offers_to_allow_it_where_the_device_can_ask()
+    {
+        await Strings.InitAsync(new WordsStore(), CancellationToken.None);
+
+        var canAsk = ErrorMessages.For(Error(ExceptionType.LocalNetworkNotAllowed),
+            new ErrorContext { CanRequestLocalNetwork = true });
+        Assert.AreEqual("Allow it", Dialog(canAsk).Text);
+        CollectionAssert.AreEqual(new[] { ErrorAction.AllowLocalNetwork }, Dialog(canAsk).Actions.ToArray());
+
+        var cannotAsk = ErrorMessages.For(Error(ExceptionType.LocalNetworkNotAllowed), new ErrorContext());
+        Assert.IsEmpty(Dialog(cannotAsk).Actions);
     }
 
     // the error as it comes over the API: the class name the value stands for, and the app's English message

@@ -260,6 +260,32 @@ public class WebServerTest : TestAppBase
     }
 
     [TestMethod]
+    public async Task Remote_access_asks_for_the_local_network_and_tells_the_page()
+    {
+        // Android 17 lets no phone reach an app that targets it until the person allows Nearby devices
+        var deviceUiProvider = new TestDeviceUiProvider { IsLocalNetworkBlocked = true, LocalNetworkAnswer = false };
+        var appOptions = CreateWebHostOptions(isDebugMode: false);
+        appOptions.DeviceUiProvider = deviceUiProvider;
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+
+        // refused: the listener starts all the same, and the page says what is missing
+        var state = await app.Api.App.StartRemoteAccess(TestCt);
+        Assert.AreEqual(1, deviceUiProvider.LocalNetworkRequestCount);
+        Assert.IsTrue(state.IsActive);
+        Assert.IsFalse(state.IsLocalNetworkAllowed);
+
+        // allowed later in the system's settings: the page's poll sees it, and asks nothing itself
+        deviceUiProvider.IsLocalNetworkBlocked = false;
+        Assert.IsTrue((await app.Api.App.GetRemoteAccess(TestCt)).IsLocalNetworkAllowed);
+        Assert.AreEqual(1, deviceUiProvider.LocalNetworkRequestCount);
+
+        // allowed already: the next start asks nothing
+        await app.Api.App.StopRemoteAccess(TestCt);
+        Assert.IsTrue((await app.Api.App.StartRemoteAccess(TestCt)).IsLocalNetworkAllowed);
+        Assert.AreEqual(1, deviceUiProvider.LocalNetworkRequestCount);
+    }
+
+    [TestMethod]
     public async Task An_always_on_listener_keeps_no_screen_on()
     {
         // a developer's listener answers to no screen: nothing would ever let the screen go

@@ -19,6 +19,7 @@ public static class AppErrors
         HasAccessCode = VhApp.State.VpnProfile?.HasAccessCode == true,
         CanImportAccessCode = VhApp.CanImportAccessCode,
         IsCustomDnsPremiumFeature = VhApp.IsPremiumFeature(AppFeature.CustomDns),
+        CanRequestLocalNetwork = VhApp.Intents.IsRequestLocalNetworkSupported,
         PromptForLog = VhApp.State.PromptForLog
     };
 }

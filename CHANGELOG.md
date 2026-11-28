@@ -1,5 +1,6 @@
 # Latest
 
+* Update: On Android 17, the app asks you to allow Nearby devices where it needs your local network: for the phone pairing screen, and for a server or proxy on your own network. Without it, the app says what to allow, where a server on your network looked unreachable #android
 * Fix: On Linux, the installer runs only a whole download of itself, where a download cut short and tried again could run as two copies joined together; the install command it suggests stops with an error when its download fails, where it could end with nothing done and no error #linux
 * Fix: A promotion shows from its start until its end, where it showed only before it started
 * Fix: On Windows, the app opens at its first start after an install or an update, where a virus scanner that held one of its new files for a moment could stop it #windows

@@ -25,6 +25,11 @@ internal class IntentsController(IIntentsApi api) : ControllerBase
             await ctx.SendJson(res).Vhc();
         });
 
+        mapper.AddStatic(HttpMethod.POST, baseUrl + "request-local-network", async ctx => {
+            var res = await api.RequestLocalNetwork(ctx.Token).Vhc();
+            await ctx.SendJson(res).Vhc();
+        });
+
         mapper.AddStatic(HttpMethod.POST, baseUrl + "open-kill-switch-settings", async ctx => {
             await api.OpenKillSwitchSettings(ctx.Token).Vhc();
             await ctx.SendNoContent().Vhc();

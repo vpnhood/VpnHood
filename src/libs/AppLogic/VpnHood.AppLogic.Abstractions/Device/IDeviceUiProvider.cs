@@ -54,6 +54,31 @@ public interface IDeviceUiProvider
     Task<bool> RequestNotification(IUiContext uiContext, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Gets a value indicating whether the app may reach the local network, and the devices on it the app: a server or
+    /// a proxy there, or a phone that pairs with the app.
+    /// </summary>
+    /// <remarks>
+    /// It is <see langword="false"/> only where the system blocks the app's own traffic to and from the local network
+    /// until the person allows it, as Android 17 does for an app that targets it until Nearby devices is allowed. The
+    /// traffic of the other apps that the VPN carries or leaves out is theirs, not the app's.
+    /// </remarks>
+    bool IsLocalNetworkAllowed { get; }
+
+    /// <summary>Gets a value indicating whether the app can ask the person to let it reach the local network.</summary>
+    bool IsRequestLocalNetworkSupported { get; }
+
+    /// <summary>
+    /// Asks the person to let the app reach the local network. Where the system no longer asks, as after the person
+    /// refused twice, it opens the app's page in the system's settings instead, where the device has one.
+    /// </summary>
+    /// <param name="uiContext">The app's UI context.</param>
+    /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
+    /// <returns>A task whose result is <see langword="true"/> where the app may reach the local network now.</returns>
+    /// <exception cref="NotSupportedException">The device cannot ask for it.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    Task<bool> RequestLocalNetwork(IUiContext uiContext, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Whether a page can be handed to an EXTERNAL browser. Not "can this app draw a page" — the UI can
     /// always render a page inside itself; this is only about leaving the app. False on a device
     /// with no browser, which is where an outbound link opens nothing at all: the UI withholds the

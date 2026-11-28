@@ -26,6 +26,7 @@ public partial class ErrorDialog : DialogBase
         LearnMoreButton.IsVisible = TryPremiumButton.IsVisible;
         RestoreButton.IsVisible = actions.Contains(ErrorAction.RestorePremium);
         ChangeCodeButton.IsVisible = actions.Contains(ErrorAction.ChangeAccessCode);
+        AllowLocalNetworkButton.IsVisible = actions.Contains(ErrorAction.AllowLocalNetwork);
         DiagnoseButton.IsVisible = actions.Contains(ErrorAction.Diagnose);
         ReportButton.IsVisible = actions.Contains(ErrorAction.OpenReport);
         Actions.IsVisible = Actions.Children.Any(x => x.IsVisible);
@@ -66,6 +67,22 @@ public partial class ErrorDialog : DialogBase
             await _host.ViewModel.ConnectWith(
                 new ConnectRequest(profileId, null, IsPremium: true, ConnectPlanId.PremiumByTrial),
                 CancellationToken.None);
+        }
+        catch (Exception ex) {
+            await this.ReportError(ex);
+        }
+    }
+
+    // the system's question, then the connect it stopped, once the person allows it
+    private async void OnAllowLocalNetworkClick(object? sender, RoutedEventArgs e)
+    {
+        try {
+            Close();
+            if (!await VhApp.Api.Intents.RequestLocalNetwork(CancellationToken.None))
+                return;
+
+            if (VhApp.VpnProfileId is { } profileId)
+                await _host.ViewModel.ConnectWithProfile(profileId, isDiagnose: false, CancellationToken.None);
         }
         catch (Exception ex) {
             await this.ReportError(ex);

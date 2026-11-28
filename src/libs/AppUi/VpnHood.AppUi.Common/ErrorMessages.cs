@@ -116,6 +116,9 @@ public static class ErrorMessages
                 return new ErrorMessage.Dialog(strings.MaintenanceModeMsg);
             case ExceptionType.VpnServiceRevoked:
                 return new ErrorMessage.Dialog(strings.VpnServiceRevokedMsg);
+            case ExceptionType.LocalNetworkNotAllowed:
+                return new ErrorMessage.Dialog(strings.LocalNetworkNotAllowedMsg,
+                    context.CanRequestLocalNetwork ? [ErrorAction.AllowLocalNetwork] : []);
             case ExceptionType.PremiumOnly:
                 return PremiumOnly(data, error.Message);
             case ExceptionType.LoadAd:

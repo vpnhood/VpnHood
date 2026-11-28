@@ -2324,6 +2324,27 @@ public sealed partial class Strings
     /// <summary>This server uses a custom server address. Turn it off to use Starlink.</summary>
     public string StarlinkServerAddressSet => Get("STARLINK_SERVER_ADDRESS_SET");
 
+    /// <summary>Choose a router</summary>
+    public string StarlinkChooseRouter => Get("STARLINK_CHOOSE_ROUTER");
+
+    /// <summary>More than one MikroTik router answered on this network. Choose your Starlink relay.</summary>
+    public string StarlinkChooseRouterDesc => Get("STARLINK_CHOOSE_ROUTER_DESC");
+
+    /// <summary>Found</summary>
+    public string StarlinkRouterFound => Get("STARLINK_ROUTER_FOUND");
+
+    /// <summary>Not found</summary>
+    public string StarlinkRouterNotFound => Get("STARLINK_ROUTER_NOT_FOUND");
+
+    /// <summary>Checking…</summary>
+    public string StarlinkRouterChecking => Get("STARLINK_ROUTER_CHECKING");
+
+    /// <summary>Reachable</summary>
+    public string StarlinkRouterReachable => Get("STARLINK_ROUTER_REACHABLE");
+
+    /// <summary>Not reachable</summary>
+    public string StarlinkRouterNotReachable => Get("STARLINK_ROUTER_NOT_REACHABLE");
+
     /// <summary>Restore premium</summary>
     public string RestorePremium => Get("RESTORE_PREMIUM");
 

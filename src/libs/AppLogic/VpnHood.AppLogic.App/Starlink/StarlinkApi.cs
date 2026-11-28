@@ -29,4 +29,11 @@ internal sealed class StarlinkApi(VpnHoodApp app) : IStarlinkApi
     {
         return await StarlinkService.FindRouters(vpnProfileId, cancellationToken).Vhc();
     }
+
+    // the relay stands for the server, so an address with no port is tried on the server's
+    public async Task<bool> IsRelayReachable(Guid vpnProfileId, CancellationToken cancellationToken)
+    {
+        var token = app.VpnProfileService.Get(vpnProfileId).Token;
+        return await StarlinkService.IsRelayReachable(vpnProfileId, token, cancellationToken).Vhc();
+    }
 }

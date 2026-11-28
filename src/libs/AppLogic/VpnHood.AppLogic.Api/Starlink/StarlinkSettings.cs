@@ -24,14 +24,16 @@ public sealed class StarlinkSettings
 
     /// <summary>
     /// Gets or sets a value indicating whether the app looks for the local relay when the page opens and at each
-    /// connect: the router it picked before, by <see cref="RouterMacAddress"/>, at its address of the moment, or with
-    /// none picked yet, the first that answers. <see langword="true"/> by default.
+    /// connect: the router it picked before (<see cref="Router"/>), by its MAC address, at its address of the moment.
+    /// With none picked, the page takes the only router that answers and leaves a choice among several to the person,
+    /// and a connect takes the first that answers. <see langword="true"/> by default.
     /// </summary>
     public bool IsAutoFindEnabled { get; set; } = true;
 
     /// <summary>
-    /// Gets or sets the MAC address of the router picked as the local relay, as <c>AA:BB:CC:DD:EE:FF</c>, which finds it
-    /// again where its address changed; <see langword="null"/> where the address was typed in or nothing is picked.
+    /// Gets or sets the router picked as the local relay, as it last answered: its MAC address finds it again where its
+    /// address changed, and the rest names it on the page. <see langword="null"/> where the address was typed in or
+    /// nothing is picked.
     /// </summary>
-    public string? RouterMacAddress { get; set; }
+    public MikroTikRouterInfo? Router { get; set; }
 }

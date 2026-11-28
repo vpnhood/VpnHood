@@ -41,7 +41,8 @@ public interface IStarlinkApi
 
     /// <summary>
     /// Finds the MikroTik routers on the device's network with MikroTik's neighbor discovery (MNDP), listening for a few
-    /// seconds; where the profile's local relay has Auto Find on, it picks one as a connect would and saves it.
+    /// seconds. Where the profile's local relay has Auto Find on, it takes the router picked before at its address of the
+    /// moment, or with none picked, the only one that answered, and saves it; with several, the choice is the person's.
     /// </summary>
     /// <param name="vpnProfileId">The VPN profile's ID.</param>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
@@ -62,4 +63,26 @@ public interface IStarlinkApi
     /// <paramref name="cancellationToken"/> was canceled: over HTTP always, in process where the call honours it.
     /// </exception>
     Task<StarlinkFindResult> FindRouters(Guid vpnProfileId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Checks whether the device reaches a VPN profile's relay: a TCP connection to its address, on the server's port
+    /// where the address names none, within a few seconds. A refused connection counts as reached, as the network got
+    /// there; a wait that runs out or a network with no way there does not.
+    /// </summary>
+    /// <param name="vpnProfileId">The VPN profile's ID.</param>
+    /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
+    /// <returns>
+    /// A task whose result is <see langword="true"/> where the relay was reached; <see langword="false"/> where it was
+    /// not, or where the profile has no relay address.
+    /// </returns>
+    /// <exception cref="VpnHood.Net.Toolkit.Exceptions.NotExistsException">No VPN profile has <paramref name="vpnProfileId"/>.</exception>
+    /// <exception cref="VpnHood.Net.Toolkit.ApiClients.ApiException">
+    /// Over HTTP, the app failed with an exception of a type the transport does not rebuild, which
+    /// <see cref="VpnHood.Net.Toolkit.ApiClients.ApiException.ExceptionTypeName"/> names, or answered with an error
+    /// it does not name.
+    /// </exception>
+    /// <exception cref="OperationCanceledException">
+    /// <paramref name="cancellationToken"/> was canceled: over HTTP always, in process where the call honours it.
+    /// </exception>
+    Task<bool> IsRelayReachable(Guid vpnProfileId, CancellationToken cancellationToken);
 }

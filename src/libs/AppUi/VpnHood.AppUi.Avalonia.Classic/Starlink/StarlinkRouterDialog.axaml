@@ -1,0 +1,18 @@
+<dialogs:DialogBase xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:res="using:VpnHood.AppUi.Common"
+                    xmlns:dialogs="using:VpnHood.AppUi.Avalonia.Classic.Views.Dialogs"
+                    x:Class="VpnHood.AppUi.Avalonia.Classic.Starlink.StarlinkRouterDialog">
+  <!-- The routers that answered, where more than one did: a tap picks one, Cancel or Back keeps the relay as it was. -->
+  <Border Classes="dialog" MaxWidth="480">
+    <StackPanel Spacing="12">
+      <TextBlock Classes="dialog-title" Text="{Binding StarlinkChooseRouter, Source={x:Static res:Strings.Current}}" />
+      <TextBlock Classes="dialog-text" Text="{Binding StarlinkChooseRouterDesc, Source={x:Static res:Strings.Current}}" />
+      <!-- each a router's data, which reads left to right in every language -->
+      <StackPanel x:Name="RoutersPanel" Spacing="4" FlowDirection="LeftToRight" />
+      <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+        <Button x:Name="CancelButton" Classes="btn-text" Click="OnCancelClick" Content="{Binding Cancel, Source={x:Static res:Strings.Current}}" />
+      </StackPanel>
+    </StackPanel>
+  </Border>
+</dialogs:DialogBase>

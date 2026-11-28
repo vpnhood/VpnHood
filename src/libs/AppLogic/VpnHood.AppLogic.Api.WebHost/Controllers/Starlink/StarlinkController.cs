@@ -30,5 +30,11 @@ internal class StarlinkController(IStarlinkApi api) : ControllerBase
             var res = await api.FindRouters(vpnProfileId, ctx.Token).Vhc();
             await ctx.SendJson(res).Vhc();
         });
+
+        mapper.AddParam(HttpMethod.POST, baseUrl + "reachable/{vpnProfileId}", async ctx => {
+            var vpnProfileId = ctx.GetRouteParameter<Guid>("vpnProfileId");
+            var res = await api.IsRelayReachable(vpnProfileId, ctx.Token).Vhc();
+            await ctx.SendJson(res).Vhc();
+        });
     }
 }

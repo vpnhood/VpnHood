@@ -6,8 +6,9 @@
              x:Class="VpnHood.AppUi.Avalonia.Classic.Starlink.StarlinkToolsView">
   <!-- A page behind the /starlink debug command: a server's relay, which its connect reaches in the
        server's place, as it would a custom server address (IStarlinkApi). A local relay is a MikroTik
-       router on the LAN: Find lists the routers that answer, a tap on one picks it, and with Auto Find
-       on the app looks for it again as the page opens and at each connect. -->
+       router on the LAN: Find takes the one that answers, or offers a choice where several do, and with
+       Auto Find on the app looks for it again as the page opens and at each connect. The relay shows at
+       the bottom, with whether the search heard it and whether this device reaches it. -->
   <DockPanel Classes="page">
     <controls:PageHeader x:Name="Header" DockPanel.Dock="Top" Title="{Binding StarlinkTools, Source={x:Static res:Strings.Current}}" />
     <ScrollViewer HorizontalScrollBarVisibility="Disabled">
@@ -44,9 +45,17 @@
                 <ProgressBar x:Name="FindProgress" IsIndeterminate="True" IsVisible="False" />
                 <TextBlock x:Name="NoRouterText" Classes="body-small" TextWrapping="Wrap" IsVisible="False"
                            Text="{Binding StarlinkNoRouterFound, Source={x:Static res:Strings.Current}}" />
-                <!-- the routers Find heard, each a router's data, which reads left to right in every language -->
-                <StackPanel x:Name="RoutersPanel" Spacing="4" FlowDirection="LeftToRight" />
                 <controls:OptionRow x:Name="AutoFindRow" IsCheckBox="True" Clicked="OnAutoFindClick" />
+                <!-- the relay the connect will reach: the router picked, or the address typed; its data reads left
+                     to right in every language, its flags in the page's own direction -->
+                <StackPanel x:Name="RouterPanel" Spacing="4" Margin="12,4,12,0" IsVisible="False">
+                  <TextBlock x:Name="RouterTitleText" Classes="body" TextWrapping="Wrap" FlowDirection="LeftToRight" />
+                  <TextBlock x:Name="RouterDescriptionText" Classes="body-small muted" TextWrapping="Wrap" FlowDirection="LeftToRight" />
+                  <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
+                    <Border x:Name="FoundChip" Classes="chip comfortable"><TextBlock x:Name="FoundText" /></Border>
+                    <Border x:Name="ReachableChip" Classes="chip comfortable"><TextBlock x:Name="ReachableText" /></Border>
+                  </StackPanel>
+                </StackPanel>
               </StackPanel>
             </StackPanel>
           </StackPanel>

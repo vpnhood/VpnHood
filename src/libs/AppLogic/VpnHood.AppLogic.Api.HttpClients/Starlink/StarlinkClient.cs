@@ -25,4 +25,9 @@ internal sealed class StarlinkClient(HttpClient httpClient) : AppApiClientBase(h
         return HttpPostAsync<StarlinkFindResult>(BaseUrl + "find/" + vpnProfileId, null, null,
             cancellationToken);
     }
+
+    public Task<bool> IsRelayReachable(Guid vpnProfileId, CancellationToken cancellationToken)
+    {
+        return HttpPostAsync<bool>(BaseUrl + "reachable/" + vpnProfileId, null, null, cancellationToken);
+    }
 }

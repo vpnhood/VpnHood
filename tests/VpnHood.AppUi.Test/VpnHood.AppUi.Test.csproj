@@ -1,0 +1,31 @@
+<Project Sdk="MSTest.Sdk/4.5.3">
+	<PropertyGroup>
+		<TargetFramework>net11.0</TargetFramework>
+		<IsPackable>false</IsPackable>
+		<UseVSTest>true</UseVSTest>
+		<!--MSTest.Sdk injects the test packages implicitly; override its bundled versions via these properties, NOT
+		    PackageReference Update (which is a no-op against the SDK's late .targets Include).-->
+		<MicrosoftNETTestSdkVersion>18.12.0</MicrosoftNETTestSdkVersion>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<!-- Avalonia with no screen, drawing with Skia as a device does, as the store-screenshot tool runs the UI -->
+		<PackageReference Include="Avalonia.Headless" Version="12.2.0" />
+		<PackageReference Include="Avalonia.Skia" Version="12.2.0" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<!-- the UI itself: the pages, the controls, the themes -->
+		<ProjectReference Include="..\..\src\libs\AppUi\VpnHood.AppUi.Avalonia.Classic\VpnHood.AppUi.Avalonia.Classic.csproj" />
+		<!-- the real app the pages drive, made as the app's own tests make it -->
+		<ProjectReference Include="..\VpnHood.AppLogic.Test\VpnHood.AppLogic.Test.csproj" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<!-- The UI's store, ui.zip - its words, fonts and pictures - beside the tests at "assets/ui.zip", where an app's
+		     build places it. The store's own targets cannot place it here: they tell an app by its OutputType, which
+		     MSTest.Sdk sets only after them. -->
+		<None Include="..\..\src\libs\AppUi\VpnHood.AppUi.Assets.Classic\buildTransitive\ui.zip" Link="assets\ui.zip"
+		      CopyToOutputDirectory="PreserveNewest" Visible="false" />
+	</ItemGroup>
+</Project>

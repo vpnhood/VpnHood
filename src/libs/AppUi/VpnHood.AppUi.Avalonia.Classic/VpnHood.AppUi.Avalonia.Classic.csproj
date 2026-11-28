@@ -8,6 +8,11 @@
 		<NoWarn>$(NoWarn);AVLN3001</NoWarn>
 	</PropertyGroup>
 
+	<ItemGroup>
+		<!-- the pages' own helpers, as the headless tests find the controls the pages do -->
+		<InternalsVisibleTo Include="VpnHood.AppUi.Test" />
+	</ItemGroup>
+
 	<!-- This UI embeds no assets: its images, country flags, fonts, content documents and words are
 	     the files of VpnHood.AppUi.Assets.Classic, read at run time through the IAssetProvider the
 	     head hands in - the zip that package's targets placed, extracted; or the app's web host,

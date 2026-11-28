@@ -1,0 +1,88 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Threading;
+using VpnHood.AppHosting.Avalonia;
+using VpnHood.AppLogic.Api;
+using VpnHood.AppLogic.App;
+using VpnHood.AppLogic.Test;
+using VpnHood.AppUi.Avalonia.Classic;
+using VpnHood.AppUi.Avalonia.Classic.Views;
+using VpnHood.Net.Toolkit.Assets;
+
+namespace VpnHood.AppUi.Test;
+
+// The classic UI on a real app, with no screen. Avalonia's headless session, one for the process as the UI is one,
+// runs each test on its UI thread; the UI starts as a host starts it, on the app's API and the store beside the tests,
+// and its main view stays in a window of its own until the test ends.
+public abstract class UiTestBase : TestAppBase
+{
+    private static readonly Lazy<HeadlessUnitTestSession> Session = new(() =>
+        HeadlessUnitTestSession.StartNew(typeof(UiTestBase), AvaloniaTestIsolationLevel.PerAssembly));
+
+    private VpnHoodApp? _app;
+    private Window? _window;
+    private MainView? _view;
+
+    // the session makes the UI's application from this
+    public static AppBuilder BuildAvaloniaApp()
+    {
+        return AppBuilder.Configure<ClassicAvaloniaApp>()
+            .UseSkia()
+            .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
+    }
+
+    // The test's body on the UI thread. Then the view's clock stops, its window closes and the app goes, in that order,
+    // as the view reads the app until its clock stops.
+    protected Task RunUi(Func<Task> test)
+    {
+        return Session.Value.Dispatch(async () => {
+            try {
+                await test();
+            }
+            finally {
+                _view?.ViewModel.Dispose();
+                _window?.Close();
+                if (_app != null)
+                    await _app.DisposeAsync();
+            }
+
+            return true;
+        }, TestCt);
+    }
+
+    // The app as the app's own tests make it, with the UI's store, for the test to set up before the UI starts on it.
+    protected VpnHoodApp CreateApp(Action<AppOptions>? configure = null)
+    {
+        var appOptions = TestAppHelper.CreateAppOptions();
+        appOptions.UiZipAssets = [new Asset(TestAppHelper.AssetProvider, "assets/ui.zip")];
+        configure?.Invoke(appOptions);
+        _app = TestAppHelper.CreateClientApp(appOptions);
+        return _app;
+    }
+
+    // The UI started on the app as a host starts it, through the API given or the app's own, with the first run's
+    // questions answered, and its main view shown.
+    protected async Task<MainView> StartUi(VpnHoodApi? api = null)
+    {
+        var app = _app ?? throw new InvalidOperationException("The test has made no app.");
+        app.UserSettings.IsLicenseAccepted = true;
+        app.UserSettings.IsAnonymousTrackerPrompted = true;
+        app.SettingsService.Save();
+
+        await AvaloniaUiHosting.StartAsync<ClassicAvaloniaApp>(api ?? app.Api, app.UiAssetProvider, TestCt);
+        _view = new MainView();
+        _window = new Window { Width = 480, Height = 900, Content = _view };
+        _window.Show();
+        Settle();
+        return _view;
+    }
+
+    // what the UI thread has been given to do, done: the posts, the layout, and a frame for the transitions
+    protected static void Settle()
+    {
+        Dispatcher.UIThread.RunJobs();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        Dispatcher.UIThread.RunJobs();
+    }
+}

@@ -13,6 +13,7 @@
 	<ItemGroup>
 	  <InternalsVisibleTo Include="VpnHood.Test" />
 	  <InternalsVisibleTo Include="VpnHood.AppLogic.Test" />
+	  <InternalsVisibleTo Include="VpnHood.AppUi.Test" />
 	</ItemGroup>
 
 	<!-- The app's identity (buildTransitive/, the .props and .targets beside this file): every head

@@ -279,6 +279,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/VpnHood.AppLogic.Test/VpnHood.AppLogic.Test.csproj" />
     <Project Path="tests/VpnHood.AppUi.SmokeTest/VpnHood.AppUi.SmokeTest.csproj" />
+    <Project Path="tests/VpnHood.AppUi.Test/VpnHood.AppUi.Test.csproj" />
     <Project Path="tests/VpnHood.Net.TcpStack.Test/VpnHood.Net.TcpStack.Test.csproj" />
     <Project Path="tests/VpnHood.Test/VpnHood.Test.csproj" />
     <Project Path="tests/VpnHood.Test.KestrelParity/VpnHood.Test.KestrelParity.csproj" />

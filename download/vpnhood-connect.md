@@ -39,7 +39,7 @@ has.
 Run this command, on x64 or ARM64:
 
 ```bash
-sudo bash -c 'u=https://github.com/vpnhood/VpnHood.App.Connect/releases/latest/download/VpnHoodConnect-linux.sh; bash <(wget -qO- $u 2>/dev/null || curl -fsSL $u)'
+sudo bash -c 'u=https://github.com/vpnhood/VpnHood.App.Connect/releases/latest/download/VpnHoodConnect-linux.sh; s=$(wget -qO- $u 2>/dev/null) || s=$(curl -fsSL $u) && bash -c "$s" --'
 ```
 
 It supports Ubuntu 22.04 and later (Kubuntu and Lubuntu too), Debian 13 and Arch Linux; other distributions with systemd

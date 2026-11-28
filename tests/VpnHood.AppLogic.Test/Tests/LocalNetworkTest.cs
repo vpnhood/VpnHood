@@ -33,6 +33,27 @@ public class LocalNetworkTest : TestAppBase
         Assert.AreEqual(1, deviceUiProvider.LocalNetworkRequestCount);
         Assert.AreEqual(nameof(LocalNetworkNotAllowedException), app.State.LastError?.TypeName);
         Assert.IsTrue(app.State.IsIdle);
+        Assert.IsFalse(app.State.IsLocalNetworkAllowed);
+    }
+
+    [TestMethod]
+    public async Task Only_the_persons_allow_may_open_the_settings()
+    {
+        // Android stops asking after two refusals, and only the app's settings page turns it on then: a connect that
+        // asks by itself never leaves the app for that page, while the error's Allow, pressed by the person, may
+        await using var server = await TestHelper.CreateServer();
+        var token = await TestHelper.CreateAccessToken(server);
+        OnlyAt(token, LocalNetworkEndPoint);
+        var deviceUiProvider = new TestDeviceUiProvider { IsLocalNetworkBlocked = true, LocalNetworkAnswer = false };
+        await using var app = CreateApp(deviceUiProvider);
+        var vpnProfile = app.VpnProfileService.ImportAccessKey(token.ToAccessKey());
+
+        await Assert.ThrowsExactlyAsync<LocalNetworkNotAllowedException>(() =>
+            app.Connect(vpnProfile.VpnProfileId, TestCt));
+        Assert.IsFalse(deviceUiProvider.LastLocalNetworkOpenSettings);
+
+        Assert.IsFalse(await app.Api.Intents.RequestLocalNetwork(openSettings: true, TestCt));
+        Assert.IsTrue(deviceUiProvider.LastLocalNetworkOpenSettings);
     }
 
     [TestMethod]

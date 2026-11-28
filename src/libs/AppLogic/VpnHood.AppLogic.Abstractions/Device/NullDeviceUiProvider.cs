@@ -61,7 +61,8 @@ public class NullDeviceUiProvider : IDeviceUiProvider
 
     /// <inheritdoc/>
     /// <exception cref="NotSupportedException">Always.</exception>
-    public virtual Task<bool> RequestLocalNetwork(IUiContext uiContext, CancellationToken cancellationToken) =>
+    public virtual Task<bool> RequestLocalNetwork(IUiContext uiContext, bool openSettings,
+        CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 
     /// <inheritdoc/>

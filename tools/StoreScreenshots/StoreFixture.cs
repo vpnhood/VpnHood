@@ -132,6 +132,11 @@ internal sealed class StoreFixture
         var intents = Section(root, "intentFeatures");
         Fill(intents, "isWebBrowserSupported", true, filled, "intentFeatures");
 
+        // Android 17's Nearby devices: a store page shows the local network as reachable, with nothing to ask
+        Fill(intents, "isRequestLocalNetworkSupported", false, filled, "intentFeatures");
+        if (root["state"] is JsonObject state)
+            Fill(state, "isLocalNetworkAllowed", true, filled, "state");
+
         if (root["vpnProfileInfos"] is JsonArray profiles)
             for (var i = 0; i < profiles.Count; i++) {
                 if (profiles[i] is not JsonObject profile)

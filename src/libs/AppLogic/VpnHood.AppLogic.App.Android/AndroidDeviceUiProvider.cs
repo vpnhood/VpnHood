@@ -122,7 +122,8 @@ internal class AndroidDeviceUiProvider : IDeviceUiProvider
 
     public bool IsRequestLocalNetworkSupported => IsLocalNetworkRestricted;
 
-    public async Task<bool> RequestLocalNetwork(IUiContext context, CancellationToken cancellationToken)
+    public async Task<bool> RequestLocalNetwork(IUiContext context, bool openSettings,
+        CancellationToken cancellationToken)
     {
         var appUiContext = (AndroidUiContext)context;
         if (!IsRequestLocalNetworkSupported)
@@ -150,8 +151,9 @@ internal class AndroidDeviceUiProvider : IDeviceUiProvider
             return true;
 
         // Once the person refused twice, the system answers no at once and shows nothing: only the app's page in its
-        // settings turns it on then. A no the person has just given opens nothing.
-        if (DateTime.UtcNow - requestTime < TimeSpan.FromSeconds(1) &&
+        // settings turns it on then. That page opens only for an Allow the person pressed: a screen that asks as it
+        // opens would otherwise leave the app for the settings by itself. A no the person has just given opens nothing.
+        if (openSettings && DateTime.UtcNow - requestTime < TimeSpan.FromSeconds(1) &&
             !activity.ShouldShowRequestPermissionRationale(Manifest.Permission.AccessLocalNetwork))
             TryOpenAppDetailsSettings(activity);
 

@@ -24,12 +24,17 @@ internal class TestDeviceUiProvider : NullDeviceUiProvider
     public bool LocalNetworkAnswer { get; set; }
     public int LocalNetworkRequestCount { get; private set; }
 
+    // whether the last question could have left the app for the system's settings, where the system no longer asks
+    public bool? LastLocalNetworkOpenSettings { get; private set; }
+
     public override bool IsLocalNetworkAllowed => !IsLocalNetworkBlocked;
     public override bool IsRequestLocalNetworkSupported => IsLocalNetworkBlocked;
 
-    public override Task<bool> RequestLocalNetwork(IUiContext uiContext, CancellationToken cancellationToken)
+    public override Task<bool> RequestLocalNetwork(IUiContext uiContext, bool openSettings,
+        CancellationToken cancellationToken)
     {
         LocalNetworkRequestCount++;
+        LastLocalNetworkOpenSettings = openSettings;
         IsLocalNetworkBlocked = !LocalNetworkAnswer;
         return Task.FromResult(LocalNetworkAnswer);
     }

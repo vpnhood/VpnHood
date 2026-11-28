@@ -290,7 +290,8 @@ internal sealed class AppApi(VpnHoodApp app) : IAppApi
         await KeepScreenOn(host, false).Vhc();
     }
 
-    // Not where nobody can answer it - no window, as for a start over the API - nor where it was answered already
+    // Not where nobody can answer it - no window, as for a start over the API - nor where it was answered already.
+    // Where the system no longer asks, the page's own Allow opens the settings: the screen does not as it opens.
     private async Task RequestLocalNetwork(CancellationToken cancellationToken)
     {
         var deviceUiProvider = app.AppServices.DeviceUiProvider;
@@ -299,7 +300,7 @@ internal sealed class AppApi(VpnHoodApp app) : IAppApi
             return;
 
         try {
-            await deviceUiProvider.RequestLocalNetwork(uiContext, cancellationToken).Vhc();
+            await deviceUiProvider.RequestLocalNetwork(uiContext, openSettings: false, cancellationToken).Vhc();
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested) {
             VhLogger.Instance.LogWarning(ex, "Could not ask for the local network.");

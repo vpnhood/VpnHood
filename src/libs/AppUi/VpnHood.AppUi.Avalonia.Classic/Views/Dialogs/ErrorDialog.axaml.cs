@@ -73,12 +73,13 @@ public partial class ErrorDialog : DialogBase
         }
     }
 
-    // the system's question, then the connect it stopped, once the person allows it
+    // the system's question, or the app's settings page where it no longer asks, then the connect it stopped, once
+    // the person allows it
     private async void OnAllowLocalNetworkClick(object? sender, RoutedEventArgs e)
     {
         try {
             Close();
-            if (!await VhApp.Api.Intents.RequestLocalNetwork(CancellationToken.None))
+            if (!await VhApp.Api.Intents.RequestLocalNetwork(openSettings: true, CancellationToken.None))
                 return;
 
             if (VhApp.VpnProfileId is { } profileId)

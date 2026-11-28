@@ -12,9 +12,10 @@ internal sealed class IntentClient(HttpClient httpClient) : AppApiClientBase(htt
         return HttpPostAsync<bool>(BaseUrl + "request-notification", null, null, cancellationToken);
     }
 
-    public Task<bool> RequestLocalNetwork(CancellationToken cancellationToken)
+    public Task<bool> RequestLocalNetwork(bool openSettings, CancellationToken cancellationToken)
     {
-        return HttpPostAsync<bool>(BaseUrl + "request-local-network", null, null, cancellationToken);
+        return HttpPostAsync<bool>(BaseUrl + "request-local-network",
+            new Dictionary<string, object?> { ["openSettings"] = openSettings }, null, cancellationToken);
     }
 
     public Task<bool> RequestQuickLaunch(CancellationToken cancellationToken)

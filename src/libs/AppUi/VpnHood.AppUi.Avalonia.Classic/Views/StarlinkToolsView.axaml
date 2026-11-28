@@ -6,7 +6,8 @@
              x:Class="VpnHood.AppUi.Avalonia.Classic.Views.StarlinkToolsView">
   <!-- A MOCK page behind the /starlink debug command. Nothing here is
        wired to the app - no setting is read or saved - and Find only says so. The state is local to
-       the page and dies with it. -->
+       the page and dies with it. Only Android 17's question for the local network is the app's own:
+       a relay on this LAN needs it. -->
   <DockPanel Classes="page">
     <controls:PageHeader x:Name="Header" DockPanel.Dock="Top" Title="{Binding StarlinkTools, Source={x:Static res:Strings.Current}}" />
     <ScrollViewer HorizontalScrollBarVisibility="Disabled">
@@ -23,13 +24,22 @@
             <TextBox x:Name="RemoteBox" AutomationProperties.Name="{Binding StarlinkModeRemote, Source={x:Static res:Strings.Current}}" Classes="outlined" PlaceholderText="192.0.2.1" Margin="44,0,12,8" IsVisible="False" FlowDirection="LeftToRight" hosting:NativeTextInput.IsPreferred="True" />
             <controls:OptionRow x:Name="LocalRow" Clicked="OnLocalClick" />
             <StackPanel x:Name="LocalPanel" Spacing="8" Margin="44,0,12,8" IsVisible="False">
-              <!-- the address and its Find button read left to right in every language -->
-              <Grid ColumnDefinitions="*,Auto" FlowDirection="LeftToRight">
-                <TextBox x:Name="LocalBox" AutomationProperties.Name="{Binding StarlinkModeLocal, Source={x:Static res:Strings.Current}}" Classes="outlined" PlaceholderText="192.0.2.1" hosting:NativeTextInput.IsPreferred="True" />
-                <Button Grid.Column="1" Classes="btn-secondary" Margin="8,0,0,0" Click="OnFindClick"
-                        Content="{Binding StarlinkFind, Source={x:Static res:Strings.Current}}" />
-              </Grid>
-              <controls:OptionRow x:Name="AutoFindRow" IsCheckBox="True" IsChecked="True" Clicked="OnAutoFindClick" />
+              <!-- in the relay's place while the system keeps the network from the app (Android 17's Nearby
+                   devices): a relay on this LAN can be neither found nor reached until then -->
+              <StackPanel x:Name="LocalNetworkPanel" Spacing="8" IsVisible="False">
+                <TextBlock x:Name="LocalNetworkText" Classes="body-small" TextWrapping="Wrap" />
+                <Button x:Name="AllowLocalNetworkButton" Classes="btn-secondary" HorizontalAlignment="Left" Click="OnAllowLocalNetworkClick"
+                        Content="{Binding AllowNearbyDevices, Source={x:Static res:Strings.Current}}" />
+              </StackPanel>
+              <StackPanel x:Name="RelayPanel" Spacing="8">
+                <!-- the address and its Find button read left to right in every language -->
+                <Grid ColumnDefinitions="*,Auto" FlowDirection="LeftToRight">
+                  <TextBox x:Name="LocalBox" AutomationProperties.Name="{Binding StarlinkModeLocal, Source={x:Static res:Strings.Current}}" Classes="outlined" PlaceholderText="192.0.2.1" hosting:NativeTextInput.IsPreferred="True" />
+                  <Button Grid.Column="1" Classes="btn-secondary" Margin="8,0,0,0" Click="OnFindClick"
+                          Content="{Binding StarlinkFind, Source={x:Static res:Strings.Current}}" />
+                </Grid>
+                <controls:OptionRow x:Name="AutoFindRow" IsCheckBox="True" IsChecked="True" Clicked="OnAutoFindClick" />
+              </StackPanel>
             </StackPanel>
           </StackPanel>
         </Border>

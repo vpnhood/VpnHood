@@ -131,11 +131,12 @@ public partial class PairingView : UserControl, IPage, IDisposable
             : Strings.Current.RemoteAccessConnectedFrom(string.Join(", ", state.ConnectedDevices.Select(x => x.ToString())));
     }
 
-    // the system's question; the page shows the address once the answer lets the network in
+    // the system's question, or the app's settings page where it no longer asks; the page shows the address once the
+    // answer lets the network in
     private async void OnAllowLocalNetworkClick(object? sender, RoutedEventArgs e)
     {
         try {
-            await VhApp.Api.Intents.RequestLocalNetwork(CancellationToken.None);
+            await VhApp.Api.Intents.RequestLocalNetwork(openSettings: true, CancellationToken.None);
             await Refresh(CancellationToken.None);
         }
         catch (Exception ex) {

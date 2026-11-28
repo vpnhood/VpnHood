@@ -6,7 +6,7 @@ namespace VpnHood.App.StoreScreenshots;
 internal sealed class FakeIntentsApi : IIntentsApi
 {
     public Task<bool> RequestNotification(CancellationToken cancellationToken) => throw UnmockedCalls.Record("Intents.RequestNotification");
-    public Task<bool> RequestLocalNetwork(CancellationToken cancellationToken) => throw UnmockedCalls.Record("Intents.RequestLocalNetwork");
+    public Task<bool> RequestLocalNetwork(bool openSettings, CancellationToken cancellationToken) => throw UnmockedCalls.Record("Intents.RequestLocalNetwork");
     public Task<bool> RequestQuickLaunch(CancellationToken cancellationToken) => throw UnmockedCalls.Record("Intents.RequestQuickLaunch");
     public Task RequestUserReview(CancellationToken cancellationToken) => throw UnmockedCalls.Record("Intents.RequestUserReview");
     public Task ShareLog(CancellationToken cancellationToken) => throw UnmockedCalls.Record("Intents.ShareLog");

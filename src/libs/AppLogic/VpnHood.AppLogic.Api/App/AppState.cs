@@ -99,6 +99,13 @@ public class AppState
     /// <summary>Gets a value indicating whether the app may show notifications, or <see langword="null"/> where the device does not say.</summary>
     public required bool? IsNotificationEnabled { get; init; }
 
+    /// <summary>
+    /// Gets a value indicating whether the app may reach the local network: <see langword="false"/> only where the
+    /// system keeps the app off it until the person allows it, as Android 17's Nearby devices
+    /// (<see cref="IIntentsApi.RequestLocalNetwork"/>).
+    /// </summary>
+    public required bool IsLocalNetworkAllowed { get; init; }
+
     /// <summary>Gets the device's private DNS, or <see langword="null"/> where the device cannot tell it.</summary>
     public required PrivateDns? SystemPrivateDns { get; init; }
 

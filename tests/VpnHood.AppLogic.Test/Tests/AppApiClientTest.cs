@@ -123,6 +123,25 @@ public class AppApiClientTest : TestAppBase
         await Assert.ThrowsExactlyAsync<NotExistsException>(() => api.VpnProfiles.Get(Guid.NewGuid(), TestCt));
     }
 
+    // The local network's Allow from a paired browser: the device asks on its own screen, and the button's choice to
+    // open the system's settings, where the system no longer asks, crosses with it
+    [TestMethod]
+    public async Task Http_client_carries_the_choice_to_open_the_settings()
+    {
+        var appOptions = CreateAppOptions();
+        var deviceUiProvider = new TestDeviceUiProvider { IsLocalNetworkBlocked = true, LocalNetworkAnswer = false };
+        appOptions.DeviceUiProvider = deviceUiProvider;
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        using var http = await CreateHttpClient(app);
+        var api = VpnHoodApiHttpFactory.Create(http);
+
+        Assert.IsFalse(await api.Intents.RequestLocalNetwork(openSettings: true, TestCt));
+        Assert.IsTrue(deviceUiProvider.LastLocalNetworkOpenSettings);
+        Assert.IsFalse(await api.Intents.RequestLocalNetwork(openSettings: false, TestCt));
+        Assert.IsFalse(deviceUiProvider.LastLocalNetworkOpenSettings);
+        Assert.IsFalse((await api.App.GetState(TestCt)).IsLocalNetworkAllowed);
+    }
+
     // A failure of a type only the app knows - a connect refused while the app installs its update - comes back as an
     // ApiException with the app's message and the type's name, which the web host's camelCase body carries.
     [TestMethod]

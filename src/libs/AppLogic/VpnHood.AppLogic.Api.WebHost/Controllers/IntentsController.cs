@@ -26,7 +26,7 @@ internal class IntentsController(IIntentsApi api) : ControllerBase
         });
 
         mapper.AddStatic(HttpMethod.POST, baseUrl + "request-local-network", async ctx => {
-            var res = await api.RequestLocalNetwork(ctx.Token).Vhc();
+            var res = await api.RequestLocalNetwork(ctx.GetQueryParameter("openSettings", false), ctx.Token).Vhc();
             await ctx.SendJson(res).Vhc();
         });
 

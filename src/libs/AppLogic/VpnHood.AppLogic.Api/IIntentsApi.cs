@@ -25,9 +25,14 @@ public interface IIntentsApi
     Task<bool> RequestNotification(CancellationToken cancellationToken);
 
     /// <summary>
-    /// Asks the person to let the app reach the local network, as Android 17's Nearby devices; where the system no
-    /// longer asks, opens the app's page in the system's settings instead, where the device has one.
+    /// Asks the person to let the app reach the local network, as Android 17's Nearby devices. Where the system no
+    /// longer asks, as after the person refused twice, nothing shows, unless <paramref name="openSettings"/>: then the
+    /// app's page in the system's settings opens instead, where the device has one.
     /// </summary>
+    /// <param name="openSettings">
+    /// Whether the app's page in the system's settings opens where the system no longer asks: for a button the person
+    /// pressed to allow it, not for a question the page asks as the person picks what needs the local network.
+    /// </param>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>A task whose result is <see langword="true"/> where the app may reach the local network now.</returns>
     /// <exception cref="NotSupportedException">The device cannot do it.</exception>
@@ -39,7 +44,7 @@ public interface IIntentsApi
     /// <exception cref="OperationCanceledException">
     /// <paramref name="cancellationToken"/> was canceled: over HTTP always, in process where the call honours it.
     /// </exception>
-    Task<bool> RequestLocalNetwork(CancellationToken cancellationToken);
+    Task<bool> RequestLocalNetwork(bool openSettings, CancellationToken cancellationToken);
 
     /// <summary>Asks the system to add the app's Quick Launch, which the person accepts or refuses.</summary>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>

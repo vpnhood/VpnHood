@@ -270,15 +270,18 @@ public class WebServerTest : TestAppBase
         appOptions.DeviceUiProvider = deviceUiProvider;
         await using var app = TestAppHelper.CreateClientApp(appOptions);
 
-        // refused: the listener starts all the same, and the page says what is missing
+        // refused: the listener starts all the same, and the page says what is missing; the screen asks as it opens,
+        // so it never leaves the app for the system's settings, which only the page's Allow opens
         var state = await app.Api.App.StartRemoteAccess(TestCt);
         Assert.AreEqual(1, deviceUiProvider.LocalNetworkRequestCount);
+        Assert.IsFalse(deviceUiProvider.LastLocalNetworkOpenSettings);
         Assert.IsTrue(state.IsActive);
         Assert.IsFalse(state.IsLocalNetworkAllowed);
 
         // allowed later in the system's settings: the page's poll sees it, and asks nothing itself
         deviceUiProvider.IsLocalNetworkBlocked = false;
         Assert.IsTrue((await app.Api.App.GetRemoteAccess(TestCt)).IsLocalNetworkAllowed);
+        Assert.IsTrue(app.State.IsLocalNetworkAllowed);
         Assert.AreEqual(1, deviceUiProvider.LocalNetworkRequestCount);
 
         // allowed already: the next start asks nothing

@@ -2313,6 +2313,11 @@ public sealed partial class Strings
     /// <summary>Find</summary>
     public string StarlinkFind => Get("STARLINK_FIND");
 
+    /// <summary>To find or reach a Starlink relay on your network, allow Nearby devices for {appName}.</summary>
+    /// <param name="appName">The value in place of <c>{appName}</c>.</param>
+    /// <returns>The words, with the values in place.</returns>
+    public string StarlinkLocalNetworkNotAllowed(object appName) => Get("STARLINK_LOCAL_NETWORK_NOT_ALLOWED", ("appName", appName));
+
     /// <summary>Not implemented yet.</summary>
     public string NotImplementedYet => Get("NOT_IMPLEMENTED_YET");
 

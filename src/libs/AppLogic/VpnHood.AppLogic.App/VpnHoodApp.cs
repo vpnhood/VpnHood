@@ -779,6 +779,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             ChannelProtocol = connectionInfo?.SessionStatus?.ChannelProtocol.ToAppDto() ??
                               UserSettings.ChannelProtocol,
             IsNotificationEnabled = AppServices.DeviceUiProvider.IsNotificationEnabled,
+            IsLocalNetworkAllowed = AppServices.DeviceUiProvider.IsLocalNetworkAllowed,
             SystemPrivateDns = VhInvoker.TryInvoke("read the system's private DNS", LogLevel.Debug,
                 () => AppServices.DeviceUiProvider.GetPrivateDns()?.ToAppDto()),
             StateProgress = StateHelper.GetProgress(connectionInfo, AdManager.AdService),
@@ -1718,8 +1719,9 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             return;
 
         if (deviceUiProvider.IsRequestLocalNetworkSupported && uiContext != null && await uiContext.IsActive().Vhc()) {
+            // where the system no longer asks, the error's Allow opens the settings, not the connect by itself
             VhLogger.Instance.LogInformation("Asking for the local network, where the server or a proxy is...");
-            if (await deviceUiProvider.RequestLocalNetwork(uiContext, cancellationToken).Vhc())
+            if (await deviceUiProvider.RequestLocalNetwork(uiContext, openSettings: false, cancellationToken).Vhc())
                 return;
         }
 

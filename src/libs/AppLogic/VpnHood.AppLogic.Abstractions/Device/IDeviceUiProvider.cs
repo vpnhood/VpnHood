@@ -69,14 +69,19 @@ public interface IDeviceUiProvider
 
     /// <summary>
     /// Asks the person to let the app reach the local network. Where the system no longer asks, as after the person
-    /// refused twice, it opens the app's page in the system's settings instead, where the device has one.
+    /// refused twice, nothing shows, unless <paramref name="openSettings"/>: then the app's page in the system's
+    /// settings opens instead, where the device has one.
     /// </summary>
     /// <param name="uiContext">The app's UI context.</param>
+    /// <param name="openSettings">
+    /// Whether the app's page in the system's settings opens where the system no longer asks: for a button the person
+    /// pressed to allow it, never for a question the app asks by itself, as a screen opens or a connect starts.
+    /// </param>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>A task whose result is <see langword="true"/> where the app may reach the local network now.</returns>
     /// <exception cref="NotSupportedException">The device cannot ask for it.</exception>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
-    Task<bool> RequestLocalNetwork(IUiContext uiContext, CancellationToken cancellationToken);
+    Task<bool> RequestLocalNetwork(IUiContext uiContext, bool openSettings, CancellationToken cancellationToken);
 
     /// <summary>
     /// Whether a page can be handed to an EXTERNAL browser. Not "can this app draw a page" — the UI can

@@ -153,7 +153,11 @@ public class VpnServiceHost : IVpnTunnelHolder, IDisposable
     /// state the app reads; <see langword="false"/> where none was made, as the host is disposed, or a connection is
     /// under way, one still starting too, where it is not forced.
     /// </returns>
-    /// <remarks>It never throws: a failure is reported to the app as the state's error, or, where it is not, logged.</remarks>
+    /// <remarks>
+    /// It never throws: a failure is reported to the app as the state's error, or, where it is not, logged. A connect
+    /// ends a stop asked for before it, but for the host's first: the app's stop that came before it was for the start
+    /// that brought the service up, so the service stops then, and the next connect connects.
+    /// </remarks>
     public Task<bool> TryConnect(bool forceReconnect = false, bool isAlwaysOn = false)
     {
         return TryConnect(forceReconnect, isAlwaysOn, endedSessionId: null, knownHostAddresses: null);
@@ -514,14 +518,16 @@ public class VpnServiceHost : IVpnTunnelHolder, IDisposable
             if (!await _tunnel.TryRelease(disconnect.SessionId).Vhc())
                 return;
 
-            // the session's last word, unless the client's own end was written first: the first Disposed stands, and
-            // the app's stop waits for it. Always reported as Disposed, as the client may still be closing
-            var connectionInfo = client != null
-                ? ConnectionInfoBuilder.Build(client, disconnect.Exception, ClientState.Disposed)
-                : ConnectionInfoBuilder.BuildWithoutClient(ClientState.Disposed, sessionName: null,
-                    disconnect.Exception);
-
-            await Context.TryWriteConnectionInfo(disconnect.SessionId, connectionInfo, CancellationToken.None).Vhc();
+            // The session's last word, unless the client's own end was written first: the first Disposed stands, and
+            // the app's stop waits for it. Always reported as Disposed, as the client may still be closing. Its reason
+            // is the stop's as it stands when the end is written: a revoke during the teardown is the end's, which
+            // the app keeps the tunnel's handover and always on by
+            await Context.TryWriteConnectionInfo(disconnect.SessionId, () => {
+                var exception = _connectState.DisconnectException ?? disconnect.Exception;
+                return client != null
+                    ? ConnectionInfoBuilder.Build(client, exception, ClientState.Disposed)
+                    : ConnectionInfoBuilder.BuildWithoutClient(ClientState.Disposed, sessionName: null, exception);
+            }, CancellationToken.None).Vhc();
         }
         catch (Exception ex) {
             VhLogger.Instance.LogError(ex, "Could not disconnect the client.");
@@ -565,7 +571,7 @@ public class VpnServiceHost : IVpnTunnelHolder, IDisposable
             // write skips the proxies' save and is not awaited, so neither delays the tunnel's release
             await _killSwitch.EndChanges(sessionId).Vhc();
             _ = Context.TryWriteConnectionInfo(sessionId,
-                ConnectionInfoBuilder.Build(client, _connectState.DisconnectException, ClientState.Disconnecting),
+                () => ConnectionInfoBuilder.Build(client, _connectState.DisconnectException, ClientState.Disconnecting),
                 CancellationToken.None);
 
             await _connectState.ConnectsEnded.Vhc();
@@ -603,12 +609,13 @@ public class VpnServiceHost : IVpnTunnelHolder, IDisposable
 
         // A requested stop is reported with its own reason (none for a person's own), not the cancel it caused. It is
         // written here too, as the first end stands and this one may come first: the stop's own write waits for a
-        // failed connect to end. Any other failure is written unless the host's dispose canceled it
-        var isStopped = _connectState.TryGetStopReason(sessionId, out var stopReason);
+        // failed connect to end. Any other failure is written unless the host's dispose canceled it. The stop's
+        // reason as it stands when the end is written, as a revoke that came meanwhile
+        var isStopped = _connectState.TryGetStopReason(sessionId, out _);
         if (isStopped || failure != null)
             await Context.TryWriteConnectionInfo(sessionId,
-                ConnectionInfoBuilder.BuildWithoutClient(ClientState.Disposed, sessionName: null,
-                    isStopped ? stopReason : failure),
+                () => ConnectionInfoBuilder.BuildWithoutClient(ClientState.Disposed, sessionName: null,
+                    _connectState.TryGetStopReason(sessionId, out var stopReason) ? stopReason : failure),
                 isStopped ? CancellationToken.None : cancellationToken).Vhc();
 
         StopService(sessionId);

@@ -30,7 +30,7 @@ namespace VpnHood.AppLogic.App.Services.Proxies;
 /// The copy of the person's proxies in the app's storage, where the platform may delete the database, or
 /// <see langword="null"/>.
 /// </param>
-public class AppProxyEndPointService(
+internal class AppProxyEndPointService(
     string dbPath,
     IIpLocationProvider? ipLocationProvider,
     IDeviceUiProvider deviceUiProvider,

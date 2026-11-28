@@ -48,7 +48,7 @@ public class VhAppAccountTest : TestAppBase
 
     private static AccountService GetAccountService(VpnHoodApp app)
     {
-        return app.Services.AccountService
+        return app.AppServices.AccountService
                ?? throw new InvalidOperationException("The test app has no account service.");
     }
 

@@ -18,6 +18,7 @@ internal class VpnServiceConnectState(
     private Task _connectEnded = Task.CompletedTask; // the last connect's end, its failure's undoing included
     private Task _connectsEnded = Task.CompletedTask; // every connect's end and replaced client's close so far
     private IVpnAdapter? _vpnAdapter; // the last one registered (SetVpnAdapter), which a revoke takes down at once
+    private bool _isConnectAsked; // a connect has come, the service's own reconnects aside
 
     // the client the host follows, or null while a connect makes one
     public VpnHoodClient? Client { get; private set; }
@@ -73,10 +74,16 @@ internal class VpnServiceConnectState(
                  Client is { State: not (ClientState.Disposed or ClientState.Disconnecting) }))
                 return new ConnectAdmission { IsUnderWay = true, ClientUnderWay = Client };
 
-            // a connect asked for undoes an earlier stop; the service's own reconnect gives way to it
+            // A connect asked for undoes an earlier stop; the service's own reconnect gives way to it. Not the host's
+            // first: a stop that came before it was the app's, for the start that made this host and that the app
+            // ended as the service came up, so the service stops rather than connect
             if (endedSessionId is null) {
-                IsDisconnectRequested = false;
-                DisconnectException = null;
+                if (_isConnectAsked) {
+                    IsDisconnectRequested = false;
+                    DisconnectException = null;
+                }
+
+                _isConnectAsked = true;
             }
 
             if (IsDisconnectRequested)

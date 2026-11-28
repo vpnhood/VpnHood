@@ -40,6 +40,10 @@ public class TestVpnTunnelLock : IVpnTunnelLock
     // completes once a close waits at that gate
     public Task HoldDisposeWaiting => _holdDisposeWaiting.Task;
 
+    // the closes that have waited at that gate, an ask's among them, which comes once its holder has returned
+    public int HoldDisposeWaitCount => Volatile.Read(ref _holdDisposeWaitCount);
+    private int _holdDisposeWaitCount;
+
     // where a test holds a take once it has the tunnel, before it returns its hold, as Windows' mutex thread may: the
     // take waits for it, a cancel too, and returns the hold
     public Task? TakeAcquiredGate { get; set; }
@@ -55,6 +59,7 @@ public class TestVpnTunnelLock : IVpnTunnelLock
         if (HoldDisposeGate is not { } holdDisposeGate)
             return;
 
+        Interlocked.Increment(ref _holdDisposeWaitCount);
         _holdDisposeWaiting.TrySetResult();
         holdDisposeGate.Wait(CancellationToken.None);
     }

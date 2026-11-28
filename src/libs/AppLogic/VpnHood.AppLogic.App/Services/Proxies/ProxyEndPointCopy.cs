@@ -11,7 +11,7 @@ namespace VpnHood.AppLogic.App.Services.Proxies;
 /// platform may delete the proxies' database, as tvOS does when the device runs low on storage.
 /// </summary>
 /// <param name="storage">The storage the copy is kept in.</param>
-public class ProxyEndPointCopy(Storage storage)
+internal class ProxyEndPointCopy(Storage storage)
 {
     private const string FileName = "proxies.json";
 

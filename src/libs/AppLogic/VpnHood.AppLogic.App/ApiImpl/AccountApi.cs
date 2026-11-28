@@ -12,15 +12,15 @@ internal sealed class AccountApi(VpnHoodApp app) : IAccountApi
     // NotSupportedException, as the other calls without their backend throw, where it was a bare Exception. Each call
     // awaits, so this failure too comes in its task, where it came before the task to a caller that keeps the task.
     private AccountService AccountService =>
-        app.Services.AccountService ??
+        app.AppServices.AccountService ??
         throw new NotSupportedException("The app has no account backend.");
 
     public async Task<Account?> Get(CancellationToken cancellationToken)
     {
-        if (app.Services.AccountService is null)
+        if (app.AppServices.AccountService is null)
             return null;
 
-        var account = await app.Services.AccountService.GetAccount(cancellationToken).Vhc();
+        var account = await app.AppServices.AccountService.GetAccount(cancellationToken).Vhc();
         return account?.ToAppDto();
     }
 
@@ -31,10 +31,10 @@ internal sealed class AccountApi(VpnHoodApp app) : IAccountApi
 
     public async Task<Uri?> GetPasswordResetUrl(CancellationToken cancellationToken)
     {
-        if (app.Services.AccountService is null)
+        if (app.AppServices.AccountService is null)
             return null;
 
-        return await app.Services.AccountService.AuthenticationService.GetPasswordResetUrl(cancellationToken).Vhc();
+        return await app.AppServices.AccountService.AuthenticationService.GetPasswordResetUrl(cancellationToken).Vhc();
     }
 
     public async Task<SignInResult> SignIn(SignInOptions signInOptions, CancellationToken cancellationToken)

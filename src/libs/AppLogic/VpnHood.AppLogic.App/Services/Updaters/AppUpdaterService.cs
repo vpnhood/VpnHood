@@ -12,16 +12,15 @@ using ProviderUpdaters = VpnHood.AppLogic.Abstractions.Updaters;
 
 namespace VpnHood.AppLogic.App.Services.Updaters;
 
-/// <summary>
-/// Provides the app's updates: it reads the update feed and asks the channel's updater, and tells the UI when to offer
-/// a newer version.
-/// </summary>
-public class AppUpdaterService : IDisposable
+// The app's updates: it reads the update feed and asks the channel's updater, and tells the UI when to offer a newer
+// version. A head reads it as IAppUpdaterService; the rest is the app's, through its API.
+internal class AppUpdaterService : IAppUpdaterService, IDisposable
 {
     // a DNS lookup can take minutes, and on Android the HttpClient's own timeout cannot end it
     private static readonly TimeSpan FeedTimeout = TimeSpan.FromSeconds(30);
 
     private readonly AsyncLock _versionCheckLock = new();
+    private readonly Lock _saveLock = new();
     private readonly Version _appVersion;
     private readonly AppUpdaterOptions _updateOptions;
     private readonly Func<bool> _isConnected;
@@ -57,11 +56,7 @@ public class AppUpdaterService : IDisposable
         });
     }
 
-    /// <summary>
-    /// Gets the update's status, made at each read: the version's standing, by the feed's release or the store's offer,
-    /// the last recorded check, the feed's release as last read, whether the app prompts, and the updater's own
-    /// progress with a newer release.
-    /// </summary>
+    /// <inheritdoc/>
     public AppUpdaterStatus Status {
         get {
             var versionStatus = CalcVersionStatus();
@@ -91,11 +86,7 @@ public class AppUpdaterService : IDisposable
             ? new ProviderUpdaters.AppRelease { Version = publishInfo.Version, PackageUrl = publishInfo.PackageUrl }
             : null;
 
-    /// <summary>
-    /// Gets the updater of the app's channel, the one the app was built with
-    /// (<see cref="AppUpdaterOptions.UpdaterProvider"/>), or <see langword="null"/>; a desktop service's hand-back
-    /// installs with it too.
-    /// </summary>
+    /// <inheritdoc/>
     public ProviderUpdaters.IAppUpdaterProvider? UpdaterProvider => _updateOptions.UpdaterProvider;
 
     // an install the app runs itself, which stops it in a moment (AppConnectionState.Updating)
@@ -476,15 +467,19 @@ public class AppUpdaterService : IDisposable
     private void Save()
     {
         // It looks like TryCheckForUpdate could not handle exceptions in .NET 10 background tasks
-        // The folder does not exist in test finalizer and test host crash so we try not to save if disposed
-        if (!_disposed)
-            File.WriteAllText(VersionCheckFilePath, JsonSerializer.Serialize(Data));
+        // The folder does not exist in test finalizer and test host crash so we try not to save if disposed. Under
+        // the lock the dispose takes, so no write is under way once it returns
+        lock (_saveLock) {
+            if (!_disposed)
+                FileUtils.WriteAllTextAtomic(VersionCheckFilePath, JsonSerializer.Serialize(Data));
+        }
     }
 
-    /// <inheritdoc/>
-    /// <remarks>Once disposed, the service starts no more writes of its data; one under way may still end.</remarks>
+    // It waits for a write of the service's data under way, and after it the service writes no more, so its folder may
+    // go at once.
     public void Dispose()
     {
-        _disposed = true;
+        lock (_saveLock)
+            _disposed = true;
     }
 }

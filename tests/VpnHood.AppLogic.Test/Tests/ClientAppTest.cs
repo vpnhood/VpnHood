@@ -1,6 +1,7 @@
 ﻿using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
+using System.Text;
 using VpnHood.AppLogic.Api.App;
 using VpnHood.AppLogic.Api.Exceptions;
 using VpnHood.AppLogic.App;
@@ -383,6 +384,131 @@ public class ClientAppTest : TestAppBase
             app.Connect(vpnProfile.VpnProfileId, cancellationToken: TestContext.CancellationToken));
 
         Assert.AreEqual(0, tokenAsks);
+    }
+
+    // A loopback link's answer may be a redirect off the device, which the app followed over plain http, so the update
+    // could come from anyone on the way, and send the app to their server
+    [TestMethod]
+    public async Task A_loopback_update_link_follows_no_redirect()
+    {
+        // the redirect's place: plain http on the machine's own LAN address, which answers with a newer token
+        var lanAddresses = await IPAddressUtil.GetLanAddresses(AddressFamily.InterNetwork);
+        if (lanAddresses.Count == 0)
+            Assert.Inconclusive("This machine has no LAN address.");
+
+        var token = TestAppHelper.CreateOfflineToken();
+        var newServerToken = JsonUtils.JsonClone(token.ServerToken);
+        newServerToken.CreatedTime = token.ServerToken.CreatedTime.AddMinutes(1);
+        var lanEndPoint = TestWebServerLocalEps.AllocateFreeTcpEndPoint(lanAddresses[0]);
+        var tokenAsks = 0;
+        using var lanServer = new WebserverLite(new WebserverSettings(lanEndPoint.Address.ToString(), lanEndPoint.Port),
+            x => x.SendPlainText("", 404));
+        lanServer
+            .AddRouteMapper(allowAnyOrigin: true)
+            .AddStatic(HttpMethod.GET, "/accesskey", async ctx => {
+                Interlocked.Increment(ref tokenAsks);
+                await ctx.SendPlainText(newServerToken.Encrypt());
+            });
+        _ = lanServer.StartAsync(TestCt);
+
+        // the key's link, on the device itself, which answers with a redirect there
+        using var redirectListener = new TcpListener(IPAddress.Loopback, 0);
+        redirectListener.Start();
+        _ = AnswerWithRedirect(redirectListener, $"http://{lanEndPoint}/accesskey", TestCt);
+        token.ServerToken.Urls = [$"http://{redirectListener.LocalEndpoint}/accesskey"];
+
+        await using var app = TestAppHelper.CreateClientApp();
+        app.VpnProfileService.ImportAccessKey(token.ToAccessKey());
+        Assert.IsFalse(await app.VpnProfileService.UpdateServerTokenByUrls(token, TestCt));
+        Assert.AreEqual(0, tokenAsks);
+        Assert.AreEqual(token.ServerToken.CreatedTime,
+            app.VpnProfileService.GetToken(token.TokenId).ServerToken.CreatedTime);
+    }
+
+    // each request answered with a redirect to the location
+    private static async Task AnswerWithRedirect(TcpListener listener, string location,
+        CancellationToken cancellationToken)
+    {
+        while (!cancellationToken.IsCancellationRequested) {
+            using var client = await listener.AcceptTcpClientAsync(cancellationToken);
+            await using var stream = client.GetStream();
+            _ = await stream.ReadAsync(new byte[4096], cancellationToken);
+            var answer = "HTTP/1.1 302 Found\r\n" + $"Location: {location}\r\n" +
+                         "Content-Length: 0\r\nConnection: close\r\n\r\n";
+            await stream.WriteAsync(Encoding.ASCII.GetBytes(answer), cancellationToken);
+        }
+    }
+
+    // the link's answer was taken by the token the update began with, so a profile deleted while it waited came back
+    [TestMethod]
+    public async Task An_update_that_lands_after_its_profile_went_brings_nothing_back()
+    {
+        var token = TestAppHelper.CreateOfflineToken();
+        var newServerToken = JsonUtils.JsonClone(token.ServerToken);
+        newServerToken.CreatedTime = token.ServerToken.CreatedTime.AddMinutes(1);
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var answerGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var endPoint = TestWebServerLocalEps.AllocateFreeTcpEndPoint(IPAddress.Loopback);
+        using var webServer = new WebserverLite(new WebserverSettings(endPoint.Address.ToString(), endPoint.Port),
+            x => x.SendPlainText("", 404));
+        webServer
+            .AddRouteMapper(allowAnyOrigin: true)
+            .AddStatic(HttpMethod.GET, "/accesskey", async ctx => {
+                asked.TrySetResult();
+                await answerGate.Task;
+                await ctx.SendPlainText(newServerToken.Encrypt());
+            });
+        _ = webServer.StartAsync(TestCt);
+        token.ServerToken.Urls = [$"http://{endPoint}/accesskey"];
+
+        // the profile goes while the link's answer is on its way
+        await using var app = TestAppHelper.CreateClientApp();
+        var profile = app.VpnProfileService.ImportAccessKey(token.ToAccessKey());
+        var update = app.VpnProfileService.UpdateServerTokenByUrls(token, TestCt);
+        await asked.Task.WaitAsync(TestCt);
+        app.VpnProfileService.Delete(profile.VpnProfileId);
+        answerGate.TrySetResult();
+
+        Assert.IsFalse(await update.WaitAsync(TestCt));
+        Assert.IsNull(app.VpnProfileService.FindByTokenId(token.TokenId), "The deleted profile came back.");
+    }
+
+    // the same, where the key is imported again meanwhile with a secret of its own: the answer was read with the old
+    // key's secret, and replaced the new key's server
+    [TestMethod]
+    public async Task An_update_read_with_a_secret_the_key_no_longer_holds_is_refused()
+    {
+        var token = TestAppHelper.CreateOfflineToken();
+        var newServerToken = JsonUtils.JsonClone(token.ServerToken);
+        newServerToken.CreatedTime = token.ServerToken.CreatedTime.AddMinutes(1);
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var answerGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var endPoint = TestWebServerLocalEps.AllocateFreeTcpEndPoint(IPAddress.Loopback);
+        using var webServer = new WebserverLite(new WebserverSettings(endPoint.Address.ToString(), endPoint.Port),
+            x => x.SendPlainText("", 404));
+        webServer
+            .AddRouteMapper(allowAnyOrigin: true)
+            .AddStatic(HttpMethod.GET, "/accesskey", async ctx => {
+                asked.TrySetResult();
+                await answerGate.Task;
+                await ctx.SendPlainText(newServerToken.Encrypt());
+            });
+        _ = webServer.StartAsync(TestCt);
+        token.ServerToken.Urls = [$"http://{endPoint}/accesskey"];
+
+        // the key comes again, its server's secret another, while the link's answer is on its way
+        await using var app = TestAppHelper.CreateClientApp();
+        app.VpnProfileService.ImportAccessKey(token.ToAccessKey());
+        var update = app.VpnProfileService.UpdateServerTokenByUrls(token, TestCt);
+        await asked.Task.WaitAsync(TestCt);
+        var reissuedToken = JsonUtils.JsonClone(token);
+        reissuedToken.ServerToken.Secret = Guid.NewGuid().ToByteArray();
+        app.VpnProfileService.ImportAccessKey(reissuedToken.ToAccessKey());
+        answerGate.TrySetResult();
+
+        Assert.IsFalse(await update.WaitAsync(TestCt));
+        Assert.AreEqual(token.ServerToken.CreatedTime,
+            app.VpnProfileService.GetToken(token.TokenId).ServerToken.CreatedTime, "The old key's answer was taken.");
     }
 
     // The person's no at the OS's VPN prompt ends the connect: the retry with a token from the server's

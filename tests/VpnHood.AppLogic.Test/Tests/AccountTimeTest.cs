@@ -25,7 +25,7 @@ public class AccountTimeTest : TestAppBase
         appOptions.AccountProvider = accountProvider;
         appOptions.AccessKeys = [TestAppHelper.CreateOfflineToken().ToAccessKey()];
         await using var app = TestAppHelper.CreateClientApp(appOptions);
-        var accountService = app.Services.AccountService
+        var accountService = app.AppServices.AccountService
                              ?? throw new InvalidOperationException("The test app has no account service.");
 
         var signedOutTime = app.State.AccountTime;

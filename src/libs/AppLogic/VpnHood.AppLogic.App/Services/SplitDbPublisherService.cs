@@ -12,7 +12,7 @@ namespace VpnHood.AppLogic.App.Services;
 /// <param name="splitCountryService">The split by country's service.</param>
 /// <param name="splitIpViaAppService">The split by IP address's service.</param>
 /// <param name="splitDomainService">The split by domain's service.</param>
-public class SplitDbPublisherService(
+internal class SplitDbPublisherService(
     string vpnServiceConfigFolder,
     SplitCountryService splitCountryService,
     SplitIpViaAppService splitIpViaAppService,

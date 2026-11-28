@@ -98,7 +98,7 @@ public class TvStorageTest : TestAppBase
 
         // added by hand - one of them then turned off - and pasted as a list, one of which goes again
         await using (var app = TestAppHelper.CreateClientApp(appOptions)) {
-            var proxies = app.Services.ProxyEndPointService;
+            var proxies = app.AppServices.ProxyEndPointService;
             await proxies.Add(new ProxyEndPoint { Protocol = ProxyProtocol.Socks5, Host = "192.0.2.1", Port = 1080 },
                 TestCt);
             var turnedOff = await proxies.Add(
@@ -118,7 +118,7 @@ public class TvStorageTest : TestAppBase
             throw new InvalidOperationException("The proxies' database has no folder."), recursive: true);
 
         await using (var app = TestAppHelper.CreateClientApp(appOptions, device)) {
-            var endPoints = (await ListProxies(app.Services.ProxyEndPointService)).Items;
+            var endPoints = (await ListProxies(app.AppServices.ProxyEndPointService)).Items;
             CollectionAssert.AreEquivalent(new[] { "192.0.2.1", "192.0.2.2", "192.0.2.3" },
                 endPoints.Select(x => x.EndPoint.Host).ToArray());
             Assert.IsFalse(endPoints.Single(x => x.EndPoint.Host == "192.0.2.2").EndPoint.IsEnabled,
@@ -137,7 +137,7 @@ public class TvStorageTest : TestAppBase
 
         appOptions.IsVpnServiceDataPurgeable = true;
         await using (var app = TestAppHelper.CreateClientApp(appOptions)) {
-            await app.Services.ProxyEndPointService.Add(
+            await app.AppServices.ProxyEndPointService.Add(
                 new ProxyEndPoint { Protocol = ProxyProtocol.Socks5, Host = "192.0.2.1", Port = 1080 }, TestCt);
         }
 
@@ -148,7 +148,7 @@ public class TvStorageTest : TestAppBase
 
         await using var tvApp = TestAppHelper.CreateClientApp(appOptions, device);
         tvApp.UserSettings.ProxySettings.Mode = AppProxyMode.Manual;
-        await tvApp.Services.ProxyEndPointService.GetProxyOptions(TestCt);
+        await tvApp.AppServices.ProxyEndPointService.GetProxyOptions(TestCt);
 
         using var vpnStore = new ProxyEndPointStore(storeFilePath);
         var records = await vpnStore.List(TestCt);

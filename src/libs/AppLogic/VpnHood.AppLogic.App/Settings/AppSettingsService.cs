@@ -1,4 +1,5 @@
-﻿using System.Text;
+﻿using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using VpnHood.AppLogic.Api.Settings;
@@ -74,9 +75,17 @@ public class AppSettingsService
         }
     }
 
-    private string BuildPromoteImageFilePath(Uri imageUrl)
+    internal string BuildPromoteImageFilePath(Uri imageUrl)
     {
-        return Path.Combine(PromotionFolderPath, "image" + Path.GetExtension(imageUrl.AbsolutePath));
+        return Path.Combine(PromotionFolderPath, BuildPromoteImageFileName(imageUrl));
+    }
+
+    // By the image's address: a new promotion whose image did not come yet shows none, where it showed the last
+    // promotion's image of the same kind
+    internal static string BuildPromoteImageFileName(Uri imageUrl)
+    {
+        var urlHash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(imageUrl.AbsoluteUri)))[..16];
+        return $"image-{urlHash}{Path.GetExtension(imageUrl.AbsolutePath)}";
     }
 
     /// <summary>
@@ -133,12 +142,15 @@ public class AppSettingsService
             return;
         }
 
-        // download new promotion image
+        // download new promotion image, whole before it is in place; then the older promotions' images go
         Directory.CreateDirectory(PromotionFolderPath);
         VhLogger.Instance.LogDebug("Downloading promotion image from {0}", url);
         var imageBytes = await httpClient.GetByteArrayAsync(url, cancellationToken).Vhc();
         var fileName = BuildPromoteImageFilePath(url);
-        await File.WriteAllBytesAsync(fileName, imageBytes, cancellationToken).Vhc();
+        await FileUtils.WriteAllBytesAtomicAsync(fileName, imageBytes, cancellationToken).Vhc();
+        foreach (var oldFile in Directory.EnumerateFiles(PromotionFolderPath).Where(x => x != fileName))
+            VhUtils.TryDeleteFile(oldFile);
+
         VhLogger.Instance.LogDebug("Promotion image saved to {0}", fileName);
     }
 }

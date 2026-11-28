@@ -24,9 +24,17 @@ public class Singleton<T> where T : Singleton<T>
     /// <exception cref="InvalidOperationException">An instance is registered already.</exception>
     protected Singleton(bool register = true)
     {
-        if (!register)
-            return;
+        if (register)
+            Register();
+    }
 
+    /// <summary>
+    /// Registers the instance, for a class that registers only once it is fully made, as one whose making can fail
+    /// passes <see langword="false"/> to the constructor: a failure before this leaves no instance registered.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">An instance is registered already.</exception>
+    protected void Register()
+    {
         // in one step: of two instances made at the same moment, both could find none registered
         if (Interlocked.CompareExchange(ref _instance, (T)this, null) != null)
             throw new InvalidOperationException($"{typeof(T).Name} is already initialized.");

@@ -41,6 +41,17 @@ public class TestDevice(
     public DeviceMemInfo? MemInfo => null;
     public TimeSpan StartServiceDelay { get; set; } = TimeSpan.Zero;
 
+    // the asks to start the service so far
+    public int StartVpnServiceCount { get; private set; }
+
+    // The service's connect, held where a test plays a stop that reaches the service before it: the service is made and
+    // listens, and connects once the gate opens
+    public Task? ConnectGate { get; set; }
+
+    // completes once a service is made and its connect held at ConnectGate
+    public Task ConnectHeld => _connectHeld.Task;
+    private readonly TaskCompletionSource _connectHeld = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     // the machine's one tunnel, where a test plays a desktop
     public IVpnTunnelLock? TunnelLock { get; init; }
 
@@ -71,6 +82,7 @@ public class TestDevice(
     public Task StartVpnService(CancellationToken cancellationToken)
     {
         _ = cancellationToken; // ignore cancellation token to simulate outer service start
+        StartVpnServiceCount++;
         Task.Run(SimulateStartService, CancellationToken.None);
         return Task.CompletedTask;
     }
@@ -99,6 +111,11 @@ public class TestDevice(
         if (VpnService == null || VpnService.IsDisposed)
             VpnService = new TestVpnService(VpnServiceConfigFolder, testHelper.ClientNetFilter, vpnAdapterFactory,
                 TunnelLock, KillSwitch, ClientCreated, ProxyConnectorFactory);
+
+        if (ConnectGate is { } connectGate) {
+            _connectHeld.TrySetResult();
+            await connectGate;
+        }
 
         VpnService.OnConnect();
     }

@@ -322,7 +322,7 @@ public class AdTest : TestAppBase
         await Assert.ThrowsExactlyAsync<UserCanceledException>(() => connectTask);
 
         // one factory, so the app's tracker is the one it made
-        var tracker = (TestTracker)app.Services.TrackerService.Tracker;
+        var tracker = (TestTracker)app.AppServices.TrackerService.Tracker;
         var trackEvent = tracker.FindEvent("vh_exception", "error_type", nameof(UserCanceledException));
         Assert.IsNotNull(trackEvent);
         Assert.AreEqual(errorLevel, trackEvent.Parameters["error_level"]);

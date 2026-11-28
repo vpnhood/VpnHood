@@ -26,8 +26,10 @@ namespace VpnHood.AppLogic.App.Services.AlwaysOn;
 // that came after it chose to connect, so it never undoes a person's connect or disconnect.
 internal sealed class AppAlwaysOnService : IDisposable
 {
+    private static readonly TimeSpan MaxRetryPause = TimeSpan.FromDays(49); // under Task.Delay's most, 49.7 days
     private readonly VpnHoodApp _app;
     private readonly AppAlwaysOnOptions _options;
+    private readonly TimeSpan[] _retryPauses; // the head's, as they were at the start
     private readonly AppPersistState _persistState;
     private readonly Lock _lock = new();
     private CancellationTokenSource _retryCts = new();
@@ -42,12 +44,25 @@ internal sealed class AppAlwaysOnService : IDisposable
     private Plan? _stoppedPlan;
     private bool _disposed;
 
+    // throws ArgumentException for no pauses, or a negative one, which a retry would meet only at its first failure
     public AppAlwaysOnService(VpnHoodApp app, AppAlwaysOnOptions options, AppPersistState persistState)
     {
+        _retryPauses = [.. options.RetryPauses];
+        ValidateRetryPauses(_retryPauses);
         _app = app;
         _options = options;
         _persistState = persistState;
         app.VpnProfileService.Changed += VpnProfileService_Changed;
+    }
+
+    // At least one pause, none negative and none past the longest a delay takes (Task.Delay's), which a retry would
+    // meet only at its first failure
+    public static void ValidateRetryPauses(IReadOnlyList<TimeSpan> retryPauses)
+    {
+        if (retryPauses.Count == 0 || retryPauses.Any(x => x < TimeSpan.Zero || x > MaxRetryPause))
+            throw new ArgumentException(
+                $"{nameof(AppAlwaysOnOptions.RetryPauses)} must hold at least one pause, none negative and none " +
+                $"longer than {MaxRetryPause.TotalDays:0} days.", nameof(retryPauses));
     }
 
     private bool IsSupported => _app.Descriptor.AlwaysOnSupport == AlwaysOnSupport.App;
@@ -257,8 +272,7 @@ internal sealed class AppAlwaysOnService : IDisposable
             return;
         }
 
-        var pauses = _options.RetryPauses;
-        var pause = pauses[Math.Min(_retryCount, pauses.Count - 1)] * (1 - Random.Shared.NextDouble() / 5);
+        var pause = _retryPauses[Math.Min(_retryCount, _retryPauses.Length - 1)] * (1 - Random.Shared.NextDouble() / 5);
         _retryCount++;
         _status = AlwaysOnStatus.Waiting;
         _retryTime = FastDateTime.UtcNow + pause;

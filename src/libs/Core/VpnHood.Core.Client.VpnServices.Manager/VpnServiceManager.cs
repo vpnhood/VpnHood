@@ -32,6 +32,13 @@ public class VpnServiceManager : IDisposable
     private readonly TimeSpan _startVpnServiceTimeout = TimeSpan.FromSeconds(20).WhenNoDebugger();
     private readonly TimeSpan _startVpnServicePollInterval = TimeSpan.FromMilliseconds(200);
 
+    // how long a stop waits for a start under way to end, which a caller that stops has canceled
+    private readonly TimeSpan _startEndWaitTimeout = TimeSpan.FromSeconds(5);
+
+    // how long after the ask a stop waits for an asked service's first word: the start's own time for it, but no
+    // debugger's, as the stop's caller waits too, a cancel thrown before the device asked anything among them
+    private static readonly TimeSpan AskedServiceTimeout = TimeSpan.FromSeconds(20);
+
     // the service's Connected shows this late at most; a second hid a faster start
     private readonly TimeSpan _waitForConnectionPollInterval = TimeSpan.FromMilliseconds(200);
     private bool _disposed;
@@ -184,10 +191,18 @@ public class VpnServiceManager : IDisposable
                 await _device.RequestVpnService(uiContext, _requestVpnServiceTimeout,
                     cancellationToken).Vhc();
 
-            // start vpn service
+            // start vpn service. From the ask on, the service may come up whatever this start's end: a cancel of the
+            // ask too, which the device may have passed on. A device that refused it says so, and nothing comes
             VhLogger.Instance.LogInformation("Starting VpnService...");
             VhUtils.TryDeleteFile(LogFilePath); // remove previous service log
-            await _device.StartVpnService(cancellationToken).Vhc();
+            startScope.MarkServiceAsked();
+            try {
+                await _device.StartVpnService(cancellationToken).Vhc();
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException) {
+                startScope.ClearServiceAsked();
+                throw;
+            }
 
             // wait for vpn service to start
             await WaitForVpnService(cancellationToken).Vhc();
@@ -581,7 +596,9 @@ public class VpnServiceManager : IDisposable
     /// It throws only for a bad timeout, and a second call while one runs waits for it. The requests under way end
     /// first, and the ones that come until the disconnect is sent, as one may hold the channel to the service past the
     /// request's time. The wait's 5 seconds start once the request has ended, also where the request used up its whole
-    /// time.
+    /// time. A start under way ends first, as its caller cancels it, for up to 5 seconds. After a start that ended
+    /// before the service said it is up, as a canceled one, the service the device was asked for may still come up and
+    /// connect: the stop first waits for its word, up to the start's 20 seconds from the ask, and then disconnects it.
     /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="timeout"/> is negative, other than infinite, or too long.
@@ -590,6 +607,21 @@ public class VpnServiceManager : IDisposable
     {
         // Initialize cll this method, so it must be finished to make sure the service is not interrupted
         using var scopeLock = await _stopLock.LockAsync(CancellationToken.None).Vhc();
+
+        // A start under way ends first, as its caller has canceled it, a disconnect does: its end tells whether it
+        // asked the device for the service. One that does not end soon goes on beside the stop
+        try {
+            await _startState.CurrentEnd.WaitAsync(_startEndWaitTimeout).Vhc();
+        }
+        catch (TimeoutException) {
+            VhLogger.Instance.LogDebug("A start of the VpnService goes on beside its stop.");
+        }
+
+        // A start that ended before the service's first word, a canceled one say, left its own Disposed, and the
+        // service it asked the device for may still come up and connect: the stop waits for its word, within the
+        // start's time for it, and tells it as any service started
+        if (_startState.TakeServiceAskedTime() is { } serviceAskedTime)
+            await WaitForAskedService(serviceAskedTime + AskedServiceTimeout).Vhc();
 
         // stop the service. Disconnecting does NOT count as stopped: the client is still closing its
         // session and releasing its resources (filter dbs, adapter) until it reaches a terminal state
@@ -643,6 +675,21 @@ public class VpnServiceManager : IDisposable
         catch (Exception ex) {
             VhLogger.Instance.LogError(ex, "Could not stop the VpnService.");
             return false;
+        }
+    }
+
+    // Until the asked service's first word, which the manager's own never is, as they carry no time, or the deadline;
+    // the manager's close ends the wait
+    private async Task WaitForAskedService(DateTime deadline)
+    {
+        VhLogger.Instance.LogDebug("Waiting for the VpnService a start asked for, to stop it.");
+        while (!_disposed && FastDateTime.UtcNow < deadline) {
+            if (_status.TryRead() is { CreatedTime: not null } serviceInfo) {
+                _status.ConnectionInfo = serviceInfo;
+                return;
+            }
+
+            await Task.Delay(_startVpnServicePollInterval).Vhc();
         }
     }
 

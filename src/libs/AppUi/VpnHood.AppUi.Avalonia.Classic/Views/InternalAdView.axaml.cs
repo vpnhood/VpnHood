@@ -1,4 +1,5 @@
-﻿using Avalonia.Controls;
+﻿using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using VpnHood.AppUi.Common;
@@ -26,16 +27,55 @@ public partial class InternalAdView : UserControl, IPage, ILeaveGuard, IDisposab
         ShowRemaining();
     }
 
+    // the page follows the ad: one the app has ended, as a disconnect does, takes its page home
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        VhApp.StateReloaded += VhApp_StateReloaded;
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        VhApp.StateReloaded -= VhApp_StateReloaded;
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    private void VhApp_StateReloaded(object? sender, EventArgs e)
+    {
+        Dispatcher.UIThread.Post(() => {
+            if (_isDismissed || VhApp.State.IsWaitingForInternalAd == true)
+                return;
+
+            _isDismissed = true;
+            _host.GoHome();
+        });
+    }
+
     public void FocusDefault()
     {
         CountButton.LandFocus();
     }
 
-    // the page holds the leave until the ad has run - a debug
-    // build is let out
-    public Task<bool> CanLeave(CancellationToken cancellationToken)
+    // The page holds the leave until the ad has run - a debug build is let out. Left by Back then, the page closes the
+    // ad, or the session would wait for it with no page
+    public async Task<bool> CanLeave(CancellationToken cancellationToken)
     {
-        return Task.FromResult(_isDismissed || _remaining <= 0 || VhApp.Descriptor.IsDebugMode);
+        if (_isDismissed)
+            return true;
+
+        if (_remaining > 0 && !VhApp.Descriptor.IsDebugMode)
+            return false;
+
+        // a close that failed keeps the page, so Back or Close can try again: gone, it would leave the ad waiting
+        try {
+            await VhApp.Api.App.InternalAdDismiss(ShowAdResult.Closed, cancellationToken);
+            _isDismissed = true;
+            return true;
+        }
+        catch (Exception ex) {
+            await this.ReportError(ex);
+            return false;
+        }
     }
 
     private void Tick()
@@ -80,15 +120,18 @@ public partial class InternalAdView : UserControl, IPage, ILeaveGuard, IDisposab
         if (_remaining > 0 && !VhApp.Descriptor.IsDebugMode)
             return;
 
-        _isDismissed = true;
+        // dismissed once the app has the answer: a request that was lost, from a paired browser say, leaves Back to close
+        // the ad
         await VhApp.Api.App.InternalAdDismiss(learnMore ? ShowAdResult.Clicked : ShowAdResult.Closed,
             cancellationToken);
+        _isDismissed = true;
         if (learnMore)
             _host.Replace(new PurchaseSubscriptionView(_host, null));
         else
             _host.GoHome();
     }
 
+    // Nothing is closed here: a page replaced by the next ad's would close that ad, which is the one waiting then
     public void Dispose()
     {
         _timer.Stop();

@@ -62,15 +62,27 @@ internal class TestAccountProvider : IAccountProvider
     /// <summary>The uploaded code, as the portal's single slot would hold it.</summary>
     public string? UploadedAccessCode { get; private set; }
 
+    /// <summary>Set to hold each upload at the portal until the test completes it.</summary>
+    public TaskCompletionSource? SetAccessCodeGate { get; set; }
+
+    /// <summary>Completes when an upload is held at <see cref="SetAccessCodeGate"/>.</summary>
+    public TaskCompletionSource SetAccessCodeHeld { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     /// <summary>
     /// Stands in for the portal's slot and ranking (keyring plan §2, §5). Nothing is ordered by time:
     /// whichever upload arrives last wins, which is the whole protocol.
     /// </summary>
-    public Task SetAccessCode(string? accessCode, CancellationToken cancellationToken)
+    public async Task SetAccessCode(string? accessCode, CancellationToken cancellationToken)
     {
         SetAccessCodeCalls.Add(accessCode);
         if (SetAccessCodeException != null)
-            return Task.FromException(SetAccessCodeException);
+            throw SetAccessCodeException;
+
+        // an upload the test holds at the portal, until it lets it land
+        if (SetAccessCodeGate is { } gate) {
+            SetAccessCodeHeld.TrySetResult();
+            await gate.Task.WaitAsync(cancellationToken);
+        }
 
         var account = Account ?? throw new InvalidOperationException("There is no account to upload to.");
         UploadedAccessCode = accessCode;
@@ -79,7 +91,6 @@ internal class TestAccountProvider : IAccountProvider
         if (accessCode != null)
             RejectedCodes.Remove(accessCode);
         RankAccessCode(account);
-        return Task.CompletedTask;
     }
 
     /// <summary>The codes this account has had refused, as the portal keeps them: per account, and

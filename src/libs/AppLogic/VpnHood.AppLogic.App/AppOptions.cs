@@ -153,6 +153,11 @@ public class AppOptions(AppOptionsContext context, bool isDebugMode)
     /// Gets or sets this build's premium tier, or <see langword="null"/> for a product that has none, which then runs
     /// as the full app: every feature allowed, with no tier to sell.
     /// </summary>
+    /// <remarks>
+    /// With none, nothing is sold: no purchase and no access code. The server's own offers still show, as a trial or an
+    /// ad where the build shows ads, and so does the app's promotion, where its remote settings
+    /// (<see cref="RemoteSettingsUrl"/>) name one.
+    /// </remarks>
     public AppPremiumOptions? Premium { get; set; }
 
     /// <summary>
@@ -160,7 +165,10 @@ public class AppOptions(AppOptionsContext context, bool isDebugMode)
     /// </summary>
     /// <remarks>
     /// At its start the app adds each as a built-in VPN profile, which the person cannot overwrite by importing its
-    /// key, and removes the built-in profiles of keys no longer listed. The first is selected when no profile is.
+    /// key, and removes the built-in profiles of keys no longer listed. A key the person had imported before it was
+    /// listed keeps their profile, theirs to change or delete, after which the next start adds the built-in one; so a
+    /// build that drops the key later never takes away what the person added. The first is selected when no profile
+    /// is. A key that is not valid fails the start before any is added.
     /// </remarks>
     public string[] AccessKeys { get; set; } = [];
 
@@ -214,19 +222,6 @@ public class AppOptions(AppOptionsContext context, bool isDebugMode)
     /// (<see cref="AppDescriptor.IsRemoteAccessSupported"/>).
     /// </summary>
     public IAppWebHostFactory? WebHostFactory { get; set; }
-
-    /// <summary>
-    /// Gets or sets a value the app does not read. The default is <see langword="false"/> in a Debug build and
-    /// <see langword="null"/> otherwise.
-    /// </summary>
-    /// <remarks>
-    /// Whether the log hides addresses comes from <see cref="LogServiceOptions"/>'s
-    /// <see cref="VpnHood.Net.Toolkit.Logging.LogServiceOptions.LogAnonymous"/> and the person's
-    /// <see cref="VpnHood.AppLogic.Api.Settings.UserSettings.LogAnonymous"/>: anonymous where either is on, and never in
-    /// a Debug build.
-    /// </remarks>
-    public bool? LogAnonymous { get; set; } =
-        isDebugMode ? false : null;
 
     /// <summary>
     /// Gets or sets how long a whole connect may take, three times as long when it diagnoses; not a single TCP
@@ -287,6 +282,11 @@ public class AppOptions(AppOptionsContext context, bool isDebugMode)
     /// Gets or sets the log's options. A Debug build logs at the debug level at least, and the person's debug commands
     /// may lower the level further.
     /// </summary>
+    /// <remarks>
+    /// The log hides addresses where <see cref="VpnHood.Net.Toolkit.Logging.LogServiceOptions.LogAnonymous"/> is
+    /// <see langword="true"/> or the person's
+    /// <see cref="VpnHood.AppLogic.Api.Settings.UserSettings.LogAnonymous"/> is on, and never in a Debug build.
+    /// </remarks>
     public LogServiceOptions LogServiceOptions { get; set; } = new();
 
     /// <summary>

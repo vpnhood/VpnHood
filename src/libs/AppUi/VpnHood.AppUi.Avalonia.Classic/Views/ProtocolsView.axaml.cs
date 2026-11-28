@@ -74,6 +74,25 @@ public partial class ProtocolsView : UserControl, IPage
 
     private void Show()
     {
+        // A TV remote's focus that the reload takes away, from a block it hides or a row it disables, lands on the page
+        // again, where it would be left on nothing; not where it has found a place of its own meanwhile, a dialog's
+        // say, or the page has gone
+        var hadFocus = IsKeyboardFocusWithin;
+        try {
+            ShowState();
+        }
+        finally {
+            if (hadFocus)
+                Dispatcher.UIThread.Post(() => {
+                    if (!IsKeyboardFocusWithin && TopLevel.GetTopLevel(this) is { } topLevel &&
+                        topLevel.FocusManager?.GetFocusedElement() is null or Visual { IsEffectivelyVisible: false })
+                        FocusDefault();
+                });
+        }
+    }
+
+    private void ShowState()
+    {
         var state = VhApp.State;
         var settings = VhApp.UserSettings;
         var reason = state.TcpForwardingLockReason;
@@ -82,6 +101,7 @@ public partial class ProtocolsView : UserControl, IPage
         TcpForwardingItem.IsDisabled = reason != TcpForwardingLockReason.None;
         ServerEnforcedAlert.IsVisible = reason is TcpForwardingLockReason.ServerRequiredOff or TcpForwardingLockReason.ServerRequiredOn;
         DomainEnforcedAlert.IsVisible = reason == TcpForwardingLockReason.SplitDomainRequiredOn;
+
         QuicPanel.IsVisible = TcpForwardingItem.IsOn;
 
         // The blocks act only where TCP forwarding is chosen, by the switch or by the server's Cloak Mode. Where only the

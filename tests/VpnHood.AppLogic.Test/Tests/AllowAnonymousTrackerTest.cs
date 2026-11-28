@@ -58,7 +58,7 @@ public class AllowAnonymousTrackerTest : TestAppBase
         await app.WaitForState(AppConnectionState.Connected, TestCt);
 
         // the service's trackers: the last two made, at the connect
-        Assert.IsInstanceOfType<CompositeTracker>(app.Services.TrackerService.Tracker);
+        Assert.IsInstanceOfType<CompositeTracker>(app.AppServices.TrackerService.Tracker);
         var serviceTrackers = MadeTrackers()[^2..];
         Assert.IsTrue(serviceTrackers.All(x => x.IsEnabled));
 
@@ -66,7 +66,7 @@ public class AllowAnonymousTrackerTest : TestAppBase
         app.SettingsService.Save();
         await AssertEqualsWait(true, () => serviceTrackers.All(x => !x.IsEnabled),
             "the reconfigure carries the switch to each");
-        Assert.IsFalse(app.Services.TrackerService.Tracker.IsEnabled);
+        Assert.IsFalse(app.AppServices.TrackerService.Tracker.IsEnabled);
 
         app.UserSettings.AllowAnonymousTracker = true;
         app.SettingsService.Save();
@@ -271,9 +271,9 @@ public class AllowAnonymousTrackerTest : TestAppBase
         AcceptTerms(app);
 
         Assert.IsEmpty(RecordingTrackerFactory.Made);
-        Assert.IsInstanceOfType<NullTracker>(app.Services.TrackerService.Tracker);
+        Assert.IsInstanceOfType<NullTracker>(app.AppServices.TrackerService.Tracker);
         Assert.IsFalse(app.Descriptor.IsAnonymousTrackerSupported);
-        Assert.IsEmpty(app.Services.TrackerService.TrackerFactoryInfos);
+        Assert.IsEmpty(app.AppServices.TrackerService.TrackerFactoryInfos);
     }
 
     [TestMethod]

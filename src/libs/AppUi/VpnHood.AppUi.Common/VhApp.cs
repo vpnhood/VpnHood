@@ -32,6 +32,12 @@ public static class VhApp
     private static VpnHoodApi? _api;
     private static AppInfo? _info;
     private static AppState? _state;
+
+    // The information may not be the app's: a read of it failed after the state said the configuration moved, or a
+    // save failed, which may have changed the pages' copy without reaching the app. The next state's read reads it
+    // again, as its configuration time may not move
+    private static bool _isInfoStale;
+    private static bool _isInfoReadFailing; // the last read of the information failed, which was logged as a warning
     private static IReadOnlyList<string> _availableCultures = [];
     private static string? _sentCultureName;
 
@@ -80,6 +86,7 @@ public static class VhApp
         _accountReadFailed = false;
         _info = await Api.App.GetInfo(cancellationToken).ConfigureAwait(false);
         _state = _info.State;
+        _isInfoStale = false;
     }
 
     /// <summary>
@@ -107,6 +114,7 @@ public static class VhApp
         _availableCultures = availableCultures;
         _info = await Api.App.Configure(CreateConfigParams(), cancellationToken).ConfigureAwait(false);
         _state = _info.State;
+        _isInfoStale = false;
 
         // the words again when the language changes
         if (!IsConfigured)
@@ -191,7 +199,12 @@ public static class VhApp
     /// </summary>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>A task that represents the asynchronous operation.</returns>
-    /// <remarks>A failed account read is logged and tried again after a pause; the state still shows.</remarks>
+    /// <remarks>
+    /// The information is read again as well where its last read, or a save of the settings, failed, so the pages show
+    /// the app's settings again, not a change that may never have reached it; a failed read of it is logged and tried
+    /// again at the next state. A failed account read is logged and tried again after a pause. The state still shows
+    /// either way.
+    /// </remarks>
     /// <exception cref="OperationCanceledException">
     /// <paramref name="cancellationToken"/> was canceled, or, over HTTP, a request timed out.
     /// </exception>
@@ -206,14 +219,32 @@ public static class VhApp
         var state = await Api.App.GetState(cancellationToken);
         var configMoved = _state != null && state.ConfigTime != _state.ConfigTime;
         _state = state;
-        if (configMoved)
-            await ReloadInfo(cancellationToken);
+        if (configMoved || _isInfoStale)
+            await TryReloadInfo(cancellationToken);
 
         // a sign-in or sign-out from another UI: a paired browser's reaches the TV's own screen
         if (state.AccountTime != _accountTime && Environment.TickCount64 >= _accountRetryTime)
             await ReloadAccount(cancellationToken);
 
         StateReloaded?.Invoke(null, EventArgs.Empty);
+    }
+
+    // The information the state asks for. Its failure is not the state's either: the pages still show the state, and
+    // the information is read again at the next one (ReloadInfo marks it stale), logged once as a warning
+    private static async Task TryReloadInfo(CancellationToken cancellationToken)
+    {
+        try {
+            await ReloadInfo(cancellationToken);
+            _isInfoReadFailing = false;
+        }
+        catch (Exception ex) {
+            if (ex is OperationCanceledException && cancellationToken.IsCancellationRequested)
+                throw;
+
+            VhLogger.Instance.Log(_isInfoReadFailing ? LogLevel.Debug : LogLevel.Warning, ex,
+                "Could not read the app's information. It is read again at the next state.");
+            _isInfoReadFailing = true;
+        }
     }
 
     // The account read the state asks for. Its failure is not the state's: the page still shows the
@@ -251,8 +282,16 @@ public static class VhApp
     /// <exception cref="InvalidOperationException">The UI has not been given the app's API (<see cref="Init"/>).</exception>
     public static async Task ReloadInfo(CancellationToken cancellationToken)
     {
-        _info = await Api.App.GetInfo(cancellationToken);
+        try {
+            _info = await Api.App.GetInfo(cancellationToken);
+        }
+        catch {
+            _isInfoStale = true;
+            throw;
+        }
+
         _state = _info.State;
+        _isInfoStale = false;
     }
 
     /// <summary>
@@ -272,7 +311,14 @@ public static class VhApp
     /// <exception cref="InvalidOperationException">The UI has not been given the app's API (<see cref="Init"/>).</exception>
     public static async Task SaveUserSettings(UserSettings userSettings, CancellationToken cancellationToken)
     {
-        await Api.App.SetUserSettings(userSettings, cancellationToken);
+        try {
+            await Api.App.SetUserSettings(userSettings, cancellationToken);
+        }
+        catch {
+            _isInfoStale = true;
+            throw;
+        }
+
         await ReloadInfo(cancellationToken);
     }
 

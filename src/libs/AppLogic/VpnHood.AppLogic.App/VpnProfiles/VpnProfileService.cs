@@ -183,10 +183,31 @@ public class VpnProfileService
     internal void SetAccountAccessCode(Guid vpnProfileId, string accessCode)
     {
         lock (_storeLock) {
+            // A code typed on the device and not uploaded yet is the person's latest choice, which the account has not
+            // heard of: it stays, as one typed during a refresh, after its upload step, would be thrown away. The
+            // refresh it asked for uploads it first (keyring plan §6)
+            if (FindById(vpnProfileId) is { AccessCode: { } typedCode, IsAccessCodeSynced: false } &&
+                typedCode != accessCode)
+                return;
+
             var item = ApplyUpdate(vpnProfileId,
                 new VpnProfileUpdateParams { AccessCode = new Patch<string?>(accessCode) });
 
             // set even when the code did not change: that IS the upload landing on a code already here
+            item.IsAccessCodeSynced = true;
+            Save();
+        }
+    }
+
+    // The account took this code, which the device uploaded: the profile owes no upload for it while it still holds
+    // it. A code typed since the upload began owes one of its own, so it stays unsynced
+    internal void MarkAccessCodeSynced(Guid vpnProfileId, string accessCode)
+    {
+        lock (_storeLock) {
+            var item = FindById(vpnProfileId);
+            if (item == null || item.AccessCode != accessCode || item.IsAccessCodeSynced)
+                return;
+
             item.IsAccessCodeSynced = true;
             Save();
         }
@@ -357,8 +378,9 @@ public class VpnProfileService
     internal VpnProfile[] ImportBuiltInAccessKeys(string[] accessKeys)
     {
         lock (_storeLock) {
-            // insert & update new built-in access tokens
-            var accessTokens = accessKeys.Select(Token.FromAccessKey);
+            // insert & update new built-in access tokens, every key read first: one that is not valid fails the
+            // start before any is added
+            var accessTokens = accessKeys.Select(Token.FromAccessKey).ToArray();
             var vpnProfiles = accessTokens
                 .Select(token =>
                     ImportAccessToken(token, overwriteNewer: false, allowOverwriteBuiltIn: true, isBuiltIn: true))
@@ -405,10 +427,17 @@ public class VpnProfileService
         if (urls.Length == 0)
             return false;
 
+        // An http link is read from the device itself alone: through no proxy, which could answer for it, and with no
+        // redirect, which could lead off the device in plain text. An https one follows its redirects, to https only
         using var httpClient = new HttpClient();
+        using var loopbackHttpClient = new HttpClient(new HttpClientHandler {
+            AllowAutoRedirect = false,
+            UseProxy = false
+        });
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var tasks = urls
-            .Select(url => UpdateServerTokenByUrl(token, url, httpClient, cts))
+            .Select(url => UpdateServerTokenByUrl(token, url,
+                new Uri(url).Scheme == Uri.UriSchemeHttp ? loopbackHttpClient : httpClient, cts))
             .ToList();
 
         // wait for any of the tasks to complete successfully
@@ -457,18 +486,15 @@ public class VpnProfileService
                 cts.Token.ThrowIfCancellationRequested();
                 var newServerToken = ServerToken.Decrypt(token.ServerToken.Secret, encryptedServerToken);
 
-                // return if the token is not new
-                if (!token.ServerToken.IsTokenUpdated(newServerToken)) {
+                // return if the token is not new, by the profile's token now: a key imported since the update began
+                // may be newer or hold another secret, and a profile deleted meanwhile stays deleted
+                if (!TryUpdateServerToken(token.TokenId, token.ServerToken.Secret, newServerToken)) {
                     VhLogger.Instance.LogInformation(
                         "The remote ServerToken is not new and has not been updated. Url: {Url}",
                         VhLogger.FormatHostName(url));
                     return false;
                 }
 
-                //update store
-                token = JsonUtils.JsonClone(token);
-                token.ServerToken = newServerToken;
-                ImportAccessToken(token, overwriteNewer: true, allowOverwriteBuiltIn: true);
                 VhLogger.Instance.LogInformation("ServerToken has been updated from url.");
                 cts.Cancel();
                 return true;
@@ -478,6 +504,24 @@ public class VpnProfileService
             if (!cts.IsCancellationRequested)
                 VhLogger.Instance.LogError(ex, "Could not update ServerToken from url.");
             return false;
+        }
+    }
+
+    // The profile's server token, replaced where the new one is newer than the one it holds now, and came under the
+    // secret the profile's token still holds: one the update was read with, which a key imported since may replace
+    private bool TryUpdateServerToken(string tokenId, byte[] secret, ServerToken newServerToken)
+    {
+        lock (_storeLock) {
+            var item = _vpnProfiles.SingleOrDefault(x => x.Token.TokenId == tokenId);
+            if (item?.Token.ServerToken.Secret is not { } itemSecret || !itemSecret.AsSpan().SequenceEqual(secret) ||
+                !item.Token.ServerToken.IsTokenUpdated(newServerToken))
+                return false;
+
+            var token = JsonUtils.JsonClone(item.Token);
+            token.ServerToken = newServerToken;
+            item.Token = token;
+            Save();
+            return true;
         }
     }
 

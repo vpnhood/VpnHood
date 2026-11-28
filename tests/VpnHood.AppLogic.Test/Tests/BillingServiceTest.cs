@@ -50,13 +50,13 @@ public class BillingServiceTest : TestAppBase
 
     private static BillingService GetBillingService(VpnHoodApp app)
     {
-        return app.Services.AccountService?.BillingService
+        return app.AppServices.AccountService?.BillingService
                ?? throw new InvalidOperationException("BillingService is not available in the test app.");
     }
 
     private static AccountService GetAccountService(VpnHoodApp app)
     {
-        return app.Services.AccountService
+        return app.AppServices.AccountService
                ?? throw new InvalidOperationException("AccountService is not available in the test app.");
     }
 
@@ -217,7 +217,7 @@ public class BillingServiceTest : TestAppBase
             Account = new Account { UserId = Guid.Empty.ToString(), Subscription = new Subscription { StoreId = "googleplay" } }
         };
         await using var app = CreateAppWithAccount(accountProvider);
-        var accountService = app.Services.AccountService
+        var accountService = app.AppServices.AccountService
                              ?? throw new InvalidOperationException("AccountService is not available in the test app.");
 
         // sign in so the account (with its active subscription) becomes visible

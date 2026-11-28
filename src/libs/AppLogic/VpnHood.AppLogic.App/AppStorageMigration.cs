@@ -30,13 +30,21 @@ public static class AppStorageMigration
     /// <exception cref="UnauthorizedAccessException">The process may not make the device-only folder.</exception>
     public static void MoveToNoBackup(string storagePath, string noBackupStoragePath)
     {
-        if (storagePath == noBackupStoragePath)
+        // one folder by two names, as with a trailing separator, has nothing to move
+        if (string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(storagePath)),
+                Path.TrimEndingDirectorySeparator(Path.GetFullPath(noBackupStoragePath)),
+                OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+                    ? StringComparison.OrdinalIgnoreCase
+                    : StringComparison.Ordinal))
             return;
 
         Directory.CreateDirectory(noBackupStoragePath);
         foreach (var name in ItemNames) {
             try {
-                if (FileUtils.MoveOrDiscard(Path.Combine(storagePath, name), Path.Combine(noBackupStoragePath, name)))
+                // told only where it left the old place: through a link, the two may be one place
+                var sourcePath = Path.Combine(storagePath, name);
+                if (FileUtils.MoveOrDiscard(sourcePath, Path.Combine(noBackupStoragePath, name)) &&
+                    !File.Exists(sourcePath) && !Directory.Exists(sourcePath))
                     VhLogger.Instance.LogInformation("A file has moved to the device-only storage. Name: {Name}", name);
             }
             catch (Exception ex) {

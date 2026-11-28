@@ -34,10 +34,12 @@ public class WebServerTest : TestAppBase
     private static void PlantPromotionImage(AppOptions appOptions)
     {
         var storagePath = appOptions.StorageFolderPath;
+        var imageUrl = new Uri("https://example.com/promotion.jpg");
         Directory.CreateDirectory(Path.Combine(storagePath, "promotions"));
-        File.WriteAllBytes(Path.Combine(storagePath, "promotions", "image.jpg"), PromotionImageBytes);
+        var imageFileName = AppSettingsService.BuildPromoteImageFileName(imageUrl);
+        File.WriteAllBytes(Path.Combine(storagePath, "promotions", imageFileName), PromotionImageBytes);
         File.WriteAllText(Path.Combine(storagePath, "remote_settings.json"),
-            JsonSerializer.Serialize(new RemoteSettings { PromotionImageUrl = new Uri("https://example.com/promotion.jpg") }));
+            JsonSerializer.Serialize(new RemoteSettings { PromotionImageUrl = imageUrl }));
         appOptions.RemoteSettingsUrl = new Uri("http://127.0.0.1:9/remote_settings.json");
     }
 

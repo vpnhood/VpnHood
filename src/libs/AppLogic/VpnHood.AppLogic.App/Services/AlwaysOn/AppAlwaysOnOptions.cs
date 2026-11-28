@@ -8,7 +8,9 @@ public class AppAlwaysOnOptions
     /// down is never bombarded; the last repeats. The default is 30 seconds, then one, two, five and ten minutes.
     /// </summary>
     /// <remarks>
-    /// It must hold at least one pause. Each pause is up to a fifth shorter at random, so devices do not try in step.
+    /// It must hold at least one pause, none negative and none longer than 49 days: the app's start fails otherwise
+    /// (<see cref="ArgumentException"/>), and takes the pauses as they are then. Each pause is up to a fifth shorter at
+    /// random, so devices do not try in step.
     /// </remarks>
     public IReadOnlyList<TimeSpan> RetryPauses { get; set; } = [
         TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(5),

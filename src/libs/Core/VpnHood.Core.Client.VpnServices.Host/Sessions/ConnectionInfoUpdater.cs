@@ -8,8 +8,9 @@ namespace VpnHood.Core.Client.VpnServices.Host.Sessions;
 
 // Writes the state of the host's client for the app to read, at each change and for each answer. A stop's reason, a
 // revoke's say, replaces the client's own error in every state built here, as this write and the stop's own may land in
-// either order; it is read when the state is built, so one that comes while the write waits is not in it. Nothing is
-// written for a client the host no longer follows, nor for an end that the service's own reconnect follows.
+// either order. The live states and the end are made under the write's lock, so the reason is the one that stands as
+// the state is written, and a state made earlier is never written after a newer one. Nothing is written for a client
+// the host no longer follows, nor for an end that the service's own reconnect follows.
 internal class ConnectionInfoUpdater(
     VpnServiceContext context,
     VpnServiceConnectState connectState,
@@ -33,12 +34,13 @@ internal class ConnectionInfoUpdater(
         return context.ConnectionInfo;
     }
 
-    // writes the client's end, with a stop's reason where there is one, whatever the proxies' save did
+    // writes the client's end, with a stop's reason where there is one, as it stands when the end is written, whatever
+    // the proxies' save did
     public async Task WriteClientEnd(VpnHoodClient client, int sessionId)
     {
         await TryFlushProxyStatuses(client, CancellationToken.None).Vhc();
         await context.TryWriteConnectionInfo(sessionId,
-            ConnectionInfoBuilder.Build(client, connectState.DisconnectException), CancellationToken.None).Vhc();
+            () => ConnectionInfoBuilder.Build(client, connectState.DisconnectException), CancellationToken.None).Vhc();
     }
 
     private async Task Update(VpnHoodClient client, bool isAnswer, CancellationToken cancellationToken)
@@ -55,8 +57,17 @@ internal class ConnectionInfoUpdater(
         if (connectState.IsReconnectEnd(connectionInfo))
             return;
 
+        // The live state, made again under the write's lock: each state change writes from a task of its own, and a
+        // state made before a newer one's write could land after it. None where the client has gone on to its end
+        // meanwhile, which comes in its own update, after the kill switch's changes
         if (connectionInfo.ClientState is not (ClientState.Disconnecting or ClientState.Disposed)) {
-            await context.TryWriteConnectionInfo(sessionId, connectionInfo, cancellationToken).Vhc();
+            await context.TryWriteConnectionInfo(sessionId, () => {
+                var liveInfo = ConnectionInfoBuilder.Build(client, connectState.DisconnectException);
+                return liveInfo.ClientState is ClientState.Disconnecting or ClientState.Disposed ||
+                       connectState.IsReconnectEnd(liveInfo)
+                    ? null
+                    : liveInfo;
+            }, cancellationToken).Vhc();
             return;
         }
 
@@ -70,7 +81,7 @@ internal class ConnectionInfoUpdater(
             await context.TryRewriteEnd(sessionId, cancellationToken).Vhc();
         else if (!isAnswer)
             await context.TryWriteConnectionInfo(sessionId,
-                ConnectionInfoBuilder.Build(client, connectState.DisconnectException, ClientState.Disconnecting),
+                () => ConnectionInfoBuilder.Build(client, connectState.DisconnectException, ClientState.Disconnecting),
                 cancellationToken).Vhc();
     }
 

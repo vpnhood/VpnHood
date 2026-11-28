@@ -30,21 +30,13 @@ internal class AppCompositeAdService
 
     public ProgressStatus? LoadAdProgress => _progressMonitor?.Progress;
 
-    // loadAdTimeout: each provider's, or Timeout.InfiniteTimeSpan for none of the app's
+    // loadAdTimeout: each provider's, or Timeout.InfiniteTimeSpan for none of the app's. The app has checked the
+    // items' country lists at its start
     public AppCompositeAdService(AppAdProviderItem[] adProviderItems, TimeSpan loadAdTimeout, ITracker? tracker)
     {
         _adProviderItems = adProviderItems;
         _loadAdTimeout = loadAdTimeout;
         _tracker = tracker;
-
-        // throw exception if an add has both include and exclude country codes
-        var appAdProviderItems = _adProviderItems
-            .Where(x => x.IncludeCountryCodes.Length > 0 && x.ExcludeCountryCodes.Length > 0)
-            .ToArray();
-
-        if (appAdProviderItems.Any())
-            throw new Exception(
-                $"An ad provider cannot have both include and exclude country codes. ProviderName: {appAdProviderItems.First().Name}");
     }
 
     private bool ShouldLoadAd()
@@ -244,6 +236,9 @@ internal class AppCompositeAdService
         catch (ShowAdNoUiException ex) {
             ex.AdNetworkName = _loadedAdProviderItem.Name;
             throw;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+            throw; // the caller's cancel, as a disconnect's: no failure of the network's
         }
         catch (Exception ex) {
             throw new ShowAdException("Could not show any ad.", ex) { AdNetworkName = _loadedAdProviderItem.Name };

@@ -1,0 +1,81 @@
+using VpnHood.AppLogic.App;
+using VpnHood.AppLogic.App.Services.Ads;
+using VpnHood.Test.Device;
+
+namespace VpnHood.AppLogic.Test.Tests;
+
+// What the head's options can get wrong fails the app's start at once, by its own exception, and leaves nothing behind:
+// no app registered, no key added.
+[TestClass]
+[DoNotParallelize] // one test registers the process's one app (VpnHoodApp.Instance)
+public class AppInitTest : TestAppBase
+{
+    // the app owns the device only once it is made: a start that failed leaves it to the caller
+    private TestDevice CreateDevice() => new(TestAppHelper, _ => new TestNullVpnAdapter());
+
+    // a plain Exception, which a head could not tell from any other failure
+    [TestMethod]
+    public void An_ad_item_with_both_country_lists_is_refused_by_name()
+    {
+        var appOptions = TestAppHelper.CreateAppOptions();
+        appOptions.AdProviderItems = [
+            new AppAdProviderItem {
+                AdProvider = new InternalInAdProvider(),
+                ProviderName = "BothLists",
+                IncludeCountryCodes = ["US"],
+                ExcludeCountryCodes = ["CN"]
+            }
+        ];
+
+        using var device = CreateDevice();
+        var ex = Assert.ThrowsExactly<ArgumentException>(() => VpnHoodApp.Init(device, appOptions));
+        StringAssert.Contains(ex.Message, "BothLists");
+    }
+
+    // No pause indexed -1 at always on's first retry, long after the start, and one past the longest delay failed
+    // that retry's wait. The option is refused before anything of the app is made: no storage folder
+    [TestMethod]
+    [DataRow(-1)]
+    [DataRow(60)]
+    public void Always_on_with_no_retry_pause_it_can_wait_is_refused_at_the_start(int pauseDays)
+    {
+        var appOptions = TestAppHelper.CreateAppOptions();
+        appOptions.AlwaysOnOptions.RetryPauses = pauseDays < 0 ? [] : [TimeSpan.FromDays(pauseDays)];
+
+        using var device = CreateDevice();
+        Assert.ThrowsExactly<ArgumentException>(() => VpnHoodApp.Init(device, appOptions));
+        Assert.IsFalse(Directory.Exists(appOptions.StorageFolderPath), "The start made its storage first.");
+    }
+
+    // the keys were read one by one as each was added, so a bad key after a good one failed the start with the good
+    // one's profile saved
+    [TestMethod]
+    public void A_bad_built_in_key_fails_the_start_before_any_key_is_added()
+    {
+        var appOptions = TestAppHelper.CreateAppOptions();
+        appOptions.AccessKeys = [TestAppHelper.CreateOfflineToken().ToAccessKey(), "not an access key"];
+
+        using var device = CreateDevice();
+        Assert.Throws<Exception>(() => VpnHoodApp.Init(device, appOptions));
+        Assert.IsFalse(File.Exists(Path.Combine(appOptions.StorageFolderPath, "profiles", "vpn_profiles.json")),
+            "The good key's profile was saved.");
+    }
+
+    // the app registered itself before the rest of its making, which could fail, and stayed registered, so every
+    // later start in the process failed as one already made
+    [TestMethod]
+    public async Task A_failed_start_leaves_no_app_registered()
+    {
+        var appOptions = TestAppHelper.CreateAppOptions();
+        appOptions.IsSingleton = true;
+        appOptions.AccessKeys = ["not an access key"];
+        using (var device = CreateDevice())
+            Assert.Throws<Exception>(() => VpnHoodApp.Init(device, appOptions));
+        Assert.IsFalse(VpnHoodApp.IsInit, "A start that failed left its app registered.");
+
+        // the head's next try, with its options put right, starts
+        appOptions.AccessKeys = [];
+        await using var app = VpnHoodApp.Init(CreateDevice(), appOptions);
+        Assert.AreSame(app, VpnHoodApp.Instance);
+    }
+}

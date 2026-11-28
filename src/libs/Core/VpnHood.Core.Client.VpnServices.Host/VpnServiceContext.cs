@@ -48,12 +48,24 @@ internal class VpnServiceContext(string configFolder)
     // the end before it starts the next session. An end whose write failed stands, in the state the app is answered
     // with too: a word the session sent before its end would undo it, so after it only the end is written, again, the
     // first end as it was given, with its reason, whichever later end of the session asks
-    public async Task<bool> TryWriteConnectionInfo(int sessionId, ConnectionInfo connectionInfo,
+    public Task<bool> TryWriteConnectionInfo(int sessionId, ConnectionInfo connectionInfo,
+        CancellationToken cancellationToken)
+    {
+        return TryWriteConnectionInfo(sessionId, () => connectionInfo, cancellationToken);
+    }
+
+    // The same, with the word made under the lock, so of two words the one made later is written last: a client's
+    // state made before the lock and written after a newer one put the older state back. A maker that returns null
+    // writes nothing
+    public async Task<bool> TryWriteConnectionInfo(int sessionId, Func<ConnectionInfo?> makeConnectionInfo,
         CancellationToken cancellationToken)
     {
         try {
             using var scopeLock = await _writeLock.LockAsync(cancellationToken).Vhc();
             if (sessionId != _sessionId || sessionId == _endedSessionId)
+                return false;
+
+            if (makeConnectionInfo() is not { } connectionInfo)
                 return false;
 
             var isEnd = connectionInfo.ClientState is ClientState.Disposed;

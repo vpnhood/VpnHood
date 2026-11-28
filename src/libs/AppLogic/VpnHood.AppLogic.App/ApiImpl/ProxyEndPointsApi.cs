@@ -11,7 +11,7 @@ namespace VpnHood.AppLogic.App.ApiImpl;
 
 internal sealed class ProxyEndPointsApi(VpnHoodApp app) : IProxyEndPointsApi
 {
-    private AppProxyEndPointService ProxyEndPointService => app.Services.ProxyEndPointService;
+    private AppProxyEndPointService ProxyEndPointService => app.AppServices.ProxyEndPointService;
 
     public Task ResetStates(CancellationToken cancellationToken)
     {

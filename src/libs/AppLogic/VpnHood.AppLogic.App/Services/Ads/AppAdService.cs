@@ -10,24 +10,35 @@ using VpnHood.AppLogic.Abstractions.Ads.AdExceptions;
 
 namespace VpnHood.AppLogic.App.Services.Ads;
 
-internal class AppAdService(
-    IReadOnlyList<AppAdProviderItem> adProviderItems,
-    TimeSpan loadAdTimeout,
-    TimeSpan loadAdPostDelay,
-    ITracker tracker)
+internal class AppAdService
 {
+    private readonly TimeSpan _loadAdPostDelay;
+    private readonly ITracker _tracker;
     private AppCompositeAdService? _currentCompositeAdService;
 
-    private readonly AppCompositeAdService _compositeInterstitialAdService = new(
-        adProviderItems.Where(x => x.AdProvider.AdType == AdType.InterstitialAd).ToArray(),
-        loadAdTimeout, tracker);
+    // One copy of the list, which the loaders and every lookup go by: a page finds the internal ad a loader shows,
+    // whatever the head's list holds since
+    private readonly AppAdProviderItem[] _adProviderItems;
+    private readonly AppCompositeAdService _compositeInterstitialAdService;
+    private readonly AppCompositeAdService _compositeRewardedAdService;
 
-    // the person asked to watch it, so the app never cuts its load (AppAdOptions.LoadAdTimeout)
-    private readonly AppCompositeAdService _compositeRewardedAdService = new(
-        adProviderItems.Where(x => x.AdProvider.AdType == AdType.RewardedAd).ToArray(),
-        Timeout.InfiniteTimeSpan, tracker);
+    public AppAdService(IReadOnlyList<AppAdProviderItem> adProviderItems, TimeSpan loadAdTimeout,
+        TimeSpan loadAdPostDelay, ITracker tracker)
+    {
+        _loadAdPostDelay = loadAdPostDelay;
+        _tracker = tracker;
+        _adProviderItems = [.. adProviderItems];
+        _compositeInterstitialAdService = new AppCompositeAdService(
+            _adProviderItems.Where(x => x.AdProvider.AdType == AdType.InterstitialAd).ToArray(),
+            loadAdTimeout, tracker);
 
-    private InternalInAdProvider? ActiveInternalAdProvider => (InternalInAdProvider?)adProviderItems
+        // the person asked to watch it, so the app never cuts its load (AppAdOptions.LoadAdTimeout)
+        _compositeRewardedAdService = new AppCompositeAdService(
+            _adProviderItems.Where(x => x.AdProvider.AdType == AdType.RewardedAd).ToArray(),
+            Timeout.InfiniteTimeSpan, tracker);
+    }
+
+    private InternalInAdProvider? ActiveInternalAdProvider => (InternalInAdProvider?)_adProviderItems
         .FirstOrDefault(x => x.AdProvider is InternalInAdProvider { IsWaitingForAd: true })?
         .AdProvider;
 
@@ -37,15 +48,8 @@ internal class AppAdService(
     public void InternalAdDismiss(ShowAdResult showAdResult) => ActiveInternalAdProvider?.Dismiss(showAdResult);
     public void InternalAdError(Exception exception) => ActiveInternalAdProvider?.SetException(exception);
 
-    public void EnableAdProvider(string providerName, bool value)
-    {
-        var item = adProviderItems.FirstOrDefault(x => x.HasName(providerName));
-        if (item != null)
-            item.IsEnabled = value;
-    }
-
-    public bool CanShowInterstitial => adProviderItems.Any(x => x.AdProvider.AdType == AdType.InterstitialAd);
-    public bool CanShowRewarded => adProviderItems.Any(x => x.AdProvider.AdType == AdType.RewardedAd);
+    public bool CanShowInterstitial => _adProviderItems.Any(x => x.AdProvider.AdType == AdType.InterstitialAd);
+    public bool CanShowRewarded => _adProviderItems.Any(x => x.AdProvider.AdType == AdType.RewardedAd);
 
     // Over the VPN where a network but the internal ad can show that kind of ad where the person is: the session's last
     // try then goes through the tunnel, and only such networks load there (AdRoute.OverVpn). Asked of the loaders, with
@@ -70,7 +74,7 @@ internal class AppAdService(
             cancellationToken).Vhc();
 
         // apply delay to prevent showing ads immediately after loading
-        await Task.Delay(loadAdPostDelay, cancellationToken).Vhc();
+        await Task.Delay(_loadAdPostDelay, cancellationToken).Vhc();
     }
 
     public Task<AdResult> ShowInterstitial(IUiContext uiContext, string sessionId,
@@ -105,7 +109,7 @@ internal class AppAdService(
             await AppAdUtils.VerifyActiveUi(uiContext, immediately: false).Vhc();
 
             // track ad show success
-            await tracker.TryTrack(
+            await _tracker.TryTrack(
                 AppTrackerBuilder.BuildShowAdOk(adNetwork: result.NetworkName,
                     countryCode: countryCode,
                     isPreload: appCompositeAdService.IsPreload,
@@ -114,16 +118,19 @@ internal class AppAdService(
 
             return result;
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+            throw; // the caller's cancel, as a disconnect's: no failed ad to report
+        }
         catch (Exception ex) {
             var adNetwork = ex is ShowAdException showAdException ? showAdException.AdNetworkName : null;
-            await tracker.TryTrack(AppTrackerBuilder.BuildAdFailed(
+            await _tracker.TryTrack(AppTrackerBuilder.BuildAdFailed(
                 adNetwork: adNetwork, errorMessage: ex.Message, countryCode: countryCode,
                 isPreload: appCompositeAdService.IsPreload), cancellationToken).Vhc();
 
             // convert it to ShowAdNoUiException
             if (ex is not ShowAdNoUiException && !await AppAdUtils.IsActiveUi(uiContext).Vhc()) {
                 var noUiException = new ShowAdNoUiException();
-                await tracker.TryTrack(AppTrackerBuilder.BuildShowAdFailed(
+                await _tracker.TryTrack(AppTrackerBuilder.BuildShowAdFailed(
                     errorMessage: noUiException.Message, countryCode: countryCode,
                     isPreload: appCompositeAdService.IsPreload, adNetwork: adNetwork), cancellationToken).Vhc();
                 throw noUiException;
@@ -141,7 +148,7 @@ internal class AppAdService(
         _currentCompositeAdService = appCompositeAdService;
         var adData = $"sid:{sessionId};ad:{Guid.NewGuid()}";
         var result = await appCompositeAdService.LoadAndShowAd(uiContext, adData, countryCode, route, isLastRoute,
-            loadAdPostDelay, cancellationToken).Vhc();
+            _loadAdPostDelay, cancellationToken).Vhc();
 
         return new AdResult {
             AdData = adData,

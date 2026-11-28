@@ -12,7 +12,7 @@ internal sealed class BillingApi(VpnHoodApp app) : IBillingApi
     // NotSupportedException, as the other calls without their backend throw, where it was a bare Exception. Each call
     // awaits, so this failure too comes in its task, where it came before the task to a caller that keeps the task.
     private BillingService BillingService =>
-        app.Services.AccountService?.BillingService ??
+        app.AppServices.AccountService?.BillingService ??
         throw new NotSupportedException("The app has no billing: no account backend, or one with no store.");
 
     public async Task<IReadOnlyList<SubscriptionPlan>> GetSubscriptionPlans(CancellationToken cancellationToken)

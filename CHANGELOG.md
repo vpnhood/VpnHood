@@ -10,6 +10,17 @@
 * Fix: The phone pairing screen shows its address once the network is there, also where it opened without one or lost it, where it kept an error or an address nothing answered
 * Fix: Leaving the phone pairing screen turns the remote access off, where a check the screen made at that moment could turn it on again
 * Fix: On Android, CLIENT offers to reconnect for a setting that needs it, such as the split tunneling, also at the first change after it opened, where it offered nothing then #android
+* Fix: Disconnecting while the VPN is still starting stops it, where it could come up and connect after you disconnected
+* Fix: With always on, a VPN that another app took over just as your connection ended stays with that app, where always on could take it back #windows #linux
+* Fix: With an account, a code you type while the app hands another to your account still goes to your account, also where the account's answer comes meanwhile, where it could be replaced, or taken for the account's and leave at a sign-out #connect
+* Fix: When a connect is canceled while the app's own ad shows, the ad closes, where its page stayed #connect
+* Fix: Leaving the app's own ad with Back once its time has run closes the ad, where the connection kept waiting for it with no page #connect
+* Fix: A new promotion shows its own image only, where it could show the last promotion's until its own came #connect
+* Fix: A profile you deleted no longer comes back when its server's update arrives late #nostore
+* Fix: A setting whose change did not reach the app shows its old value again, and settings that could not be read are read again at once, where both stayed until the next change, as on a TV paired with your phone #nostore
+* Fix: On a TV, a change from your phone that hides the row the remote's focus is on moves the focus to the page, where it was left on nothing #nostore
+* Fix: The connection's state no longer goes back to an older one for a moment, where two quick changes could show in the wrong order #nostore
+* Fix: A language you pick for the app in your phone's settings stays, where changing any setting in the app could put the old one back #android
 
 # v9.1.880
 

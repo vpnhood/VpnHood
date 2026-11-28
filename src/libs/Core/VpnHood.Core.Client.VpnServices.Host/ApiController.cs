@@ -117,10 +117,13 @@ internal class ApiController : IDisposable
         }
     }
 
-    private Task GetConnectionInfo(ApiGetConnectionInfoRequest request, CancellationToken cancellationToken)
+    // nothing of its own: every answer carries the state, made once for it, where this made it twice, each time saving
+    // the proxies' statuses and writing the status file
+    private static Task GetConnectionInfo(ApiGetConnectionInfoRequest request, CancellationToken cancellationToken)
     {
         _ = request;
-        return UpdateConnectionInfo(cancellationToken);
+        _ = cancellationToken;
+        return Task.CompletedTask;
     }
 
     private Task Disconnect(ApiDisconnectRequest request, CancellationToken cancellationToken)

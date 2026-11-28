@@ -487,7 +487,7 @@ public class CheckNewVersionTest : TestAppBase
             UpdaterProvider = new TestAppUpdaterProvider()
         };
         await using var app = TestAppHelper.CreateClientApp(appOptions);
-        var updaterService = app.Services.UpdaterService ?? throw new InvalidOperationException("The app has no updater.");
+        var updaterService = app.AppServices.UpdaterService ?? throw new InvalidOperationException("The app has no updater.");
 
         Assert.IsFalse(app.Descriptor.IsAutomaticUpdateSupported);
         await Assert.ThrowsExactlyAsync<NotSupportedException>(() => updaterService.IsAutomaticUpdateOn(TestCt));

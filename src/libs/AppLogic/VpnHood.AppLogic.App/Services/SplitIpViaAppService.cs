@@ -13,7 +13,7 @@ namespace VpnHood.AppLogic.App.Services;
 /// </summary>
 /// <param name="settingsService">The app's settings.</param>
 /// <param name="premiumFeatureChecker">The premium gate.</param>
-public class SplitIpViaAppService(AppSettingsService settingsService, IPremiumFeatureChecker premiumFeatureChecker)
+internal class SplitIpViaAppService(AppSettingsService settingsService, IPremiumFeatureChecker premiumFeatureChecker)
 {
     internal event EventHandler? StateChanged;
 

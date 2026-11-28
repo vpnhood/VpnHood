@@ -35,7 +35,7 @@ internal sealed class AppApi(VpnHoodApp app) : IAppApi
 
     public async Task<AppInfo> Configure(ConfigParams configParams, CancellationToken cancellationToken)
     {
-        app.Services.CultureProvider.AvailableCultures = configParams.AvailableCultures;
+        app.AppServices.CultureProvider.AvailableCultures = configParams.AvailableCultures;
 
         // the UI's words for the app's own text; a key it did not send keeps the resx's
         if (configParams.Strings?.Count > 0)
@@ -49,11 +49,11 @@ internal sealed class AppApi(VpnHoodApp app) : IAppApi
     {
         return ApiTask.Run(() => new AppInfo {
             Descriptor = app.Descriptor,
-            IntentFeatures = app.Services.DeviceUiProvider.ToIntentFeatures(app.Services.UserReviewProvider),
+            IntentFeatures = app.AppServices.DeviceUiProvider.ToIntentFeatures(app.AppServices.UserReviewProvider),
             UserSettings = JsonUtils.JsonClone(app.UserSettings), // a copy, as over HTTP: the app's own changed unsaved
             VpnProfileInfos = app.VpnProfileService.List().Select(x => x.ToInfo(app.Descriptor)).ToArray(),
             State = app.GetState(AppUiContext.Context),
-            AvailableCultureInfos = app.Services.CultureProvider.AvailableCultures
+            AvailableCultureInfos = app.AppServices.CultureProvider.AvailableCultures
                 .Select(x => new UiCultureInfo(x))
                 .ToArray()
         });
@@ -124,7 +124,7 @@ internal sealed class AppApi(VpnHoodApp app) : IAppApi
 
     // each call awaits, so an app without an updater fails in the task, as the calls' other failures come
     private AppUpdaterService UpdaterService =>
-        app.Services.UpdaterService ?? throw new NotSupportedException("App Updater is not supported.");
+        app.AppServices.UpdaterService ?? throw new NotSupportedException("App Updater is not supported.");
 
     public async Task<VersionCheckResult> VersionCheck(CancellationToken cancellationToken)
     {
@@ -231,7 +231,7 @@ internal sealed class AppApi(VpnHoodApp app) : IAppApi
 
     public Task<IReadOnlyList<string>> GetSupportedSplitCountries(CancellationToken cancellationToken)
     {
-        return app.Services.SplitCountryService.GetSupportedSplitCountries(cancellationToken);
+        return app.AppServices.SplitCountryService.GetSupportedSplitCountries(cancellationToken);
     }
 
     // The pairing screen's poll: the network can change under an open screen, so this re-reads the
@@ -293,7 +293,7 @@ internal sealed class AppApi(VpnHoodApp app) : IAppApi
     // Not where nobody can answer it - no window, as for a start over the API - nor where it was answered already
     private async Task RequestLocalNetwork(CancellationToken cancellationToken)
     {
-        var deviceUiProvider = app.Services.DeviceUiProvider;
+        var deviceUiProvider = app.AppServices.DeviceUiProvider;
         if (deviceUiProvider.IsLocalNetworkAllowed || !deviceUiProvider.IsRequestLocalNetworkSupported ||
             AppUiContext.Context is not { } uiContext || !await uiContext.IsActive().Vhc())
             return;
@@ -312,7 +312,7 @@ internal sealed class AppApi(VpnHoodApp app) : IAppApi
     private Task KeepScreenOn(IAppWebHost host, bool value)
     {
         return AppUiContext.Context is { } uiContext && !host.IsAlwaysOn
-            ? app.Services.DeviceUiProvider.KeepScreenOn(uiContext, value)
+            ? app.AppServices.DeviceUiProvider.KeepScreenOn(uiContext, value)
             : Task.CompletedTask;
     }
 
@@ -320,7 +320,7 @@ internal sealed class AppApi(VpnHoodApp app) : IAppApi
     {
         return new RemoteAccessState {
             IsActive = host.IsActive,
-            IsLocalNetworkAllowed = app.Services.DeviceUiProvider.IsLocalNetworkAllowed,
+            IsLocalNetworkAllowed = app.AppServices.DeviceUiProvider.IsLocalNetworkAllowed,
             IsAlwaysOn = host.IsAlwaysOn,
             Urls = host.Urls,
             ConnectedDevices = [.. host.ConnectedDevices]

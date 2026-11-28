@@ -1378,6 +1378,62 @@ public class VpnServiceManagerTest : TestBase
         }
     }
 
+    // The host made a state before it took the status file's lock, each of the client's changes writing from a task of
+    // its own: an answer's Connected, made before the session's Disconnecting and held as it read the proxies' status,
+    // was written after it, and the file went back to Connected. A state is made as it is written, and one no longer
+    // live is not written
+    [TestMethod]
+    public async Task A_state_made_before_a_newer_one_is_never_written_after_it()
+    {
+        await using var server = await TestHelper.CreateServer();
+        var token = await TestHelper.CreateAccessToken(server);
+        var tunnelLock = new TestVpnTunnelLock();
+        var proxyConnector = new StatusGatedProxyConnector();
+        using var device = new TestDevice(TestHelper, _ => new TestNullVpnAdapter()) {
+            TunnelLock = tunnelLock,
+            ProxyConnectorFactory = () => proxyConnector
+        };
+
+        using var manager = new VpnServiceManager(device, eventWatcherInterval: null, IdleJobRunner);
+        var statusFilePath = Path.Combine(device.VpnServiceConfigFolder, ClientOptions.VpnStatusFileName);
+        await manager.Start(uiContext: null,
+            new VpnServiceOptions { ClientOptions = TestHelper.CreateClientOptions(token) }, TestCt);
+        var service = device.VpnService ?? throw new InvalidOperationException("The service has not started.");
+        var client = service.LastClient ?? throw new InvalidOperationException("The service has made no client.");
+
+        // an answer's state, held as it reads the proxies' status; the session ends meanwhile, its end held as it lets
+        // the tunnel go; then the answer goes on
+        var holdDisposeGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        tunnelLock.HoldDisposeGate = holdDisposeGate.Task;
+        var statusGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try {
+            proxyConnector.HoldNextStatus(statusGate.Task);
+            var refresh = manager.RefreshState(TestCt);
+            await proxyConnector.StatusWaiting.WaitAsync(TimeSpan.FromSeconds(30), TestCt);
+            _ = service.Disconnect();
+
+            // both ends of the session, the stop's and the client's own, have sent their Disconnecting and wait at the
+            // tunnel's release
+            await tunnelLock.HoldDisposeWaiting.WaitAsync(TimeSpan.FromSeconds(30), TestCt);
+            await service.TunnelReleaseWaiting.WaitAsync(TimeSpan.FromSeconds(30), TestCt);
+            await AssertEqualsWait(ClientState.Disconnecting, () => ReadStatusState(statusFilePath),
+                "the session's Disconnecting");
+            statusGate.TrySetResult();
+            await refresh.WaitAsync(TimeSpan.FromSeconds(30), TestCt);
+
+            // the file holds the session's end under way, not the answer's older state
+            await AssertEqualsWait(ClientState.Disconnecting, () => ReadStatusState(statusFilePath),
+                "the session's end, as the app reads it");
+        }
+        finally {
+            statusGate.TrySetResult();
+            holdDisposeGate.TrySetResult();
+            tunnelLock.HoldDisposeGate = null;
+        }
+
+        await manager.TryStop();
+    }
+
     // A session whose proxies' statuses could not be saved at its end, as on a disk that refused the write, never wrote
     // its end, nor let the tunnel go, nor stopped the service: the save came first, and its failure skipped the rest; and
     // so did a connector that refuses to tell its status once closed. The end goes on whatever the proxies' part does
@@ -1942,6 +1998,66 @@ public class VpnServiceManagerTest : TestBase
         public void Dispose()
         {
         }
+    }
+
+    // a connector with no proxy, as StreamCountingProxyConnector, whose next status read, once a test holds it, waits:
+    // the read a state's making does
+    private sealed class StatusGatedProxyConnector : IProxyConnector
+    {
+        private readonly TaskCompletionSource _statusWaiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private Task? _statusGate;
+
+        // completes once a held read waits at its gate
+        public Task StatusWaiting => _statusWaiting.Task;
+
+        public bool IsEnabled => true;
+        public bool UseRecentSucceeded { get; set; }
+        public ProgressStatus? Progress => null;
+
+        // the next status read, the one only, waits for the gate
+        public void HoldNextStatus(Task gate)
+        {
+            Volatile.Write(ref _statusGate, gate);
+        }
+
+        public ProxyConnectorStatus Status {
+            get {
+                if (Interlocked.Exchange(ref _statusGate, null) is { } gate) {
+                    _statusWaiting.TrySetResult();
+                    gate.Wait(TimeSpan.FromSeconds(30));
+                }
+
+                return new ProxyConnectorStatus {
+                    AutoUpdate = false,
+                    SessionStatus = new ProxySessionStatus(),
+                    IsAnySucceeded = true,
+                    SucceededServerCount = 1,
+                    FailedServerCount = 0,
+                    UnknownServerCount = 0,
+                    DisabledServerCount = 0
+                };
+            }
+        }
+
+        public async Task<ProxyConnection> ConnectAsync(ISocketFactory socketFactory, IPEndPoint ipEndPoint,
+            string? hostName, RemoteCertificateValidationCallback? serverCertificateValidation, Action? onAttempt,
+            CancellationToken cancellationToken)
+        {
+            var tcpClient = socketFactory.CreateTcpClient(ipEndPoint);
+            await tcpClient.ConnectAsync(ipEndPoint, cancellationToken);
+            return new ProxyConnection(tcpClient, tcpClient.GetStream());
+        }
+
+        public void RecordFailed(TcpClient tcpClient, Exception ex) { }
+        public Task<bool> WaitForEndPoints(CancellationToken cancellationToken) => Task.FromResult(true);
+
+        public Task CheckServers(ISocketFactory socketFactory, IPEndPoint ipEndPoint, string? hostName,
+            RemoteCertificateValidationCallback? serverCertificateValidation, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+
+        public Task UpdateOptions(ProxyOptions proxyOptions, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task Flush(CancellationToken cancellationToken) => Task.CompletedTask;
+        public ValueTask DisposeAsync() => default;
     }
 
     // the proxies of a client whose statuses cannot be saved, as on a disk that refuses the write, and which refuses to

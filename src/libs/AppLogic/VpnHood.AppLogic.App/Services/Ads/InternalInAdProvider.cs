@@ -1,5 +1,6 @@
 ﻿using VpnHood.AppLogic.Abstractions.Ads;
 using VpnHood.Core.Client.Devices.Abstractions.UiContexts;
+using VpnHood.Net.Toolkit.Extensions;
 using VpnHood.Net.Toolkit.Utils;
 
 namespace VpnHood.AppLogic.App.Services.Ads;
@@ -52,10 +53,17 @@ public class InternalInAdProvider : IAdProvider
     /// <paramref name="cancellationToken"/> was canceled, or the provider was disposed.
     /// </exception>
     /// <exception cref="Exception">The UI failed the ad with this exception (<see cref="SetException"/>).</exception>
-    public Task<ShowAdResult> ShowAd(IUiContext uiContext, string? customData, CancellationToken cancellationToken)
+    public async Task<ShowAdResult> ShowAd(IUiContext uiContext, string? customData,
+        CancellationToken cancellationToken)
     {
-        _showAdTask = new TaskCompletionSource<ShowAdResult>();
-        return _showAdTask.Task.WaitAsync(cancellationToken);
+        // a cancel ends the ad itself, not only the wait for it: the page goes, as the ad no longer waits; a newer ad
+        // ends one still waiting, which no page could end any more
+        var showAdTask = new TaskCompletionSource<ShowAdResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Interlocked.Exchange(ref _showAdTask, showAdTask)?.TrySetCanceled();
+        await using var cancelRegistration =
+            cancellationToken.Register(() => showAdTask.TrySetCanceled(cancellationToken));
+
+        return await showAdTask.Task.Vhc();
     }
 
     /// <summary>Fails the ad showing, if one is.</summary>

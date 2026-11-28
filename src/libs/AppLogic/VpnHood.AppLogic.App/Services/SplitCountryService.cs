@@ -24,7 +24,7 @@ namespace VpnHood.AppLogic.App.Services;
 /// <param name="premiumFeatureChecker">The premium gate.</param>
 /// <param name="ipRangeLocationProvider">The IP ranges' countries, or <see langword="null"/> for none.</param>
 /// <param name="ipLocationZipAsset">The IP-location database the head ships, or <see langword="null"/>.</param>
-public class SplitCountryService(
+internal class SplitCountryService(
     AppSettingsService settingsService,
     IPremiumFeatureChecker premiumFeatureChecker,
     IIpRangeLocationProvider? ipRangeLocationProvider,

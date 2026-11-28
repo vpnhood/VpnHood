@@ -14,7 +14,7 @@ namespace VpnHood.AppLogic.App.Services.Trackers;
 /// and the usage-data switch allow; in the European Economic Area, the UK and Switzerland, and everywhere on a build
 /// that asks for an opt-in, only once the person said yes.
 /// </summary>
-public class AppTrackerService
+internal class AppTrackerService
 {
     // Where the law wants a yes before usage data - the EEA, the UK and Switzerland - as the app's region
     // tells (AppRegionInfo: the country a server last reported, else the device's): the first-run page

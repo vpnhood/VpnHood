@@ -56,7 +56,7 @@ public class AccountAccessCodeTest : TestAppBase
 
     private static AccountService GetAccountService(VpnHoodApp app)
     {
-        return app.Services.AccountService
+        return app.AppServices.AccountService
                ?? throw new InvalidOperationException("AccountService is not available in the test app.");
     }
 
@@ -271,6 +271,101 @@ public class AccountAccessCodeTest : TestAppBase
         Assert.AreEqual(newCode, accountProvider.UploadedAccessCode);
         StringAssert.EndsWith(app.CurrentVpnProfileInfo!.AccessCode, newCode[^4..]);
         Assert.IsTrue(app.VpnProfileService.Get(profileId).IsAccessCodeSynced);
+    }
+
+    // the upload marked the code the profile held as it ended, so a code typed while it ran read as the account's: it
+    // owed no upload, and a sign-out took it away
+    [TestMethod]
+    public async Task A_code_typed_during_an_upload_still_owes_its_own()
+    {
+        var firstCode = TestAppHelper.BuildAccessCode();
+        var secondCode = BuildDistinctAccessCode(firstCode);
+        var accountProvider = new TestAccountProvider { Account = CreateFreeAccount() };
+        await using var app = CreateAppWithAccount(accountProvider);
+        var accountService = GetAccountService(app);
+        await SignIn(accountService);
+
+        // the first code's upload, held at the portal
+        var profileId = app.VpnProfileService.List().First().VpnProfileId;
+        TypeAccessCode(app, profileId, firstCode);
+        accountProvider.SetAccessCodeGate =
+            new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var upload = accountService.TryUploadPendingAccessCode(TestCt);
+        await accountProvider.SetAccessCodeHeld.Task.WaitAsync(TestCt);
+
+        // the person types another code meanwhile; then the first upload lands
+        TypeAccessCode(app, profileId, secondCode);
+        accountProvider.SetAccessCodeGate.TrySetResult();
+        await upload.WaitAsync(TestCt);
+
+        var profile = app.VpnProfileService.Get(profileId);
+        Assert.AreEqual(secondCode, profile.AccessCode);
+        Assert.IsFalse(profile.IsAccessCodeSynced, "The second code never reached the account.");
+    }
+
+    // A refresh applied the account's code over one typed while its upload ran, which never reached the account: the
+    // person's choice was thrown away
+    [TestMethod]
+    public async Task A_code_typed_during_a_refresh_is_not_replaced_by_the_accounts()
+    {
+        var firstCode = TestAppHelper.BuildAccessCode();
+        var secondCode = BuildDistinctAccessCode(firstCode);
+        var accountProvider = new TestAccountProvider { Account = CreateFreeAccount() };
+        await using var app = CreateAppWithAccount(accountProvider);
+        var accountService = GetAccountService(app);
+        await SignIn(accountService);
+
+        // the refresh's upload of the first code, held at the portal
+        var profileId = app.VpnProfileService.List().First().VpnProfileId;
+        TypeAccessCode(app, profileId, firstCode);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        accountProvider.SetAccessCodeGate = gate;
+        var refresh = accountService.Refresh(TestCt);
+        await accountProvider.SetAccessCodeHeld.Task.WaitAsync(TestCt);
+
+        // the person types the second code meanwhile; then the upload lands, and the refresh reads the account
+        accountProvider.SetAccessCodeGate = null;
+        TypeAccessCode(app, profileId, secondCode);
+        gate.TrySetResult();
+        await refresh.WaitAsync(TestCt);
+
+        var profile = app.VpnProfileService.Get(profileId);
+        Assert.AreEqual(secondCode, profile.AccessCode, "The account's code was put over the one typed.");
+        Assert.IsFalse(profile.IsAccessCodeSynced);
+    }
+
+    // the connect's upload and a refresh's went side by side, so an older code's upload that landed after a newer
+    // one's left the account with the older code, while the device took the newer one for the account's
+    [TestMethod]
+    public async Task Two_uploads_land_in_the_order_the_codes_were_typed()
+    {
+        var firstCode = TestAppHelper.BuildAccessCode();
+        var secondCode = BuildDistinctAccessCode(firstCode);
+        var accountProvider = new TestAccountProvider { Account = CreateFreeAccount() };
+        await using var app = CreateAppWithAccount(accountProvider);
+        var accountService = GetAccountService(app);
+        await SignIn(accountService);
+
+        // the connect's upload of the first code, held at the portal
+        var profileId = app.VpnProfileService.List().First().VpnProfileId;
+        TypeAccessCode(app, profileId, firstCode);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        accountProvider.SetAccessCodeGate = gate;
+        var firstUpload = accountService.TryUploadPendingAccessCode(TestCt);
+        await accountProvider.SetAccessCodeHeld.Task.WaitAsync(TestCt);
+
+        // the person types the second code, whose refresh uploads it; then the first upload lands
+        accountProvider.SetAccessCodeGate = null;
+        TypeAccessCode(app, profileId, secondCode);
+        var refresh = accountService.Refresh(TestCt);
+        gate.TrySetResult();
+        await firstUpload.WaitAsync(TestCt);
+        await refresh.WaitAsync(TestCt);
+
+        Assert.AreEqual(secondCode, accountProvider.UploadedAccessCode, "The account holds the older code.");
+        var profile = app.VpnProfileService.Get(profileId);
+        Assert.AreEqual(secondCode, profile.AccessCode);
+        Assert.IsTrue(profile.IsAccessCodeSynced);
     }
 
     [TestMethod]

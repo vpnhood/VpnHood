@@ -12,7 +12,7 @@ using VpnHood.Net.Toolkit.Utils;
 namespace VpnHood.AppLogic.App.Services.Accounts;
 
 /// <summary>Provides the account on this device, its sign-in and its store.</summary>
-public class AccountService
+internal class AccountService
 {
     // A floor between attempts, NOT a poll: it only applies once the cached account has actually
     // expired and the server could not be reached. Without it an expired account would ask again on
@@ -20,6 +20,7 @@ public class AccountService
     private static readonly TimeSpan RefreshRetryInterval = TimeSpan.FromMinutes(5);
 
     private readonly AsyncLock _refreshLock = new();
+    private readonly AsyncLock _uploadLock = new();
 
     // account.json and the account held from it: a read the refresh overtakes must not put back the account it
     // replaced, and the file cannot be replaced or deleted while it is read
@@ -213,18 +214,24 @@ public class AccountService
 
     private async Task UploadPendingAccessCode(CancellationToken cancellationToken)
     {
-        // nobody to upload to; a signed-out device's code is its own
+        // One upload at a time, the connect's and a refresh's alike, each taking the code pending at its turn: the
+        // portal keeps the code that arrives last, so an older code's upload that landed after a newer one's left the
+        // account with the older code, while the device took the newer one for the account's
+        using var uploadLock = await _uploadLock.LockAsync(cancellationToken).Vhc();
+
+        // nobody to upload to, at its turn: a signed-out device's code is its own
         if (_accountProvider.AuthenticationProvider.UserId is null)
             return;
 
         var currentProfile = GetCurrentProfile();
-        if (currentProfile is not { AccessCode: not null, IsAccessCodeSynced: false })
+        if (currentProfile is not { AccessCode: { } accessCode, IsAccessCodeSynced: false })
             return;
 
-        await _accountProvider.SetAccessCode(currentProfile.AccessCode, cancellationToken).Vhc();
+        await _accountProvider.SetAccessCode(accessCode, cancellationToken).Vhc();
 
-        // the account has taken it, so the device owes nothing for it any more
-        _vpnProfileService.SetAccountAccessCode(currentProfile.VpnProfileId, currentProfile.AccessCode);
+        // The account has taken it, so the device owes nothing for it any more. The code uploaded, read before the
+        // upload: the profile is the live one, and a code typed meanwhile owes an upload of its own
+        _vpnProfileService.MarkAccessCodeSynced(currentProfile.VpnProfileId, accessCode);
     }
 
     /// <summary>

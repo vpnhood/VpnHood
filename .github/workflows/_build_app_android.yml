@@ -173,7 +173,8 @@ jobs:
           retention-days: 1
           path: ${{ env.MODULE_DIR }}/${{ matrix.outdir }}/**
       # The Galaxy Store APK, in the Play leg: it is signed with the Play build's key, which this runner
-      # already holds, under an id of its own; CONNECT's embeds the ad key, which every leg writes.
+      # already holds, under the head's id (Play's for CLIENT, its own for CONNECT); CONNECT's embeds the
+      # ad key, which every leg writes.
       - name: Build Android (Galaxy Store APK)
         if: matrix.id == 'google-aab'
         shell: pwsh

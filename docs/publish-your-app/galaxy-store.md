@@ -78,15 +78,20 @@ build or a separate one. It cannot be changed after the first release.
 | What a user sees | one app: either store's update installs over the other's | two apps, side by side |
 | Needs | the Galaxy Store APK signed with the **same certificate** Play installs carry | nothing more |
 
-The heads take **their own** package name, as Samsung recommends
-([cross-store updates](https://developer.samsung.com/galaxy-store/cross-store-updates.html)): their
-project's `<VhAppIdChannel>samsung</VhAppIdChannel>` makes the id `<base>.android.samsung`, so neither
-store overwrites the other's install with its own build. The same package name works only when Play
-signs your app with **your own** key: an app created with your key before Play App Signing, or one
-whose key you gave Google. A new app's key is Google's
-([Google Play, step 3](google-play.md#3-let-google-hold-your-signing-key)), and then a Galaxy Store
-APK signed with your upload key fails every cross-store update with an error. To make it Play's app
-where you can, drop that line.
+The same package name works only when Play signs your app with **your own** key: an app created with
+your key before Play App Signing, or one whose key you gave Google when you created it
+([Google Play, step 3](google-play.md#3-let-google-hold-your-signing-key)). With Google's key, a Galaxy
+Store APK signed with your upload key fails every cross-store update with an error, so it needs its own
+package. Samsung recommends its own package
+([cross-store updates](https://developer.samsung.com/galaxy-store/cross-store-updates.html)) where
+the builds' features differ, as with its in-app purchase, so that neither store overwrites the other's
+install with a build unlike its own.
+
+- **CLIENT's** head takes Play's package. Play signs CLIENT with our own key, and CLIENT sells nothing
+  and shows no ads in either store, so it is one app: either store updates the install the other made.
+  From Android 14, Android asks the person before another store updates an app.
+- **CONNECT's** head takes its own: Play signs CONNECT with Google's key. Its project's
+  `<VhAppIdChannel>samsung</VhAppIdChannel>` makes the id `<base>.android.samsung`.
 
 The publish script signs the Galaxy Store APK with the Google Play build's key. Where Play's app key is
 Google's, that is your **upload key**: keep it for Galaxy Store for good, even if you ever reset the upload

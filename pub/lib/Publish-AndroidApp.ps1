@@ -20,8 +20,9 @@ param(
 
 # store: google distribution -> google; web, web-arm64 and fdroid-arm64 share the web key/id (same as
 # the keystore).
-# samsung, the Galaxy Store's APK, is signed with the Play build's key, which the Play leg holds; its id is
-# its own (VhAppIdChannel samsung), as Samsung recommends, so neither store overwrites the other's install.
+# samsung, the Galaxy Store's APK, is signed with the Play build's key, which the Play leg holds. Its id is the
+# head's: Play's for CLIENT, which Play signs with that key, so one app in both stores; its own for CONNECT
+# (VhAppIdChannel samsung), which Play signs with Google's key.
 $store = if ($distribution -eq 'google' -or $distribution -eq 'samsung') { 'google' } else { 'web' }
 
 # clean up any leftover temp project files

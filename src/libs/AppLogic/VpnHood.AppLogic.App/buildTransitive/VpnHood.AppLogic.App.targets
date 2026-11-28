@@ -16,9 +16,9 @@
 
 	     The platform comes from the target framework; a head on a plain one, as a Linux head is,
 	     states it (VhAppPlatform: linux). A head names its channel when its id carries one
-	     (VhAppIdChannel: web, for the builds a website hands out, and samsung, for Galaxy Store's,
-	     whose id stays apart from Play's, as Samsung recommends; the other stores' builds name none,
-	     the store being where its id is registered). The id is ApplicationId on every platform: Android
+	     (VhAppIdChannel: web, for the builds a website hands out, and samsung, for a Galaxy Store build
+	     whose id stays apart from Play's, as where Play signs with Google's key; the other stores' builds
+	     name none, the store being where its id is registered). The id is ApplicationId on every platform: Android
 	     and iOS make their package and bundle of it, and the constants below give it to the code.
 	     Stating ApplicationId overrides the rule, as Publish-AndroidApp.ps1 does with publish.json's.
 

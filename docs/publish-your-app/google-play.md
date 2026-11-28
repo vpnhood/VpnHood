@@ -54,6 +54,12 @@ This matters more than it sounds:
 The pipeline generates and uses that upload key from what you paste into your project's settings —
 see [deployment](../cicd/deployment.md). Keep a backup of it somewhere safe and private.
 
+Play asks once, when you create the app, which key it holds: one Google makes (the default), or one of
+yours that you upload. The choice cannot be changed later. With Google's key, no APK you sign can ever
+match what Play installs, so a Galaxy Store build needs a package of its own, as CONNECT's has. Upload
+your own key if your app is to be one app in both stores, each updating the other's install, as CLIENT
+is: Play signs it with our key ([Galaxy Store, step 2](galaxy-store.md#2-choose-the-package-name-and-the-key)).
+
 ---
 
 ## 4. Create the robot account the pipeline uses

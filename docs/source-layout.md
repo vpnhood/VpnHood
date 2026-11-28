@@ -294,7 +294,8 @@ Each product folder has a `Directory.Build.props` that states the app once, for 
 package reference of it imports) make the rest, so a head names no id and no name:
 
 - **the app id** (`ApplicationId`): the base, the platform, then the channel the head states
-  (`VhAppIdChannel`): `.web` for a build our website hands out, `.samsung` for Galaxy Store's; then
+  (`VhAppIdChannel`): `.web` for a build our website hands out, `.samsung` for a Galaxy Store build
+  apart from Play's app (CONNECT's; CLIENT's is Play's app, under Play's id); then
   `.debug` in Debug, except on iOS, where every bundle id needs a provisioning profile of its own.
   Connect's Windows installer is `com.vpnhood.connect.windows.web`, its Galaxy Store build
   `com.vpnhood.connect.android.samsung`;

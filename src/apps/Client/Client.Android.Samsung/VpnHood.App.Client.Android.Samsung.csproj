@@ -4,10 +4,11 @@
 		<Description>VpnHood Android Client App</Description>
 		<TargetFramework>net11.0-android37.0</TargetFramework>
 		<OutputType>Exe</OutputType>
-		<!-- An app of its own on Galaxy Store, as Samsung recommends: with Play's id, either store could
-		     overwrite the other's install with its own build, whichever version code is higher
-		     (docs/publish-your-app/galaxy-store.md, 2). Its id says so (../Directory.Build.props). -->
-		<VhAppIdChannel>samsung</VhAppIdChannel>
+		<!-- Play's app on Galaxy Store, under Play's id (no VhAppIdChannel): Play signs CLIENT with our own key,
+		     which signs this APK too, so either store updates the install the other made, whichever has the
+		     higher version code. Samsung's advice to keep the stores apart is for builds whose features
+		     differ, as with its in-app purchase; CLIENT sells nothing and shows no ads in either
+		     (docs/publish-your-app/galaxy-store.md, 2). -->
 		<SupportedOSPlatformVersion>24.0</SupportedOSPlatformVersion>
 		<DebugSymbols>True</DebugSymbols>
 	</PropertyGroup>

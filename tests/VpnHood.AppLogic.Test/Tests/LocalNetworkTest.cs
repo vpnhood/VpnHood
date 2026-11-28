@@ -5,8 +5,14 @@ using VpnHood.AppLogic.Api.Exceptions;
 using VpnHood.AppLogic.Api.Proxies;
 using VpnHood.AppLogic.Api.Settings;
 using VpnHood.AppLogic.App;
+using VpnHood.AppLogic.Api.VpnProfiles;
 using VpnHood.AppLogic.Test.Providers;
 using VpnHood.Core.Common.Tokens;
+using VpnHood.Core.Proxies.Management.Abstractions;
+using VpnHood.Core.Proxies.Management.Abstractions.Options;
+using VpnHood.Net.Toolkit.Utils;
+using ProxyEndPoint = VpnHood.AppLogic.Api.Proxies.ProxyEndPoint;
+using ProxyProtocol = VpnHood.AppLogic.Api.Proxies.ProxyProtocol;
 
 namespace VpnHood.AppLogic.Test.Tests;
 
@@ -159,6 +165,111 @@ public class LocalNetworkTest : TestAppBase
         await Assert.ThrowsExactlyAsync<LocalNetworkNotAllowedException>(() =>
             app.Connect(vpnProfile.VpnProfileId, TestCt));
         Assert.AreEqual(1, deviceUiProvider.LocalNetworkRequestCount);
+    }
+
+    // What the device reaches first, which the check reads, one way of connecting at a time. A name is a null hop:
+    // resolved later, it may be anywhere, so it asks nothing.
+
+    [TestMethod]
+    public async Task First_hops_without_a_proxy_are_the_keys_addresses_and_its_name()
+    {
+        await using var app = CreateApp(new TestDeviceUiProvider());
+        var token = CreateToken([LocalNetworkEndPoint, IPEndPoint.Parse("203.0.113.1:443")], isValidHostName: true);
+        var profileInfo = await ImportProfile(app, token);
+
+        var hops = await app.AppServices.LocalNetworkService.GetFirstHops(profileInfo, token, null, TestCt);
+        CollectionAssert.AreEqual(new[] { LocalNetworkEndPoint.Address, IPAddress.Parse("203.0.113.1"), null },
+            hops.ToArray());
+    }
+
+    [TestMethod]
+    public async Task First_hops_are_the_profiles_own_addresses_where_it_has_them()
+    {
+        await using var app = CreateApp(new TestDeviceUiProvider());
+        var token = CreateToken([IPEndPoint.Parse("203.0.113.1:443")], isValidHostName: true);
+        var profileInfo = await ImportProfile(app, token);
+        profileInfo = await app.Api.VpnProfiles.Update(profileInfo.VpnProfileId, new VpnProfileUpdateParams {
+            CustomServerEndpoints = new Patch<string[]?>(["10.1.2.3:443"]),
+            IsCustomServerEndpointsEnabled = new Patch<bool>(true)
+        }, TestCt);
+
+        var hops = await app.AppServices.LocalNetworkService.GetFirstHops(profileInfo, token, null, TestCt);
+        CollectionAssert.AreEqual(new[] { IPAddress.Parse("10.1.2.3") }, hops.ToArray());
+    }
+
+    [TestMethod]
+    public async Task First_hop_through_the_devices_proxy_is_the_proxy_alone()
+    {
+        await using var app = CreateApp(new TestDeviceUiProvider());
+        var token = CreateToken([LocalNetworkEndPoint], isValidHostName: false);
+        var profileInfo = await ImportProfile(app, token);
+
+        var hops = await app.AppServices.LocalNetworkService.GetFirstHops(profileInfo, token,
+            DeviceProxy("192.168.250.251"), TestCt);
+        CollectionAssert.AreEqual(new[] { IPAddress.Parse("192.168.250.251") }, hops.ToArray());
+
+        hops = await app.AppServices.LocalNetworkService.GetFirstHops(profileInfo, token, DeviceProxy("proxy.lan"),
+            TestCt);
+        CollectionAssert.AreEqual(new IPAddress?[] { null }, hops.ToArray());
+    }
+
+    [TestMethod]
+    public async Task First_hops_through_the_proxy_list_are_its_enabled_proxies()
+    {
+        await using var app = CreateApp(new TestDeviceUiProvider());
+        var token = CreateToken([LocalNetworkEndPoint], isValidHostName: false);
+        var profileInfo = await ImportProfile(app, token);
+        app.UserSettings.ProxySettings.AutoUpdateOptions.Url = null;
+        await app.Api.ProxyEndPoints.Add(new ProxyEndPoint {
+            Protocol = ProxyProtocol.Socks5, Host = "192.168.250.252", Port = 1080
+        }, TestCt);
+        await app.Api.ProxyEndPoints.Add(new ProxyEndPoint {
+            Protocol = ProxyProtocol.Socks5, Host = "proxy.example.com", Port = 1080
+        }, TestCt);
+        await app.Api.ProxyEndPoints.Add(new ProxyEndPoint {
+            Protocol = ProxyProtocol.Socks5, Host = "203.0.113.10", Port = 1080, IsEnabled = false
+        }, TestCt);
+
+        var hops = await app.AppServices.LocalNetworkService.GetFirstHops(profileInfo, token,
+            new ProxyOptions { Mode = ProxyMode.Managed }, TestCt);
+        CollectionAssert.AreEquivalent(new[] { IPAddress.Parse("192.168.250.252"), null }, hops.ToArray());
+    }
+
+    private static Token CreateToken(IPEndPoint[] hostEndPoints, bool isValidHostName)
+    {
+        var randomId = Guid.NewGuid();
+        return new Token {
+            Name = "Local Network Test",
+            IssuedAt = DateTime.UtcNow,
+            SupportId = "1",
+            TokenId = randomId.ToString(),
+            Secret = randomId.ToByteArray(),
+            ServerToken = new ServerToken {
+                HostEndPoints = hostEndPoints,
+                CertificateHash = randomId.ToByteArray(),
+                HostName = "vpn.example.com",
+                HostPort = 443,
+                Secret = randomId.ToByteArray(),
+                CreatedTime = DateTime.UtcNow,
+                IsValidHostName = isValidHostName
+            }
+        };
+    }
+
+    private Task<VpnProfileInfo> ImportProfile(VpnHoodApp app, Token token)
+    {
+        var vpnProfile = app.VpnProfileService.ImportAccessKey(token.ToAccessKey());
+        return app.Api.VpnProfiles.Get(vpnProfile.VpnProfileId, TestCt);
+    }
+
+    private static ProxyOptions DeviceProxy(string host)
+    {
+        return new ProxyOptions {
+            Mode = ProxyMode.Simple,
+            ProxyEndPoint = new VpnHood.Core.Proxies.Management.Abstractions.ProxyEndPoint {
+                Protocol = VpnHood.Core.Proxies.Management.Abstractions.ProxyProtocol.Socks5, Host = host, Port = 1080
+            }
+        };
     }
 
     private VpnHoodApp CreateApp(IDeviceUiProvider deviceUiProvider)

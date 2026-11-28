@@ -264,7 +264,7 @@ internal sealed class AppApi(VpnHoodApp app) : IAppApi
         // A phone reaches the app only once the person allows it, as Android 17's Nearby devices: asked as the screen
         // opens. A refusal starts it all the same, and the screen says what is missing; the system lets the phone in
         // as soon as the person allows it, with the address the screen already shows.
-        await RequestLocalNetwork(cancellationToken).Vhc();
+        await app.AppServices.LocalNetworkService.RequestForRemoteAccess(AppUiContext.Context, cancellationToken).Vhc();
         try {
             await host.EnsureStarted(cancellationToken).Vhc();
         }
@@ -290,23 +290,6 @@ internal sealed class AppApi(VpnHoodApp app) : IAppApi
         await KeepScreenOn(host, false).Vhc();
     }
 
-    // Not where nobody can answer it - no window, as for a start over the API - nor where it was answered already.
-    // Where the system no longer asks, the page's own Allow opens the settings: the screen does not as it opens.
-    private async Task RequestLocalNetwork(CancellationToken cancellationToken)
-    {
-        var deviceUiProvider = app.AppServices.DeviceUiProvider;
-        if (deviceUiProvider.IsLocalNetworkAllowed || !deviceUiProvider.IsRequestLocalNetworkSupported ||
-            AppUiContext.Context is not { } uiContext || !await uiContext.IsActive().Vhc())
-            return;
-
-        try {
-            await deviceUiProvider.RequestLocalNetwork(uiContext, openSettings: false, cancellationToken).Vhc();
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested) {
-            VhLogger.Instance.LogWarning(ex, "Could not ask for the local network.");
-        }
-    }
-
     // The pairing page asks to be left open while someone works on their phone, with the remote down.
     // A TV that sleeps then suspends the app and cuts them off. A developer's always-on listener answers
     // to no screen, so it holds none on.
@@ -321,7 +304,7 @@ internal sealed class AppApi(VpnHoodApp app) : IAppApi
     {
         return new RemoteAccessState {
             IsActive = host.IsActive,
-            IsLocalNetworkAllowed = app.AppServices.DeviceUiProvider.IsLocalNetworkAllowed,
+            IsLocalNetworkAllowed = app.AppServices.LocalNetworkService.IsAllowed,
             IsAlwaysOn = host.IsAlwaysOn,
             Urls = host.Urls,
             ConnectedDevices = [.. host.ConnectedDevices]

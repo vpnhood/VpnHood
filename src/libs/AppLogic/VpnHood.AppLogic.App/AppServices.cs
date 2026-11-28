@@ -2,6 +2,7 @@ using VpnHood.AppLogic.Abstractions;
 using VpnHood.AppLogic.Abstractions.Device;
 using VpnHood.AppLogic.App.Services;
 using VpnHood.AppLogic.App.Services.Accounts;
+using VpnHood.AppLogic.App.Services.LocalNetwork;
 using VpnHood.AppLogic.App.Services.Proxies;
 using VpnHood.AppLogic.App.Services.Trackers;
 using VpnHood.AppLogic.App.Services.Updaters;
@@ -15,6 +16,7 @@ internal sealed class AppServices : IAppServices, IDisposable
     public required AccountService? AccountService { get; init; } // null for an app with no accounts
     public required AppUpdaterService? UpdaterService { get; init; } // null for an app that looks for no updates
     public required AppProxyEndPointService ProxyEndPointService { get; init; }
+    public required AppLocalNetworkService LocalNetworkService { get; init; }
     public required SplitCountryService SplitCountryService { get; init; }
     public required SplitIpViaAppService SplitIpViaAppService { get; init; }
     public required SplitDomainService SplitDomainService { get; init; }

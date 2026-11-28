@@ -23,7 +23,8 @@ namespace VpnHood.AppLogic.Api;
 /// <see cref="VpnHood.Net.Toolkit.Exceptions.NotExistsException"/>, <see cref="UnauthorizedAccessException"/>,
 /// <see cref="TimeoutException"/> or <see cref="InvalidOperationException"/>; any other comes as an
 /// <see cref="VpnHood.Net.Toolkit.ApiClients.ApiException"/> that names it. A call that cannot reach the app fails with
-/// <see cref="System.Net.Http.HttpRequestException"/>.
+/// <see cref="System.Net.Http.HttpRequestException"/>. Either way, a failure comes in the call's task, never at the call,
+/// so a caller may keep the task and await it later.
 /// </remarks>
 public interface IAppApi
 {

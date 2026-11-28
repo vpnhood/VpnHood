@@ -1,4 +1,5 @@
 using VpnHood.AppLogic.Abstractions.UiContexts;
+using VpnHood.AppLogic.Api.Billing;
 using VpnHood.AppLogic.Api.Proxies;
 using VpnHood.AppLogic.Api.SplitTunneling;
 using VpnHood.AppLogic.App.ApiImpl;
@@ -19,11 +20,31 @@ public class ApiCallFailureTest : TestAppBase
         var api = app.Api;
         AppUiContext.Context = null;
 
+        // a getter that throws where the app has no updater, account or store, read inside an async method: a plain
+        // return of the call, which ReSharper offers as the await looks redundant, let it out at the call
+        await AssertFailsInItsTask<NotSupportedException>(() => api.App.VersionCheck(TestCt));
         await AssertFailsInItsTask<NotSupportedException>(() => api.App.VersionCheckPostpone(TestCt));
+        await AssertFailsInItsTask<NotSupportedException>(() => api.App.StartUpdate(TestCt));
+        await AssertFailsInItsTask<NotSupportedException>(() => api.App.CompleteUpdate(TestCt));
+        await AssertFailsInItsTask<NotSupportedException>(() => api.App.GetAutomaticUpdate(TestCt));
+        await AssertFailsInItsTask<NotSupportedException>(() => api.App.SetAutomaticUpdate(true, TestCt));
         await AssertFailsInItsTask<NotSupportedException>(() => api.Account.Refresh(TestCt));
+        await AssertFailsInItsTask<NotSupportedException>(() => api.Account.SignOut(TestCt));
+        await AssertFailsInItsTask<NotSupportedException>(() => api.Account.Delete(TestCt));
+        await AssertFailsInItsTask<NotSupportedException>(() =>
+            api.Billing.Purchase(new PurchaseParams { PlanToken = "a plan" }, TestCt));
+        await AssertFailsInItsTask<NotSupportedException>(() => api.Billing.RestorePurchase(TestCt));
+        await AssertFailsInItsTask<NotSupportedException>(() => api.Billing.OpenSubscriptionManagement(TestCt));
+
+        // the ad calls, in an app with no ads: no consent to change, no rewarded ad to show
+        await AssertFailsInItsTask<InvalidOperationException>(() => api.App.ShowAdPrivacyOptions(TestCt));
+        await AssertFailsInItsTask<InvalidOperationException>(() => api.App.ExtendByRewardedAd(TestCt));
+
         await AssertFailsInItsTask<FormatException>(() => api.App.SetSplitIpsViaApp(
             new SplitIpsViaApp { Includes = "not an address", Excludes = "", Blocks = "" }, TestCt));
         await AssertFailsInItsTask<UiContextNotAvailableException>(() => api.Intents.OpenSettings(TestCt));
+        await AssertFailsInItsTask<UiContextNotAvailableException>(() => api.Intents.RequestQuickLaunch(TestCt));
+        await AssertFailsInItsTask<UiContextNotAvailableException>(() => api.Intents.RequestNotification(TestCt));
         await AssertFailsInItsTask<Exception>(() => api.VpnProfiles.AddByAccessKey("not a key", TestCt));
         await AssertFailsInItsTask<ArgumentException>(() =>
             api.ProxyEndPoints.Parse("", new ProxyEndPointDefaults(), TestCt));

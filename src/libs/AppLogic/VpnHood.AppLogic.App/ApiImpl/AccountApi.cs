@@ -29,11 +29,12 @@ internal sealed class AccountApi(VpnHoodApp app) : IAccountApi
         await AccountService.Refresh(cancellationToken: cancellationToken).Vhc();
     }
 
-    public Task<Uri?> GetPasswordResetUrl(CancellationToken cancellationToken)
+    public async Task<Uri?> GetPasswordResetUrl(CancellationToken cancellationToken)
     {
-        return app.Services.AccountService is null
-            ? Task.FromResult<Uri?>(null)
-            : app.Services.AccountService.AuthenticationService.GetPasswordResetUrl(cancellationToken);
+        if (app.Services.AccountService is null)
+            return null;
+
+        return await app.Services.AccountService.AuthenticationService.GetPasswordResetUrl(cancellationToken).Vhc();
     }
 
     public async Task<SignInResult> SignIn(SignInOptions signInOptions, CancellationToken cancellationToken)

@@ -13,6 +13,13 @@ public static class DebugCommands
     public const string LogTrace = "/log:trace";
 
     /// <summary>
+    /// Shows identifying values in the log where the options hide them, as a release build's do
+    /// (<see cref="VpnHood.Net.Toolkit.Logging.LogServiceOptions.LogAnonymous"/>), so a person can share a log that
+    /// shows the addresses, for a support case.
+    /// </summary>
+    public const string LogShowIps = "/log:show-ips";
+
+    /// <summary>
     /// Connects with a null adapter, which captures nothing, so a test connect leaves the device's network as it is.
     /// </summary>
     public const string NullCapture = "/null-capture";
@@ -53,6 +60,7 @@ public static class DebugCommands
     public static string[] All => [
         LogDebug,
         LogTrace,
+        LogShowIps,
         NoChannelReuse,
         NullCapture,
         UserReview,

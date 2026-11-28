@@ -40,20 +40,7 @@ public class TestAppHelper(CancellationToken testCt) : TestHelper(testCt)
     public AppOptions CreateAppOptions(bool isDebugMode = true, string? storagePath = null,
         string? noBackupStoragePath = null, IStorageProvider? storageProvider = null)
     {
-        // a storage of its own per app, since tests run many apps side by side
-        var storageFolderPath = storagePath ?? Path.Combine(WorkingPath, "AppData_" + Guid.CreateVersion7());
-        var context = new AppOptionsContext {
-            AppId = "com.vpnhood.client.test",
-            AppName = "VpnHood! Test",
-            // the library's, which the update tests offer releases around (CheckNewVersionTest)
-            AppVersion = typeof(VpnHoodApp).Assembly.GetName().Version ??
-                         throw new InvalidOperationException("The library's assembly has no version."),
-            StoragePath = storageFolderPath,
-            NoBackupStoragePath = noBackupStoragePath ?? storageFolderPath,
-            StorageProvider = storageProvider ?? new FileSystemStorageProvider(),
-            PackagedAssetProvider = AssetProvider
-        };
-
+        var context = CreateAppOptionsContext(storagePath, noBackupStoragePath, storageProvider);
         var appOptions = new AppOptions(context, isDebugMode) {
             PackageTitle = "VpnHoodTest",
             CompanyName = "VpnHood",
@@ -90,10 +77,31 @@ public class TestAppHelper(CancellationToken testCt) : TestHelper(testCt)
             LogServiceOptions = {
                 // every app would add its file to the process's log; tests asserting State.LogExists opt back in
                 Enabled = false,
+                // a test's log shows the values, in a release build's options too; LogAnonymousTest sets its own
+                LogAnonymous = false
             }
         };
 
         return appOptions;
+    }
+
+    // What the platform settles before a head builds its options: the test app's identity, and a storage of its own
+    // per app, since tests run many apps side by side. The parameters are CreateAppOptions'.
+    public AppOptionsContext CreateAppOptionsContext(string? storagePath = null, string? noBackupStoragePath = null,
+        IStorageProvider? storageProvider = null)
+    {
+        var storageFolderPath = storagePath ?? Path.Combine(WorkingPath, "AppData_" + Guid.CreateVersion7());
+        return new AppOptionsContext {
+            AppId = "com.vpnhood.client.test",
+            AppName = "VpnHood! Test",
+            // the library's, which the update tests offer releases around (CheckNewVersionTest)
+            AppVersion = typeof(VpnHoodApp).Assembly.GetName().Version ??
+                         throw new InvalidOperationException("The library's assembly has no version."),
+            StoragePath = storageFolderPath,
+            NoBackupStoragePath = noBackupStoragePath ?? storageFolderPath,
+            StorageProvider = storageProvider ?? new FileSystemStorageProvider(),
+            PackagedAssetProvider = AssetProvider
+        };
     }
 
     // The smallest page a web host will serve - an index.html - as the zip a head ships, so a test
@@ -138,7 +146,6 @@ public class TestAppHelper(CancellationToken testCt) : TestHelper(testCt)
         clientApp.UserSettings.SplitTunneling.UseIpViaApp = true;
         clientApp.UserSettings.UseTcpForwarding = true;
         clientApp.SettingsService.SplitIpViaDeviceSettings.Includes = TestIps.AllRemoteTestIps.ToOrderedIpRanges().ToText();
-        clientApp.UserSettings.LogAnonymous = false;
 
         AppUiContext.Context = new TestAppUiContext();
         return clientApp;

@@ -27,9 +27,9 @@ namespace VpnHood.AppLogic.App;
 /// storage.
 /// </param>
 /// <param name="isDebugMode">
-/// <see langword="true"/> for a Debug build, which logs at the debug level and never anonymously, and reports to no
-/// tracker; by default, it also adds <c>_dbg</c> to its adapter's name and takes port 9091 for its web host, so it runs
-/// beside an installed release.
+/// <see langword="true"/> for a Debug build, which logs at the debug level and reports to no tracker; by default, its
+/// log also shows identifying values (<see cref="LogServiceOptions"/>), and it adds <c>_dbg</c> to its adapter's name
+/// and takes port 9091 for its web host, so it runs beside an installed release.
 /// </param>
 /// <remarks>
 /// The app's ID, name, version and storage come from <paramref name="context"/> and cannot be set here: a desktop
@@ -42,7 +42,7 @@ public class AppOptions(AppOptionsContext context, bool isDebugMode)
     public string AppId => context.AppId;
 
     /// <summary>Gets a value indicating whether this is a Debug build.</summary>
-    public bool IsDebugMode => isDebugMode;
+    public bool IsDebugMode { get; } = isDebugMode;
 
     // Tests run many concurrent apps in one process, so they opt out of the singleton
     // registration; production keeps the single-instance guarantee and VpnHoodApp.Instance.
@@ -283,11 +283,12 @@ public class AppOptions(AppOptionsContext context, bool isDebugMode)
     /// may lower the level further.
     /// </summary>
     /// <remarks>
-    /// The log hides addresses where <see cref="VpnHood.Net.Toolkit.Logging.LogServiceOptions.LogAnonymous"/> is
-    /// <see langword="true"/> or the person's
-    /// <see cref="VpnHood.AppLogic.Api.Settings.UserSettings.LogAnonymous"/> is on, and never in a Debug build.
+    /// The log hides identifying values unless
+    /// <see cref="VpnHood.Net.Toolkit.Logging.LogServiceOptions.LogAnonymous"/> is <see langword="false"/>, as these
+    /// options start in a Debug build, or the person's <see cref="Utils.DebugCommands.LogShowIps"/> command shows
+    /// them. Options set in their place start from their own defaults, which hide them.
     /// </remarks>
-    public LogServiceOptions LogServiceOptions { get; set; } = new();
+    public LogServiceOptions LogServiceOptions { get; set; } = new() { LogAnonymous = !isDebugMode };
 
     /// <summary>
     /// Gets or sets a value indicating whether the person may choose how the client picks the server's endpoints, where

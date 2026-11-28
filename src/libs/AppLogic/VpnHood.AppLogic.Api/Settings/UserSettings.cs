@@ -90,9 +90,6 @@ public class UserSettings
     /// </summary>
     public string? DebugData2 { get; set; }
 
-    /// <summary>Gets or sets a value indicating whether the log redacts identifying values: addresses, endpoints, networks, IDs and host names. The default is <see langword="true"/>; a debug build logs them, and the app's own options may require the redaction.</summary>
-    public bool LogAnonymous { get; set; } = true;
-
     /// <summary>
     /// Gets or sets how the client orders the server token's addresses. The default is
     /// <see cref="EndPointStrategy.Auto"/>, the token's own strategy.

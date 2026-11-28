@@ -8,7 +8,6 @@ using VpnHood.AppLogic.Stores.AppStore;
 using VpnHood.AppLogic.App.Services.Ads;
 using VpnHood.AppLogic.App.Services.Updaters;
 using VpnHood.Core.Client.Abstractions;
-using VpnHood.Net.Toolkit.Logging;
 
 namespace VpnHood.App.Client.Ios.Apple;
 
@@ -76,9 +75,8 @@ public class AppDelegate : IosAvaloniaAppDelegate<ClassicAvaloniaApp>
         // the UI (Debug Data 1) — the iOS diagnostics gates are computed from VhLogger.MinLogLevel, so
         // below-Information logging auto-enables them in the extension: vpn-ext.log carries the TcpStack
         // "+CONN/-CONN" and [VHQUIC] +CONN/-CONN/brake lines (EventIds "TcpStack"/"Quic") plus ext-mem.log.
-        options.LogServiceOptions = new LogServiceOptions {
-            MinLogLevel = LogLevel.Information
-        };
+        // The level alone: the log's other options keep AppOptions' defaults.
+        options.LogServiceOptions.MinLogLevel = LogLevel.Information;
         options.AdOptions = new AppAdOptions {
             PreloadAd = false
         };

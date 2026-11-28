@@ -18,9 +18,10 @@ public class LogServiceOptions
     public bool LogToFile { get; set; } = true;
 
     /// <summary>
-    /// Gets or sets a value indicating whether identifying values are redacted, or <see langword="null"/> for yes.
+    /// Gets or sets a value indicating whether the log redacts identifying values: addresses, endpoints, networks, IDs
+    /// and host names. The default is <see langword="true"/>.
     /// </summary>
-    public bool? LogAnonymous { get; set; }
+    public bool LogAnonymous { get; set; } = true;
 
     /// <summary>
     /// Gets or sets a value indicating whether the file is flushed at every line. The default is <see langword="true"/>.

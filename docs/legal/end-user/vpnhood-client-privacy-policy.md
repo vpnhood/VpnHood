@@ -1,6 +1,6 @@
 # VpnHood! CLIENT - Privacy Policy
 
-*Effective: 2026-11-03.*
+*Effective: 2026-11-28.*
 
 **OmegaHood LLC** ("we", "us", or "our") is the controller of the data described in this policy.
 This policy applies only to the official **VpnHood! CLIENT** app.
@@ -48,7 +48,9 @@ choose.
 
 Network addresses in the log — yours, and those of the servers your device connected to — are
 replaced by tokens that nobody, including us, can turn back into addresses. Local network addresses
-stay readable, as they identify nobody.
+stay readable, as they identify nobody. If you turn the tokens off yourself, with the
+`/log:show-ips` debug command, to share a log that shows the addresses, the log keeps network
+addresses, host names and IDs in full, from your next connection until you remove the command.
 
 ## VPN Servers Are Separate
 

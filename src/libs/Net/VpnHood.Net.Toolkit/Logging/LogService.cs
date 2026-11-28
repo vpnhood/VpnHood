@@ -44,7 +44,7 @@ public class LogService(string logFilePath) : IDisposable
         if (!options.Enabled)
             return;
 
-        VhLogger.IsAnonymousMode = options.LogAnonymous is null or true;
+        VhLogger.IsAnonymousMode = options.LogAnonymous;
         VhLogger.MinLogLevel = options.MinLogLevel;
 
         if (options.LogToFile) {

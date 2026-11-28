@@ -1083,7 +1083,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
         var logOptions = new LogServiceOptions {
             Enabled = appLogOptions.Enabled,
             MinLogLevel = logLevel,
-            LogAnonymous = !isDebug && (appLogOptions.LogAnonymous == true || userSettings.LogAnonymous),
+            LogAnonymous = appLogOptions.LogAnonymous && !HasDebugCommand(userSettings, DebugCommands.LogShowIps),
             LogEventNames =
                 LogService.GetLogEventNames(appLogOptions.LogEventNames, userSettings.DebugData1 ?? "").ToArray(),
             LogToFile = appLogOptions.LogToFile,

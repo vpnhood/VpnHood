@@ -52,7 +52,8 @@ public static class DebugCommands
     public const string TvMode = "/tv-mode";
 
     /// <summary>
-    /// Turns on the Starlink tools in the UI, on Android or in a Debug build; the app itself does not act on it.
+    /// Turns on the Starlink tools: their page in the UI, on Android or in a Debug build, and the relay a VPN profile
+    /// sets for its connect (<see cref="Api.Starlink.IStarlinkApi"/>).
     /// </summary>
     public const string Starlink = "/starlink";
 

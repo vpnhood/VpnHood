@@ -2318,8 +2318,11 @@ public sealed partial class Strings
     /// <returns>The words, with the values in place.</returns>
     public string StarlinkLocalNetworkNotAllowed(object appName) => Get("STARLINK_LOCAL_NETWORK_NOT_ALLOWED", ("appName", appName));
 
-    /// <summary>Not implemented yet.</summary>
-    public string NotImplementedYet => Get("NOT_IMPLEMENTED_YET");
+    /// <summary>No MikroTik router answered on this network.</summary>
+    public string StarlinkNoRouterFound => Get("STARLINK_NO_ROUTER_FOUND");
+
+    /// <summary>This server uses a custom server address. Turn it off to use Starlink.</summary>
+    public string StarlinkServerAddressSet => Get("STARLINK_SERVER_ADDRESS_SET");
 
     /// <summary>Restore premium</summary>
     public string RestorePremium => Get("RESTORE_PREMIUM");

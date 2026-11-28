@@ -28,6 +28,7 @@ using VpnHood.AppLogic.App.Services.Proxies;
 using VpnHood.AppLogic.App.Services.Trackers;
 using VpnHood.AppLogic.App.Services.Updaters;
 using VpnHood.AppLogic.App.Settings;
+using VpnHood.AppLogic.App.Starlink;
 using VpnHood.AppLogic.App.Utils;
 using VpnHood.Core.Client.Abstractions;
 using VpnHood.Core.Client.Abstractions.Exceptions;
@@ -425,7 +426,9 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
                     updateOptions: options.UpdaterOptions,
                     isConnected: () => ConnectionState is AppConnectionState.Connected),
             ProxyEndPointService = proxyEndPointService,
-            LocalNetworkService = new AppLocalNetworkService(deviceUiProvider, proxyEndPointService)
+            LocalNetworkService = new AppLocalNetworkService(deviceUiProvider, proxyEndPointService),
+            StarlinkService = new AppStarlinkService(options.Storage.OpenStorage("starlink"), deviceUiProvider,
+                isEnabled: () => HasDebugCommand(DebugCommands.Starlink))
         };
 
         // the networks the remote settings name, where they name any, show over the VPN in place of the head's marks
@@ -463,7 +466,8 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             account: new AccountApi(this),
             billing: new BillingApi(this),
             intents: new IntentsApi(this),
-            proxyEndPoints: new ProxyEndPointsApi(this));
+            proxyEndPoints: new ProxyEndPointsApi(this),
+            starlink: new StarlinkApi(this));
 
         // a location chosen, a server added or removed, its key or code renewed: the saved options follow
         VpnProfileService.Changed += (_, _) =>
@@ -1416,7 +1420,8 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             // come from another provider, so it names none: the system's VPN dialog, the tile and the
             // notification show the app's name instead.
             SessionName = Descriptor.IsAddAccessKeySupported ? profileInfo.VpnProfileName : null,
-            CustomServerEndpoints = profileInfo.IsCustomServerEndpointsEnabled ? profileInfo.CustomServerEndpoints : null,
+            CustomServerEndpoints = AppServices.StarlinkService.GetServerEndPoints(profileInfo, token) ??
+                                    (profileInfo.IsCustomServerEndpointsEnabled ? profileInfo.CustomServerEndpoints : null),
             AllowAlwaysOn = _vpnEngineInfo.Features.AlwaysOn && IsPremiumFeatureAllowed(AppFeature.AlwaysOn),
             UseKillSwitch = _killSwitchService?.IsOn ?? false,
             UserReview = Settings.UserReview
@@ -1469,6 +1474,9 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             // manifests the VpnService reads; the manifest write also sweeps superseded files (free
             // here — the previous session fully released them at TryStop)
             await AppServices.SplitDbPublisherService.Publish(cancellationToken).Vhc();
+
+            // a relay in front of the server, which the options below take as the server's address
+            await AppServices.StarlinkService.PrepareForConnect(uiContext, profileInfo, cancellationToken).Vhc();
 
             var serviceOptions = await CreateServiceOptions(profileInfo, token, serverLocation, accessCode,
                 cancellationToken).Vhc();

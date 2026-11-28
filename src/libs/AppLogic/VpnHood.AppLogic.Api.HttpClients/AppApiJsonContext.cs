@@ -8,6 +8,7 @@ using VpnHood.AppLogic.Api.Proxies;
 using VpnHood.AppLogic.Api.Settings;
 using VpnHood.AppLogic.Api.SplitTunneling;
 using VpnHood.AppLogic.Api.Device;
+using VpnHood.AppLogic.Api.Starlink;
 using VpnHood.AppLogic.Api.Updaters;
 using VpnHood.Net.Toolkit.ApiClients;
 using VpnHood.Net.Toolkit.Generics;
@@ -28,6 +29,8 @@ namespace VpnHood.AppLogic.Api.HttpClients;
 [JsonSerializable(typeof(AppUserReview))]
 [JsonSerializable(typeof(string[]))]
 [JsonSerializable(typeof(RemoteAccessState))]
+[JsonSerializable(typeof(StarlinkSettings))]
+[JsonSerializable(typeof(StarlinkFindResult))]
 [JsonSerializable(typeof(VersionCheckResult))]
 [JsonSerializable(typeof(VpnProfileInfo))]
 [JsonSerializable(typeof(VpnProfileUpdateParams))]

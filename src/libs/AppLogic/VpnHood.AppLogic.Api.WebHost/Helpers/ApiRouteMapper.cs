@@ -1,6 +1,7 @@
 ﻿using System.Net;
 using Microsoft.Extensions.Logging;
 using VpnHood.AppLogic.Api.WebHost.Controllers;
+using VpnHood.AppLogic.Api.WebHost.Controllers.Starlink;
 using VpnHood.Net.Toolkit.ApiClients;
 using VpnHood.Net.Toolkit.Exceptions;
 using VpnHood.Net.Toolkit.Extensions;
@@ -106,6 +107,7 @@ internal class ApiRouteMapper(WebserverLite server, bool allowAnyOrigin, Func<Ht
             .AddController(new AccountController(api.Account))
             .AddController(new BillingController(api.Billing))
             .AddController(new IntentsController(api.Intents))
-            .AddController(new ProxyEndPointController(api.ProxyEndPoints));
+            .AddController(new ProxyEndPointController(api.ProxyEndPoints))
+            .AddController(new StarlinkController(api.Starlink));
     }
 }

@@ -8,6 +8,7 @@ using Avalonia.VisualTree;
 using VpnHood.AppUi.Common;
 using VpnHood.AppHosting.Avalonia;
 using VpnHood.AppUi.Avalonia.Classic.Helpers;
+using VpnHood.AppUi.Avalonia.Classic.Starlink;
 using VpnHood.AppUi.Avalonia.Classic.ViewModels;
 using VpnHood.AppUi.Avalonia.Classic.Views.Dialogs;
 using VpnHood.AppLogic.Api.VpnProfiles;

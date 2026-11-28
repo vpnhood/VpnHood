@@ -40,7 +40,7 @@ public class VhAppAccountTest : TestAppBase
         var api = app.Api;
         var accountApi = new GatedAccountApi(api.Account);
         await VhApp.Init(new VpnHoodApi(api.App, api.VpnProfiles, accountApi, api.Billing, api.Intents,
-            api.ProxyEndPoints), TestCt);
+            api.ProxyEndPoints, api.Starlink), TestCt);
         await VhApp.LoadAccount(false, TestCt);
         Assert.IsNull(VhApp.Account);
         return accountApi;

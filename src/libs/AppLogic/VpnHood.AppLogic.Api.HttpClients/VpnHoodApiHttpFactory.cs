@@ -1,4 +1,5 @@
-﻿
+﻿using VpnHood.AppLogic.Api.HttpClients.Starlink;
+
 namespace VpnHood.AppLogic.Api.HttpClients;
 
 /// <summary>
@@ -27,6 +28,7 @@ public static class VpnHoodApiHttpFactory
             account: new AccountClient(httpClient),
             billing: new BillingClient(httpClient),
             intents: new IntentClient(httpClient),
-            proxyEndPoints: new ProxyEndPointClient(httpClient));
+            proxyEndPoints: new ProxyEndPointClient(httpClient),
+            starlink: new StarlinkClient(httpClient));
     }
 }

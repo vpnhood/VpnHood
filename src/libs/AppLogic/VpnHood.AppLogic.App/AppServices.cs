@@ -6,6 +6,7 @@ using VpnHood.AppLogic.App.Services.LocalNetwork;
 using VpnHood.AppLogic.App.Services.Proxies;
 using VpnHood.AppLogic.App.Services.Trackers;
 using VpnHood.AppLogic.App.Services.Updaters;
+using VpnHood.AppLogic.App.Starlink;
 
 namespace VpnHood.AppLogic.App;
 
@@ -17,6 +18,7 @@ internal sealed class AppServices : IAppServices, IDisposable
     public required AppUpdaterService? UpdaterService { get; init; } // null for an app that looks for no updates
     public required AppProxyEndPointService ProxyEndPointService { get; init; }
     public required AppLocalNetworkService LocalNetworkService { get; init; }
+    public required AppStarlinkService StarlinkService { get; init; }
     public required SplitCountryService SplitCountryService { get; init; }
     public required SplitIpViaAppService SplitIpViaAppService { get; init; }
     public required SplitDomainService SplitDomainService { get; init; }

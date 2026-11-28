@@ -21,7 +21,7 @@ public class VhAppSettingsTest : TestAppBase
         var api = app.Api;
         var appApi = FailingAppApi.Create(api.App);
         await VhApp.Init(new VpnHoodApi((IAppApi)appApi, api.VpnProfiles, api.Account, api.Billing, api.Intents,
-            api.ProxyEndPoints), TestCt);
+            api.ProxyEndPoints, api.Starlink), TestCt);
         return appApi;
     }
 

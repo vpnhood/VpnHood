@@ -82,7 +82,7 @@ Write-Host "create new release: $versionTag";
 # off, or Docker when the registry secrets are absent), so warn about each missing asset rather than
 # failing the whole release on a non-existent file path.
 if ($assetSet -eq "server") {
-	# Server set: Linux (x64/arm64/any + msquic + OS updates + the installer for a user without root)
+	# Server set: Linux (x64/arm64/any + msquic + OS updates + the installer for a user without root + the relay)
 	# tar.gz/sh/json, Windows-x64 zip/ps1/json, and the two docker-compose helper files. The docker files keep
 	# their literal "VpnHoodServer.docker.*" names (see src/apps/Server/pub/publish_docker.ps1), independent of
 	# $packageFileTitle.
@@ -92,6 +92,8 @@ if ($assetSet -eq "server") {
 		"$packageDir/linux-any/$packageFileTitle-linux.sh",
 		# its updater downloads it from the release it installs (src/apps/Server/pub/Linux-NoRoot/updater.sh)
 		"$packageDir/linux-any/$packageFileTitle-linux-noroot.sh",
+		# the relay's installer, which the website's relay page runs from the latest release
+		"$packageDir/linux-any/$packageFileTitle-linux-relay.sh",
 
 		"$packageDir/linux-x64/$packageFileTitle-linux-x64.json",
 		"$packageDir/linux-x64/$packageFileTitle-linux-x64.sh",

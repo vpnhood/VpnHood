@@ -33,7 +33,9 @@ release in itself.
   (`VpnHoodServer-linux-os-updates.sh`, which the install script downloads for `-osupdate` or its question),
   and the installer for a user without root (`VpnHoodServer-linux-noroot.sh`, from
   `src/apps/Server/pub/Linux-NoRoot/`; it picks the architecture itself, and its updater downloads it from the
-  release it installs). Each `.tar.gz` also carries that install's updater and uninstaller in `publish_info`
+  release it installs), and the relay's installer (`VpnHoodServer-linux-relay.sh`, from
+  `src/apps/Server/pub/Linux/install-relay.sh`; the website's relay page runs it from the latest release, on a
+  machine that passes the server's port on, and it installs the `vhrelay` command). Each `.tar.gz` also carries that install's updater and uninstaller in `publish_info`
   (`vhupdate-noroot`, `vhuninstall-noroot`), beside root's.
 - **Windows** (`win-x64`): `.zip`, install `.ps1`, update `.json`. The server package is a
   self-contained `dotnet publish` + zip with no installer, so it **cross-builds on `ubuntu-latest`**

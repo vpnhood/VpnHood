@@ -25,8 +25,8 @@ VPN host it starts.
 ## Install
 
 ```bash
-# x64 and arm64, picked for you. Through su: sudo bash <(...) fails, as sudo closes what <(...) opens.
-sudo bash -c 'u=https://github.com/vpnhood/VpnHood/releases/latest/download/VpnHoodClient-linux.sh; bash <(wget -qO- $u 2>/dev/null || curl -fsSL $u)'
+# x64 and arm64, picked for you. A download that fails stops it with curl's error, not a silent success.
+sudo bash -c 'u=https://github.com/vpnhood/VpnHood/releases/latest/download/VpnHoodClient-linux.sh; s=$(wget -qO- $u 2>/dev/null) || s=$(curl -fsSL $u) && bash -c "$s" --'
 ```
 
 The installer must run as root and will say so rather than half-install. It:
@@ -209,7 +209,7 @@ With no display manager the installer adds no window: the service and the comman
 forces that anywhere). Drive it from the shell or from a unit of your own:
 
 ```bash
-sudo bash -c 'u=https://.../VpnHoodClient-linux.sh; bash <(wget -qO- $u 2>/dev/null || curl -fsSL $u) -q'
+sudo bash -c 'u=https://.../VpnHoodClient-linux.sh; s=$(wget -qO- $u 2>/dev/null) || s=$(curl -fsSL $u) && bash -c "$s" -- -q'
 sudo vhclient profile add /root/access-key.txt
 vhclient connect --location US/Virginia
 vhclient status

@@ -89,6 +89,15 @@ if ($installTemplate -eq "install") {
     (Get-Content $osUpdatesSrc -Raw) -replace "`r", "" | Out-File -FilePath $osUpdatesDst -Encoding ASCII -Force -NoNewline
 }
 
+# The relay's installer, the same way: a machine on the users' side of a firewall runs <app>-linux-relay.sh from the
+# server's release to pass a port on to the server (the website's relay page). It needs nothing from the build.
+if ($installTemplate -eq "install") {
+    Write-Host "Copying the relay installer..." -ForegroundColor Green
+    $relaySrc = "$solutionDir/src/apps/Server/pub/Linux/install-relay.sh";
+    $relayDst = "$moduleDir/$assemblyName-$os-relay.sh";
+    (Get-Content $relaySrc -Raw) -replace "`r", "" | Out-File -FilePath $relayDst -Encoding ASCII -Force -NoNewline
+}
+
 # The server's installer for a user without root, from the server's own Linux-NoRoot folder: one for both CPUs,
 # as it picks the package itself; with its release's values. Its updater downloads <app>-linux-noroot.sh from the
 # release it installs.

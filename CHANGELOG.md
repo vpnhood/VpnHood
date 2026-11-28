@@ -1,5 +1,6 @@
 # Latest
 
+* Fix: On Linux, the installer runs only a whole download of itself, where a download cut short and tried again could run as two copies joined together; the install command it suggests stops with an error when its download fails, where it could end with nothing done and no error #linux
 * Fix: A promotion shows from its start until its end, where it showed only before it started
 * Fix: On Windows, the app opens at its first start after an install or an update, where a virus scanner that held one of its new files for a moment could stop it #windows
 * Fix: A phone paired with the app can no longer turn on the developer's always-open remote access, which asks for no pairing

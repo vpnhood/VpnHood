@@ -27,6 +27,9 @@ public class TestAccessManager : FileAccessManager
     public Dictionary<string, ServerToken?> ServerLocations { get; set; } = new();
     public bool RejectAllAds { get; set; }
     public bool CanExtendPremiumByAd { get; set; }
+
+    // a session's end as each reply reports it, with no close of its own: MANAGER's tower leaves that to the server
+    public DateTime? SessionExpirationTime { get; set; }
     public Dictionary<string, string> AccessCodes { get; set; } = new();
     public int UserReviewRecommended { get; set; }
     public UserReview? UserReview { get; set; }
@@ -178,6 +181,8 @@ public class TestAccessManager : FileAccessManager
         if (sessionResponse.AccessUsage != null) {
             sessionResponse.AccessUsage.CanExtendByRewardedAd = CanExtendPremiumByAd;
             sessionResponse.AccessUsage.UserReviewRecommended = UserReviewRecommended;
+            if (SessionExpirationTime != null)
+                sessionResponse.AccessUsage.ExpirationTime = SessionExpirationTime;
         }
     }
 

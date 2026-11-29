@@ -93,6 +93,28 @@ public class AccessTest : TestBase
     }
 
     [TestMethod]
+    public async Task Server_ends_a_session_at_the_end_its_access_manager_reports()
+    {
+        // MANAGER's tower reports a free connection's end, its policy's minutes, and leaves the close to the server;
+        // the test access manager does the same. The app also ends a session it was told is over, but a changed app
+        // would not, so the server's own close is watched, before the app hears of the end. The end comes in the reply
+        // to a usage report, which a session sends only with traffic to report
+        using var accessManager = await TestHelper.CreateAccessManager();
+        await using var server = await TestHelper.CreateServer(accessManager);
+        var accessToken = await TestHelper.CreateAccessToken(server);
+        await using var client = await TestHelper.CreateClient(accessToken);
+        var session = server.SessionManager.GetSessionById(client.SessionId);
+        Assert.IsNotNull(session);
+        await TestHelper.Test_Https();
+        accessManager.SessionExpirationTime = DateTime.UtcNow.AddSeconds(-1);
+
+        await VhTestUtil.AssertEqualsWait(SessionErrorCode.SessionExpired, async () => {
+            await server.SessionManager.Sync(true, TestCt);
+            return session.IsDisposed ? session.Response.ErrorCode : SessionErrorCode.Ok;
+        }, cancellationToken: TestCt);
+    }
+
+    [TestMethod]
     public async Task Server_reject_trafficOverflow_access()
     {
         // create server

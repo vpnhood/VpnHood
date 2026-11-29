@@ -38,6 +38,8 @@ public partial class MainView : UserControl
     private static readonly TimeSpan DrawerTime = TimeSpan.FromMilliseconds(200);
     private static readonly Easing DrawerEase = new SplineEasing(0.4, 0, 0.2);
 
+    // the room kept above and below a control scrolled into view over the keyboard
+    private static readonly Thickness KeyboardRoom = new(0, 24, 0, 32);
     private readonly Stack<IPage> _pages = new();
     // what each page on the stack last gave the focus to; an entry leaves with its page
     private readonly ConditionalWeakTable<IPage, Control> _lastFocus = new();
@@ -65,6 +67,7 @@ public partial class MainView : UserControl
     public MainView()
     {
         InitializeComponent();
+        SizeChanged += OnSizeChanged;
         Host.AddHandler(GotFocusEvent, OnPageGotFocus);
         // what a television gets and nothing else does - today the overscan inset of every page's
         // root (AppTheme). The answer holds for this view's life (Recreate), so it is a class, not a
@@ -337,6 +340,20 @@ public partial class MainView : UserControl
             : 0;
         if (Host.Content is TemplatedControl page)
             page.Padding = PagePadding;
+    }
+
+    // The on-screen keyboard shrinks the window (AdjustResize), but a page's scroll stays where it was, so the box being
+    // typed in could end up below what is left of the page, behind the keyboard: as the view gets shorter, the focused
+    // control is scrolled back into view, once the layout of the new size is done, with room around it, so it does not
+    // sit on the cut edge of its card.
+    private void OnSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        if (e.NewSize.Height >= e.PreviousSize.Height ||
+            _topLevel?.FocusManager?.GetFocusedElement() is not Control focused || !this.IsVisualAncestorOf(focused))
+            return;
+
+        Dispatcher.UIThread.Post(() => focused.BringIntoView(new Rect(focused.Bounds.Size).Inflate(KeyboardRoom)),
+            DispatcherPriority.Background);
     }
 
     private void OnTopLevelScalingChanged(object? sender, EventArgs e)

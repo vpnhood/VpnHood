@@ -1,5 +1,6 @@
 ﻿using System.Net;
 using VpnHood.AppLogic.Api.App;
+using VpnHood.AppLogic.App;
 using VpnHood.AppLogic.App.VpnProfiles;
 using VpnHood.AppLogic.Api.VpnProfiles;
 using VpnHood.AppLogic.Api.Premium;
@@ -455,6 +456,31 @@ public class VpnProfileTest : TestAppBase
         // get all locations
         var arizona = vpnProfile.ToInfo(app.Descriptor).LocationInfos.First(x => x.ServerLocation == "US/arizona");
         Assert.IsFalse(arizona.Options.HasFree, "Free location should be overridden by FreeLocations.");
+    }
+
+    [TestMethod]
+    public async Task A_star_in_free_locations_frees_what_null_frees()
+    {
+        await using var app = TestAppHelper.CreateClientApp();
+
+        // a key given out before its issuer read "*" as null still has it
+        var star = GetLocationOffers(app, ["*"]);
+        var none = GetLocationOffers(app, null);
+
+        CollectionAssert.AreEqual(none, star);
+        CollectionAssert.Contains(star, "CA/toronto free:True premium:False");
+        CollectionAssert.Contains(star, "US/texas free:False premium:True");
+    }
+
+    private string[] GetLocationOffers(VpnHoodApp app, string[]? freeLocations)
+    {
+        var token = CreateToken();
+        token.ServerToken.ServerLocations = ["US/texas [#premium]", "US/california", "CA/toronto"];
+        token.ClientPolicies = [new ClientPolicy { ClientCountries = ["*"], FreeLocations = freeLocations, Normal = 0 }];
+        var vpnProfile = app.VpnProfileService.ImportAccessKey(token.ToAccessKey());
+        return vpnProfile.ToInfo(app.Descriptor).LocationInfos
+            .Select(x => $"{x.ServerLocation} free:{x.Options.HasFree} premium:{x.Options.HasPremium}")
+            .ToArray();
     }
 
 

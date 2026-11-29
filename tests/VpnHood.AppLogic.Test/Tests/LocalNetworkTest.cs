@@ -38,6 +38,8 @@ public class LocalNetworkTest : TestAppBase
             app.Connect(vpnProfile.VpnProfileId, TestCt));
         Assert.AreEqual(1, deviceUiProvider.LocalNetworkRequestCount);
         Assert.AreEqual(nameof(LocalNetworkNotAllowedException), app.State.LastError?.TypeName);
+        // the failed connect's cleanup ends just after it throws, so the app comes back to idle a moment later
+        await app.WaitForState(AppConnectionState.None, TestCt);
         Assert.IsTrue(app.State.IsIdle);
         Assert.IsFalse(app.State.IsLocalNetworkAllowed);
     }

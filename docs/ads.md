@@ -82,8 +82,11 @@ A session can have a time limit, which the app counts down. Where the server's s
 rewarded ad during the session for more time. The app offers it only where one of its networks for rewarded ads serves
 the person's country. The ad loads beside the VPN first, then through it.
 
-The server's side decides how much time an ad adds. If it does not accept the ad, the session goes on with the time it
-had.
+The server's side decides how much time an ad adds, and tells the app before the ad, beside whether an ad can extend
+the session (`AccessUsage.ExtendByRewardedAdMinutes`, 0 for no limit), so the offer says what the ad earns. The time is
+of the session's own kind: more premium in a premium session, more free time in a free one, as a session never changes
+between the two. Where the server's side does not tell the minutes, the offer is premium's, with the minutes of
+premium the access key's policy gives for an ad. If it does not accept the ad, the session goes on with the time it had.
 
 ## A rewarded ad is the person's choice
 

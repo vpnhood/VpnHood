@@ -234,6 +234,8 @@ public class AdTest : TestAppBase
         using var accessManager = await TestHelper.CreateAccessManager();
         await using var server = await TestHelper.CreateServer(accessManager);
         accessManager.CanExtendPremiumByAd = enable;
+        int? minutes = enable ? 30 : null;
+        accessManager.ExtendByRewardedAdMinutes = minutes;
 
         // create client app
         var appOptions = TestAppHelper.CreateAppOptions();
@@ -250,8 +252,9 @@ public class AdTest : TestAppBase
         var vpnProfile = app.VpnProfileService.ImportAccessKey(token.ToAccessKey());
         await app.Connect(vpnProfile.VpnProfileId, TestCt, ConnectPlanId.PremiumByTrial);
 
-        // asserts
+        // asserts: whether an ad extends the session, and by how much, as the access manager tells
         Assert.AreEqual(enable, app.State.SessionStatus?.CanExtendByRewardedAd);
+        Assert.AreEqual(minutes, app.State.SessionStatus?.ExtendByRewardedAdMinutes);
     }
 
     [TestMethod]

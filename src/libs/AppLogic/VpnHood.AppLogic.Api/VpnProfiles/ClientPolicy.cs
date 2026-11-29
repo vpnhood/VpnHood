@@ -44,6 +44,14 @@ public class ClientPolicy
     public int? NormalByRewardedAd { get; init; }
 
     /// <summary>
+    /// Gets the minutes of free time a rewarded ad adds to an ordinary connection made with no ad, 0 for up to the
+    /// access's end, or <see langword="null"/> where an ad adds none; a connection after a rewarded ad gets
+    /// <see cref="NormalByRewardedAd"/>'s minutes for each ad instead.
+    /// </summary>
+    [JsonPropertyName("nebr")]
+    public int? NormalExtendByRewardedAd { get; init; }
+
+    /// <summary>
     /// Gets the minutes of a premium trial, 0 for no limit, or <see langword="null"/> where none is offered
     /// (<see cref="VpnHood.AppLogic.Api.App.ConnectPlanId.PremiumByTrial"/>).
     /// </summary>

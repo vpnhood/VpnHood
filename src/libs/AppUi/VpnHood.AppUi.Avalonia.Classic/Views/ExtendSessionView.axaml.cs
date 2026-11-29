@@ -15,15 +15,23 @@ public partial class ExtendSessionView : UserControl, IPage
         _host = host;
         InitializeComponent();
 
+        // what the ad gives, as the server tells it: time of the session's own kind, which never changes. A server that
+        // does not tell gets the words of before, premium by the key's policy
         var s = Strings.Current;
-        Header.SetLargeTitle(TitleText, s.ExtendPremiumSession);
-
         var state = VhApp.State;
         var options = state.VpnProfile?.SelectedLocationInfo?.Options;
+        var minutes = state.SessionStatus?.ExtendByRewardedAdMinutes;
+        var isFree = minutes != null && state.SessionInfo?.IsPremiumSession != true;
+        Header.SetLargeTitle(TitleText, isFree ? s.ExtendFreeSession : s.ExtendPremiumSession);
+
         if (state.SessionStatus?.CanExtendByRewardedAd == true)
             Rows.Children.Add(new PromoteRow(Mdi.PlayBoxLockOpenOutline, s.WatchRewardedAd,
-                s.ExtendByRewardedAdDesc(options?.PremiumByRewardedAd ?? 0), s.ShowAd,
-                () => ShowRewardedAd(CancellationToken.None)));
+                minutes switch {
+                    null => s.ExtendByRewardedAdDesc(options?.PremiumByRewardedAd ?? 0),
+                    0 => s.ExtendByRewardedAdNoLimitDesc,
+                    { } value when isFree => s.ExtendFreeByRewardedAdDesc(value),
+                    { } value => s.ExtendByRewardedAdDesc(value)
+                }, s.ShowAd, () => ShowRewardedAd(CancellationToken.None)));
         if (options?.PremiumByPurchase == true || options?.PremiumByCode == true)
             Rows.Children.Add(new PromoteRow(Mdi.CrownCircleOutline, s.GoPremium, s.GoPremiumDesc, s.Upgrade, () => {
                 _host.Navigate(new PurchaseSubscriptionView(_host, null));

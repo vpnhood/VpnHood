@@ -79,6 +79,7 @@ internal static class AppDtoConverterExtensions
             UnstableCount = sessionStatus.UnstableCount,
             WaitingCount = sessionStatus.WaitingCount,
             CanExtendByRewardedAd = canExtendByRewardedAd,
+            ExtendByRewardedAdMinutes = sessionStatus.ExtendByRewardedAdMinutes,
             SessionMaxTraffic = sessionStatus.SessionMaxTraffic,
             SessionExpirationTime = sessionStatus.SessionExpirationTime,
             ActiveClientCount = sessionStatus.ActiveClientCount,

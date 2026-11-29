@@ -1361,6 +1361,17 @@ public sealed partial class Strings
     /// <returns>The words, with the values in place.</returns>
     public string ExtendByRewardedAdDesc(object minutes) => Get("EXTEND_BY_REWARDED_AD_DESC", ("minutes", minutes));
 
+    /// <summary>More Free Time</summary>
+    public string ExtendFreeSession => Get("EXTEND_FREE_SESSION");
+
+    /// <summary>Add {minutes} minutes of free time to this session after the ad.</summary>
+    /// <param name="minutes">The value in place of <c>{minutes}</c>.</param>
+    /// <returns>The words, with the values in place.</returns>
+    public string ExtendFreeByRewardedAdDesc(object minutes) => Get("EXTEND_FREE_BY_REWARDED_AD_DESC", ("minutes", minutes));
+
+    /// <summary>After the ad, this session has no time limit.</summary>
+    public string ExtendByRewardedAdNoLimitDesc => Get("EXTEND_BY_REWARDED_AD_NO_LIMIT_DESC");
+
     /// <summary>Subscribed since</summary>
     public string SubscribedSince => Get("SUBSCRIBED_SINCE");
 

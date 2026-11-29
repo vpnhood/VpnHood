@@ -11,6 +11,7 @@ internal static class DtoConverters
             ConnectorStatus = sessionStatus.ConnectorStatus.ToDto(),
             ActiveClientCount = sessionStatus.ActiveClientCount,
             CanExtendByRewardedAd = sessionStatus.CanExtendByRewardedAd,
+            ExtendByRewardedAdMinutes = sessionStatus.ExtendByRewardedAdMinutes,
             CycleTraffic = sessionStatus.CycleTraffic,
             PacketChannelCount = sessionStatus.ActivePacketChannelCount,
             SessionExpirationTime = sessionStatus.SessionExpirationTime,

@@ -187,6 +187,7 @@ internal static class SessionDtoConverters
             UnblockableOnly = policy.UnblockableOnly,
             Normal = policy.Normal,
             NormalByRewardedAd = policy.NormalByRewardedAd,
+            NormalExtendByRewardedAd = policy.NormalExtendByRewardedAd,
             PremiumByTrial = policy.PremiumByTrial,
             PremiumByTrialDailyLimit = policy.PremiumByTrialDailyLimit,
             PremiumByRewardedAd = policy.PremiumByRewardedAd,

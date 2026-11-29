@@ -1,5 +1,6 @@
 # Latest
 
+* Fix: The offer to extend a session by an ad says what the ad gives, as the server tells it: more free time in a free session, more premium in a premium one, with its minutes, where it always offered premium, with premium's minutes, and offered 0 minutes for no limit
 * Update: On Android 17, the app asks you to allow Nearby devices where it needs your local network: for the phone pairing screen, and for a server or proxy on your own network. Without it, the app says what to allow, where a server on your network looked unreachable #android
 * Fix: On Linux, the installer runs only a whole download of itself, where a download cut short and tried again could run as two copies joined together; the install command it suggests stops with an error when its download fails, where it could end with nothing done and no error #linux
 * Fix: A promotion shows from its start until its end, where it showed only before it started

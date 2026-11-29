@@ -30,6 +30,11 @@ public class TestAccessManager : FileAccessManager
 
     // a session's end as each reply reports it, with no close of its own: MANAGER's tower leaves that to the server
     public DateTime? SessionExpirationTime { get; set; }
+
+    // the minutes an ad adds, as each reply reports them, and a session's kind, which the file access manager reports
+    // as premium for every session
+    public int? ExtendByRewardedAdMinutes { get; set; }
+    public bool? IsPremium { get; set; }
     public Dictionary<string, string> AccessCodes { get; set; } = new();
     public int UserReviewRecommended { get; set; }
     public UserReview? UserReview { get; set; }
@@ -181,8 +186,11 @@ public class TestAccessManager : FileAccessManager
         if (sessionResponse.AccessUsage != null) {
             sessionResponse.AccessUsage.CanExtendByRewardedAd = CanExtendPremiumByAd;
             sessionResponse.AccessUsage.UserReviewRecommended = UserReviewRecommended;
+            sessionResponse.AccessUsage.ExtendByRewardedAdMinutes = ExtendByRewardedAdMinutes;
             if (SessionExpirationTime != null)
                 sessionResponse.AccessUsage.ExpirationTime = SessionExpirationTime;
+            if (IsPremium != null)
+                sessionResponse.AccessUsage.IsPremium = IsPremium.Value;
         }
     }
 

@@ -52,6 +52,7 @@ internal class ClientSessionStatus(
     public int UnstableCount { get; set; }
     public int WaitingCount { get; set; }
     public bool CanExtendByRewardedAd => _accessUsage.CanExtendByRewardedAd;
+    public int? ExtendByRewardedAdMinutes => _accessUsage.ExtendByRewardedAdMinutes;
     public int UserReviewRecommended => _accessUsage.UserReviewRecommended;
     public long SessionMaxTraffic => _accessUsage.MaxTraffic;
     public DateTime? SessionExpirationTime => _accessUsage.ExpirationTime;

@@ -41,6 +41,16 @@ public class ClientPolicy
     public int? NormalByRewardedAd { get; init; }
 
     /// <summary>
+    /// Gets the minutes of free time a rewarded ad adds to a free connection made with no ad
+    /// (<see cref="ConnectPlanId.Normal"/>), 0 for up to the access's end, or <see langword="null"/> where an ad adds
+    /// none. A connection after a rewarded ad gets <see cref="NormalByRewardedAd"/>'s minutes for each ad instead; a
+    /// session never changes between free and premium, so an ad never makes a free connection premium.
+    /// </summary>
+    // ReSharper disable once StringLiteralTypo
+    [JsonPropertyName("nebr")]
+    public int? NormalExtendByRewardedAd { get; init; }
+
+    /// <summary>
     /// Gets the minutes of a premium trial, 0 for no limit, or <see langword="null"/> where none is offered
     /// (<see cref="ConnectPlanId.PremiumByTrial"/>).
     /// </summary>

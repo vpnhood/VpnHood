@@ -69,6 +69,13 @@ public class SessionStatus
     public required bool CanExtendByRewardedAd { get; init; }
 
     /// <summary>
+    /// Gets the minutes a rewarded ad adds to the session now, of the session's own kind, 0 for up to its access's end,
+    /// or <see langword="null"/> where the server does not tell
+    /// (<see cref="VpnHood.Core.Common.Messaging.AccessUsage.ExtendByRewardedAdMinutes"/>).
+    /// </summary>
+    public required int? ExtendByRewardedAdMinutes { get; init; }
+
+    /// <summary>
     /// Gets the access's traffic quota, in bytes, as the server last reported it
     /// (<see cref="VpnHood.Core.Common.Messaging.AccessUsage.MaxTraffic"/>); 0 for none.
     /// </summary>

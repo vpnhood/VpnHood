@@ -88,6 +88,12 @@ public interface ISessionStatus
     bool CanExtendByRewardedAd { get; }
 
     /// <summary>
+    /// Gets the minutes a rewarded ad adds to the session now, of the session's own kind, 0 for up to its access's end,
+    /// or <see langword="null"/> where the server does not tell.
+    /// </summary>
+    int? ExtendByRewardedAdMinutes { get; }
+
+    /// <summary>
     /// Gets whether the server recommends that the app asks its user for a review: above 0 if so, 0 if not.
     /// </summary>
     int UserReviewRecommended { get; }

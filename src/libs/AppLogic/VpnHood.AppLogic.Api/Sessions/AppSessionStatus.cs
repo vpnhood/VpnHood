@@ -67,6 +67,13 @@ public class AppSessionStatus
     public required bool CanExtendByRewardedAd { get; init; }
 
     /// <summary>
+    /// Gets the minutes a rewarded ad adds to the session now, 0 for up to its access's end, or
+    /// <see langword="null"/> where the server does not tell. The time is of the session's own kind, premium where
+    /// <see cref="AppSessionInfo.IsPremiumSession"/> is set and free otherwise: a session never changes between the two.
+    /// </summary>
+    public required int? ExtendByRewardedAdMinutes { get; init; }
+
+    /// <summary>
     /// Gets the access's traffic quota, in bytes, as the server last reported it; 0 for none.
     /// </summary>
     public required long SessionMaxTraffic { get; init; }

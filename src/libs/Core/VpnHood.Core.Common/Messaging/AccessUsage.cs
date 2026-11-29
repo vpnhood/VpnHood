@@ -11,6 +11,15 @@ public class AccessUsage
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool CanExtendByRewardedAd { get; set; }
 
+    /// <summary>
+    /// Gets or sets the minutes a rewarded ad adds to the session now, 0 for up to its access's end, or
+    /// <see langword="null"/> where the access manager does not tell; told where <see cref="CanExtendByRewardedAd"/> is
+    /// set. The time is of the session's own kind, premium where <see cref="IsPremium"/> is set and free otherwise, as
+    /// a session never changes between the two.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ExtendByRewardedAdMinutes { get; set; }
+
     /// <summary>Gets or sets whether a review was recommended, for older clients; see <see cref="UserReviewRecommended"/>.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     [Obsolete]

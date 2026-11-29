@@ -43,7 +43,6 @@ internal sealed class AppStarlinkService(Storage storage, IDeviceUiProvider devi
             Mode = settings.Mode,
             RemoteAddress = Validate(settings.RemoteAddress),
             LocalAddress = Validate(settings.LocalAddress),
-            IsAutoFindEnabled = settings.IsAutoFindEnabled,
             Router = settings.Router
         };
 
@@ -55,15 +54,15 @@ internal sealed class AppStarlinkService(Storage storage, IDeviceUiProvider devi
         return JsonUtils.JsonClone(newSettings);
     }
 
-    // The page's search: every router that answers in the whole wait. For a local relay with Auto Find on, the router
-    // picked before at its address of the moment, or with none picked, the only one that answered, saved; a choice among
-    // several is the person's, on the page.
+    // The page's search: every router that answers in the whole wait. For a relay the app finds, the router picked before
+    // at its address of the moment, or with none picked, the only one that answered, saved; a choice among several is the
+    // person's, on the page. A typed local address stays as it is: the page only names the router there.
     public async Task<StarlinkFindResult> FindRouters(Guid vpnProfileId, CancellationToken cancellationToken)
     {
         var routers = await MndpDiscovery.FindRouters(MndpOptions, isWanted: null, cancellationToken).Vhc();
         var settings = GetSettings(vpnProfileId);
         var pickable = routers.Where(x => IsPickable(settings, x)).ToArray();
-        if (settings is { Mode: StarlinkMode.Local, IsAutoFindEnabled: true } &&
+        if (settings.Mode == StarlinkMode.LocalAuto &&
             (settings.Router != null || pickable.Length == 1) && pickable.FirstOrDefault() is { } router)
             settings = SavePick(vpnProfileId, router);
 
@@ -73,9 +72,9 @@ internal sealed class AppStarlinkService(Storage storage, IDeviceUiProvider devi
         };
     }
 
-    // Before the connect makes its options: a local relay with Auto Find on is looked for again, so a router whose address
-    // changed is reached at its new one, and the local network is asked for where the relay is on it. A router that does
-    // not answer leaves its last address; with none ever found, the connect fails rather than going around the relay.
+    // Before the connect makes its options: a relay the app finds is looked for again, so a router whose address changed
+    // is reached at its new one, and the local network is asked for where the relay is on it. A router that does not
+    // answer leaves its last address; with none ever found, the connect fails rather than going around the relay.
     public async Task PrepareForConnect(IUiContext? uiContext, VpnProfileInfo profileInfo,
         CancellationToken cancellationToken)
     {
@@ -83,30 +82,26 @@ internal sealed class AppStarlinkService(Storage storage, IDeviceUiProvider devi
             return;
 
         var settings = GetSettings(profileInfo.VpnProfileId);
-        switch (settings.Mode) {
-            case StarlinkMode.Remote:
-                var remoteAddress = settings.RemoteAddress ??
-                                    throw new InvalidOperationException("The Starlink relay has no address.");
-                await EnsureLocalNetwork(uiContext, remoteAddress, cancellationToken).Vhc();
-                return;
+        if (settings.Mode == StarlinkMode.LocalAuto) {
+            await EnsureLocalNetwork(uiContext, address: null, cancellationToken).Vhc();
+            var routers = await MndpDiscovery
+                .FindRouters(MndpOptions, x => IsPickable(settings, x), cancellationToken).Vhc();
+            if (Pick(settings, routers) is { } router)
+                settings = SavePick(profileInfo.VpnProfileId, router);
+            else
+                VhLogger.Instance.LogWarning(
+                    "The Starlink relay did not answer. The connect tries its last address, if any.");
 
-            case StarlinkMode.Local:
-                if (settings.IsAutoFindEnabled) {
-                    await EnsureLocalNetwork(uiContext, address: null, cancellationToken).Vhc();
-                    var routers = await MndpDiscovery
-                        .FindRouters(MndpOptions, x => IsPickable(settings, x), cancellationToken).Vhc();
-                    if (Pick(settings, routers) is { } router)
-                        settings = SavePick(profileInfo.VpnProfileId, router);
-                    else
-                        VhLogger.Instance.LogWarning(
-                            "The Starlink relay did not answer. The connect tries its last address, if any.");
-                }
-
-                var localAddress = settings.LocalAddress ??
-                                   throw new InvalidOperationException("No MikroTik router answered on this network.");
-                await EnsureLocalNetwork(uiContext, localAddress, cancellationToken).Vhc();
-                return;
+            if (settings.Router?.IpAddress == null)
+                throw new InvalidOperationException("No MikroTik router answered on this network.");
         }
+
+        if (settings.Mode == StarlinkMode.Disabled)
+            return;
+
+        var address = GetRelayAddress(settings) ??
+                      throw new InvalidOperationException("The Starlink relay has no address.");
+        await EnsureLocalNetwork(uiContext, address, cancellationToken).Vhc();
     }
 
     // The relay's address, which the connect takes as the server's: the server's own port where the address has none
@@ -116,13 +111,7 @@ internal sealed class AppStarlinkService(Storage storage, IDeviceUiProvider devi
         if (!IsActive(profileInfo))
             return null;
 
-        var settings = GetSettings(profileInfo.VpnProfileId);
-        var address = settings.Mode switch {
-            StarlinkMode.Remote => settings.RemoteAddress,
-            StarlinkMode.Local => settings.LocalAddress,
-            _ => null
-        };
-
+        var address = GetRelayAddress(GetSettings(profileInfo.VpnProfileId));
         return address == null ? null : [ParseAddress(address, GetServerPort(token))];
     }
 
@@ -130,13 +119,7 @@ internal sealed class AppStarlinkService(Storage storage, IDeviceUiProvider devi
     // there; a wait that runs out, or no way there, is not.
     public async Task<bool> IsRelayReachable(Guid vpnProfileId, Token token, CancellationToken cancellationToken)
     {
-        var settings = GetSettings(vpnProfileId);
-        var address = settings.Mode switch {
-            StarlinkMode.Remote => settings.RemoteAddress,
-            StarlinkMode.Local => settings.LocalAddress,
-            _ => null
-        };
-
+        var address = GetRelayAddress(GetSettings(vpnProfileId));
         if (address == null)
             return false;
 
@@ -168,6 +151,17 @@ internal sealed class AppStarlinkService(Storage storage, IDeviceUiProvider devi
             : token.ServerToken.HostEndPoints?.FirstOrDefault(x => x.Port > 0)?.Port ?? 443;
     }
 
+    // the address the person gave, or the found router's; null where there is no relay or no address yet
+    private static string? GetRelayAddress(StarlinkSettings settings)
+    {
+        return settings.Mode switch {
+            StarlinkMode.Remote => settings.RemoteAddress,
+            StarlinkMode.Local => settings.LocalAddress,
+            StarlinkMode.LocalAuto => settings.Router?.IpAddress?.ToString(),
+            _ => null
+        };
+    }
+
     private bool IsActive(VpnProfileInfo profileInfo)
     {
         return isEnabled() && profileInfo is not { IsCustomServerEndpointsEnabled: true, CustomServerEndpoints.Length: > 0 };
@@ -190,8 +184,8 @@ internal sealed class AppStarlinkService(Storage storage, IDeviceUiProvider devi
         throw new LocalNetworkNotAllowedException();
     }
 
-    // The router a connect's Auto Find takes: the one picked before, by its MAC, wherever its address went; with none
-    // picked, the first with an address. A picked router that is missing is not swapped for another.
+    // The router a connect takes for a relay the app finds: the one picked before, by its MAC, wherever its address went;
+    // with none picked, the first with an address. A picked router that is missing is not swapped for another.
     private static MndpRouter? Pick(StarlinkSettings settings, IReadOnlyList<MndpRouter> routers)
     {
         return routers.FirstOrDefault(x => IsPickable(settings, x));
@@ -208,7 +202,6 @@ internal sealed class AppStarlinkService(Storage storage, IDeviceUiProvider devi
     {
         lock (_lock) {
             var settings = Profiles.GetValueOrDefault(vpnProfileId) ?? new StarlinkSettings();
-            settings.LocalAddress = router.IpAddress?.ToString();
             settings.Router = ToInfo(router);
             Profiles[vpnProfileId] = settings;
             Save();

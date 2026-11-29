@@ -131,10 +131,10 @@
                                   <TextBlock Text="{Binding CustomEndpoint, Source={x:Static res:Strings.Current}}" VerticalAlignment="Center" />
                                 </StackPanel>
                               </Button>
-                              <Button Classes="menu-item" IsVisible="{Binding ShowStarlinkTools}" Click="OnStarlinkClick">
+                              <Button Classes="menu-item" IsVisible="{Binding ShowStarlinkRelay}" Click="OnStarlinkClick">
                                 <StackPanel Orientation="Horizontal" Spacing="10">
                                   <TextBlock Classes="mdi" FontSize="18" Text="{x:Static res:Mdi.SatelliteUplink}" VerticalAlignment="Center" />
-                                  <TextBlock Text="{Binding StarlinkTools, Source={x:Static res:Strings.Current}}" VerticalAlignment="Center" />
+                                  <TextBlock Text="{Binding StarlinkRelay, Source={x:Static res:Strings.Current}}" VerticalAlignment="Center" />
                                 </StackPanel>
                               </Button>
                               <Button Classes="menu-item" IsVisible="{Binding CanRemove}" Click="OnRemoveClick">

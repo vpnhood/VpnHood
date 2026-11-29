@@ -1,7 +1,7 @@
 namespace VpnHood.AppLogic.Api.Starlink;
 
 /// <summary>
-/// Represents the app's API for the Starlink tools: each VPN profile's relay, which the connect reaches instead of the
+/// Represents the app's API for the Starlink relay: each VPN profile's relay, which the connect reaches instead of the
 /// server, and the search for a MikroTik router on the device's network to be that relay. The app acts on them while
 /// the <c>/starlink</c> debug command is set.
 /// </summary>

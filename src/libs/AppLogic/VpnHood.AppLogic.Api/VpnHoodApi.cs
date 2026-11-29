@@ -14,7 +14,7 @@ namespace VpnHood.AppLogic.Api;
 /// <param name="billing">The in-app purchase.</param>
 /// <param name="intents">What the UI asks of the device.</param>
 /// <param name="proxyEndPoints">The proxy servers.</param>
-/// <param name="starlink">The Starlink tools.</param>
+/// <param name="starlink">The Starlink relay.</param>
 public sealed class VpnHoodApi(
     IAppApi app,
     IVpnProfilesApi vpnProfiles,
@@ -42,6 +42,6 @@ public sealed class VpnHoodApi(
     /// <summary>Gets the proxy servers.</summary>
     public IProxyEndPointsApi ProxyEndPoints { get; } = proxyEndPoints;
 
-    /// <summary>Gets the Starlink tools.</summary>
+    /// <summary>Gets the Starlink relay.</summary>
     public IStarlinkApi Starlink { get; } = starlink;
 }

@@ -1,5 +1,6 @@
 ﻿using System.Net;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -12,7 +13,7 @@ using VpnHood.AppUi.Common;
 
 namespace VpnHood.AppUi.Avalonia.Classic.Starlink;
 
-public partial class StarlinkToolsView : UserControl, IPage
+public partial class StarlinkRelayView : UserControl, IPage
 {
     private readonly MainView _host;
     private readonly Guid _vpnProfileId;
@@ -26,16 +27,17 @@ public partial class StarlinkToolsView : UserControl, IPage
     private bool _isChecking;
     private bool? _isReachable;
     private int _checkVersion;
+    private StarlinkMode _boxMode;
 
     // the relay belongs to one server profile, whose name the page shows
-    public StarlinkToolsView(MainView host, Guid vpnProfileId)
+    public StarlinkRelayView(MainView host, Guid vpnProfileId)
     {
         _host = host;
         _vpnProfileId = vpnProfileId;
         InitializeComponent();
         var s = Strings.Current;
         var profile = VhApp.FindVpnProfileInfo(vpnProfileId);
-        ScopeText.Text = profile != null ? s.StarlinkToolsProfileScope(profile.VpnProfileName) : null;
+        ScopeText.Text = profile != null ? s.StarlinkRelayProfileScope(profile.VpnProfileName) : null;
         ScopeText.IsVisible = profile != null;
         ServerAddressText.Text = s.StarlinkServerAddressSet;
 
@@ -45,7 +47,8 @@ public partial class StarlinkToolsView : UserControl, IPage
         RemoteRow.Description = s.StarlinkModeRemoteDesc;
         LocalRow.Title = s.StarlinkModeLocal;
         LocalRow.Description = s.StarlinkModeLocalDesc;
-        AutoFindRow.Title = s.StarlinkAutoFind;
+        LocalAutoRow.Title = s.StarlinkModeLocalAuto;
+        LocalAutoRow.Description = s.StarlinkModeLocalAutoDesc;
         LocalNetworkText.Text = s.StarlinkLocalNetworkNotAllowed(VhApp.Descriptor.AppName);
         Show();
     }
@@ -57,8 +60,10 @@ public partial class StarlinkToolsView : UserControl, IPage
 
     private StarlinkMode Mode => IsServerAddressSet ? StarlinkMode.Disabled : _settings.Mode;
 
-    private bool CanAutoFind => _isLoaded && Mode == StarlinkMode.Local && _settings.IsAutoFindEnabled &&
-                                VhApp.State.IsLocalNetworkAllowed;
+    private static bool IsLocal(StarlinkMode mode) => mode is StarlinkMode.Local or StarlinkMode.LocalAuto;
+
+    // a relay on the LAN is searched for as the page opens and at its Refresh, once the network is the app's
+    private bool CanFind => _isLoaded && IsLocal(Mode) && VhApp.State.IsLocalNetworkAllowed;
 
     // the local network follows the app's state while the page is open: allowed in the system's settings, the
     // relay's fields come back on the person's return
@@ -85,15 +90,15 @@ public partial class StarlinkToolsView : UserControl, IPage
             Dispatcher.UIThread.Post(Show);
     }
 
-    // the saved relay, and with Auto Find on, a search for it as the page opens
+    // the saved relay, and for a relay on the LAN, a search as the page opens
     private async Task Load()
     {
         try {
             _settings = await VhApp.Api.Starlink.GetSettings(_vpnProfileId, CancellationToken.None);
             _isLoaded = true;
-            ShowAddresses();
+            ShowAddress();
             Show();
-            if (CanAutoFind)
+            if (CanFind)
                 await Find(isManual: false);
             else
                 await CheckReachable();
@@ -111,53 +116,112 @@ public partial class StarlinkToolsView : UserControl, IPage
         DisabledRow.IsEnabled = _isLoaded;
         RemoteRow.IsEnabled = _isLoaded && !isServerAddressSet;
         LocalRow.IsEnabled = _isLoaded && !isServerAddressSet;
+        LocalAutoRow.IsEnabled = _isLoaded && !isServerAddressSet;
         DisabledRow.IsChecked = mode == StarlinkMode.Disabled;
         RemoteRow.IsChecked = mode == StarlinkMode.Remote;
         LocalRow.IsChecked = mode == StarlinkMode.Local;
-        RemoteBox.IsVisible = mode == StarlinkMode.Remote;
-        LocalPanel.IsVisible = mode == StarlinkMode.Local;
-        AutoFindRow.IsChecked = _settings.IsAutoFindEnabled;
-        NoRouterText.IsVisible = _hasFound && !_isFinding && _routers.Count == 0;
+        LocalAutoRow.IsChecked = mode == StarlinkMode.LocalAuto;
+
+        var row = CheckedRow(mode);
+        RelayPanel.IsVisible = row != null;
+        if (row != null)
+            PlaceRelayPanel(row);
+
+        RefreshButton.IsVisible = IsLocal(mode);
+        RefreshButton.IsEnabled = !_isFinding;
+        FindProgress.IsIndeterminate = _isFinding;
+        FindProgress.Opacity = _isFinding ? 1 : 0;
         ShowRelay(mode);
 
         // the note takes the relay's place, and the focus lands on its Allow as it shows, as a remote reaches
         // nothing else there; once the network is allowed, the focus goes back to the row
-        var isNoteShown = mode == StarlinkMode.Local && !VhApp.State.IsLocalNetworkAllowed;
+        var isNoteShown = IsLocal(mode) && !VhApp.State.IsLocalNetworkAllowed;
         LocalNetworkPanel.IsVisible = isNoteShown;
-        RelayPanel.IsVisible = !isNoteShown;
+        AddressPanel.IsVisible = !isNoteShown;
         if (isNoteShown != _isLocalNetworkNoteShown) {
             if (isNoteShown)
                 AllowLocalNetworkButton.LandFocus();
-            else if (mode == StarlinkMode.Local)
-                LocalRow.LandFocus();
+            else
+                row?.LandFocus();
         }
 
         _isLocalNetworkNoteShown = isNoteShown;
     }
 
-    // The relay at the bottom: the router picked, or the address typed, with whether the page's last search heard it - a
-    // router by its MAC, a typed address by its IP - and whether this device reaches it.
+    private OptionRow? CheckedRow(StarlinkMode mode)
+    {
+        return mode switch {
+            StarlinkMode.Remote => RemoteRow,
+            StarlinkMode.Local => LocalRow,
+            StarlinkMode.LocalAuto => LocalAutoRow,
+            _ => null
+        };
+    }
+
+    // the relay's fields sit right under the row picked, as one set for the three modes
+    private void PlaceRelayPanel(Control row)
+    {
+        var children = ModesPanel.Children;
+        if (children.IndexOf(RelayPanel) == children.IndexOf(row) + 1)
+            return;
+
+        children.Remove(RelayPanel);
+        children.Insert(children.IndexOf(row) + 1, RelayPanel);
+    }
+
+    // Under the address: the router the search names - Local (Auto)'s, by its MAC, or Local's, at the address typed -
+    // whether the page's last search heard the relay, and whether this device reaches it. A remote relay need not be a
+    // MikroTik, nor answer a connection from here, so it has no flags.
     private void ShowRelay(StarlinkMode mode)
     {
         var s = Strings.Current;
-        var router = _settings.Router;
-        var address = _settings.LocalAddress;
-        RouterPanel.IsVisible = mode == StarlinkMode.Local && (router != null || address != null);
-        RouterTitleText.Text = router != null ? MikroTikRouterText.Title(router) : address;
+        var isSearched = IsLocal(mode) && _hasFound && !_isFinding;
+        var routers = _routers.Where(x => x.IpAddress != null).ToArray();
+        var router = mode switch {
+            StarlinkMode.LocalAuto => _settings.Router,
+            StarlinkMode.Local when isSearched => RouterAt(_settings.LocalAddress),
+            _ => null
+        };
+
+        RouterTitleText.Text = router != null ? MikroTikRouterText.Title(router) : null;
+        RouterTitleText.IsVisible = router != null;
         RouterDescriptionText.Text = router != null ? MikroTikRouterText.Description(router) : null;
         RouterDescriptionText.IsVisible = router != null;
+        NoRouterText.IsVisible = isSearched && routers.Length == 0;
 
-        var isFound = router != null
-            ? _routers.Any(x => MikroTikRouterText.IsSame(x, router))
-            : IPEndPoint.TryParse(address ?? "", out var endPoint) && _routers.Any(x => endPoint.Address.Equals(x.IpAddress));
-        FoundChip.IsVisible = _hasFound && !_isFinding;
+        var hasAddress = IsLocal(mode) && RelayAddress(_settings) != null && mode == _settings.Mode;
+        var isFound = mode == StarlinkMode.LocalAuto
+            ? routers.Any(x => MikroTikRouterText.IsSame(x, router))
+            : router != null;
+        FoundChip.IsVisible = isSearched && hasAddress;
         ShowFlag(FoundChip, FoundText, isFound, isFound ? s.StarlinkRouterFound : s.StarlinkRouterNotFound);
 
-        ReachableChip.IsVisible = _isChecking || _isReachable != null;
+        ReachableChip.IsVisible = hasAddress && (_isChecking || _isReachable != null);
         ShowFlag(ReachableChip, ReachableText, _isChecking ? null : _isReachable,
             _isChecking ? s.StarlinkRouterChecking
             : _isReachable == true ? s.StarlinkRouterReachable
             : s.StarlinkRouterNotReachable);
+
+        RouterPanel.IsVisible = router != null || FoundChip.IsVisible || ReachableChip.IsVisible;
+    }
+
+    // the router that answered from the address typed, with or without a port
+    private MikroTikRouterInfo? RouterAt(string? address)
+    {
+        return IPEndPoint.TryParse(address ?? "", out var endPoint)
+            ? _routers.FirstOrDefault(x => endPoint.Address.Equals(x.IpAddress))
+            : null;
+    }
+
+    // the address the connect reaches: the one typed, or the found router's
+    private static string? RelayAddress(StarlinkSettings settings)
+    {
+        return settings.Mode switch {
+            StarlinkMode.Remote => settings.RemoteAddress,
+            StarlinkMode.Local => settings.LocalAddress,
+            StarlinkMode.LocalAuto => settings.Router?.IpAddress?.ToString(),
+            _ => null
+        };
     }
 
     // green where it is fine, red where it is not, grey while it is not known yet
@@ -174,7 +238,7 @@ public partial class StarlinkToolsView : UserControl, IPage
     private async Task CheckReachable()
     {
         var version = ++_checkVersion;
-        if (Mode != StarlinkMode.Local || _settings.LocalAddress == null) {
+        if (!IsLocal(Mode) || RelayAddress(_settings) == null) {
             _isChecking = false;
             _isReachable = null;
             Show();
@@ -200,11 +264,23 @@ public partial class StarlinkToolsView : UserControl, IPage
         Show();
     }
 
-    // the boxes from the saved relay, apart from Show, which a state reload calls while a box is typed in
-    private void ShowAddresses()
+    // The box from the saved relay, apart from Show, which a state reload calls while the box is typed in: the mode's
+    // address, which the person types for Remote and Local, and reads or copies for Local (Auto).
+    private void ShowAddress()
     {
-        RemoteBox.Text = _settings.RemoteAddress;
-        LocalBox.Text = _settings.LocalAddress;
+        var mode = Mode;
+        _boxMode = mode;
+        AddressErrorText.IsVisible = false;
+        AddressBox.Text = RelayAddress(new StarlinkSettings {
+            Mode = mode,
+            RemoteAddress = _settings.RemoteAddress,
+            LocalAddress = _settings.LocalAddress,
+            Router = _settings.Router
+        });
+        AddressBox.IsReadOnly = mode == StarlinkMode.LocalAuto;
+        AddressBox.Classes.Set("read-only", mode == StarlinkMode.LocalAuto);
+        AddressBox.PlaceholderText = mode == StarlinkMode.LocalAuto ? null : "192.0.2.1";
+        AutomationProperties.SetName(AddressBox, CheckedRow(mode)?.Title);
     }
 
     public void FocusDefault()
@@ -222,12 +298,24 @@ public partial class StarlinkToolsView : UserControl, IPage
         await Update(x => x.Mode = StarlinkMode.Remote);
     }
 
-    // a relay on this LAN is the one choice that needs the local network: the system asks as it is picked
+    // A relay on this LAN needs the local network: the system asks as it is picked. Local starts from the router the app
+    // found, where nothing was typed yet, and names the router at its address.
     private async void OnLocalClick(object? sender, EventArgs e)
     {
-        await Update(x => x.Mode = StarlinkMode.Local);
+        await Update(x => {
+            x.Mode = StarlinkMode.Local;
+            x.LocalAddress ??= x.Router?.IpAddress?.ToString();
+        });
         await RequestLocalNetwork(openSettings: false);
-        if (CanAutoFind)
+        if (CanFind)
+            await Find(isManual: false);
+    }
+
+    private async void OnLocalAutoClick(object? sender, EventArgs e)
+    {
+        await Update(x => x.Mode = StarlinkMode.LocalAuto);
+        await RequestLocalNetwork(openSettings: false);
+        if (CanFind)
             await Find(isManual: false);
     }
 
@@ -253,63 +341,55 @@ public partial class StarlinkToolsView : UserControl, IPage
         }
     }
 
-    private async void OnAutoFindClick(object? sender, EventArgs e)
+    private async void OnAddressBoxLostFocus(object? sender, RoutedEventArgs e)
     {
-        await Update(x => x.IsAutoFindEnabled = !x.IsAutoFindEnabled);
-        if (CanAutoFind)
-            await Find(isManual: false);
+        await SaveAddress();
     }
 
-    private async void OnRemoteBoxLostFocus(object? sender, RoutedEventArgs e)
-    {
-        await SaveRemoteAddress();
-    }
-
-    private async void OnRemoteBoxKeyDown(object? sender, KeyEventArgs e)
+    private async void OnAddressBoxKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Key == Key.Enter)
-            await SaveRemoteAddress();
+            await SaveAddress();
     }
 
-    private async void OnLocalBoxLostFocus(object? sender, RoutedEventArgs e)
+    // The address typed, saved to the mode the box shows it for; a new local address is searched for at once, so its
+    // router is named as the box is left.
+    private async Task<bool> SaveAddress()
     {
-        await SaveLocalAddress();
-    }
+        var mode = _boxMode;
+        if (mode is not (StarlinkMode.Remote or StarlinkMode.Local))
+            return false;
 
-    private async void OnLocalBoxKeyDown(object? sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Enter)
-            await SaveLocalAddress();
-    }
+        // An address that is not one is said under the box, not in a dialog: a dialog would take the focus from the
+        // box, and so save it again.
+        var address = TrimAddress(AddressBox.Text);
+        AddressErrorText.IsVisible = address != null && !IPEndPoint.TryParse(address, out _);
+        if (AddressErrorText.IsVisible)
+            return false;
 
-    private async Task SaveRemoteAddress()
-    {
-        var address = TrimAddress(RemoteBox.Text);
-        await UpdateIf(x => {
-            if (address == x.RemoteAddress)
-                return false;
+        var isSaved = await UpdateIf(x => {
+            if (mode == StarlinkMode.Remote) {
+                if (address == x.RemoteAddress)
+                    return false;
 
-            x.RemoteAddress = address;
-            return true;
-        });
-    }
+                x.RemoteAddress = address;
+                return true;
+            }
 
-    // a typed address is the person's own: Auto Find, which would replace it, goes off
-    private async Task SaveLocalAddress()
-    {
-        var address = TrimAddress(LocalBox.Text);
-        await UpdateIf(x => {
             if (address == x.LocalAddress)
                 return false;
 
             x.LocalAddress = address;
-            x.Router = null;
-            x.IsAutoFindEnabled = false;
             return true;
         });
+
+        if (isSaved && mode == StarlinkMode.Local && CanFind)
+            await Find(isManual: false);
+
+        return isSaved;
     }
 
-    private Task Update(Action<StarlinkSettings> change)
+    private Task<bool> Update(Action<StarlinkSettings> change)
     {
         return UpdateIf(x => {
             change(x);
@@ -319,7 +399,7 @@ public partial class StarlinkToolsView : UserControl, IPage
 
     // One save at a time, each from the relay as the last one left it; the change says whether there is anything to
     // save. A refused address stays in its box, with the reason.
-    private async Task UpdateIf(Func<StarlinkSettings, bool> change)
+    private async Task<bool> UpdateIf(Func<StarlinkSettings, bool> change)
     {
         await _updateLock.WaitAsync();
         try {
@@ -327,21 +407,23 @@ public partial class StarlinkToolsView : UserControl, IPage
                 Mode = _settings.Mode,
                 RemoteAddress = _settings.RemoteAddress,
                 LocalAddress = _settings.LocalAddress,
-                IsAutoFindEnabled = _settings.IsAutoFindEnabled,
                 Router = _settings.Router
             };
 
             if (!change(settings))
-                return;
+                return false;
 
-            var isRelayChanged = settings.Mode != _settings.Mode || settings.LocalAddress != _settings.LocalAddress;
+            var isRelayChanged = settings.Mode != _settings.Mode || RelayAddress(settings) != RelayAddress(_settings);
             _settings = await VhApp.Api.Starlink.UpdateSettings(_vpnProfileId, settings, CancellationToken.None);
-            ShowAddresses();
+            ShowAddress();
             if (isRelayChanged)
                 _ = CheckReachable();
+
+            return true;
         }
         catch (Exception ex) {
             await this.ReportError(ex);
+            return false;
         }
         finally {
             _updateLock.Release();
@@ -349,52 +431,53 @@ public partial class StarlinkToolsView : UserControl, IPage
         }
     }
 
-    // the routers that answer on this LAN within a few seconds (MNDP), asked afresh at each search
-    private async void OnFindClick(object? sender, RoutedEventArgs e)
+    // Local: the address typed is kept, saved first, and its router named again; Local (Auto): the router searched for
+    // again, which may move the relay to its new address, or to another router
+    private async void OnRefreshClick(object? sender, RoutedEventArgs e)
     {
-        await Find(isManual: true);
+        if (!await SaveAddress())
+            await Find(isManual: true);
     }
 
+    // the routers that answer on this LAN within a few seconds (MNDP), asked afresh at each search
     private async Task Find(bool isManual)
     {
         if (_isFinding)
             return;
 
         _isFinding = true;
-        FindButton.IsEnabled = false;
-        FindProgress.IsVisible = true;
         Show();
         try {
             var result = await VhApp.Api.Starlink.FindRouters(_vpnProfileId, CancellationToken.None);
             _settings = result.Settings;
             _routers = result.Routers;
             _hasFound = true;
-            ShowAddresses();
+            ShowAddress();
         }
         catch (Exception ex) {
             await this.ReportError(ex);
         }
         finally {
             _isFinding = false;
-            FindButton.IsEnabled = true;
-            FindProgress.IsVisible = false;
             Show();
         }
 
-        await ChooseRouter(isManual);
+        if (Mode == StarlinkMode.LocalAuto)
+            await ChooseRouter(isManual);
+
         await CheckReachable();
     }
 
-    // The app took the router picked before, or the only one, where Auto Find is on. A press of Find takes the only
-    // router too; several are the person's choice, in a dialog: at a press of Find, or where the router picked before
-    // is not among them. Two routers on one network are rare, so the dialog is too.
+    // Local (Auto): the app took the router picked before, or the only one. A Refresh takes the only router too; several
+    // are the person's choice, in a dialog: at a Refresh, or where the router picked before is not among them. Two
+    // routers on one network are rare, so the dialog is too.
     private async Task ChooseRouter(bool isManual)
     {
         var routers = _routers.Where(x => x.IpAddress != null).ToArray();
         var pickedRouter = _settings.Router;
         var isPickedFound = routers.Any(x => MikroTikRouterText.IsSame(x, pickedRouter));
         if (routers.Length == 1 && isManual && !isPickedFound) {
-            await PickRouter(routers[0]);
+            await Update(x => x.Router = routers[0]);
             return;
         }
 
@@ -403,19 +486,7 @@ public partial class StarlinkToolsView : UserControl, IPage
 
         var dialog = new StarlinkRouterDialog(routers, pickedRouter);
         if (await _host.ShowDialog(dialog) && dialog.SelectedRouter is { } router)
-            await PickRouter(router);
-    }
-
-    // the router as the relay, found again by its MAC where its address changes; one with no address has none to give
-    private async Task PickRouter(MikroTikRouterInfo router)
-    {
-        if (router.IpAddress is not { } ipAddress)
-            return;
-
-        await Update(x => {
-            x.LocalAddress = ipAddress.ToString();
-            x.Router = router;
-        });
+            await Update(x => x.Router = router);
     }
 
     private static string? TrimAddress(string? text)

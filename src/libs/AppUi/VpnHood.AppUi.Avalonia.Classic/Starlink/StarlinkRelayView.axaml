@@ -1,0 +1,86 @@
+﻿<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:hosting="using:VpnHood.AppHosting.Avalonia"
+             xmlns:res="using:VpnHood.AppUi.Common"
+             xmlns:controls="using:VpnHood.AppUi.Avalonia.Classic.Controls"
+             x:Class="VpnHood.AppUi.Avalonia.Classic.Starlink.StarlinkRelayView">
+  <UserControl.Styles>
+    <!-- Local (Auto)'s address, the router's: to read and copy, so a filled field with no frame and no caret -->
+    <Style Selector="TextBox.read-only">
+      <Setter Property="CaretBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="TextBox.read-only /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="#14FFFFFF" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="TextBox.read-only:pointerover /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="#14FFFFFF" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="TextBox.read-only:focus /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="#14FFFFFF" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+  </UserControl.Styles>
+  <!-- A page behind the /starlink debug command: a server's relay, which its connect reaches in the server's place, as it
+       would a custom server address (IStarlinkApi). Remote and Local take the address typed; Local (Auto) is a MikroTik
+       router on the LAN that the app finds as the page opens and at each connect. Under the mode picked: its address,
+       and whether the search heard the relay and this device reaches it. -->
+  <DockPanel Classes="page">
+    <controls:PageHeader x:Name="Header" DockPanel.Dock="Top" Title="{Binding StarlinkRelay, Source={x:Static res:Strings.Current}}" />
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+      <StackPanel MaxWidth="720" Spacing="16">
+        <TextBlock Classes="mdi" FontSize="96" Foreground="{StaticResource TonalIconBtnBrush}" Text="{x:Static res:Mdi.SatelliteUplink}" HorizontalAlignment="Center" />
+        <StackPanel Spacing="4" Margin="12,0">
+          <TextBlock Classes="card-subtitle" Text="{Binding StarlinkRelayDesc, Source={x:Static res:Strings.Current}}" />
+          <TextBlock x:Name="ScopeText" Classes="body-small highlight" TextWrapping="Wrap" IsVisible="False" />
+          <TextBlock x:Name="ServerAddressText" Classes="body-small" TextWrapping="Wrap" IsVisible="False" />
+        </StackPanel>
+        <Border Classes="config-card" Padding="4,8">
+          <StackPanel x:Name="ModesPanel" Spacing="4">
+            <controls:OptionRow x:Name="DisabledRow" Clicked="OnDisabledClick" />
+            <controls:OptionRow x:Name="RemoteRow" Clicked="OnRemoteClick" />
+            <controls:OptionRow x:Name="LocalRow" Clicked="OnLocalClick" />
+            <controls:OptionRow x:Name="LocalAutoRow" Clicked="OnLocalAutoClick" />
+            <!-- the mode's relay, which the page moves under the row picked -->
+            <StackPanel x:Name="RelayPanel" Spacing="8" Margin="44,0,12,8" IsVisible="False">
+              <!-- in the relay's place while the system keeps the network from the app (Android 17's Nearby
+                   devices): a relay on this LAN can be neither found nor reached until then -->
+              <StackPanel x:Name="LocalNetworkPanel" Spacing="8" IsVisible="False">
+                <TextBlock x:Name="LocalNetworkText" Classes="body-small" TextWrapping="Wrap" />
+                <Button x:Name="AllowLocalNetworkButton" Classes="btn-secondary" HorizontalAlignment="Left" Click="OnAllowLocalNetworkClick"
+                        Content="{Binding AllowNearbyDevices, Source={x:Static res:Strings.Current}}" />
+              </StackPanel>
+              <StackPanel x:Name="AddressPanel" Spacing="8">
+                <!-- the address and its Refresh read left to right in every language; Local (Auto)'s address is the
+                     router's, to read and copy -->
+                <Grid ColumnDefinitions="*,Auto" FlowDirection="LeftToRight">
+                  <TextBox x:Name="AddressBox" Classes="outlined" PlaceholderText="192.0.2.1" hosting:NativeTextInput.IsPreferred="True"
+                           LostFocus="OnAddressBoxLostFocus" KeyDown="OnAddressBoxKeyDown" />
+                  <Button x:Name="RefreshButton" Grid.Column="1" Classes="btn-secondary" Margin="8,0,0,0" Click="OnRefreshClick"
+                          Content="{Binding Refresh, Source={x:Static res:Strings.Current}}" />
+                </Grid>
+                <TextBlock x:Name="AddressErrorText" Classes="body-small error" TextWrapping="Wrap" IsVisible="False"
+                           Text="{Binding StarlinkAddressInvalid, Source={x:Static res:Strings.Current}}" />
+                <!-- always laid out, and shown by its opacity: an indeterminate bar made visible mid-way may not move -->
+                <ProgressBar x:Name="FindProgress" Opacity="0" />
+                <TextBlock x:Name="NoRouterText" Classes="body-small" TextWrapping="Wrap" IsVisible="False"
+                           Text="{Binding StarlinkNoRouterFound, Source={x:Static res:Strings.Current}}" />
+                <!-- the relay's router where the search names one, its data left to right in every language, and its
+                     flags in the page's own direction -->
+                <StackPanel x:Name="RouterPanel" Spacing="4" Margin="12,4,12,0" IsVisible="False">
+                  <TextBlock x:Name="RouterTitleText" Classes="body" TextWrapping="Wrap" FlowDirection="LeftToRight" />
+                  <TextBlock x:Name="RouterDescriptionText" Classes="body-small muted" TextWrapping="Wrap" FlowDirection="LeftToRight" />
+                  <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
+                    <Border x:Name="FoundChip" Classes="chip comfortable"><TextBlock x:Name="FoundText" /></Border>
+                    <Border x:Name="ReachableChip" Classes="chip comfortable"><TextBlock x:Name="ReachableText" /></Border>
+                  </StackPanel>
+                </StackPanel>
+              </StackPanel>
+            </StackPanel>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</UserControl>

@@ -25,15 +25,17 @@ internal sealed class StarlinkApi(VpnHoodApp app) : IStarlinkApi
         return res;
     }
 
-    public async Task<StarlinkFindResult> FindRouters(Guid vpnProfileId, CancellationToken cancellationToken)
+    // off the caller's thread, which in process may be the UI's: reading the networks before the first wait is slow
+    public Task<StarlinkFindResult> FindRouters(Guid vpnProfileId, CancellationToken cancellationToken)
     {
-        return await StarlinkService.FindRouters(vpnProfileId, cancellationToken).Vhc();
+        return Task.Run(() => StarlinkService.FindRouters(vpnProfileId, cancellationToken), cancellationToken);
     }
 
     // the relay stands for the server, so an address with no port is tried on the server's
     public async Task<bool> IsRelayReachable(Guid vpnProfileId, CancellationToken cancellationToken)
     {
         var token = app.VpnProfileService.Get(vpnProfileId).Token;
-        return await StarlinkService.IsRelayReachable(vpnProfileId, token, cancellationToken).Vhc();
+        return await Task.Run(() => StarlinkService.IsRelayReachable(vpnProfileId, token, cancellationToken),
+            cancellationToken).Vhc();
     }
 }

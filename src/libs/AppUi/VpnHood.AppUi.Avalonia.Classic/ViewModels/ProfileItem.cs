@@ -41,7 +41,7 @@ public sealed class ProfileItem : INotifyPropertyChanged
     public bool ShowMenu => !VhApp.IsTvUi;
     public bool CanRename => !IsBuiltIn;
     public bool CanRemove => VhApp.Descriptor.IsAddAccessKeySupported;
-    public bool ShowStarlinkTools => VhApp.IsStarlinkToolsEnabled;
+    public bool ShowStarlinkRelay => VhApp.IsStarlinkRelayEnabled;
     public bool CanDiagnose => VhApp.State.CanDiagnose;
 
     // Open when the app is set to this server, or when it has one location and so nothing to

@@ -241,7 +241,7 @@ public partial class LocationsView : UserControl, IPage
     {
         CloseMenu(sender);
         if (ProfileOf(sender) is { } profile)
-            _host.Navigate(new StarlinkToolsView(_host, profile.VpnProfileId));
+            _host.Navigate(new StarlinkRelayView(_host, profile.VpnProfileId));
     }
 
     // removing the server the app is connected through disconnects first (VpnProfileController.Delete)

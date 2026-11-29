@@ -617,9 +617,9 @@ public static class VhApp
             .Contains(command, StringComparer.OrdinalIgnoreCase) == true;
     }
 
-    /// <summary>Gets a value indicating whether the Starlink tools are on: the debug command <c>/starlink</c> is set, on Android or in a debug build.</summary>
+    /// <summary>Gets a value indicating whether the Starlink relay is on: the debug command <c>/starlink</c> is set, on Android or in a debug build.</summary>
     /// <exception cref="InvalidOperationException">The app's information has not been read (<see cref="Init"/>).</exception>
-    public static bool IsStarlinkToolsEnabled =>
+    public static bool IsStarlinkRelayEnabled =>
         HasDebugCommand("/starlink") && (Descriptor.IsDebugMode || Descriptor.OsType == AppOsType.Android);
 
     /// <summary>Gets the first sign-in method that is not the password's, or <see langword="null"/>.</summary>

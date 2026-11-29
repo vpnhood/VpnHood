@@ -10,30 +10,21 @@ public sealed class StarlinkSettings
     public StarlinkMode Mode { get; set; }
 
     /// <summary>
-    /// Gets or sets the remote relay's address, as an IP address with or without a port; without one, the server's own
-    /// port. <see langword="null"/> where none was given.
+    /// Gets or sets the remote relay's address (<see cref="StarlinkMode.Remote"/>), as an IP address with or without a
+    /// port; without one, the server's own port. <see langword="null"/> where none was given.
     /// </summary>
     public string? RemoteAddress { get; set; }
 
     /// <summary>
-    /// Gets or sets the local relay's address, as an IP address with or without a port; without one, the server's own
-    /// port. The person's, or the router <see cref="IsAutoFindEnabled"/> found last; <see langword="null"/> where there
-    /// is none yet.
+    /// Gets or sets the local relay's address the person gave (<see cref="StarlinkMode.Local"/>), as an IP address with or
+    /// without a port; without one, the server's own port. <see langword="null"/> where none was given.
     /// </summary>
     public string? LocalAddress { get; set; }
 
     /// <summary>
-    /// Gets or sets a value indicating whether the app looks for the local relay when the page opens and at each
-    /// connect: the router it picked before (<see cref="Router"/>), by its MAC address, at its address of the moment.
-    /// With none picked, the page takes the only router that answers and leaves a choice among several to the person,
-    /// and a connect takes the first that answers. <see langword="true"/> by default.
-    /// </summary>
-    public bool IsAutoFindEnabled { get; set; } = true;
-
-    /// <summary>
-    /// Gets or sets the router picked as the local relay, as it last answered: its MAC address finds it again where its
-    /// address changed, and the rest names it on the page. <see langword="null"/> where the address was typed in or
-    /// nothing is picked.
+    /// Gets or sets the router the app found as the local relay (<see cref="StarlinkMode.LocalAuto"/>), as it last
+    /// answered: its IP address is the relay's, its MAC address finds it again where that address changed, and the rest
+    /// names it on the page. <see langword="null"/> where none was found yet.
     /// </summary>
     public MikroTikRouterInfo? Router { get; set; }
 }

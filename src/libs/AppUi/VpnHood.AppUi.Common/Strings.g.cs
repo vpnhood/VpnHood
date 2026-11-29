@@ -2278,16 +2278,16 @@ public sealed partial class Strings
     /// <summary>Choose what uses the VPN and what connects directly.</summary>
     public string SplitTunnelingDesc => Get("SPLIT_TUNNELING_DESC");
 
-    /// <summary>Starlink Tools</summary>
-    public string StarlinkTools => Get("STARLINK_TOOLS");
+    /// <summary>Starlink Relay</summary>
+    public string StarlinkRelay => Get("STARLINK_RELAY");
 
     /// <summary>This applies to {profileName} only.</summary>
     /// <param name="profileName">The value in place of <c>{profileName}</c>.</param>
     /// <returns>The words, with the values in place.</returns>
-    public string StarlinkToolsProfileScope(object profileName) => Get("STARLINK_TOOLS_PROFILE_SCOPE", ("profileName", profileName));
+    public string StarlinkRelayProfileScope(object profileName) => Get("STARLINK_RELAY_PROFILE_SCOPE", ("profileName", profileName));
 
     /// <summary>Send the VPN traffic through a Starlink connection. Tell the app where that Starlink is.</summary>
-    public string StarlinkToolsDesc => Get("STARLINK_TOOLS_DESC");
+    public string StarlinkRelayDesc => Get("STARLINK_RELAY_DESC");
 
     /// <summary>Off</summary>
     public string StarlinkModeDisabled => Get("STARLINK_MODE_DISABLED");
@@ -2295,28 +2295,31 @@ public sealed partial class Strings
     /// <summary>Don't use a Starlink relay. Connect directly to the VPN server.</summary>
     public string StarlinkModeDisabledDesc => Get("STARLINK_MODE_DISABLED_DESC");
 
-    /// <summary>Remote Starlink</summary>
+    /// <summary>Remote</summary>
     public string StarlinkModeRemote => Get("STARLINK_MODE_REMOTE");
 
-    /// <summary>The Starlink is somewhere else.</summary>
+    /// <summary>The Starlink relay is somewhere else. Enter its address.</summary>
     public string StarlinkModeRemoteDesc => Get("STARLINK_MODE_REMOTE_DESC");
 
-    /// <summary>Local Starlink</summary>
+    /// <summary>Local</summary>
     public string StarlinkModeLocal => Get("STARLINK_MODE_LOCAL");
 
-    /// <summary>The Starlink relay is on the same Wi-Fi / LAN as this device. Let the app find it, or enter its address.</summary>
+    /// <summary>The Starlink relay is on the same Wi-Fi / LAN as this device. Enter its address.</summary>
     public string StarlinkModeLocalDesc => Get("STARLINK_MODE_LOCAL_DESC");
 
-    /// <summary>Auto Find</summary>
-    public string StarlinkAutoFind => Get("STARLINK_AUTO_FIND");
+    /// <summary>Local (Auto)</summary>
+    public string StarlinkModeLocalAuto => Get("STARLINK_MODE_LOCAL_AUTO");
 
-    /// <summary>Find</summary>
-    public string StarlinkFind => Get("STARLINK_FIND");
+    /// <summary>The Starlink relay is on the same Wi-Fi / LAN as this device. The app finds it.</summary>
+    public string StarlinkModeLocalAutoDesc => Get("STARLINK_MODE_LOCAL_AUTO_DESC");
 
     /// <summary>To find or reach a Starlink relay on your network, allow Nearby devices for {appName}.</summary>
     /// <param name="appName">The value in place of <c>{appName}</c>.</param>
     /// <returns>The words, with the values in place.</returns>
     public string StarlinkLocalNetworkNotAllowed(object appName) => Get("STARLINK_LOCAL_NETWORK_NOT_ALLOWED", ("appName", appName));
+
+    /// <summary>Enter an IP address, such as 192.168.88.1.</summary>
+    public string StarlinkAddressInvalid => Get("STARLINK_ADDRESS_INVALID");
 
     /// <summary>No MikroTik router answered on this network.</summary>
     public string StarlinkNoRouterFound => Get("STARLINK_NO_ROUTER_FOUND");

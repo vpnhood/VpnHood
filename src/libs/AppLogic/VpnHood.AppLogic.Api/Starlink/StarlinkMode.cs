@@ -14,8 +14,16 @@ public enum StarlinkMode
     Remote,
 
     /// <summary>
-    /// The relay is a MikroTik router on the device's own network, at the address the person gave or the app found
-    /// (<see cref="StarlinkSettings.LocalAddress"/>).
+    /// The relay is on the device's own network, at the address the person gave (<see cref="StarlinkSettings.LocalAddress"/>),
+    /// which the app never changes.
     /// </summary>
-    Local
+    Local,
+
+    /// <summary>
+    /// The relay is a MikroTik router on the device's own network that the app finds (<see cref="StarlinkSettings.Router"/>)
+    /// when the page opens and at each connect: the router it found before, by its MAC address, at its address of the
+    /// moment. With none found before, the page takes the only router that answers and leaves a choice among several to
+    /// the person, and a connect takes the first that answers.
+    /// </summary>
+    LocalAuto
 }

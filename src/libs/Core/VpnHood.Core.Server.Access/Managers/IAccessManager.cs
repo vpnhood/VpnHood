@@ -9,6 +9,12 @@ namespace VpnHood.Core.Server.Access.Managers;
 /// Defines the access manager a VPN server answers to: it admits sessions, counts their traffic, and configures the
 /// server.
 /// </summary>
+/// <remarks>
+/// Only the server calls it, and an access manager never calls a server: what it wants of one goes in its answers,
+/// mainly to the server's regular <see cref="Server_UpdateStatus"/>. An app never reaches it either, as an access key
+/// names servers alone. <see cref="HttpAccessManagers.HttpAccessManager"/> calls a remote one, such as VpnHood!
+/// MANAGER; without one, a server runs on its own files with <c>FileAccessManager</c>.
+/// </remarks>
 public interface IAccessManager : IDisposable
 {
     /// <summary>Creates a session for a client's hello.</summary>
@@ -55,12 +61,18 @@ public interface IAccessManager : IDisposable
     Task<SessionResponse> Session_Close(ulong sessionId, Traffic traffic, CancellationToken cancellationToken);
 
     /// <summary>Sends the server's status, with its sessions' usage, and gets what the access manager wants of it.</summary>
+    /// <remarks>
+    /// VpnHood's server sends it every <see cref="ServerConfig.UpdateStatusInterval"/>, 2 minutes by default, and gives
+    /// up on an answer after 30 seconds. An answer with another configuration code than the server's makes it call
+    /// <see cref="Server_Configure"/> again.
+    /// </remarks>
     /// <param name="serverStatus">The status.</param>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>A task whose result is the access manager's answer: the configuration's code and the sessions' states.</returns>
     Task<ServerCommand> Server_UpdateStatus(ServerStatus serverStatus, CancellationToken cancellationToken);
 
     /// <summary>Sends what the server is and has, and gets its configuration.</summary>
+    /// <remarks>The server calls it at its start, and again when a status answer names another configuration.</remarks>
     /// <param name="serverInfo">The server's info.</param>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>A task whose result is the configuration.</returns>

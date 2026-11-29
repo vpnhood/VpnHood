@@ -242,5 +242,5 @@ processes logged it. `adb shell setprop debug.firebase.analytics.app .none.` end
 - [APP_STORE_PRIVACY.md](../legal/developer/APP_STORE_PRIVACY.md): Apple's privacy questionnaire,
   answered from what the iOS build sends
 - [legal/end-user/](../legal/end-user/README.md): the privacy policies users are shown
-- [topology.md](../topology.md): who connects to whom
+- [`IAccessManager`](../../src/libs/Core/VpnHood.Core.Server.Access/Managers/IAccessManager.cs): which component calls which
 - [`docs/README.md`](../README.md): the documentation index

@@ -395,7 +395,7 @@ you find yourself wanting to change a library to brand your app, that is a bug i
 
 ## See also
 
-- [topology.md](topology.md) — which component talks to which at runtime
+- [`IAccessManager`](../src/libs/Core/VpnHood.Core.Server.Access/Managers/IAccessManager.cs) — which component calls which at runtime
 - [publish-your-app/](publish-your-app/README.md) — standing up your own branded app in the stores
 - [ios/](ios/README.md) — the iOS host and its Network Extension
 - [`pub/RELEASE-STRATEGY.md`](../pub/RELEASE-STRATEGY.md) — versioning, and which packages are pinned

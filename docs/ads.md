@@ -105,11 +105,12 @@ A rewarded ad can buy one of two things: premium for a while, or more time on th
 stays free.
 
 These are the server's rules. In VpnHood MANAGER they are the client policies, set country by country: how long a free
-connection lasts, how long one that a rewarded ad starts lasts, and how much premium a rewarded ad buys
+connection lasts, how long one that a rewarded ad starts lasts, how much free time a rewarded ad adds to a plain free
+connection, and how much premium a rewarded ad buys
 ([Policies](https://www.vpnhood.com/vpnhood-manager/docs/policies/)). Keep the free connection on wherever a rewarded ad
 is offered: without it, the rewarded ad would be the only way to connect. In MANAGER, each rewarded ad during a
-connection that a rewarded ad started adds that connection's time again; during a plain free connection, it buys
-premium, where the policy offers premium for a rewarded ad.
+connection that a rewarded ad started adds that connection's time again; during a plain free connection, the free time
+its policy sets for that, where it sets some; during a premium connection, the premium a rewarded ad buys.
 
 ## How the server checks a rewarded ad
 

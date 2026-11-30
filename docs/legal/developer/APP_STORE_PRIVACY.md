@@ -61,7 +61,7 @@ App Store Connect → your app → **App Privacy**.
 ### Official iOS build
 
 VpnHood! CLIENT has no accounts and no server of its own, and sends no analytics on iOS. What it
-does send at each connection — the Client ID, the app version and OS, and the last rating — reaches
+does send at each connection — the Client ID, the app ID and version, the OS, and the last rating — reaches
 only the VPN server of the key the user added, which someone else runs: VpnHood sells no key or code
 that Client takes. Apple counts data as collected only when you, or code you put in the app, can
 read it afterwards, so for the official App Store record the answer is:

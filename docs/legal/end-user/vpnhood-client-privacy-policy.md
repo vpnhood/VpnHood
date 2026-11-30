@@ -1,6 +1,6 @@
 # VpnHood! CLIENT - Privacy Policy
 
-*Effective: 2026-11-28.*
+*Effective: 2026-11-29.*
 
 **OmegaHood LLC** ("we", "us", or "our") is the controller of the data described in this policy.
 This policy applies only to the official **VpnHood! CLIENT** app.
@@ -58,9 +58,9 @@ VpnHood! CLIENT includes no VPN server or access key. The independent operator o
 choose handles the VPN connection under its own terms and privacy policy. We do not receive, control,
 or retain that operator's server data through CLIENT.
 
-To connect, the app sends that server the access key you added, the Client ID, the app version, your
-operating system, and the rating you last gave in the app, if any; like any server you connect to, it
-also sees your IP address.
+To connect, the app sends that server the access key you added, the Client ID, the app ID and version,
+your operating system, and the rating you last gave in the app, if any; like any server you connect to,
+it also sees your IP address.
 
 ## Why We Process Data
 

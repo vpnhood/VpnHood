@@ -58,12 +58,30 @@ public sealed class IdleUpdateInstaller : IDisposable
             if (!_hasBeenInUse || _waitCts != null)
                 return;
 
+            // the connects so far: one begun later, whose state change may come after the wait, or one still under way
+            // with the app idle, puts the install off
             _waitCts = new CancellationTokenSource();
-            _ = InstallAfterWait(_waitCts.Token);
+            _ = InstallAfterWait(_app.ConnectCount, _waitCts);
         }
     }
 
-    private async Task InstallAfterWait(CancellationToken cancellationToken)
+    private async Task InstallAfterWait(int connectCount, CancellationTokenSource waitCts)
+    {
+        try {
+            await InstallAfterWait(connectCount, waitCts.Token).Vhc();
+        }
+        finally {
+            lock (_lock) {
+                // the wait's own, unless a connect or a stop has ended it, so the next session's end can wait again
+                if (_waitCts == waitCts) {
+                    waitCts.Dispose();
+                    _waitCts = null;
+                }
+            }
+        }
+    }
+
+    private async Task InstallAfterWait(int connectCount, CancellationToken cancellationToken)
     {
         try {
             await Task.Delay(_idleWait, cancellationToken).Vhc();
@@ -83,18 +101,13 @@ public sealed class IdleUpdateInstaller : IDisposable
 
         // under the wait's token until the installer starts, so a connect or a stop by then puts the install off
         try {
-            await _updater.InstallDownloadedUpdate(cancellationToken).Vhc();
+            // and the app idle still, as a connect counted before the wait may have connected since, its change late
+            await _updater.InstallDownloadedUpdate(
+                () => !_app.IsConnectBegunSince(connectCount) && _app.ConnectionState == AppConnectionState.None,
+                cancellationToken).Vhc();
         }
         catch (OperationCanceledException) {
             // put off
-        }
-
-        lock (_lock) {
-            // the wait's own, unless a connect or a stop has ended it
-            if (_waitCts is { } waitCts && waitCts.Token == cancellationToken) {
-                waitCts.Dispose();
-                _waitCts = null;
-            }
         }
     }
 

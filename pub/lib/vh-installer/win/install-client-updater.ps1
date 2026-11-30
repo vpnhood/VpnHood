@@ -11,6 +11,8 @@
 # disconnect - and a release taken back after its download still installs, as Linux's vhupdate tells why.
 param([string]$packageFile = "")
 $ErrorActionPreference = "Stop"
+# the console in UTF-8, which the service reads this run's words in, a localized error's too
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
 # the web cmdlets' progress bar slows them many times over
 $ProgressPreference = "SilentlyContinue"
 $root = $PSScriptRoot
@@ -191,20 +193,26 @@ function Update-App {
 
 # One updater at a time - the task's, the service's, the notice's - each reading the install only once the one before
 # has ended: a run that waited finds the update done, at the version check. A run that ended without letting go
-# leaves the mutex abandoned, which is as good as free. The setup keeps a mutex of its own, for one run by hand.
-$instanceName = [IO.Path]::GetFileNameWithoutExtension((Get-Content $publishInfoPath -Raw | ConvertFrom-Json).ExeFile)
-$mutex = [Threading.Mutex]::new($false, "Global\$instanceName-update")
+# leaves the mutex abandoned, which is as good as free. The setup keeps a mutex of its own, for one run by hand. The
+# service reads this run's own last line, the console's; a failure before the mutex, as an install's publish.json that
+# cannot be read, goes there alone, as update.log may be another run's under way.
+$mutex = $null
+$isOwned = $false
 try {
+	$instanceName = [IO.Path]::GetFileNameWithoutExtension((Get-Content $publishInfoPath -Raw | ConvertFrom-Json).ExeFile)
+	$mutex = [Threading.Mutex]::new($false, "Global\$instanceName-update")
 	try { $null = $mutex.WaitOne() } catch [Threading.AbandonedMutexException] { }
+	$isOwned = $true
 	Set-Content -Path $logPath -Value "Updating $instanceName..." -Encoding UTF8
 	$exitCode = Update-App
 }
 catch {
-	Write-Log "The update failed: $($_.Exception.Message)"
+	if ($isOwned) { Write-Log "The update failed: $($_.Exception.Message)" }
+	else { Write-Host "The update failed: $($_.Exception.Message)" }
 	$exitCode = 1
 }
 finally {
-	$mutex.ReleaseMutex()
-	$mutex.Dispose()
+	if ($isOwned) { $mutex.ReleaseMutex() }
+	if ($mutex) { $mutex.Dispose() }
 }
 exit $exitCode

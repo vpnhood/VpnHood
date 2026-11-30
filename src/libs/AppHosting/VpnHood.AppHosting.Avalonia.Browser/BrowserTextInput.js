@@ -77,9 +77,11 @@ export function setWords(input, placeholder, label) {
 
 // What the box takes (BrowserTextInput.SetOptions): the phone's keyboard for it, what the phone may fill
 // it with, and whether its keyboard capitalizes, corrects and suggests.
-export function setOptions(input, isPassword, inputMode, autoComplete, suggestions, capitalize, enterKeyHint, maxLength) {
+export function setOptions(input, isPassword, isReadOnly, inputMode, autoComplete, suggestions, capitalize, enterKeyHint,
+    maxLength) {
     if (isPassword && input instanceof HTMLInputElement)
         input.type = 'password';
+    input.readOnly = isReadOnly;
     input.inputMode = inputMode;
     input.autocomplete = autoComplete;
     input.spellcheck = suggestions;

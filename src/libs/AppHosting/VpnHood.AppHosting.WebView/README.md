@@ -112,7 +112,8 @@ the OS reads - its attributes, its `[Register]` name, its access keys.
   callback). The old debug OnPause/OnResume hook that killed the server was dropped (the watchdog
   supersedes it). `LoadFailed` is raised for main-frame connection errors; a dead render process
   rebuilds the WebView, then raises `ContentProcessGone`.
-- **Windows** — the WebView2 "runtime missing" fallback (hide the window, open the page in the
-  system browser) is `OnWebView2Unavailable`; it keeps no tray, so closing the window ends it and a
+- **Windows** — the WebView2 "runtime missing" fallback is `OnWebView2Unavailable`: the page opens in
+  the system browser and the run ends, or, where the app runs in the window's process, the window
+  stays on the taskbar, minimized, for its close to end the app; it keeps no tray, so closing the window ends it and a
   start in the tray (`ui --tray`) ends at once; its web view's profile is under the person's own
   folder, not the service's.

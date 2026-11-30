@@ -2,7 +2,9 @@ using System.Drawing;
 using System.Runtime.InteropServices;
 using Microsoft.Web.WebView2.Core;
 using VpnHood.AppHosting.WebView.Windows.WinNative;
+using Microsoft.Extensions.Logging;
 using VpnHood.Net.Toolkit.Graphics;
+using VpnHood.Net.Toolkit.Utils;
 
 namespace VpnHood.AppHosting.WebView.Windows;
 
@@ -56,6 +58,16 @@ internal sealed class WebView2Window
             controller.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
 
         return controller;
+    }
+
+    // On the window's thread: a controller whose browser process is gone, before another is made for the window.
+    // WebView2's own close, which a dead process may refuse, is logged.
+    public void CloseController()
+    {
+        var controller = _controller;
+        _controller = null;
+        if (controller != null)
+            VhInvoker.TryInvoke("close the web view's controller", LogLevel.Warning, controller.Close);
     }
 
     private IntPtr? OnMessage(uint msg, IntPtr wParam, IntPtr lParam)

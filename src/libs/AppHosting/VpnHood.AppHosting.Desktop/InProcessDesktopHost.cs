@@ -25,7 +25,8 @@ public static class InProcessDesktopHost
     /// </summary>
     /// <param name="args">
     /// The process's arguments: <c>--access-key</c>, as a <c>vh:</c> link passes, and <c>--quick-launch</c>, as the
-    /// package's Quick Launch entry passes, are acted on; the log keeps them all, once this launch holds the window.
+    /// package's Quick Launch entry passes, are acted on; the log says which were given, once this launch holds the window,
+    /// never the key or the file that holds one.
     /// </param>
     /// <param name="initParams">The head's init params.</param>
     /// <param name="platform">What the platform says for itself.</param>
@@ -66,9 +67,12 @@ public static class InProcessDesktopHost
             if (uiInstance == null)
                 return 0;
 
+            // what the launch asked for, not its arguments: a key's link is the key, which must not lie in the
+            // window's log, and the path of a file holding one would name the person's folders
             VhLogger.AddProvider(platform.CreateLoggerProvider());
-            VhLogger.Instance.LogInformation("{InstanceName} started on .NET {Version}. Args: {Args}",
-                platform.Paths.InstanceName, Environment.Version, string.Join(' ', args));
+            VhLogger.Instance.LogInformation(
+                "{InstanceName} started on .NET {Version}. HasAccessKey: {HasAccessKey}, IsQuickLaunch: {IsQuickLaunch}",
+                platform.Paths.InstanceName, Environment.Version, accessKey != null, isQuickLaunch);
 
             try {
                 await using var app = platform.CreateApp();

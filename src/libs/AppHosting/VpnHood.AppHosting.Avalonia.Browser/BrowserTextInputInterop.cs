@@ -29,8 +29,8 @@ internal static partial class BrowserTextInputInterop
     public static partial void SetWords(JSObject input, string placeholder, string? label);
 
     [JSImport("setOptions", ModuleName)]
-    public static partial void SetOptions(JSObject input, bool isPassword, string inputMode, string autoComplete,
-        bool suggestions, bool capitalize, string enterKeyHint, int maxLength);
+    public static partial void SetOptions(JSObject input, bool isPassword, bool isReadOnly, string inputMode,
+        string autoComplete, bool suggestions, bool capitalize, string enterKeyHint, int maxLength);
 
     [JSImport("setClip", ModuleName)]
     public static partial void SetClip(JSObject input, double top, double right, double bottom, double left);

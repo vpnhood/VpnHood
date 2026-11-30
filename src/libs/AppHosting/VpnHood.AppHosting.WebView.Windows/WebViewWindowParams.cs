@@ -22,4 +22,7 @@ internal class WebViewWindowParams
 
     // the web view's profile, in the person's own folder
     public required string WebViewDataPath { get; init; }
+
+    // the app runs in this process and ends with the window (DesktopUiParams.KeepRunningWhileConnected)
+    public required bool IsAppInProcess { get; init; }
 }

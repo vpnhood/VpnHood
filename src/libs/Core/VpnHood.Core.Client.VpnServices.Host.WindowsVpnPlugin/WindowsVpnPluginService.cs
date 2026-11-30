@@ -261,14 +261,14 @@ internal sealed class WindowsVpnPluginService : IVpnServiceHandler
     private async Task Release(VpnServiceHost? host, VpnChannel? connectedChannel, int connectCount)
     {
         if (connectedChannel is not null)
-            await DisconnectProfile(connectedChannel).Vhc();
+            await DisconnectProfile(connectedChannel, connectCount).Vhc();
 
         if (host is null)
             return;
 
         await Task.Delay(SessionWaitTimeout).Vhc();
         lock (_hostLock) {
-            if (_host != host || Volatile.Read(ref _connectCount) != connectCount)
+            if (_host != host || IsConnectedSince(connectCount))
                 return;
 
             _host = null;
@@ -294,8 +294,10 @@ internal sealed class WindowsVpnPluginService : IVpnServiceHandler
     }
 
     // Windows refusing leaves the channel to stop here: a dialed-again connection rather than one with no session, as
-    // does a disconnect Windows does not finish in its time, the look at the profiles within it.
-    private static async Task DisconnectProfile(VpnChannel channel)
+    // does a disconnect Windows does not finish in its time, the look at the profiles within it. A connect Windows makes
+    // meanwhile, as for the app's switch of server, is a newer connection of the same profile, which this release must
+    // not end: once one has come, it disconnects nothing more and stops no channel.
+    private async Task DisconnectProfile(VpnChannel channel, int connectCount)
     {
         using var timeoutCts = new CancellationTokenSource(ProfileDisconnectTimeout);
         try {
@@ -308,6 +310,11 @@ internal sealed class WindowsVpnPluginService : IVpnServiceHandler
 
             var agent = new VpnManagementAgent();
             foreach (var profile in connectedProfiles) {
+                if (IsConnectedSince(connectCount)) {
+                    VhLogger.Instance.LogInformation("Windows connected again meanwhile, so the profile stays connected.");
+                    return;
+                }
+
                 var status = await agent.DisconnectProfileAsync(profile).AsTask(timeoutCts.Token).Vhc();
                 if (status is not (VpnManagementErrorStatus.Ok or VpnManagementErrorStatus.AlreadyDisconnecting))
                     throw new InvalidOperationException($"Windows could not disconnect the VPN profile. Status: {status}");
@@ -316,9 +323,19 @@ internal sealed class WindowsVpnPluginService : IVpnServiceHandler
             VhLogger.Instance.LogInformation("Windows has disconnected the VPN profile.");
         }
         catch (Exception ex) {
+            if (IsConnectedSince(connectCount)) {
+                VhLogger.Instance.LogError(ex, "Windows did not disconnect the VPN profile, and has connected again.");
+                return;
+            }
+
             VhLogger.Instance.LogError(ex, "Windows did not disconnect the VPN profile, so the plug-in stops its channel.");
             StopChannel(channel);
         }
+    }
+
+    private bool IsConnectedSince(int connectCount)
+    {
+        return Volatile.Read(ref _connectCount) != connectCount;
     }
 
     private static void StopChannel(VpnChannel channel)

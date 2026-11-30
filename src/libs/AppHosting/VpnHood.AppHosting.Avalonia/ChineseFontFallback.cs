@@ -24,8 +24,10 @@ namespace VpnHood.AppHosting.Avalonia;
 /// <remarks>Elsewhere it changes nothing, so only a desktop host calls it.</remarks>
 public static class ChineseFontFallback
 {
-    // the punctuation with the ideographs: a comma comes from the face of the words around it
-    private const string Range = "3000-303F, 3400-9FFF, F900-FAFF, FF00-FFEF";
+    // the punctuation with the ideographs: a comma comes from the face of the words around it. Of the halfwidth and
+    // fullwidth forms, the fullwidth ones only: the halfwidth ones, katakana and its punctuation and Hangul, are
+    // Japanese's and Korean's
+    private const string Range = "3000-303F, 3400-9FFF, F900-FAFF, FF00-FF60, FFE0-FFE6";
 
     private static string? FamilyName =>
         OperatingSystem.IsWindows() ? "Microsoft YaHei UI" :

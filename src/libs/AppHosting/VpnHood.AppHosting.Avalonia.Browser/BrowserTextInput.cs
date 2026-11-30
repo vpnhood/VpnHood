@@ -28,6 +28,7 @@ internal sealed class BrowserTextInput : NativeControlHost
     private readonly Control _textArea;
     private readonly TextBlock? _placeholder;
     private JSObject? _input;
+    private Control? _label; // the control that names the box, a title above it, whose words it follows
     private Rect _viewport = new(0, 0, double.PositiveInfinity, double.PositiveInfinity);
 
     private BrowserTextInput(TextBox textBox, Control textArea, TextBlock? placeholder)
@@ -64,6 +65,7 @@ internal sealed class BrowserTextInput : NativeControlHost
         // Avalonia's own input element must never take the browser's focus: Avalonia moves it there at
         // every move of its caret, which would take the keys from the page's input mid-word
         InputMethod.SetIsInputMethodEnabled(textBox, false);
+        textBox.TemplateApplied -= OnTemplateApplied; // once, whatever turns it on again
         textBox.TemplateApplied += OnTemplateApplied;
     }
 
@@ -90,6 +92,7 @@ internal sealed class BrowserTextInput : NativeControlHost
         _textBox.LostFocus += OnTextBoxLostFocus;
         _textBox.PropertyChanged += OnTextBoxPropertyChanged;
         EffectiveViewportChanged += OnEffectiveViewportChanged;
+        FollowLabel(AutomationProperties.GetLabeledBy(_textBox));
         UpdateShown();
         base.OnAttachedToVisualTree(e);
     }
@@ -100,6 +103,7 @@ internal sealed class BrowserTextInput : NativeControlHost
         _textBox.LostFocus -= OnTextBoxLostFocus;
         _textBox.PropertyChanged -= OnTextBoxPropertyChanged;
         EffectiveViewportChanged -= OnEffectiveViewportChanged;
+        FollowLabel(null);
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -131,13 +135,16 @@ internal sealed class BrowserTextInput : NativeControlHost
             bottom: size.Height - shown.Bottom, left: shown.Left);
     }
 
+    // A box that wraps or takes Enter gets the page's textarea, which keeps its lines; a masked one an <input>, the one
+    // element a browser masks
     protected override IPlatformHandle CreateNativeControlCore(IPlatformHandle parent)
     {
-        var input = BrowserTextInputInterop.Create(_textBox.TextWrapping != TextWrapping.NoWrap, _textBox.AcceptsReturn,
-            OnInput, OnKey, OnFocus);
+        var isMultiline = (_textBox.TextWrapping != TextWrapping.NoWrap || _textBox.AcceptsReturn) &&
+                          _textBox.PasswordChar == default;
+        var input = BrowserTextInputInterop.Create(isMultiline, _textBox.AcceptsReturn, OnInput, OnKey, OnFocus);
         BrowserTextInputInterop.SetText(input, _textBox.Text ?? "");
         SetLook(input);
-        BrowserTextInputInterop.SetWords(input, _textBox.PlaceholderText ?? "", AutomationProperties.GetName(_textBox));
+        BrowserTextInputInterop.SetWords(input, _textBox.PlaceholderText ?? "", GetAccessibleName());
         SetOptions(input);
         _input = input;
         UpdateClip();
@@ -193,8 +200,9 @@ internal sealed class BrowserTextInput : NativeControlHost
             _ => "text"
         };
 
-        // masked as the box masks its own text
-        BrowserTextInputInterop.SetOptions(input, isPassword: _textBox.PasswordChar != default, inputMode,
+        // masked as the box masks its own text, and read only as it is
+        BrowserTextInputInterop.SetOptions(input, isPassword: _textBox.PasswordChar != default,
+            isReadOnly: _textBox.IsReadOnly, inputMode,
             NativeTextInput.GetAutoComplete(_textBox) ?? "off",
             suggestions: TextInputOptions.GetShowSuggestions(_textBox) == true,
             capitalize: TextInputOptions.GetAutoCapitalization(_textBox), enterKeyHint, _textBox.MaxLength);
@@ -222,6 +230,57 @@ internal sealed class BrowserTextInput : NativeControlHost
             UpdateShown();
         else if (_input != null && IsLookProperty(e.Property))
             SetLook(_input);
+        else if (_input != null && e.Property == TextBox.IsReadOnlyProperty)
+            SetOptions(_input);
+        else if (e.Property == AutomationProperties.LabeledByProperty)
+            FollowLabel(AutomationProperties.GetLabeledBy(_textBox));
+        else if (e.Property == AutomationProperties.NameProperty || e.Property == TextBox.PlaceholderTextProperty)
+            UpdateWords();
+    }
+
+    // The label's words name the box until it has a name of its own, and they may come after the input is made: a
+    // title set in code once the view is up, or in another language
+    private void FollowLabel(Control? label)
+    {
+        if (_label == label)
+            return;
+
+        if (_label != null)
+            _label.PropertyChanged -= OnLabelPropertyChanged;
+
+        _label = label;
+        if (_label != null)
+            _label.PropertyChanged += OnLabelPropertyChanged;
+
+        UpdateWords();
+    }
+
+    private void OnLabelPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == TextBlock.TextProperty || e.Property == AutomationProperties.NameProperty)
+            UpdateWords();
+    }
+
+    private void UpdateWords()
+    {
+        if (_input != null)
+            BrowserTextInputInterop.SetWords(_input, _textBox.PlaceholderText ?? "", GetAccessibleName());
+    }
+
+    // The box's name as a screen reader takes it from Avalonia: its own, or else its label's, the label's own name or
+    // a title's text
+    private string? GetAccessibleName()
+    {
+        var name = AutomationProperties.GetName(_textBox);
+        if (!string.IsNullOrEmpty(name))
+            return name;
+
+        var label = AutomationProperties.GetLabeledBy(_textBox);
+        if (label == null)
+            return null;
+
+        var labelName = AutomationProperties.GetName(label);
+        return string.IsNullOrEmpty(labelName) ? (label as TextBlock)?.Text : labelName;
     }
 
     // Posted: Avalonia finishes moving its own focus first, and leaving one of its text boxes focuses

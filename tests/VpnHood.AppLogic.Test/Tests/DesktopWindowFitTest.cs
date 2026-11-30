@@ -54,6 +54,15 @@ public class DesktopWindowFitTest
         Assert.AreEqual(new DesktopWindowPlacement(0, 0, new VhSize(784, 400)), placement);
     }
 
+    // A tall, narrow work area, as a portrait screen at a large scale, has the height for the phone's shape but not its
+    // width with the frame: the window takes landscape, which fits the work area's width.
+    [TestMethod]
+    public void A_work_area_too_narrow_for_the_phone_gets_landscape_within_it()
+    {
+        var placement = DesktopWindowFit.Fit(new VhRect(0, 0, 410, 900), WindowsFrame, ClassicUi, isTv: false);
+        Assert.AreEqual(new DesktopWindowPlacement(0, 160.5, new VhSize(394, 540)), placement);
+    }
+
     [TestMethod]
     public void Tv_keeps_its_viewport()
     {

@@ -27,6 +27,7 @@ internal sealed class Win32Window
     private const uint WmRun = 0x8001; // WM_APP + 1
     private const int SwHide = 0;
     private const int SwShowNormal = 1;
+    private const int SwMinimize = 6;
     private const int SwShow = 5;
     private const int SwRestore = 9;
     private const uint SwpNoMove = 0x0002;
@@ -93,6 +94,7 @@ internal sealed class Win32Window
 
     public void Show() => ShowWindow(Handle, SwShowNormal);
     public void Hide() => ShowWindow(Handle, SwHide);
+    public void Minimize() => ShowWindow(Handle, SwMinimize);
     public void Destroy() => DestroyWindow(Handle);
 
     // shown, restored where it was minimized, and in front

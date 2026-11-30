@@ -76,10 +76,21 @@ internal class VpnServiceTunnel(IVpnTunnelLock? tunnelLock, IVpnTunnelHolder hol
         return true;
     }
 
-    // another app took the tunnel: the hold ends by itself, so the host only forgets it, and a reconnect takes it anew
+    // Another app took the tunnel: the hold ends by itself once the revoke it is in returns, as its platform lets the
+    // tunnel go then, so the host forgets it, and a reconnect takes it anew. That end joins the releases: the session's
+    // end, which tells the app the tunnel is free, and a reconnect's take wait for the platform to have let it go. The
+    // hold is ended off this thread, which may be the hold's own, whose end waits for this revoke to return
     public void Forget()
     {
-        Interlocked.Exchange(ref _hold, null);
+        lock (context.SessionLock) {
+            var hold = _hold;
+            _hold = null;
+            if (hold == null)
+                return;
+
+            var holdEnded = Task.Run(() => VhInvoker.TryInvoke("let the tunnel go", LogLevel.Error, hold.Dispose));
+            _released = AddEnd(_released, holdEnded);
+        }
     }
 
     // a take's turn: the last hold's or take's end, which it waits for, and its own, which the next take waits for

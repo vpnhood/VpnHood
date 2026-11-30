@@ -9,6 +9,13 @@
 * Update: On Android 17, the app asks you to allow Nearby devices where it needs your local network: for the phone pairing screen, and for a server or proxy on your own network. Without it, the app says what to allow, where a server on your network looked unreachable #android
 * Fix: On Linux, the installer runs only a whole download of itself, where a download cut short and tried again could run as two copies joined together; the install command it suggests stops when its download fails and says so, with the reason where curl is installed, where it could end with nothing done and no error, or with only "curl: command not found" #linux
 * Fix: A promotion shows from its start until its end, where it showed only before it started
+* Fix: On Linux, an update the system could not start no longer leaves the app installing, and refusing to connect, until it restarts #linux
+* Fix: On Windows, an update that installed nothing says why from its own try, where it could give an earlier try's words #windows
+* Fix: On Windows and Linux, a connect made just as the app was about to install a downloaded update is no longer cut off by the install #windows #linux
+* Fix: When another VPN app built on VpnHood takes the VPN over, a change of this app's kill switch already under way is given up to 10 seconds to end before the other app takes over, where it could land after the other app's own, and this app shows the VPN off only once it has let go #windows #linux
+* Fix: In the Store edition on Windows, opening the app again while its window waits, hidden, for the VPN to go off no longer closes it #windows #store
+* Fix: On a narrow, tall screen, the window opens as wide as the screen at most, where it could open wider #windows #linux
+* Fix: In the Store edition on Windows, an access key's link that opens the app no longer leaves the key in the app's window log on your computer #windows #store #client
 * Fix: On Windows, the app opens at its first start after an install or an update, where a virus scanner that held one of its new files for a moment could stop it #windows
 * Fix: A phone paired with the app can no longer turn on the developer's always-open remote access, which asks for no pairing
 * Fix: A phone paired with the app can no longer turn off the log's hiding of your network addresses

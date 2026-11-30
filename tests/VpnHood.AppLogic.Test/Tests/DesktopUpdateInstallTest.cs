@@ -24,7 +24,7 @@ public class DesktopUpdateInstallTest : TestAppBase
         await AddDownload(updater);
 
         // the installer under way, on a download the updater left: the notice and status say installing too
-        var install = updater.InstallDownloadedUpdate(TestCt);
+        var install = updater.InstallDownloadedUpdate(isStillIdle: () => true, TestCt);
         Assert.AreEqual(AppConnectionState.Updating, app.State.ConnectionState);
         var release = new AppRelease {
             Version = new Version(2, 0, 0), PackageUrl = new Uri("https://localhost/setup.exe")
@@ -106,6 +106,33 @@ public class DesktopUpdateInstallTest : TestAppBase
         // put off to the next session's end
         await app.Disconnect();
         await AssertEqualsWait(1, () => updater.InstallerRuns);
+    }
+
+    // A connect that begins while the install is decided, before the install marks itself, puts the install off: its
+    // state change, which ends the idle wait, may come only after that mark, and the installer would cut it off
+    [TestMethod]
+    public async Task A_connect_begun_since_the_app_went_idle_puts_the_install_off()
+    {
+        await using var server = await TestHelper.CreateServer();
+        var token = await TestHelper.CreateAccessToken(server);
+        var updater = CreateUpdater();
+        updater.InstallerEnd.SetResult("The installed version is up to date.");
+        updater.CheckEnd = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var app = CreateApp(updater);
+        var vpnProfile = app.VpnProfileService.ImportAccessKey(token.ToAccessKey());
+        await AddDownload(updater);
+
+        // the install decided with the app idle, and its check under way when a person connects
+        var connectCount = app.ConnectCount;
+        var install = updater.InstallDownloadedUpdate(() => !app.IsConnectBegunSince(connectCount), TestCt);
+        await updater.CheckStarted.Task.WaitAsync(IdleWait * 10, TestCt);
+        await app.Connect(vpnProfile.VpnProfileId, cancellationToken: TestCt);
+        await app.WaitForState(AppConnectionState.Connected, TestCt);
+
+        updater.CheckEnd.SetResult();
+        await install;
+        Assert.AreEqual(0, updater.InstallerRuns);
+        Assert.AreEqual(AppConnectionState.Connected, app.State.ConnectionState);
     }
 
     [TestMethod]

@@ -120,7 +120,7 @@ public class TestVpnService
     // another app's ask for the machine's tunnel, as a tunnel lock brings it to the host, with the disconnect it begins
     internal Task Revoke()
     {
-        return _vpnServiceHost.RevokeTunnel();
+        return _vpnServiceHost.RevokeTunnel().Unwrap();
     }
 
     public IVpnAdapter CreateAdapter(VpnAdapterSettings adapterSettings)

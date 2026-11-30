@@ -318,7 +318,6 @@ public class VpnProfileService
     /// <param name="accessKey">The access key.</param>
     /// <returns>The profile of the key's token.</returns>
     /// <exception cref="FormatException">The key is not valid.</exception>
-    /// <exception cref="NotSupportedException">The key's version is not supported.</exception>
     /// <exception cref="System.Text.Json.JsonException">The key's JSON is not valid.</exception>
     /// <exception cref="InvalidDataException">The key's JSON is <c>null</c>.</exception>
     /// <exception cref="OverflowException">A duration in the key is out of range.</exception>
@@ -326,8 +325,16 @@ public class VpnProfileService
     /// The key is a built-in profile's (<see cref="VpnProfile.IsBuiltIn"/>), or the process may not write the profiles.
     /// </exception>
     /// <exception cref="IOException">The profiles could not be saved.</exception>
+    /// <exception cref="NotSupportedException">
+    /// The app takes no access keys (<see cref="AppDescriptor.IsAddAccessKeySupported"/>), before the key is read; or the
+    /// key's version is not supported.
+    /// </exception>
     public VpnProfile ImportAccessKey(string accessKey)
     {
+        // a head that takes no keys has its servers from its own key alone, whatever a link, a file or a call brings
+        if (!_appDescriptor.IsAddAccessKeySupported)
+            throw new NotSupportedException("This app takes no access keys.");
+
         try {
             var token = Token.FromAccessKey(accessKey);
             return ImportAccessToken(token, overwriteNewer: true, allowOverwriteBuiltIn: false);

@@ -9,7 +9,7 @@ namespace VpnHood.AppHosting.Avalonia.Desktop;
 /// </summary>
 /// <typeparam name="TUi">The UI's application.</typeparam>
 public class AvaloniaDesktopUi<TUi> : IDesktopUi
-    where TUi : Application, IAvaloniaUi, new()
+    where TUi : VpnHoodAvaloniaAppBase, IAvaloniaUi, new()
 {
     /// <summary>Runs the UI's window until its run ends.</summary>
     /// <param name="uiParams">What the window runs against, and how.</param>
@@ -19,8 +19,7 @@ public class AvaloniaDesktopUi<TUi> : IDesktopUi
     /// Launch the parameters carry goes to the UI as the run starts.
     /// </remarks>
     /// <exception cref="InvalidOperationException">
-    /// The parameters name no UI content store, or the UI made no main window or is not a
-    /// <see cref="VpnHoodAvaloniaAppBase"/>.
+    /// The parameters name no UI content store, or the UI made no main window.
     /// </exception>
     /// <exception cref="OperationCanceledException">
     /// <paramref name="cancellationToken"/> was canceled while the run started.
@@ -44,7 +43,7 @@ public class AvaloniaDesktopUi<TUi> : IDesktopUi
     /// <param name="messageParams">The message.</param>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <remarks>
-    /// A token canceled before the call returns at once, and one canceled once the window runs ends it. Where the UI's
+    /// A token canceled before the window runs ends the call without it, and one canceled later ends it. Where the UI's
     /// content loads, a run only administrators may use gets the UI's own words, and the Close button the UI's word, in the
     /// device's language where the UI has it and else in English; otherwise the message is the host's text, with an
     /// English Close.
@@ -55,7 +54,7 @@ public class AvaloniaDesktopUi<TUi> : IDesktopUi
             return;
 
         using var registration = cancellationToken.Register(AvaloniaDesktopHost.Shutdown);
-        AvaloniaDesktopHost.RunMessage<TUi>(messageParams);
+        AvaloniaDesktopHost.RunMessage<TUi>(messageParams, cancellationToken);
     }
 
     /// <summary>Asks for the window to show, as the tray's Open does.</summary>

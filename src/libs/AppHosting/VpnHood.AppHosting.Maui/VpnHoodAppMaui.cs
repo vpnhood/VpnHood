@@ -7,15 +7,23 @@ namespace VpnHood.AppHosting.Maui;
 
 /// <summary>Provides the app under a MAUI UI.</summary>
 /// <remarks>
-/// The platform's own start runs the app, from the same init params as every head; a UI package never starts it.
+/// The platform's own start runs the app, from the same init params as every head; a UI package never starts it. On
+/// Windows, closing the app's window disposes it.
 /// </remarks>
 public class VpnHoodAppMaui : Singleton<VpnHoodAppMaui>, IVpnHoodAppMaui
 {
     private readonly IVpnHoodAppMaui _appMaui;
+    private bool _disposed;
 
-    private VpnHoodAppMaui(IVpnHoodAppMaui appMaui)
+    // the platform's host, which it disposes; registered once it holds it, so no other thread finds it half made
+    private VpnHoodAppMaui(IVpnHoodAppMaui appMaui) : base(register: false)
     {
         _appMaui = appMaui;
+#if WINDOWS
+        if (appMaui is VpnHoodAppMauiWindows appMauiWindows)
+            appMauiWindows.WindowClosing += (_, _) => Dispose();
+#endif
+        Register();
     }
 
     /// <summary>Gets the app's API, the contract every UI uses, in this process.</summary>
@@ -24,7 +32,7 @@ public class VpnHoodAppMaui : Singleton<VpnHoodAppMaui>, IVpnHoodAppMaui
     /// </exception>
     public VpnHoodApi Api => VpnHoodApp.Instance.Api;
 
-    /// <summary>Starts the app under a MAUI UI, once per registered host: a disposed host lets another start.</summary>
+    /// <summary>Starts the app under a MAUI UI, once: a disposed host lets another start.</summary>
     /// <param name="initParams">The head's init params.</param>
     /// <param name="device">
     /// On Windows, the head's device, which runs the VPN service in the app's one process, as a MAUI app there has no
@@ -52,23 +60,37 @@ public class VpnHoodAppMaui : Singleton<VpnHoodAppMaui>, IVpnHoodAppMaui
     /// </exception>
     /// <remarks>
     /// On Android the app starts only in the app's own process. An ad provider that names countries both to include and to
-    /// exclude fails the start.
+    /// exclude fails the start. A start that fails leaves nothing registered, so the head may call it again.
     /// </remarks>
     public static VpnHoodAppMaui Init(AppInitParams initParams, IDevice? device = null)
     {
-        return new VpnHoodAppMaui(CreateMauiApp(initParams, device));
+        if (IsInit)
+            throw new InvalidOperationException("The app has started already under a MAUI UI.");
+
+        var appMaui = CreateMauiApp(initParams, device);
+
+        // a host that fails, as one whose registration loses to another's, ends the platform's host it would own
+        try {
+            return new VpnHoodAppMaui(appMaui);
+        }
+        catch {
+            appMaui.Dispose();
+            throw;
+        }
     }
 
     /// <inheritdoc/>
     /// <remarks>
-    /// With <paramref name="disposing"/>, it disposes the app: on Android the VPN goes on, as Android runs the VPN service
-    /// itself; on Windows the head's device stops it.
+    /// With <paramref name="disposing"/>, it disposes the app it started, and no other: on Android the VPN goes on, as
+    /// Android runs the VPN service itself; on Windows the head's device stops it. A second call does nothing.
     /// </remarks>
     protected override void Dispose(bool disposing)
     {
-        if (disposing) {
+        if (Interlocked.Exchange(ref _disposed, true))
+            return;
+
+        if (disposing)
             _appMaui.Dispose();
-        }
 
         base.Dispose(disposing);
     }

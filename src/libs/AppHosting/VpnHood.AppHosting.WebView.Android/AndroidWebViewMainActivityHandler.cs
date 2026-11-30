@@ -54,27 +54,41 @@ internal class AndroidWebViewMainActivityHandler(
         }
     }
 
+    // Experimental. Fixing: Window couldn't find content container view.
+    // Some OEMs are subject to this issue, so postpone the content setup.
     private void CreateContent(ThemeColors colors)
     {
-        // Experimental. Fixing: Window couldn't find content container view.
-        // Some OEMs are subject to this issue, so postpone the content setup.
         ActivityEvent.Activity.Window?.DecorView.Post(() => {
-            // the app's own web host: the platform started the app in this process
-            _webView = new AndroidWebView(ActivityEvent, options, colors);
-            var webHost = VpnHoodApp.Instance.LocalWebHost ??
-                          throw new InvalidOperationException("This app was given no web host, so its page cannot be shown.");
-            _host = new WebViewHost(_webView, new AppWebViewPageHost(webHost));
-            _host.Start();
+            try {
+                // gone while the post waited: what is made now would outlive the activity
+                if (ActivityEvent.Activity.IsDestroyed)
+                    return;
 
-            // Register back callback for Android 13+ (API 33+) with default priority (0). Android 13-15
-            // call it only when the app's manifest sets android:enableOnBackInvokedCallback="true";
-            // 16 calls it by default for an app that targets it.
-            if (OperatingSystem.IsAndroidVersionAtLeast(33)) {
-                _backInvokedCallback = new AndroidBackInvokedCallback(HandleBackInvoked);
-                ActivityEvent.Activity.OnBackInvokedDispatcher.RegisterOnBackInvokedCallback(priority: 0,
-                    _backInvokedCallback);
+                CreateContentNow(colors);
+            }
+            catch (Exception ex) {
+                VhLogger.Instance.LogError(ex, "Could not create the app's web view.");
             }
         });
+    }
+
+    private void CreateContentNow(ThemeColors colors)
+    {
+        // the app's own web host: the platform started the app in this process
+        var webHost = VpnHoodApp.Instance.LocalWebHost ??
+                      throw new InvalidOperationException("This app was given no web host, so its page cannot be shown.");
+        _webView = new AndroidWebView(ActivityEvent, options, colors);
+        _host = new WebViewHost(_webView, new AppWebViewPageHost(webHost));
+        _host.Start();
+
+        // Register back callback for Android 13+ (API 33+) with default priority (0). Android 13-15
+        // call it only when the app's manifest sets android:enableOnBackInvokedCallback="true";
+        // 16 calls it by default for an app that targets it.
+        if (OperatingSystem.IsAndroidVersionAtLeast(33)) {
+            _backInvokedCallback = new AndroidBackInvokedCallback(HandleBackInvoked);
+            ActivityEvent.Activity.OnBackInvokedDispatcher.RegisterOnBackInvokedCallback(priority: 0,
+                _backInvokedCallback);
+        }
     }
 
     protected override bool OnKeyDown([GeneratedEnum] Keycode keyCode, KeyEvent? keyEvent)

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Reflection;
 using Microsoft.Extensions.Logging;
 using VpnHood.AppLogic.App;
 using VpnHood.AppHosting.Desktop.Daemon.Updaters;
@@ -22,12 +23,13 @@ public sealed class LinuxAppUpdaterProvider : DesktopAppUpdaterProvider
     private readonly string _installName;
     private readonly string _logPath;
 
-    private LinuxAppUpdaterProvider(string installPath, string storagePath, Uri updateInfoUrl, Version appVersion)
+    private LinuxAppUpdaterProvider(string installPath, string installName, string storagePath, Uri updateInfoUrl,
+        Version appVersion)
         : base(Path.Combine(storagePath, "updates"), Path.Combine(installPath, MissedFileName), updateInfoUrl,
             appVersion)
     {
         _updaterPath = Path.Combine(installPath, "vhupdate");
-        _installName = Path.GetFileName(installPath);
+        _installName = installName;
         _logPath = Path.Combine(storagePath, "update.log");
     }
 
@@ -38,6 +40,11 @@ public sealed class LinuxAppUpdaterProvider : DesktopAppUpdaterProvider
     /// <param name="context">The app's options context, with its storage folder and version.</param>
     /// <returns>The updater, or <see langword="null"/> where there is no such file, as in a debugger's run.</returns>
     /// <exception cref="System.IO.InvalidDataException">The <c>UpdateInfoUrl</c> property in <c>publish.json</c> is null.</exception>
+    /// <exception cref="InvalidOperationException">The entry assembly has no name, so the install has none.</exception>
+    /// <remarks>
+    /// The updater's units are named after the app's assembly, as the installer names them, wherever it installed the
+    /// app.
+    /// </remarks>
     public static LinuxAppUpdaterProvider? TryCreate(AppOptionsContext context)
     {
         return TryCreate(context.StoragePath, context.AppVersion);
@@ -49,7 +56,10 @@ public sealed class LinuxAppUpdaterProvider : DesktopAppUpdaterProvider
             ReadUpdateInfoUrl(Path.Combine(installPath, "publish.json")) is not { } updateInfoUrl)
             return null;
 
-        return new LinuxAppUpdaterProvider(installPath, storagePath, updateInfoUrl, appVersion);
+        // the installer's name for the install's units (install-client.sh's assemblyName), whatever its folder
+        var installName = Assembly.GetEntryAssembly()?.GetName().Name ??
+                          throw new InvalidOperationException("The entry assembly has no name, so the install has none.");
+        return new LinuxAppUpdaterProvider(installPath, installName, storagePath, updateInfoUrl, appVersion);
     }
 
     private string TimerName => $"{_installName}Updater.timer";
@@ -99,9 +109,9 @@ public sealed class LinuxAppUpdaterProvider : DesktopAppUpdaterProvider
     /// <summary>Runs the installer's updater on a package, in a transient unit of its own, and waits for it.</summary>
     /// <param name="packagePath">The package.</param>
     /// <returns>
-    /// A task whose result is <see langword="null"/> where the <c>systemd-run</c> process exits with a code above 128, taken
-    /// as the install stopping this service; else a diagnostic: the update log's last line that is not blank,
-    /// <c>systemd-run</c>'s error output, or a message with its exit code.
+    /// A task whose result is <see langword="null"/> where a signal ended the <c>systemd-run</c> process, taken as the
+    /// install stopping this service; else a diagnostic: the update log's last line that is not blank,
+    /// <c>systemd-run</c>'s error output, or a message with its exit code, as for a unit that systemd could not start.
     /// </returns>
     /// <exception cref="InvalidOperationException">systemd-run could not be started.</exception>
     protected override async Task<string?> RunInstaller(string packagePath)
@@ -132,11 +142,19 @@ public sealed class LinuxAppUpdaterProvider : DesktopAppUpdaterProvider
         VhLogger.Instance.LogInformation("The update's unit ended. ExitCode: {ExitCode}", process.ExitCode);
 
         // killed by a signal with this service, which the install stops: the update goes on in its own unit
-        if (process.ExitCode > 128)
+        if (IsEndedBySignal(process.ExitCode))
             return null;
 
         var message = ReadLastLogLine() ?? errorTask.Result.Trim();
         return string.IsNullOrEmpty(message) ? $"The updater ended with code {process.ExitCode}." : message;
+    }
+
+    // .NET reports a process a signal ended as 128 and the signal: the service's stop ends its children with SIGTERM,
+    // then SIGKILL. Any other code is the unit's own, which systemd-run passes on, as systemd's own statuses for a unit
+    // it could not start, from 200 (203 is EXEC)
+    internal static bool IsEndedBySignal(int exitCode)
+    {
+        return exitCode is 128 + 15 or 128 + 9;
     }
 
     private string? ReadLastLogLine()

@@ -27,7 +27,7 @@ namespace VpnHood.AppHosting.Avalonia.Android;
 /// </remarks>
 /// <typeparam name="TUi">The UI's application.</typeparam>
 public class AndroidAvaloniaMainActivity<TUi> : AvaloniaMainActivity, IActivityEvent
-    where TUi : AvaloniaApplication, IAvaloniaUi
+    where TUi : VpnHoodAvaloniaAppBase, IAvaloniaUi
 {
     private AndroidAppMainActivityHandler? MainActivityHandler { get; set; }
 

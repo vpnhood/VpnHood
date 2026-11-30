@@ -124,10 +124,14 @@ public abstract class DesktopAppUpdaterProvider(string updatesPath, string misse
     /// just before the installer starts; the installer, once started, runs to its end. It does not run beside the notice's
     /// own Install or Update.
     /// </remarks>
+    /// <param name="isStillIdle">
+    /// Whether the app is still as idle as when the install was decided, asked as the install is committed, in the step that
+    /// makes the app Updating, so a connect is either refused or puts the install off.
+    /// </param>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>A task that completes once the installer has ended, or the install was put off.</returns>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
-    internal async Task InstallDownloadedUpdate(CancellationToken cancellationToken)
+    internal async Task InstallDownloadedUpdate(Func<bool> isStillIdle, CancellationToken cancellationToken)
     {
         try {
             if (FindDownload() is not { } packagePath || !await IsAutomaticUpdateOn(cancellationToken).Vhc())
@@ -137,8 +141,14 @@ public abstract class DesktopAppUpdaterProvider(string updatesPath, string misse
                 if (_isInstalling || _downloadTask is { IsCompleted: false })
                     return;
 
-                // the cancel's last chance: from here the app is Updating, which refuses a connect
+                // the cancel's last chance: from here the app is Updating, which refuses a connect. A connect that
+                // began before, whose cancel of the wait may come later, puts it off here
                 cancellationToken.ThrowIfCancellationRequested();
+                if (!isStillIdle()) {
+                    VhLogger.Instance.LogInformation("A connect began, so the downloaded update waits for its end.");
+                    return;
+                }
+
                 _isInstalling = true;
             }
 

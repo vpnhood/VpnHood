@@ -123,16 +123,21 @@ internal sealed class WebViewMainWindow
             Win32WindowFit.Apply(_window.Window, _params.WindowFit, _params.IsTv);
     }
 
+    // Edge WebView2 runtime missing (or the web view host gave up): the page opens in the system browser instead, and
+    // the run ends, as the browser's page needs nothing of this window. Where the app runs in this process, the page
+    // needs the run, so the window stays on the taskbar, minimized, for its close to end the app: a hidden one could
+    // not be closed. Invoked on the window's thread, maybe more than once.
     private void OnWebView2Unavailable()
     {
-        // Edge WebView2 runtime missing (or the web view host gave up): hide the window and open the page in
-        // the system browser instead. Invoked on the window's thread, maybe more than once.
         if (_isWebViewUnavailable)
             return;
 
         _isWebViewUnavailable = true;
-        _window.Window.Hide();
         WindowsShell.OpenUrl(_params.ApiUrlProvider.Current);
+        if (_params.IsAppInProcess)
+            _window.Window.Minimize();
+        else
+            Close();
     }
 
     // The taskbar badge, from the app's state: the service's over loopback, or this process's own.

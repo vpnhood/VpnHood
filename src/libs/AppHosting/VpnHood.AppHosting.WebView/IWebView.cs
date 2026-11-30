@@ -43,7 +43,10 @@ public interface IWebView
     /// <param name="action">The action.</param>
     void Post(Action action);
 
-    /// <summary>Occurs when a navigation completed.</summary>
+    /// <summary>
+    /// Occurs when a navigation ended with no failure to reach the server: the page loaded, or a platform that shows a
+    /// failure itself ended it with another error, which a load again would not mend, as Android's error page.
+    /// </summary>
     event EventHandler? PageLoaded;
 
     /// <summary>Occurs when the main document could not be loaded.</summary>

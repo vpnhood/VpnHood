@@ -11,6 +11,7 @@ using VpnHood.AppHosting.Desktop.Abstractions;
 using VpnHood.Net.Toolkit.Assets;
 using VpnHood.Net.Toolkit.Graphics;
 using VpnHood.Net.Toolkit.Logging;
+using VpnHood.Net.Toolkit.Utils;
 using VpnHood.AppLogic.Abstractions.UiContexts;
 
 namespace VpnHood.AppHosting.Avalonia.Desktop;
@@ -46,6 +47,7 @@ public static class AvaloniaDesktopHost
     private static ClassicDesktopStyleApplicationLifetime? _lifetime;
     private static Window? _window;
     private static VpnHoodAvaloniaAppBase? _ui;
+    private static int _showCount; // the asks for the window so far, a hidden window's poll gives way to a newer one
 
     [DllImport("DwmApi")]
     private static extern int DwmSetWindowAttribute(IntPtr hWnd, int attr, int[] attrValue, int attrSize);
@@ -63,8 +65,7 @@ public static class AvaloniaDesktopHost
     /// <param name="startHidden"><see langword="true"/> to start in the tray, the window kept back until it is asked for.</param>
     /// <param name="cancellationToken">The token to monitor for cancellation requests while the run starts.</param>
     /// <exception cref="InvalidOperationException">
-    /// <paramref name="uiAssetProvider"/> is <see langword="null"/>, or the UI made no main window or is not a
-    /// <see cref="VpnHoodAvaloniaAppBase"/>.
+    /// <paramref name="uiAssetProvider"/> is <see langword="null"/>, or the UI made no main window.
     /// </exception>
     /// <exception cref="OperationCanceledException">
     /// <paramref name="cancellationToken"/> was canceled before the window's loop started.
@@ -78,7 +79,7 @@ public static class AvaloniaDesktopHost
     /// </remarks>
     public static void Run<TUi>(string[] args, VpnHoodApi api, IAssetProvider? uiAssetProvider, bool useTray,
         bool keepRunningWhileConnected, IDesktopShell? shell, bool startHidden, CancellationToken cancellationToken)
-        where TUi : Application, IAvaloniaUi, new()
+        where TUi : VpnHoodAvaloniaAppBase, IAvaloniaUi, new()
     {
         using var trayArea = useTray ? AvaloniaTrayArea.Watch() : null;
         if (startHidden && !WaitForTray(trayArea, cancellationToken)) {
@@ -108,6 +109,7 @@ public static class AvaloniaDesktopHost
         // (keepRunningWhileConnected), until the VPN is down. Otherwise it ends the run, as the run's own
         // end and the system's shutdown close it.
         Size? hiddenSize = null;
+        var hideCount = 0;
         window.Closing += (sender, e) => {
             // ReSharper disable once AccessToDisposedClosure
             var isToTray = trayArea?.IsShown == true;
@@ -117,8 +119,12 @@ public static class AvaloniaDesktopHost
             e.Cancel = true;
             hiddenSize = window.ClientSize;
             window.Hide();
+            var hide = ++hideCount;
+            var showCount = Volatile.Read(ref _showCount);
             if (!isToTray)
-                _ = EndOnceDisconnected(api, window, lifetime, CancellationToken.None);
+                _ = EndOnceDisconnected(api, window, lifetime,
+                    isCurrentHide: () => hide == hideCount && showCount == Volatile.Read(ref _showCount),
+                    CancellationToken.None);
         };
 
         // Avalonia 12 on X11 draws the frame itself, and the window manager (KWin and Mutter alike) maps
@@ -158,13 +164,13 @@ public static class AvaloniaDesktopHost
             if (startHidden && !ShowRequest.Task.IsCompleted)
                 lifetime.MainWindow = null;
 
-            // run by the dispatcher once Start runs its loop: a key before the connect, which may be for its server
-            foreach (var accessKey in PendingAccessKeys)
-                Dispatcher.UIThread.Post(() => _ = ui.ImportAccessKey(accessKey));
+            // run by the dispatcher once Start runs its loop: the keys before the connect, which may be for their server
+            var accessKeys = PendingAccessKeys.ToArray();
+            var isQuickLaunch = _isQuickLaunchPending;
             PendingAccessKeys.Clear();
-            if (_isQuickLaunchPending)
-                Dispatcher.UIThread.Post(() => _ = ui.QuickLaunch());
             _isQuickLaunchPending = false;
+            if (accessKeys.Length > 0 || isQuickLaunch)
+                Dispatcher.UIThread.Post(() => _ = RunLaunch(ui, accessKeys, isQuickLaunch));
         }
 
         // a stop that came while the UI was made, when Shutdown had no lifetime to end yet
@@ -172,14 +178,33 @@ public static class AvaloniaDesktopHost
         lifetime.Start(args);
     }
 
+    // A launch's keys, each imported before the next, and its Quick Launch once the last one is in: the UI makes a key's
+    // server the chosen one as it imports it, and says it failed itself. A step that throws is logged, and the rest go on
+    private static async Task RunLaunch(VpnHoodAvaloniaAppBase ui, IReadOnlyList<string> accessKeys, bool isQuickLaunch)
+    {
+        foreach (var accessKey in accessKeys)
+            await VhInvoker.TryInvokeAsync("import a launch's access key", LogLevel.Error,
+                () => ui.ImportAccessKey(accessKey));
+
+        if (isQuickLaunch)
+            await VhInvoker.TryInvokeAsync("connect for a Quick Launch", LogLevel.Error, ui.QuickLaunch);
+    }
+
     // A window hidden while the app's VPN is up: the run ends once the VPN is down - at once, if it was down
-    // already - unless a launch shows the window again first. Read as the tray reads the app's state.
+    // already - unless a launch shows the window again first. Read as the tray reads the app's state. A show, asked
+    // for or done, and a hide after it, end this hide's poll, as the window is the person's again.
     private static async Task EndOnceDisconnected(VpnHoodApi api, Window window,
-        ClassicDesktopStyleApplicationLifetime lifetime, CancellationToken cancellationToken)
+        ClassicDesktopStyleApplicationLifetime lifetime, Func<bool> isCurrentHide, CancellationToken cancellationToken)
     {
         try {
-            while (!window.IsVisible) {
+            while (!window.IsVisible && isCurrentHide()) {
                 var state = await api.App.GetState(cancellationToken);
+
+                // a launch may have shown the window during the read, and the person is using it now, or hidden it
+                // again, which its own poll follows
+                if (window.IsVisible || !isCurrentHide())
+                    return;
+
                 if (!state.CanDisconnect) {
                     lifetime.Shutdown();
                     return;
@@ -189,8 +214,9 @@ public static class AvaloniaDesktopHost
             }
         }
         catch (Exception ex) {
-            VhLogger.Instance.LogError(ex, "Could not read the app's state for its hidden window, so the run ends.");
-            lifetime.Shutdown();
+            VhLogger.Instance.LogError(ex, "Could not read the app's state for its hidden window.");
+            if (!window.IsVisible && isCurrentHide())
+                lifetime.Shutdown();
         }
     }
 
@@ -221,8 +247,8 @@ public static class AvaloniaDesktopHost
     // are the UI's own files in the device's language - the language a person chose is in the app's
     // settings, which are not to be had - and the rest of the UI's start does not run, since it calls
     // the app first (StartAsync).
-    internal static void RunMessage<TUi>(DesktopUiMessageParams messageParams)
-        where TUi : Application, IAvaloniaUi, new()
+    internal static void RunMessage<TUi>(DesktopUiMessageParams messageParams, CancellationToken cancellationToken)
+        where TUi : VpnHoodAvaloniaAppBase, IAvaloniaUi, new()
     {
         // Avalonia before the content, as on Android: the UI then takes its fonts in as they load,
         // inside TryLoadStrings, so a store whose fonts cannot be read leaves the default ones rather
@@ -246,6 +272,10 @@ public static class AvaloniaDesktopHost
             _lifetime = lifetime;
             _window = window;
         }
+
+        // a stop that came while the window was made, when Shutdown had no lifetime to end yet
+        if (cancellationToken.IsCancellationRequested)
+            return;
 
         lifetime.Start([]);
     }
@@ -277,6 +307,7 @@ public static class AvaloniaDesktopHost
     {
         lock (RunLock) {
             ShowRequest.TrySetResult();
+            Interlocked.Increment(ref _showCount);
             if (_lifetime is not { } lifetime || _window is not { } window)
                 return;
 

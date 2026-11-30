@@ -59,7 +59,10 @@ public sealed class WebViewHost : IDisposable
             }
             catch (Exception ex) {
                 VhLogger.Instance.LogError(ex, "Failed to start the page's web server.");
-                _view.Post(() => _view.ShowError(ex.Message));
+                _view.Post(() => {
+                    if (!_disposed)
+                        _view.ShowError(ex.Message);
+                });
                 return;
             }
 

@@ -141,7 +141,9 @@ public class AndroidAppMainActivityHandler
     /// <exception cref="FormatException">
     /// The access key is no valid Base64, or an endpoint or a duration in it is not valid.
     /// </exception>
-    /// <exception cref="NotSupportedException">The access key's version is not one the app reads.</exception>
+    /// <exception cref="NotSupportedException">
+    /// The app takes no access keys, or the access key's version is not one the app reads.
+    /// </exception>
     /// <exception cref="System.Text.Json.JsonException">The text holds no valid access key.</exception>
     /// <exception cref="InvalidDataException">The access key decodes to JSON <c>null</c>.</exception>
     /// <exception cref="OverflowException">A duration in the access key is out of range.</exception>

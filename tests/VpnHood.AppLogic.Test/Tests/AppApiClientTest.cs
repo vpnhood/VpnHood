@@ -157,7 +157,7 @@ public class AppApiClientTest : TestAppBase
 
         Directory.CreateDirectory(updater.UpdatesPath);
         await File.WriteAllTextAsync(Path.Combine(updater.UpdatesPath, "2.0.0-setup.exe"), "setup", TestCt);
-        var install = updater.InstallDownloadedUpdate(TestCt);
+        var install = updater.InstallDownloadedUpdate(isStillIdle: () => true, TestCt);
         var exception = await Assert.ThrowsExactlyAsync<ApiException>(() =>
             api.App.Connect(null, null, ConnectPlanId.Normal, TestCt));
         Assert.AreEqual(new AppUpdatingException().Message, exception.Message);

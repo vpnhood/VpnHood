@@ -27,9 +27,10 @@ public static class DesktopWindowFit
     /// <returns>The window's place, and the size inside its frame.</returns>
     /// <remarks>
     /// A TV takes 960 by 540 as it is. Otherwise the window takes the phone's shape where the work area is tall enough for
-    /// it with 40 units above and below, whatever its width; else a landscape window whose content is as wide as the UI's
-    /// landscape width within the work area, and as tall as a TV's 540 within the work area, though never below the UI's
-    /// least landscape height. The window is centred in the work area, its top never above the work area's.
+    /// it with 40 units above and below, and wide enough for it with its frame; else a landscape window whose content is
+    /// as wide as the UI's landscape width within the work area, and as tall as a TV's 540 within the work area, though
+    /// never below the UI's least landscape height. The window is centred in the work area, its top never above the work
+    /// area's.
     /// </remarks>
     public static DesktopWindowPlacement Fit(VhRect workArea, VhSize frame, DesktopWindowFitOptions options, bool isTv)
     {
@@ -41,10 +42,12 @@ public static class DesktopWindowFit
     }
 
     // The phone's shape where the work area has room for it, else landscape: smaller where the work
-    // area is, though never below the UI's least landscape height.
+    // area is, though never below the UI's least landscape height. A tall, narrow work area, as a
+    // portrait screen at a large scale, gets landscape too, whose width fits it.
     private static VhSize FitPhone(VhRect workArea, VhSize frame, DesktopWindowFitOptions options)
     {
-        if (workArea.Height >= options.PhoneSize.Height + frame.Height + 2 * PortraitMargin)
+        if (workArea.Height >= options.PhoneSize.Height + frame.Height + 2 * PortraitMargin &&
+            workArea.Width >= options.PhoneSize.Width + frame.Width)
             return options.PhoneSize;
 
         return new VhSize(Math.Min(options.LandscapeWidth, workArea.Width - frame.Width),

@@ -366,6 +366,37 @@ public class KillSwitchTest : TestAppBase
         Assert.IsTrue(app2.UserSettings.DropUdp);
     }
 
+    // Another app's take of the tunnel waits for a change of this app's block under way: let go before it ends, the
+    // change would land after the taker's own block.
+    [TestMethod]
+    public async Task Another_apps_take_waits_for_a_block_change_under_way()
+    {
+        await using var server = await TestHelper.CreateServer();
+        var token = await TestHelper.CreateAccessToken(server);
+        var killSwitch = new TestVpnKillSwitch();
+        var tunnelLock = new TestVpnTunnelLock();
+        await using var app = CreateApp(CreateDevice(killSwitch, tunnelLock), KillSwitchMode.Off);
+        var vpnProfile = app.VpnProfileService.ImportAccessKey(token.ToAccessKey());
+        await app.Connect(vpnProfile.VpnProfileId, cancellationToken: TestCt);
+        await app.WaitForState(AppConnectionState.Connected, TestCt);
+
+        // the switch turned on, its block held as it goes up
+        var blockGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        killSwitch.BlockGate = blockGate.Task;
+        app.UserSettings.KillSwitch = KillSwitchMode.UntilDisconnect;
+        app.SettingsService.Save();
+        await killSwitch.BlockWaiting.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+
+        // the ask comes on the taker's own thread, which the revoke holds
+        var otherTake = Task.Run(() => tunnelLock.Take(new RecordingVpnTunnelHolder(), TestCt), TestCt);
+        await tunnelLock.Asked.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+        await Task.Delay(TimeSpan.FromSeconds(1), TestCt);
+        Assert.IsFalse(otherTake.IsCompleted, "The tunnel must not change hands while a change of the block is under way.");
+
+        blockGate.SetResult();
+        using var otherHold = await otherTake.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+    }
+
     // a desktop's device, which has a kill switch
     private TestDevice CreateDevice(TestVpnKillSwitch killSwitch, TestVpnTunnelLock? tunnelLock = null,
         IVpnAdapter? adapter = null)

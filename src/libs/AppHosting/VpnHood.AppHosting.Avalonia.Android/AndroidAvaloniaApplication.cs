@@ -2,8 +2,6 @@
 using Avalonia.Android;
 using VpnHood.AppLogic.App;
 using VpnHood.AppLogic.App.Android;
-// this file sits in a namespace called Avalonia, so the framework type needs an explicit name
-using AvaloniaApplication = Avalonia.Application;
 
 namespace VpnHood.AppHosting.Avalonia.Android;
 
@@ -23,7 +21,7 @@ namespace VpnHood.AppHosting.Avalonia.Android;
 /// <param name="transfer">How the handle is owned.</param>
 public abstract class AndroidAvaloniaApplication<TUi>(IntPtr javaReference, JniHandleOwnership transfer)
     : AvaloniaAndroidApplication<TUi>(javaReference, transfer)
-    where TUi : AvaloniaApplication, IAvaloniaUi, new()
+    where TUi : VpnHoodAvaloniaAppBase, IAvaloniaUi, new()
 {
     /// <summary>Creates the head's init params, asked for only in the app's own process.</summary>
     /// <returns>The init params.</returns>

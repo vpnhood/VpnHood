@@ -147,6 +147,10 @@ internal sealed class IosWebView : IWebView
 
     private sealed class NavDelegate(IosWebView owner) : WKNavigationDelegate
     {
+        // NSURLErrorCancelled (-999) is the expected result of superseding an in-flight load (our own reload): it is
+        // not a server failure, so it is not reported, or the reload would keep cancelling itself
+        private const int NsUrlErrorCancelled = -999;
+
         // Keeps the page in its own WebView. A main-frame navigation to a web page would REPLACE the app
         // UI with that page — no browser chrome, no back button, no way home, and the loopback server the
         // page is served from is gone the moment the app backgrounds, so it reads as a crash. target="_blank"
@@ -189,27 +193,36 @@ internal sealed class IosWebView : IWebView
             owner.RaisePageLoaded();
         }
 
+        // A navigation that failed once it had begun to show the page: a lost connection to the server, which left the
+        // page half loaded, is a failed load, which the host loads again; any other failure ends the loading only, as
+        // loading again would not mend it.
         public override void DidFailNavigation(WKWebView webView, WKNavigation navigation, NSError error)
         {
-            // Failure of an already-committed navigation — not a server-connect failure, so just
-            // clear the loading state rather than triggering a server restart.
+            if (error.Code == NsUrlErrorCancelled)
+                return;
+
             VhLogger.Instance.LogWarning("WebView navigation failed: {Error}", error.LocalizedDescription);
-            owner.RaisePageLoaded();
+            if (IsServerUnreachable(error))
+                owner.RaiseLoadFailed();
+            else
+                owner.RaisePageLoaded();
         }
 
         public override void DidFailProvisionalNavigation(WKWebView webView, WKNavigation navigation,
             NSError error)
         {
-            // NSUrlError.Cancelled (-999) is the expected result of superseding an in-flight load
-            // (e.g. our own reload) — it is not a server failure, so don't report it or the reload
-            // would keep cancelling itself.
-            const int nsUrlErrorCancelled = -999;
-            if (error.Code == nsUrlErrorCancelled)
+            if (error.Code == NsUrlErrorCancelled)
                 return;
 
             VhLogger.Instance.LogWarning("WebView provisional navigation failed: {Error}",
                 error.LocalizedDescription);
             owner.RaiseLoadFailed();
+        }
+
+        // NSURLErrorTimedOut, CannotFindHost, CannotConnectToHost, NetworkConnectionLost and NotConnectedToInternet
+        private static bool IsServerUnreachable(NSError error)
+        {
+            return error.Domain == "NSURLErrorDomain" && error.Code is -1001 or -1003 or -1004 or -1005 or -1009;
         }
 
         // iOS jettisoned the WebView's content process under memory pressure — the page is now blank.

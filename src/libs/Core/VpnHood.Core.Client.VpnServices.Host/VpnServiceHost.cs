@@ -30,6 +30,11 @@ public class VpnServiceHost : IVpnTunnelHolder, IDisposable
     // lives in Sessions, one class per job. Every connect begins a new session (VpnServiceContext). Each part checks
     // the session under its own lock, so a connect that a newer one replaced sees it and leaves the newer one alone.
     // A check is not a reservation: a platform call made after it may still meet a newer connect.
+
+    // How long another app's take of the tunnel waits for a change of the block under way, within the 30 s the taker asks
+    // for (WindowsVpnTunnelHold)
+    private static readonly TimeSpan KillSwitchChangeTimeout = TimeSpan.FromSeconds(10);
+
     private readonly ApiController _apiController;
     private readonly IVpnServiceHandler _vpnServiceHandler;
     private readonly IClientSocketFactory _socketFactory;
@@ -536,17 +541,18 @@ public class VpnServiceHost : IVpnTunnelHolder, IDisposable
 
     // Another app took the machine's one tunnel and gets it when this returns, so the adapter goes down now, on this
     // thread, as Android does for a revoked VPN: else the next app's routes would meet ours. The session ends in its
-    // own time
+    // own time. The hold's callback is sync, the head: it waits here until the tunnel may go, not for the disconnect
     void IVpnTunnelHolder.OnTunnelRevoked()
     {
-        _ = RevokeTunnel();
+        RevokeTunnel().GetAwaiter().GetResult();
     }
 
-    // Returns the disconnect it starts, which a test waits for. The order matters: the stop is marked first, so the
-    // end that the adapter's loss brings carries the revoke as its reason; then the adapter goes down here, before the
-    // disconnect, whose close of the client could otherwise take it down after this has returned. The adapter is the
-    // last registered one, taken with the mark, so a connect begun after the mark is not this revoke's to end
-    internal Task RevokeTunnel()
+    // Completes once the tunnel may go, with the disconnect it starts, which a test waits for. The order matters: the
+    // stop is marked first, so the end that the adapter's loss brings carries the revoke as its reason; then the adapter
+    // goes down here, before the disconnect, whose close of the client could otherwise take it down after this has
+    // returned. The adapter is the last registered one, taken with the mark, so a connect begun after the mark is not
+    // this revoke's to end. A change of the block under way ends first, as the tunnel is no longer this host's to block
+    internal async Task<Task> RevokeTunnel()
     {
         VhLogger.Instance.LogInformation("Another VPN app asked for the tunnel, so this one lets it go.");
         _tunnel.Forget();
@@ -555,6 +561,8 @@ public class VpnServiceHost : IVpnTunnelHolder, IDisposable
         if (disconnect.VpnAdapter is { } vpnAdapter)
             VhInvoker.TryInvoke("take the VPN adapter down for another app", LogLevel.Error, vpnAdapter.Dispose);
 
+        // not canceled: the disconnect must start after it whatever comes, and the timeout bounds it
+        await _killSwitch.WaitForChanges(KillSwitchChangeTimeout, CancellationToken.None).Vhc();
         return TryDisconnect(disconnect);
     }
 

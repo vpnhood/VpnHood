@@ -1378,6 +1378,45 @@ public class VpnServiceManagerTest : TestBase
         }
     }
 
+    // Another app's take ends this session: the hold ends once the revoke returns, as the platform's lock goes then, and
+    // the end was written with no wait for it, so the app took the tunnel for free while this host still held it. The
+    // end waits for the platform to let the tunnel go
+    [TestMethod]
+    public async Task A_revoked_sessions_end_comes_once_the_tunnel_is_let_go()
+    {
+        await using var server = await TestHelper.CreateServer();
+        var token = await TestHelper.CreateAccessToken(server);
+        var tunnelLock = new TestVpnTunnelLock();
+        using var device = new TestDevice(TestHelper, _ => new TestNullVpnAdapter()) { TunnelLock = tunnelLock };
+        using var manager = new VpnServiceManager(device, eventWatcherInterval: null, IdleJobRunner);
+        await manager.Start(uiContext: null,
+            new VpnServiceOptions { ClientOptions = TestHelper.CreateClientOptions(token) }, TestCt);
+        var statusFilePath = Path.Combine(device.VpnServiceConfigFolder, ClientOptions.VpnStatusFileName);
+
+        // another app takes the tunnel, and the platform is slow to let it go once the revoke has returned; the ask
+        // comes on the taker's own thread
+        var holdDisposeGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        tunnelLock.HoldDisposeGate = holdDisposeGate.Task;
+        try {
+            var otherTake = Task.Run(() => tunnelLock.Take(new RecordingVpnTunnelHolder(), TestCt), TestCt);
+            await tunnelLock.HoldDisposeWaiting.WaitAsync(TimeSpan.FromSeconds(30), TestCt);
+            await AssertEqualsWait(ClientState.Disconnecting, () => ReadStatusState(statusFilePath),
+                "the state's disconnecting while the tunnel is let go");
+
+            await Task.Delay(TimeSpan.FromSeconds(1), TestCt);
+            Assert.AreEqual(ClientState.Disconnecting, (await ReadStatusWait(statusFilePath)).ClientState,
+                "The session's end was written before its tunnel was let go.");
+
+            holdDisposeGate.TrySetResult();
+            using var otherHold = await otherTake.WaitAsync(TimeSpan.FromSeconds(30), TestCt);
+            await AssertEqualsWait(ClientState.Disposed, () => ReadStatusState(statusFilePath), "the session's end");
+        }
+        finally {
+            holdDisposeGate.TrySetResult();
+            tunnelLock.HoldDisposeGate = null;
+        }
+    }
+
     // The host made a state before it took the status file's lock, each of the client's changes writing from a task of
     // its own: an answer's Connected, made before the session's Disconnecting and held as it read the proxies' status,
     // was written after it, and the file went back to Connected. A state is made as it is written, and one no longer

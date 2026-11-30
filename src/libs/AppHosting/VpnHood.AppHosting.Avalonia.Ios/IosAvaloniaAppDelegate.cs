@@ -20,7 +20,7 @@ namespace VpnHood.AppHosting.Avalonia.Ios;
 /// </remarks>
 /// <typeparam name="TUi">The UI's application.</typeparam>
 public abstract class IosAvaloniaAppDelegate<TUi> : AvaloniaAppDelegate<TUi>
-    where TUi : Application, IAvaloniaUi, new()
+    where TUi : VpnHoodAvaloniaAppBase, IAvaloniaUi, new()
 {
     // ReSharper disable once NotAccessedField.Local
     private NSObject? _foregroundObserver; // kept for the app's life, as the observation is
@@ -30,8 +30,8 @@ public abstract class IosAvaloniaAppDelegate<TUi> : AvaloniaAppDelegate<TUi>
     // comes to the running app. A web page's link (a universal link) is not a key.
     /// <summary>Initializes a new instance of the <see cref="IosAvaloniaAppDelegate{TUi}"/> class.</summary>
     /// <remarks>
-    /// Where the UI is a <see cref="VpnHoodAvaloniaAppBase"/>, the first file the app is opened with, or a link other than
-    /// http or https, goes to it to import as an access key.
+    /// The first file the app is opened with, or a link other than http or https, goes to the UI to import as an access
+    /// key.
     /// </remarks>
     protected IosAvaloniaAppDelegate()
     {

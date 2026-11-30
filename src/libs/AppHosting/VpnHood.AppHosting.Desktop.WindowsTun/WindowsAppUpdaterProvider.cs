@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 using System.Xml.Linq;
 using Microsoft.Extensions.Logging;
 using VpnHood.AppLogic.App;
@@ -126,17 +127,22 @@ public sealed class WindowsAppUpdaterProvider : DesktopAppUpdaterProvider
     /// <summary>Runs the install's updater on a package, and waits for it.</summary>
     /// <param name="packagePath">The package.</param>
     /// <returns>
-    /// A task whose result is why the update installed nothing: the update log's last line that is not blank, or the
-    /// updater's exit code. The setup stops this service before it puts anything in, so an updater that ends first installed
-    /// nothing.
+    /// A task whose result is why the update installed nothing: the last line this run of the updater wrote that is not
+    /// blank, its error output, or its exit code. The setup stops this service before it puts anything in, so an updater
+    /// that ends first installed nothing.
     /// </returns>
     /// <exception cref="InvalidOperationException">The updater could not be started.</exception>
     protected override async Task<string?> RunInstaller(string packagePath)
     {
+        // its own output, which update.log, shared with the task's runs, holds too: a line there may be another run's
         var startInfo = new ProcessStartInfo {
             FileName = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
             UseShellExecute = false,
-            CreateNoWindow = true
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8, // as the updater sets its console
+            StandardErrorEncoding = Encoding.UTF8
         };
         foreach (var argument in new[] {
                      "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
@@ -147,18 +153,25 @@ public sealed class WindowsAppUpdaterProvider : DesktopAppUpdaterProvider
         VhLogger.Instance.LogInformation("Installing the update. Package: {Package}", Path.GetFileName(packagePath));
         using var process = Process.Start(startInfo) ??
                             throw new InvalidOperationException("Could not run the updater.");
+        var outputTask = process.StandardOutput.ReadToEndAsync();
+        var errorTask = process.StandardError.ReadToEndAsync();
         await process.WaitForExitAsync().Vhc();
+        await Task.WhenAll(outputTask, errorTask).Vhc();
         VhLogger.Instance.LogInformation("The updater ended. ExitCode: {ExitCode}", process.ExitCode);
 
         // the setup stops this service before it puts anything in, so an updater that ends first installed nothing
-        return ReadLastLogLine() ?? $"The updater ended with code {process.ExitCode}.";
+        return GetResultMessage(outputTask.Result, errorTask.Result, process.ExitCode);
     }
 
-    private string? ReadLastLogLine()
+    // The updater's last word (Write-Log, which writes the console too), or the first line of what PowerShell said of a
+    // failure before the script could write one, the rest being where it failed
+    internal static string GetResultMessage(string output, string error, int exitCode)
     {
-        var logPath = Path.Combine(_installRootPath, "update.log");
-        return File.Exists(logPath)
-            ? File.ReadLines(logPath).LastOrDefault(line => !string.IsNullOrWhiteSpace(line))?.Trim()
-            : null;
+        var lastLine = output.Split('\n').LastOrDefault(line => !string.IsNullOrWhiteSpace(line))?.Trim();
+        if (lastLine != null)
+            return lastLine;
+
+        var errorLine = error.Split('\n').FirstOrDefault(line => !string.IsNullOrWhiteSpace(line))?.Trim();
+        return errorLine ?? $"The updater ended with code {exitCode}.";
     }
 }

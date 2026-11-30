@@ -16,7 +16,10 @@ public interface IVpnProfilesApi
     /// <exception cref="OverflowException">A duration in the access key is out of range.</exception>
     /// <exception cref="InvalidDataException"><paramref name="accessKey"/> holds an empty access key.</exception>
     /// <exception cref="System.Text.Json.JsonException"><paramref name="accessKey"/> holds no valid access key.</exception>
-    /// <exception cref="NotSupportedException">The access key's version is not one the app reads.</exception>
+    /// <exception cref="NotSupportedException">
+    /// The app takes no access keys (<see cref="App.AppDescriptor.IsAddAccessKeySupported"/>), or the access key's version
+    /// is not one the app reads.
+    /// </exception>
     /// <exception cref="FormatException">
     /// <paramref name="accessKey"/> is no valid Base64, or an endpoint or a duration in it is not valid.
     /// </exception>

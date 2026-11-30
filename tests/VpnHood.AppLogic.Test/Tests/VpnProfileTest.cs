@@ -66,6 +66,27 @@ public class VpnProfileTest : TestAppBase
         }
     }
 
+    // A head that takes no keys, as CONNECT, keeps the servers of its own key, whatever a link, a file or a call brings:
+    // the key is refused before it is read, through the service and the API alike
+    [TestMethod]
+    public async Task A_head_that_takes_no_keys_refuses_one()
+    {
+        var appOptions = TestAppHelper.CreateAppOptions();
+        appOptions.IsAddAccessKeySupported = false;
+        var builtInToken = CreateToken();
+        appOptions.AccessKeys = [builtInToken.ToAccessKey()];
+        await using var app = TestAppHelper.CreateClientApp(appOptions: appOptions);
+        Assert.HasCount(1, app.VpnProfileService.List());
+
+        var accessKey = CreateToken().ToAccessKey();
+        Assert.ThrowsExactly<NotSupportedException>(() => app.VpnProfileService.ImportAccessKey(accessKey));
+        await Assert.ThrowsExactlyAsync<NotSupportedException>(() =>
+            app.Api.VpnProfiles.AddByAccessKey(accessKey, TestCt));
+        Assert.HasCount(1, app.VpnProfileService.List());
+        Assert.AreEqual(builtInToken.TokenId,
+            app.VpnProfileService.List().Single(x => x.VpnProfileId == app.UserSettings.VpnProfileId).Token.TokenId);
+    }
+
     [TestMethod]
     public async Task BuiltIn_AccessKeys_RemoveOldKeys()
     {

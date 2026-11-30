@@ -19,6 +19,7 @@ public class IosWebViewController : UIViewController
 {
     private WebViewHost? _host;
     private NSObject? _foregroundObserver;
+    private bool _disposed;
 
     /// <summary>
     /// Gets a value indicating whether the controller asks for every orientation, rather than portrait only, as the web UI
@@ -57,8 +58,15 @@ public class IosWebViewController : UIViewController
         try {
             // Edge-to-edge: the whole window, the status-bar and home-indicator safe areas included, in
             // the theme's window background, so the system bars blend into the app, as on Android.
-            var backgroundColor = ToUiColor((await WebViewTheme.Colors).WindowBackgroundColor) ?? UIColor.SystemBackground;
-            View!.BackgroundColor = backgroundColor;
+            var colors = await WebViewTheme.Colors;
+
+            // gone while the look was read: a host made now would never be disposed
+            if (_disposed)
+                return;
+
+            var backgroundColor = ToUiColor(colors.WindowBackgroundColor) ?? UIColor.SystemBackground;
+            var view = View ?? throw new InvalidOperationException("The controller has no view.");
+            view.BackgroundColor = backgroundColor;
 
             // the app's own web host: the platform started the app in this process
             var webView = new IosWebView(this, backgroundColor);
@@ -92,6 +100,7 @@ public class IosWebViewController : UIViewController
     protected override void Dispose(bool disposing)
     {
         if (disposing) {
+            _disposed = true;
             _foregroundObserver?.Dispose();
             _foregroundObserver = null;
             _host?.Dispose();

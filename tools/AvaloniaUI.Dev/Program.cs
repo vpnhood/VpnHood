@@ -141,7 +141,7 @@ internal static class Program
         }
     }
 
-    private static void RunUi<TUi>(string[] args, VpnHoodApp app) where TUi : Application, IAvaloniaUi, new()
+    private static void RunUi<TUi>(string[] args, VpnHoodApp app) where TUi : VpnHoodAvaloniaAppBase, IAvaloniaUi, new()
     {
         AvaloniaDesktopHost.Run<TUi>(args, app.Api, app.UiAssetProvider, useTray: false,
             keepRunningWhileConnected: false, shell: null, startHidden: false, CancellationToken.None);

@@ -127,6 +127,16 @@ internal class VpnServiceKillSwitch(IVpnKillSwitch? killSwitch, VpnServiceTunnel
         _startUseKillSwitch = null;
     }
 
+    // Waits, for a while at most, for a change of the block under way to end, before another app's take of the tunnel
+    // goes on: once the tunnel is not this host's, no change begins (Apply), so none lands after the taker's own block.
+    // One that runs out goes on, as the taker waits only so long: the change may then land after the taker's block
+    public async Task WaitForChanges(TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        using var scope = await _lock.LockAsync(timeout, cancellationToken).Vhc();
+        if (!scope.Succeeded)
+            VhLogger.Instance.LogWarning("A change of the kill switch's block did not end in time; the tunnel goes anyway.");
+    }
+
     // under the lock
     private async Task Apply(bool useKillSwitch, CancellationToken cancellationToken)
     {

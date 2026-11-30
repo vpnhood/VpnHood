@@ -103,6 +103,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
     private readonly Lock _installedAppsLock = new();
     private bool _isConnecting;
     private int _connectNumber; // the latest connect's: an older one, which it cancelled, leaves the app to it
+    private int _runningConnectCount; // the connects begun and not yet ended
     private bool _isReconfiguredWhileConnecting; // after the connect read the settings: its start writes those over it
     private readonly AsyncLock _reconfigureLock = new();
     private int _userReviewRecommended;
@@ -125,6 +126,25 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
     /// while a disconnect finishes in the background too.
     /// </summary>
     public bool IsIdle => ConnectionState.IsIdle();
+
+    /// <summary>Gets how many connects the app has begun since it started, always on's included.</summary>
+    /// <remarks>Pass it to <see cref="IsConnectBegunSince"/>.</remarks>
+    public int ConnectCount => Volatile.Read(ref _connectNumber);
+
+    /// <summary>
+    /// Determines whether a connect has begun since <see cref="ConnectCount"/> was read, or one begun before is still under
+    /// way, as one that waits, the app idle meanwhile, for a disconnect to end.
+    /// </summary>
+    /// <param name="connectCount">The <see cref="ConnectCount"/> read before.</param>
+    /// <returns><see langword="true"/> where one has begun or is under way.</returns>
+    /// <remarks>
+    /// A connect counts as it begins, before it checks whether an update is being installed, so an installer that finds
+    /// none as it marks its install has no connect to cut off: a later one is refused.
+    /// </remarks>
+    public bool IsConnectBegunSince(int connectCount)
+    {
+        return Volatile.Read(ref _runningConnectCount) > 0 || Volatile.Read(ref _connectNumber) != connectCount;
+    }
 
     /// <summary>
     /// Gets the folder that holds the settings and the VPN profiles (<see cref="AppOptions.StorageFolderPath"/>).
@@ -1178,6 +1198,10 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             { } alwaysOnConnectNumber)
             return;
 
+        // counted before the check below: an idle install marks itself only where no connect has counted since the app
+        // went idle, nor runs (IsConnectBegunSince), so this connect either sees that install here or keeps it from
+        // starting
+        Interlocked.Increment(ref _runningConnectCount);
         var connectNumber = Interlocked.Increment(ref _connectNumber);
         Exception? failure = null;
         try {
@@ -1233,6 +1257,8 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             throw;
         }
         finally {
+            Interlocked.Decrement(ref _runningConnectCount);
+
             // the latest connect's failure is sorted once the app is idle again, so that a connect it sets off,
             // or one a plan change sets off meanwhile, finds the app free
             if (connectNumber == _connectNumber) {

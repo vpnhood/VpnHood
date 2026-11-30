@@ -1,4 +1,4 @@
-# Latest
+# v9.1.882
 
 * Update: The proxy settings no longer offer System. If you chose it, the app now tries to connect directly; if your network needs a proxy, add it under Manual
 * Fix: A request that runs out of time, as a sign-in on a slow network, says so, where it ended with no word

@@ -43,7 +43,7 @@
 	</PropertyGroup>
 
 	<ItemGroup>
-	  <PackageReference Include="VpnHood.Net.IpLocations.Assets.Ip2LocationLite" Version="9.0.871" />
+	  <PackageReference Include="VpnHood.Net.IpLocations.Assets.Ip2LocationLite" Version="9.0.872" />
 	</ItemGroup>
 
 	<ItemGroup>

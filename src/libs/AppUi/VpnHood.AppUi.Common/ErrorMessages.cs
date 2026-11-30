@@ -68,6 +68,11 @@ public static class ErrorMessages
         if (error.TypeName is nameof(OperationCanceledException) or nameof(TaskCanceledException))
             return new ErrorMessage.Ignored();
 
+        // a request that ran out of time, as an HttpClient's does past its timeout: the app's own words, not .NET's. A
+        // TimeoutException thrown with a message of its own, as a disconnect that did not stop, keeps it
+        if (error.TypeName is nameof(TimeoutException) && data.ContainsKey(ApiError.TimeoutCancelFlag))
+            return new ErrorMessage.Dialog(strings.ConnectionTimeoutMsg);
+
         switch (error.GetExceptionType()) {
             case ExceptionType.UserCanceled:
                 return new ErrorMessage.Ignored();

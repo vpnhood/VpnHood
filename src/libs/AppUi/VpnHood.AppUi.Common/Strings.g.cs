@@ -900,17 +900,11 @@ public sealed partial class Strings
     /// <summary>No Proxy</summary>
     public string NoProxy => Get("NO_PROXY");
 
-    /// <summary>System</summary>
-    public string System => Get("SYSTEM");
-
     /// <summary>Manual</summary>
     public string Manual => Get("MANUAL");
 
     /// <summary>No proxies added yet.</summary>
     public string ProxyListEmpty => Get("PROXY_LIST_EMPTY");
-
-    /// <summary>No system proxy is configured on your device.</summary>
-    public string NoSystemProxy => Get("NO_SYSTEM_PROXY");
 
     /// <summary>Authentication</summary>
     public string Authentication => Get("AUTHENTICATION");

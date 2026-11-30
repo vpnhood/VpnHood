@@ -72,6 +72,27 @@ public class LegacyStorageMigrationTest : TestAppBase
         Assert.IsFalse(Directory.Exists(storagePath));
     }
 
+    // only the folders of the other files were made, so a folder with the settings alone failed where the service's
+    // storage was not there yet
+    [TestMethod]
+    public void The_settings_alone_are_taken_into_a_storage_not_made_yet()
+    {
+        if (!OperatingSystem.IsWindows())
+            Assert.Inconclusive("Windows only: the earlier releases' paths are Windows'.");
+
+        var root = Path.Combine(TestAppHelper.WorkingPath, "legacy_" + Guid.CreateVersion7());
+        var admin = Path.Combine(root, "admin");
+        var folderPath = Path.Combine(admin, "AppData", "Local", LegacyFolderName);
+        Directory.CreateDirectory(folderPath);
+        File.WriteAllText(Path.Combine(folderPath, "settings.json"), """{ "ClientId": "old" }""");
+        var storagePath = Path.Combine(root, "storage");
+
+        LegacyStorageMigration.Import(storagePath, LegacyFolderName, [(AdminSid, admin)], IsAdministrator);
+
+        var settings = JsonNode.Parse(File.ReadAllText(Path.Combine(storagePath, "settings.json")));
+        Assert.AreEqual(AdminSid, settings?["ClientId"]?.GetValue<string>());
+    }
+
     // A profile folder with an earlier release's files; its profiles and account files hold the
     // profile's name.
     private static string CreateProfile(string root, string name, DateTime settingsTime)

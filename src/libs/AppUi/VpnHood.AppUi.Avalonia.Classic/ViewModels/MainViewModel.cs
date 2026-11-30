@@ -99,6 +99,13 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     // VpnHoodApp itself resolves at every settings change.
     private Task? _cultureSwitch;
 
+    // a language whose load failed is asked again after a pause, another at once; the first failure is logged as a
+    // warning, the rest as debug
+    private static readonly TimeSpan CultureRetryDelay = TimeSpan.FromSeconds(10);
+    private string? _failedCultureName;
+    private long _cultureRetryTime;
+    private bool _isCultureSwitchFailing;
+
     private static CultureInfo AppCulture => VhApp.UserSettings.CultureCode is { } code
         ? CultureInfo.GetCultureInfo(code)
         : CultureInfo.GetCultureInfo(VhApp.State.SystemUiCultureInfo.Code);
@@ -259,8 +266,10 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         // The words come through the store's provider, which may be a web server, so a language the
         // app switched to is fetched first, and the page refreshed again when the words are here;
         // in process that is at once.
-        if (Strings.Current.CultureName != AppCulture.Name && _cultureSwitch?.IsCompleted != false)
-            _cultureSwitch = SwitchCulture(AppCulture, CancellationToken.None);
+        var culture = AppCulture;
+        if (Strings.Current.CultureName != culture.Name && _cultureSwitch?.IsCompleted != false &&
+            (culture.Name != _failedCultureName || Environment.TickCount64 >= _cultureRetryTime))
+            _cultureSwitch = SwitchCulture(culture, CancellationToken.None);
 
         Refresh(cultureChanged: false);
     }
@@ -268,11 +277,19 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     private async Task SwitchCulture(CultureInfo culture, CancellationToken cancellationToken)
     {
         try {
-            if (await Strings.Current.SetCultureAsync(culture, cancellationToken) && !_disposed)
+            var isChanged = await Strings.Current.SetCultureAsync(culture, cancellationToken);
+            _failedCultureName = null;
+            _isCultureSwitchFailing = false;
+            if (isChanged && !_disposed)
                 Refresh(cultureChanged: true);
         }
         catch (Exception ex) {
-            VhLogger.Instance.LogError(ex, "Could not load the words of the language. Culture: {Culture}", culture.Name);
+            _failedCultureName = culture.Name;
+            _cultureRetryTime = Environment.TickCount64 + (long)CultureRetryDelay.TotalMilliseconds;
+            VhLogger.Instance.Log(_isCultureSwitchFailing ? LogLevel.Debug : LogLevel.Warning, ex,
+                "Could not load the words of the language. They are loaded again in a while. Culture: {Culture}",
+                culture.Name);
+            _isCultureSwitchFailing = true;
         }
     }
 

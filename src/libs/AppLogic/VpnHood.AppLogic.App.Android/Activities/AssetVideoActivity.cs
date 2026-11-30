@@ -8,9 +8,11 @@ using Android.Runtime;
 using Android.Util;
 using Android.Views;
 using Android.Widget;
+using Microsoft.Extensions.Logging;
 using VpnHood.AppLogic.App.Android.Utils;
 using VpnHood.Core.Client.Devices.Android.ActivityEvents;
 using VpnHood.Core.Client.Devices.Android.Utils;
+using VpnHood.Net.Toolkit.Logging;
 using Orientation = Android.Widget.Orientation;
 
 namespace VpnHood.AppLogic.App.Android.Activities;
@@ -61,13 +63,14 @@ public class AssetVideoActivity : Activity, ISurfaceHolderCallback, View.IOnAppl
     private const string ActionTextExtra = "actionText";
     private const string CanCloseEarlyExtra = "canCloseEarly";
     private const string ResultExtra = "result";
-    private const int RequestCode = 0x5664; // 'Vd'
+    private const int RequestCodeBase = 0x5600; // 'V' and a play's count: AndroidX takes the low 16 bits only
     private const long TickMilliseconds = 250;
     private const string CloseMark = "✕";
     private const float PillRadius = 10000; // more than half of any height: the ends are round
 
     private static readonly Color WhiteTonal = Color.Argb(0x29, 0xFF, 0xFF, 0xFF);
     private static readonly Color RippleColor = Color.Argb(0x40, 0x80, 0x80, 0x80);
+    private static int _playCount;
 
     private MediaPlayer? _mediaPlayer;
     private FrameLayout? _videoFrame;
@@ -98,7 +101,7 @@ public class AssetVideoActivity : Activity, ISurfaceHolderCallback, View.IOnAppl
     /// something knows it did not happen.
     /// </remarks>
     /// <exception cref="OperationCanceledException">
-    /// <paramref name="cancellationToken"/> was canceled: the call stops waiting, and the screen stays.
+    /// <paramref name="cancellationToken"/> was canceled: the screen closes, or, canceled before the call, never opens.
     /// </exception>
     /// <exception cref="InvalidOperationException">The screen could not open the asset or play the video.</exception>
     /// <exception cref="ArgumentNullException">
@@ -111,12 +114,17 @@ public class AssetVideoActivity : Activity, ISurfaceHolderCallback, View.IOnAppl
         ArgumentNullException.ThrowIfNull(activityEvent);
         ArgumentNullException.ThrowIfNull(videoParams);
         ArgumentException.ThrowIfNullOrWhiteSpace(videoParams.AssetPath);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        var completion = new TaskCompletionSource<AssetVideoResult>();
+        // a code of the play's own: a screen a canceled play left, or one beside, answers its own play alone
+        var requestCode = RequestCodeBase + (Interlocked.Increment(ref _playCount) & 0xFF);
+
+        // the caller goes on off the result's callback, which runs on the UI thread
+        var completion = new TaskCompletionSource<AssetVideoResult>(TaskCreationOptions.RunContinuationsAsynchronously);
 
         void OnResult(object? sender, ActivityResultEventArgs args)
         {
-            if (args.RequestCode != RequestCode)
+            if (args.RequestCode != requestCode)
                 return;
 
             activityEvent.ActivityResultEvent -= OnResult;
@@ -128,9 +136,9 @@ public class AssetVideoActivity : Activity, ISurfaceHolderCallback, View.IOnAppl
                 completion.TrySetResult(ReadResult(args));
         }
 
+        var activity = activityEvent.Activity;
         activityEvent.ActivityResultEvent += OnResult;
         try {
-            var activity = activityEvent.Activity;
             var intent = new Intent(activity, typeof(AssetVideoActivity));
             intent.PutExtra(AssetPathExtra, videoParams.AssetPath);
             intent.PutExtra(BackgroundColorExtra, videoParams.BackgroundColor.ToArgb());
@@ -138,13 +146,30 @@ public class AssetVideoActivity : Activity, ISurfaceHolderCallback, View.IOnAppl
             intent.PutExtra(ActionTextExtra, videoParams.ActionText);
             intent.PutExtra(CanCloseEarlyExtra, videoParams.CanCloseEarly);
             // on the UI thread, as AdMob shows its ads: a caller may be on any thread
-            await AndroidUtils.RunOnUiThread(activity, () => activity.StartActivityForResult(intent, RequestCode))
+            await AndroidUtils.RunOnUiThread(activity, () => activity.StartActivityForResult(intent, requestCode))
                 .ConfigureAwait(false);
             return await completion.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) {
+            // the screen goes with its play, or the next play would open over a film no one waits for
+            activityEvent.ActivityResultEvent -= OnResult;
+            await TryFinishPlay(activity, requestCode).ConfigureAwait(false);
+            throw;
         }
         catch {
             activityEvent.ActivityResultEvent -= OnResult;
             throw;
+        }
+    }
+
+    // the finish asked of the UI thread before the play's cancel is told; a failure is logged, as the cancel stands
+    private static async Task TryFinishPlay(Activity activity, int requestCode)
+    {
+        try {
+            await AndroidUtils.RunOnUiThread(activity, () => activity.FinishActivity(requestCode)).ConfigureAwait(false);
+        }
+        catch (Exception ex) {
+            VhLogger.Instance.LogError(ex, "Could not close the screen of a canceled video.");
         }
     }
 

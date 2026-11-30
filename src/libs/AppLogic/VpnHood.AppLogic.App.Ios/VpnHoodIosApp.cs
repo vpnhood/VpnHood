@@ -17,6 +17,18 @@ namespace VpnHood.AppLogic.App.Ios;
 /// </summary>
 public class VpnHoodIosApp : Singleton<VpnHoodIosApp>
 {
+    private static bool _isProcessSetUp; // the process's log sinks, which outlive every start
+    private readonly VpnHoodApp? _app;
+    private bool _disposed;
+
+    // app: the one this made, which it disposes; null where the app was made before. Registered once it holds it, so no
+    // other thread finds it half made
+    private VpnHoodIosApp(VpnHoodApp? app) : base(register: false)
+    {
+        _app = app;
+        Register();
+    }
+
     /// <summary>Starts the app, once; a second call gives the app started already.</summary>
     /// <param name="initParams">The init params.</param>
     /// <returns>The app.</returns>
@@ -45,11 +57,14 @@ public class VpnHoodIosApp : Singleton<VpnHoodIosApp>
             return Instance;
 
         if (VpnHoodApp.IsInit)
-            return new VpnHoodIosApp();
+            return new VpnHoodIosApp(app: null);
 
-        // the app's process has a readable stdout, so its console is a sink, and a debugger is
-        VhLogger.AddProvider(new ConsoleLoggerProvider());
-        VhLogger.AddProvider(new TraceLoggerProvider());
+        // the app's process has a readable stdout, so its console is a sink, and a debugger is; once a process, as a
+        // start that failed, or one after a dispose, would add them again
+        if (!Interlocked.Exchange(ref _isProcessSetUp, true)) {
+            VhLogger.AddProvider(new ConsoleLoggerProvider());
+            VhLogger.AddProvider(new TraceLoggerProvider());
+        }
 
         // the device-only folder beside the storage, carrying iOS's do-not-back-up flag, takes what must
         // not travel before the head's factory, whose providers read the sign-in session at once
@@ -81,8 +96,8 @@ public class VpnHoodIosApp : Singleton<VpnHoodIosApp>
         options.DeviceUiProvider ??= new IosDeviceUiProvider();
         options.CultureProvider ??= IosAppCultureProvider.CreateIfSupported();
 
-        VpnHoodApp.Init(CreateDevice(initParams, options.AppName), options);
-        return new VpnHoodIosApp();
+        var app = VpnHoodApp.Init(CreateDevice(initParams, options.AppName), options);
+        return new VpnHoodIosApp(app);
     }
 
     // Resolved here - on the main thread, after iOS has set up the sandbox - so the App Group's
@@ -111,12 +126,15 @@ public class VpnHoodIosApp : Singleton<VpnHoodIosApp>
     }
 
     /// <inheritdoc/>
+    /// <remarks>It disposes the app it started, and no other; a second call does nothing.</remarks>
     protected override void Dispose(bool disposing)
     {
-        if (disposing) {
-            if (VpnHoodApp.IsInit)
-                VpnHoodApp.Instance.Dispose();
-        }
+        if (Interlocked.Exchange(ref _disposed, true))
+            return;
+
+        // the app made here, not VpnHoodApp.Instance, which may be a newer start's
+        if (disposing)
+            _app?.Dispose();
 
         base.Dispose(disposing);
     }

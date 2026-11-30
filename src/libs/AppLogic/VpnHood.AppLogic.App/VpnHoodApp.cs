@@ -394,8 +394,6 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
         var proxyEndPointService = new AppProxyEndPointService(
             dbPath: VpnServiceFolders.GetProxyStoreFilePath(_device.VpnServiceDataFolder),
             ipLocationProvider: _ipRangeLocationProvider,
-            vpnServiceManager: _vpnServiceManager,
-            deviceUiProvider: deviceUiProvider,
             settingsService: settingsService,
             endPointCopy: options.IsVpnServiceDataPurgeable
                 ? new ProxyEndPointCopy(options.Storage)

@@ -27,13 +27,16 @@ public class VpnHoodWindowsVpnPluginApp : Singleton<VpnHoodWindowsVpnPluginApp>
     private readonly FileStream _singleInstanceLock;
     private readonly VpnHoodApp _app;
     private readonly WindowsVpnPluginSleepReconnect? _sleepReconnect;
+    private bool _disposed;
 
+    // registered once its fields are, so no other thread finds it half made
     private VpnHoodWindowsVpnPluginApp(FileStream singleInstanceLock, VpnHoodApp app,
-        WindowsVpnPluginSleepReconnect? sleepReconnect)
+        WindowsVpnPluginSleepReconnect? sleepReconnect) : base(register: false)
     {
         _singleInstanceLock = singleInstanceLock;
         _app = app;
         _sleepReconnect = sleepReconnect;
+        Register();
     }
 
     /// <summary>
@@ -55,7 +58,10 @@ public class VpnHoodWindowsVpnPluginApp : Singleton<VpnHoodWindowsVpnPluginApp>
     /// The process does not run from the package, or the core app has started already, outside this class.
     /// </exception>
     /// <exception cref="VpnHood.Core.Common.Exceptions.AnotherInstanceIsRunningException">Another instance of the app holds the lock.</exception>
-    /// <remarks>An ad provider that names countries both to include and to exclude fails the start.</remarks>
+    /// <remarks>
+    /// An ad provider that names countries both to include and to exclude fails the start. A start that fails lets go of
+    /// the lock and leaves nothing registered, so the head may call it again.
+    /// </remarks>
     public static VpnHoodWindowsVpnPluginApp Init(AppInitParams initParams)
     {
         // this process already holds the lock; taking it again would call itself another instance
@@ -77,14 +83,25 @@ public class VpnHoodWindowsVpnPluginApp : Singleton<VpnHoodWindowsVpnPluginApp>
             };
 
             var appOptions = initParams.AppOptionsFactory(context);
-            appOptions.DeviceUiProvider ??= new WindowsVpnPluginDeviceUiProvider();
 
             // the profile in Windows' VPN settings carries the app's name, as iOS's configuration does
             var app = VpnHoodApp.Init(new WindowsVpnPluginDevice(profileName: appOptions.AppName), appOptions);
-            return new VpnHoodWindowsVpnPluginApp(singleInstanceLock, app, CreateSleepReconnect(app));
+            return Create(singleInstanceLock, app);
         }
         catch {
             singleInstanceLock.Dispose();
+            throw;
+        }
+    }
+
+    // a failure after the app's start ends the app too, which would otherwise stay registered with no owner
+    private static VpnHoodWindowsVpnPluginApp Create(FileStream singleInstanceLock, VpnHoodApp app)
+    {
+        try {
+            return new VpnHoodWindowsVpnPluginApp(singleInstanceLock, app, CreateSleepReconnect(app));
+        }
+        catch {
+            app.Dispose();
             throw;
         }
     }
@@ -102,8 +119,12 @@ public class VpnHoodWindowsVpnPluginApp : Singleton<VpnHoodWindowsVpnPluginApp>
     }
 
     /// <inheritdoc/>
+    /// <remarks>A second call does nothing.</remarks>
     protected override void Dispose(bool disposing)
     {
+        if (Interlocked.Exchange(ref _disposed, true))
+            return;
+
         if (disposing) {
             _sleepReconnect?.Dispose();
             // the app made here, not VpnHoodApp.Instance, which the app's own close may clear between two reads

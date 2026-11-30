@@ -21,13 +21,16 @@ namespace VpnHood.AppLogic.App.Linux;
 /// <remarks>Stopping it is disposing it, asynchronously, which tries to take the tunnel down before the process ends.</remarks>
 public class VpnHoodLinuxApp : Singleton<VpnHoodLinuxApp>, IAsyncDisposable
 {
-    private static FileStream? _singleInstanceLock;
+    private readonly FileStream _singleInstanceLock;
     private readonly VpnHoodApp _app;
     private bool _disposed;
 
-    private VpnHoodLinuxApp(AppOptions appOptions, VpnHoodLinuxAppPaths paths)
+    // made once its app is, and registered once its fields are, so no other thread finds it half made
+    private VpnHoodLinuxApp(FileStream singleInstanceLock, VpnHoodApp app) : base(register: false)
     {
-        _app = VpnHoodApp.Init(new LinuxDevice(appOptions.StorageFolderPath, vpnHostPath: paths.VpnHostPath), appOptions);
+        _singleInstanceLock = singleInstanceLock;
+        _app = app;
+        Register();
     }
 
     /// <summary>
@@ -47,15 +50,41 @@ public class VpnHoodLinuxApp : Singleton<VpnHoodLinuxApp>, IAsyncDisposable
     /// </exception>
     /// <exception cref="InvalidOperationException">The core app has started already, outside this class.</exception>
     /// <exception cref="VpnHood.Core.Common.Exceptions.AnotherInstanceIsRunningException">Another instance of the app holds the lock.</exception>
-    /// <remarks>An ad provider that names countries both to include and to exclude fails the start.</remarks>
+    /// <remarks>
+    /// An ad provider that names countries both to include and to exclude fails the start. A start that fails lets go of
+    /// the lock and leaves nothing registered, so the host may call it again.
+    /// </remarks>
     public static VpnHoodLinuxApp Init(AppInitParams initParams, VpnHoodLinuxAppPaths paths)
     {
         // this process already holds the lock; taking it again would call itself another instance
         if (IsInit)
             return Instance;
 
-        _singleInstanceLock = InstanceLockFile.Take(paths.LockFolderPath, initParams.AppId);
+        var singleInstanceLock = InstanceLockFile.Take(paths.LockFolderPath, initParams.AppId);
+        try {
+            return Create(singleInstanceLock, StartApp(initParams, paths));
+        }
+        catch {
+            // or the next try in this process would meet its own lock
+            singleInstanceLock.Dispose();
+            throw;
+        }
+    }
 
+    // a wrapper that fails, as one whose registration loses to another's, ends the app it would own
+    private static VpnHoodLinuxApp Create(FileStream singleInstanceLock, VpnHoodApp app)
+    {
+        try {
+            return new VpnHoodLinuxApp(singleInstanceLock, app);
+        }
+        catch {
+            app.Dispose();
+            throw;
+        }
+    }
+
+    private static VpnHoodApp StartApp(AppInitParams initParams, VpnHoodLinuxAppPaths paths)
+    {
         // its owner's alone, as the installer makes it; one made here is made so too
         Directory.CreateDirectory(paths.StoragePath,
             UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
@@ -83,7 +112,15 @@ public class VpnHoodLinuxApp : Singleton<VpnHoodLinuxApp>, IAsyncDisposable
         LinuxTunVpnAdapter.RemoveLeftovers(initParams.AppId,
             LinuxTunVpnAdapter.GetValidAdapterName(AppUtils.GetAdapterName(appOptions)));
 
-        return new VpnHoodLinuxApp(appOptions, paths);
+        // a start that fails leaves the device to its maker
+        var device = new LinuxDevice(appOptions.StorageFolderPath, vpnHostPath: paths.VpnHostPath);
+        try {
+            return VpnHoodApp.Init(device, appOptions);
+        }
+        catch {
+            device.Dispose();
+            throw;
+        }
     }
 
     // VpnHoodApp.DisposeAsync disconnects first (DisconnectOnDispose); its plain Dispose would not.
@@ -106,8 +143,7 @@ public class VpnHoodLinuxApp : Singleton<VpnHoodLinuxApp>, IAsyncDisposable
         if (disposing) {
             // the app made here, not VpnHoodApp.Instance, which the app's own close may clear between two reads
             _app.Dispose();
-            _singleInstanceLock?.Dispose();
-            _singleInstanceLock = null;
+            _singleInstanceLock.Dispose();
         }
 
         base.Dispose(disposing);

@@ -19,9 +19,21 @@ namespace VpnHood.AppLogic.App.Android;
 /// </remarks>
 public class VpnHoodAndroidApp : Singleton<VpnHoodAndroidApp>
 {
+    private static bool _isProcessSetUp; // the process's handler and log sinks, which outlive every start
+    private readonly VpnHoodApp? _app;
+    private bool _disposed;
+
+    // app: the one this made, which it disposes; null in another process of the package, or where the app was made before.
+    // Registered once it holds it, so no other thread finds it half made
+    private VpnHoodAndroidApp(VpnHoodApp? app) : base(register: false)
+    {
+        _app = app;
+        Register();
+    }
+
     /// <summary>
-    /// Starts the app, once, in the app's own process; in another process of the package, or a second time, it starts
-    /// nothing.
+    /// Starts the app, once, in the app's own process; in another process of the package it starts nothing. A second call
+    /// gives the host made already.
     /// </summary>
     /// <param name="initParamsFactory">Makes the head's init params, called only where the app starts.</param>
     /// <returns>The app's Android host.</returns>
@@ -44,18 +56,21 @@ public class VpnHoodAndroidApp : Singleton<VpnHoodAndroidApp>
         if (IsInit)
             return Instance;
 
-        AndroidEnvironment.UnhandledExceptionRaiser += OnUnhandledExceptionRaiser;
+        // once a process: a start that failed, or one after a dispose, would add each again
+        if (!Interlocked.Exchange(ref _isProcessSetUp, true)) {
+            AndroidEnvironment.UnhandledExceptionRaiser += OnUnhandledExceptionRaiser;
 
-        // every process of the package logs to logcat, through its console, and to a debugger; the
-        // VPN service's own process gets its log file from its host (VpnServiceHost). Without the
-        // time, which logcat stamps on each line
-        VhLogger.AddProvider(new ConsoleLoggerProvider(includeTime: false));
-        VhLogger.AddProvider(new TraceLoggerProvider(includeTime: false));
+            // every process of the package logs to logcat, through its console, and to a debugger; the
+            // VPN service's own process gets its log file from its host (VpnServiceHost). Without the
+            // time, which logcat stamps on each line
+            VhLogger.AddProvider(new ConsoleLoggerProvider(includeTime: false));
+            VhLogger.AddProvider(new TraceLoggerProvider(includeTime: false));
+        }
 
         // do not init again, or in any process but the app's own: the VPN service's, the tile's, or any
         // other a library adds
         if (VpnHoodApp.IsInit || !AndroidDevice.IsMainProcess)
-            return new VpnHoodAndroidApp();
+            return new VpnHoodAndroidApp(app: null);
 
         var initParams = initParamsFactory();
         var storagePath = initParams.ResolveStoragePath();
@@ -83,9 +98,8 @@ public class VpnHoodAndroidApp : Singleton<VpnHoodAndroidApp>
         options.CultureProvider ??= AndroidAppCultureProvider.CreateIfSupported();
         options.DeviceId ??= AndroidUtils.GetDeviceId(Application.Context); //this will be hashed using AppId
 
-        var vpnHoodDevice = AndroidDevice.Create();
-        VpnHoodApp.Init(vpnHoodDevice, options);
-        return new VpnHoodAndroidApp();
+        var app = VpnHoodApp.Init(AndroidDevice.Create(), options);
+        return new VpnHoodAndroidApp(app);
     }
 
     // A Debug build's check that .NET still maps the app's local data to its files folder: a runtime
@@ -108,13 +122,15 @@ public class VpnHoodAndroidApp : Singleton<VpnHoodAndroidApp>
     }
 
     /// <inheritdoc/>
-    /// <remarks>It disposes the app.</remarks>
+    /// <remarks>It disposes the app it started, and no other; a second call does nothing.</remarks>
     protected override void Dispose(bool disposing)
     {
-        if (disposing) {
-            if (VpnHoodApp.IsInit)
-                VpnHoodApp.Instance.Dispose();
-        }
+        if (Interlocked.Exchange(ref _disposed, true))
+            return;
+
+        // the app made here, not VpnHoodApp.Instance, which may be a newer start's
+        if (disposing)
+            _app?.Dispose();
 
         base.Dispose(disposing);
     }

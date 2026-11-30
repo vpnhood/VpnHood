@@ -12,12 +12,6 @@ internal class ProxyEndPointController(IProxyEndPointsApi api) : ControllerBase
     {
         const string baseUrl = "/api/proxy-endpoints/";
 
-        // Get device proxy
-        mapper.AddStatic(HttpMethod.GET, baseUrl + "device", async ctx => {
-            var res = await api.GetDevice(ctx.Token).Vhc();
-            await ctx.SendJson(res).Vhc();
-        });
-
         // List
         mapper.AddStatic(HttpMethod.GET, baseUrl, async ctx => {
             var res = await api.List(

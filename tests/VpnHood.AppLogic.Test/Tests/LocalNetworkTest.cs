@@ -126,28 +126,9 @@ public class LocalNetworkTest : TestAppBase
     }
 
     [TestMethod]
-    public async Task A_device_proxy_on_the_local_network_is_asked_for()
-    {
-        // through a proxy, the device reaches the proxy alone, whatever the server's address
-        await using var server = await TestHelper.CreateServer();
-        var token = await TestHelper.CreateAccessToken(server);
-        var deviceUiProvider = new TestDeviceUiProvider {
-            IsLocalNetworkBlocked = true,
-            LocalNetworkAnswer = false,
-            DeviceProxySettings = new DeviceProxySettings { ProxyUrl = new Uri("http://192.168.250.251:8080") }
-        };
-        await using var app = CreateApp(deviceUiProvider);
-        app.UserSettings.ProxySettings.Mode = AppProxyMode.Device;
-        var vpnProfile = app.VpnProfileService.ImportAccessKey(token.ToAccessKey());
-
-        await Assert.ThrowsExactlyAsync<LocalNetworkNotAllowedException>(() =>
-            app.Connect(vpnProfile.VpnProfileId, TestCt));
-        Assert.AreEqual(1, deviceUiProvider.LocalNetworkRequestCount);
-    }
-
-    [TestMethod]
     public async Task The_persons_proxies_on_the_local_network_are_asked_for()
     {
+        // through proxies, the device reaches the proxies alone, whatever the server's address
         await using var server = await TestHelper.CreateServer();
         var token = await TestHelper.CreateAccessToken(server);
         var deviceUiProvider = new TestDeviceUiProvider { IsLocalNetworkBlocked = true, LocalNetworkAnswer = false };
@@ -200,22 +181,6 @@ public class LocalNetworkTest : TestAppBase
     }
 
     [TestMethod]
-    public async Task First_hop_through_the_devices_proxy_is_the_proxy_alone()
-    {
-        await using var app = CreateApp(new TestDeviceUiProvider());
-        var token = CreateToken([LocalNetworkEndPoint], isValidHostName: false);
-        var profileInfo = await ImportProfile(app, token);
-
-        var hops = await app.AppServices.LocalNetworkService.GetFirstHops(profileInfo, token,
-            DeviceProxy("192.168.250.251"), TestCt);
-        CollectionAssert.AreEqual(new[] { IPAddress.Parse("192.168.250.251") }, hops.ToArray());
-
-        hops = await app.AppServices.LocalNetworkService.GetFirstHops(profileInfo, token, DeviceProxy("proxy.lan"),
-            TestCt);
-        CollectionAssert.AreEqual(new IPAddress?[] { null }, hops.ToArray());
-    }
-
-    [TestMethod]
     public async Task First_hops_through_the_proxy_list_are_its_enabled_proxies()
     {
         await using var app = CreateApp(new TestDeviceUiProvider());
@@ -262,16 +227,6 @@ public class LocalNetworkTest : TestAppBase
     {
         var vpnProfile = app.VpnProfileService.ImportAccessKey(token.ToAccessKey());
         return app.Api.VpnProfiles.Get(vpnProfile.VpnProfileId, TestCt);
-    }
-
-    private static ProxyOptions DeviceProxy(string host)
-    {
-        return new ProxyOptions {
-            Mode = ProxyMode.Simple,
-            ProxyEndPoint = new VpnHood.Core.Proxies.Management.Abstractions.ProxyEndPoint {
-                Protocol = VpnHood.Core.Proxies.Management.Abstractions.ProxyProtocol.Socks5, Host = host, Port = 1080
-            }
-        };
     }
 
     private VpnHoodApp CreateApp(IDeviceUiProvider deviceUiProvider)

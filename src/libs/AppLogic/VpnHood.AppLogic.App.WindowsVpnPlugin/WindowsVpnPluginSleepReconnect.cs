@@ -28,6 +28,7 @@ internal sealed class WindowsVpnPluginSleepReconnect : IDisposable
     private volatile bool _isDisplayOn = true; // until Windows tells, at the registration
     private int _isPending; // a wake after a sleep that ended the VPN, whose connect waits for the screen
     private int _isReconnecting; // a wake notice while one runs is of the wake it connects after
+    private bool _disposed;
 
     public WindowsVpnPluginSleepReconnect(VpnHoodApp app)
     {
@@ -127,6 +128,9 @@ internal sealed class WindowsVpnPluginSleepReconnect : IDisposable
 
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, true))
+            return;
+
         _app.ConnectionStateChanged -= OnConnectionStateChanged;
         _sleepWatch.Dispose();
         _disposeCts.Cancel();

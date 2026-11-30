@@ -45,12 +45,6 @@ internal sealed class ProxyEndPointClient(HttpClient httpClient) : AppApiClientB
         return HttpPostAsync(BaseUrl + "reset-states", null, null, cancellationToken);
     }
 
-    // No device proxy is an empty reply, not a failure.
-    public Task<AppProxyEndPointInfo?> GetDevice(CancellationToken cancellationToken)
-    {
-        return HttpGetAsync<AppProxyEndPointInfo?>(BaseUrl + "device", null, cancellationToken);
-    }
-
     public Task<ListResult<AppProxyEndPointInfo>> List(string? search, bool includeSucceeded, bool includeFailed,
         bool includeUnknown, bool includeDisabled, int? recordIndex, int? recordCount, CancellationToken cancellationToken)
     {

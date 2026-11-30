@@ -59,8 +59,7 @@ public partial class SettingsView : UserControl, IPage
         ConnectivitySection.Title = s.Connectivity;
         ProxiesItem.Title = s.Proxies;
         ProxiesItem.Subtitle = s.ProxiesDesc;
-        var proxyMode = settings.ProxySettings.Mode;
-        ProxiesItem.SetStatus(proxyMode != AppProxyMode.NoProxy, proxyMode == AppProxyMode.Device ? s.System : s.Manual, s.NoProxy);
+        ProxiesItem.SetStatus(settings.ProxySettings.Mode == AppProxyMode.Manual, s.Manual, s.NoProxy);
 
         SplitTunnelingItem.Title = s.SplitTunneling;
         SplitTunnelingItem.Subtitle = s.SplitTunnelingDesc;

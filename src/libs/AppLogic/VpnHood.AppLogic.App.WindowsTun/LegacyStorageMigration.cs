@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Win32;
 using VpnHood.AppLogic.App.WindowsTun.WinNative;
 using VpnHood.Net.Toolkit.Logging;
+using VpnHood.Net.Toolkit.Utils;
 
 namespace VpnHood.AppLogic.App.WindowsTun;
 
@@ -82,7 +83,11 @@ public static class LegacyStorageMigration
             foreach (var name in DroppedUserSettings)
                 userSettings.Remove(name);
 
-        File.WriteAllText(settingsFilePath, settings.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        // whole or not at all: a settings file cut off by a crash would count as copied and never be copied again
+        Directory.CreateDirectory(storagePath);
+        FileUtils.WriteAllTextAtomic(settingsFilePath,
+            settings.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+
         VhLogger.Instance.LogInformation("Copied the settings of an earlier release from {ProfilePath}.", legacy.ProfilePath);
     }
 
@@ -133,7 +138,9 @@ public static class LegacyStorageMigration
         }
     }
 
-    // The file, or null when it is missing or any folder on its way is a junction or a link.
+    // The file, or null when it is missing or any folder on its way is a junction or a link. The way is the person's
+    // part, below the profile folder: that folder and its parents are the system's and its administrators', and a
+    // profile moved by a junction is still theirs.
     private static string? GetPlainFile(string profilePath, string relativePath)
     {
         var parts = relativePath.Split(Path.DirectorySeparatorChar);

@@ -631,13 +631,14 @@ public class VpnServiceHost : IVpnTunnelHolder, IDisposable
 
     // Stops the service, whatever the notification's stop did, unless a newer connect has begun, which the service now
     // serves. The platform's stop is called outside the session lock, as it may call back, so a connect can still
-    // begin between the check and the stop
+    // begin between the check and the stop: the two sit together, the notification's stop first, which looks at its
+    // session itself
     private void StopService(int sessionId)
     {
+        VhInvoker.TryInvoke("stop the notification", LogLevel.Error, () => _notification.Stop(sessionId));
         if (!_connectState.IsCurrent(sessionId))
             return;
 
-        VhInvoker.TryInvoke("stop the notification", LogLevel.Error, () => _notification.Stop(sessionId));
         _vpnServiceHandler.StopSelf();
     }
 

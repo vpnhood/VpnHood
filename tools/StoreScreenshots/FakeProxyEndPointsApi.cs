@@ -21,8 +21,6 @@ internal sealed class FakeProxyEndPointsApi(IReadOnlyList<AppProxyEndPointInfo> 
         return Task.FromResult(new ListResult<AppProxyEndPointInfo> { Items = items, TotalCount = matches.Length });
     }
 
-    public Task<AppProxyEndPointInfo?> GetDevice(CancellationToken cancellationToken) => Task.FromResult<AppProxyEndPointInfo?>(null);
-
     public Task<AppProxyEndPointInfo> Get(string proxyEndPointId, CancellationToken cancellationToken) => throw UnmockedCalls.Record("ProxyEndPoints.Get");
     public Task<AppProxyEndPointInfo> Add(ProxyEndPoint proxyEndPoint, CancellationToken cancellationToken) => throw UnmockedCalls.Record("ProxyEndPoints.Add");
     public Task<AppProxyEndPointInfo> Update(string proxyEndPointId, ProxyEndPoint proxyEndPoint, CancellationToken cancellationToken) => throw UnmockedCalls.Record("ProxyEndPoints.Update");

@@ -6,10 +6,6 @@ namespace VpnHood.AppLogic.Test.Providers;
 internal class TestDeviceUiProvider : NullDeviceUiProvider
 {
     public PrivateDns? SystemPrivateDns { get; set; }
-    public DeviceProxySettings? DeviceProxySettings { get; set; }
-
-    public override bool IsProxySettingsSupported => true;
-    public override DeviceProxySettings? GetProxySettings() => DeviceProxySettings;
 
     public override PrivateDns? GetPrivateDns() => SystemPrivateDns;
     public override SystemBarsInfo GetBarsInfo(IUiContext uiContext) => SystemBarsInfo.Default;

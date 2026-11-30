@@ -1,10 +1,8 @@
 ﻿using System.Net;
-using VpnHood.AppLogic.Abstractions.Device;
 using VpnHood.AppLogic.Api.App;
 using VpnHood.AppLogic.Api.Proxies;
 using VpnHood.AppLogic.Api.Settings;
 using VpnHood.AppLogic.Test.Dom;
-using VpnHood.AppLogic.Test.Providers;
 using VpnHood.AppLogic.App.Utils;
 using VpnHood.AppLogic.App.Services.Proxies;
 using VpnHood.Net.Toolkit.Generics;
@@ -275,38 +273,6 @@ public class ProxyEndPointServiceTest : TestAppBase
         return Task.CompletedTask;
     }
 
-
-    [TestMethod]
-    public async Task Get_device_proxy()
-    {
-        await using var dom = await AppClientServerDom.CreateWithNullCapture(TestAppHelper);
-        var deviceUiProvider = (TestDeviceUiProvider)dom.App.Services.DeviceUiProvider;
-        deviceUiProvider.DeviceProxySettings = new DeviceProxySettings {
-            ProxyUrl = new Uri("http://foo.local")
-        };
-
-        dom.App.UserSettings.ProxySettings.Mode = AppProxyMode.NoProxy;
-        Assert.IsFalse(dom.App.State.IsProxyEndPointActive);
-
-        var deviceProxy = dom.App.AppServices.ProxyEndPointService.GetDeviceProxy();
-        Assert.IsNotNull(deviceProxy);
-        Assert.AreEqual(deviceUiProvider.DeviceProxySettings.ProxyUrl.Host, deviceProxy.EndPoint.Host);
-        Assert.IsFalse(dom.App.State.IsProxyEndPointActive);
-
-        // set proxy options to use device proxy; it travels as a single inline proxy, not via the store
-        dom.App.UserSettings.ProxySettings.Mode = AppProxyMode.Device;
-        Assert.IsTrue(dom.App.State.IsProxyEndPointActive);
-        var proxyOptions = await dom.App.AppServices.ProxyEndPointService.GetProxyOptions(TestCt);
-        Assert.AreEqual(ProxyMode.Simple, proxyOptions.Mode);
-        Assert.AreEqual(deviceProxy.EndPoint.Id, proxyOptions.ProxyEndPoint?.Id);
-
-        // disable proxy
-        dom.App.UserSettings.ProxySettings.Mode = AppProxyMode.NoProxy;
-        Assert.IsFalse(dom.App.State.IsProxyEndPointActive);
-        proxyOptions = await dom.App.AppServices.ProxyEndPointService.GetProxyOptions(TestCt);
-        Assert.AreEqual(ProxyMode.None, proxyOptions.Mode);
-        Assert.IsNull(proxyOptions.ProxyEndPoint);
-    }
 
     // Manual proxies with none in the list and no URL to download one: the app asked for no proxy, and the VPN went
     // straight to its server

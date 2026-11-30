@@ -15,7 +15,10 @@ public static class ExceptionExtensions
         /// <summary>
         /// Makes the exception's error: an <see cref="ApiException"/>'s own, or one with the exception's type, message,
         /// data and inner message. By a heuristic, a database's duplicate or missing row counts as
-        /// <see cref="AlreadyExistsException"/> or <see cref="NotExistsException"/>; a socket error adds its code.
+        /// <see cref="AlreadyExistsException"/> or <see cref="NotExistsException"/>; a socket error adds its code. A
+        /// cancel that a timeout caused, as an <see cref="System.Net.Http.HttpClient"/>'s, counts as
+        /// <see cref="TimeoutException"/>, as no one asked for it, with <see cref="ApiError.TimeoutCancelFlag"/> in its
+        /// data.
         /// </summary>
         /// <returns>The error.</returns>
         public ApiError ToApiError()
@@ -43,6 +46,10 @@ public static class ExceptionExtensions
             if (ex is SocketException socketException)
                 apiError.Data["SocketErrorCode"] = socketException.SocketErrorCode.ToString();
 
+            // the cancel told apart from a TimeoutException thrown with a message of its own
+            if (exceptionType == typeof(TimeoutException) && ex is OperationCanceledException)
+                apiError.Data[ApiError.TimeoutCancelFlag] = "true";
+
             apiError.ImportData(ex.Data);
             return apiError;
         }
@@ -51,6 +58,9 @@ public static class ExceptionExtensions
         {
             if (AlreadyExistsException.Is(ex)) return typeof(AlreadyExistsException);
             if (NotExistsException.Is(ex)) return typeof(NotExistsException);
+
+            // an HttpClient's timeout ends its request as a cancel: read as one, it would pass for the caller's own
+            if (ex is OperationCanceledException { InnerException: TimeoutException }) return typeof(TimeoutException);
 
             return ex.GetType();
         }

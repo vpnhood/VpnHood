@@ -43,7 +43,7 @@ public partial class ProxiesView : UserControl, IPage, IDisposable
             (_, _) => _ = LoadProxies(showLoading: false, CancellationToken.None));
 
         // the mode
-        foreach (var (mode, title) in new[] { (AppProxyMode.NoProxy, s.NoProxy), (AppProxyMode.Device, s.System), (AppProxyMode.Manual, s.Manual) })
+        foreach (var (mode, title) in new[] { (AppProxyMode.NoProxy, s.NoProxy), (AppProxyMode.Manual, s.Manual) })
             ModeMenu.Children.Add(MenuItem(title, () => ChooseMode(mode)));
 
         // AddByUrl's schedule
@@ -137,12 +137,9 @@ public partial class ProxiesView : UserControl, IPage, IDisposable
     {
         var s = Strings.Current;
         var mode = ProxySettings.Mode;
-        ModeText.Text = mode switch { AppProxyMode.Device => s.System, AppProxyMode.Manual => s.Manual, _ => s.NoProxy };
+        ModeText.Text = mode == AppProxyMode.Manual ? s.Manual : s.NoProxy;
         ProxyImage.MaxHeight = mode == AppProxyMode.Manual ? 130 : 280;
-        DevicePanel.IsVisible = mode == AppProxyMode.Device;
         ManualPanel.IsVisible = mode == AppProxyMode.Manual;
-        if (mode == AppProxyMode.Device)
-            _ = ShowDeviceProxy(CancellationToken.None);
         if (mode == AppProxyMode.Manual) {
             LoadAutoUpdateSettings();
             _ = LoadProxies(showLoading: true, CancellationToken.None);
@@ -174,21 +171,6 @@ public partial class ProxiesView : UserControl, IPage, IDisposable
         }
         catch (Exception ex) {
             await this.ReportError(ex);
-        }
-    }
-
-    // The device's proxy, read once on arrival
-    private async Task ShowDeviceProxy(CancellationToken cancellationToken)
-    {
-        try {
-            DeviceList.Children.Clear();
-            var proxy = await VhApp.Api.ProxyEndPoints.GetDevice(cancellationToken);
-            NoDeviceProxy.IsVisible = proxy == null;
-            if (proxy != null)
-                DeviceList.Children.Add(new ProxyListItem(proxy, isLast: true));
-        }
-        catch (Exception ex) {
-            await _host.ProcessError(ex);
         }
     }
 

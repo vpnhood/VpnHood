@@ -120,19 +120,6 @@ public interface IProxyEndPointsApi
     /// <remarks>A disabled proxy stays disabled.</remarks>
     Task ResetStates(CancellationToken cancellationToken);
 
-    /// <summary>Gets the device's own proxy, as its settings tell it.</summary>
-    /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
-    /// <returns>A task whose result is the proxy, or <see langword="null"/> where the device has none.</returns>
-    /// <exception cref="VpnHood.Net.Toolkit.ApiClients.ApiException">
-    /// Over HTTP, the app failed with an exception of a type the transport does not rebuild, which
-    /// <see cref="VpnHood.Net.Toolkit.ApiClients.ApiException.ExceptionTypeName"/> names, or answered with an error
-    /// it does not name.
-    /// </exception>
-    /// <exception cref="OperationCanceledException">
-    /// <paramref name="cancellationToken"/> was canceled: over HTTP always, in process where the call honours it.
-    /// </exception>
-    Task<AppProxyEndPointInfo?> GetDevice(CancellationToken cancellationToken);
-
     /// <summary>Lists the proxies in the given states, a page at a time.</summary>
     /// <param name="search">A text the proxies must contain, or <see langword="null"/> for all.</param>
     /// <param name="includeSucceeded"><see langword="true"/> to include the proxies that last succeeded.</param>

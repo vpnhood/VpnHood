@@ -251,48 +251,6 @@ internal class AndroidDeviceUiProvider : IDeviceUiProvider
         }
     }
 
-    public bool IsProxySettingsSupported => OperatingSystem.IsAndroidVersionAtLeast(21);
-
-    public DeviceProxySettings? GetProxySettings()
-    {
-        if (!IsProxySettingsSupported)
-            return null;
-
-        try {
-            var connectivityManager =
-                (ConnectivityManager?)Application.Context.GetSystemService(Context.ConnectivityService) ??
-                throw new Exception("Could not retrieve ConnectivityManager for proxy settings.");
-
-            // Get active network
-            var network =
-                connectivityManager.ActiveNetwork ??
-                throw new Exception("Could not retrieve active network for proxy settings.");
-
-            var linkProperties =
-                connectivityManager.GetLinkProperties(network) ??
-                throw new Exception("Could not retrieve LinkProperties for proxy settings.");
-
-            var httpProxy = linkProperties.HttpProxy;
-            if (httpProxy?.Host is null) {
-                VhLogger.Instance.LogDebug("No HTTP proxy configured.");
-                return null;
-            }
-
-            // Get exclusion list
-            var exclusionList = httpProxy.GetExclusionList()?.ToArray() ?? [];
-            return new DeviceProxySettings {
-                ProxyUrl = new UriBuilder(
-                    scheme: "http://", host: httpProxy.Host, portNumber: httpProxy.Port).Uri,
-                PacFileUrl = httpProxy.PacFileUrl?.ToString()?.Trim(),
-                ExcludeDomains = exclusionList
-            };
-        }
-        catch (Exception ex) {
-            VhLogger.Instance.LogError(ex, "Error retrieving proxy settings.");
-            return null;
-        }
-    }
-
     public PrivateDns? GetPrivateDns()
     {
         if (!OperatingSystem.IsAndroidVersionAtLeast(28)) // < 28
@@ -365,8 +323,12 @@ internal class AndroidDeviceUiProvider : IDeviceUiProvider
         if (e.RequestCode != RequestPostNotificationId)
             return;
 
+        // as the local network's: a request the system canceled comes back with no result, which is no, else its caller
+        // waits until its own timeout
         var postNotificationsIndex = Array.IndexOf(e.Permissions, Manifest.Permission.PostNotifications);
-        if (postNotificationsIndex != -1 && _requestPostNotificationsCompletionTask != null)
-            _requestPostNotificationsCompletionTask.TrySetResult(e.GrantResults[postNotificationsIndex]);
+        _requestPostNotificationsCompletionTask?.TrySetResult(
+            postNotificationsIndex != -1 && postNotificationsIndex < e.GrantResults.Length
+                ? e.GrantResults[postNotificationsIndex]
+                : Permission.Denied);
     }
 }

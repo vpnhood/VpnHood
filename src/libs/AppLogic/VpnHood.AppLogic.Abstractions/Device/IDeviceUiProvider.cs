@@ -5,7 +5,7 @@ namespace VpnHood.AppLogic.Abstractions.Device;
 
 /// <summary>
 /// Represents what the app's UI asks of the device: the system's settings pages, its permissions, its share sheet,
-/// and what it tells of its proxy, private DNS and system bars.
+/// and what it tells of its private DNS and system bars.
 /// </summary>
 /// <remarks>
 /// Each feature has its <c>Is...Supported</c> flag, which the UI reads before it offers the feature; the request or the
@@ -145,18 +145,12 @@ public interface IDeviceUiProvider
 
     /// <summary>Hands a file to an app the person picks in the device's share sheet.</summary>
     /// <param name="uiContext">The app's UI context.</param>
-    /// <param name="fileName">The file's name.</param>
+    /// <param name="fileName">The file's name: a plain file name, with no folder in it.</param>
     /// <param name="content">The file's content.</param>
     /// <exception cref="NotSupportedException">The device has no share sheet.</exception>
     /// <exception cref="InvalidOperationException">There is no window to share from, as iOS's finds none.</exception>
+    /// <exception cref="ArgumentException">The file's name is empty or white space, or no plain file name.</exception>
     void ShareFile(IUiContext uiContext, string fileName, byte[] content);
-
-    /// <summary>Gets a value indicating whether the device can tell its proxy settings.</summary>
-    bool IsProxySettingsSupported { get; }
-
-    /// <summary>Gets the device's proxy settings.</summary>
-    /// <returns>The settings, or <see langword="null"/> where the device has no proxy or cannot tell it.</returns>
-    DeviceProxySettings? GetProxySettings();
 
     /// <summary>Gets the device's private DNS, which can take the DNS past the VPN.</summary>
     /// <returns>The private DNS, or <see langword="null"/> where the device cannot tell it.</returns>

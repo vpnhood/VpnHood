@@ -72,15 +72,11 @@ internal sealed class AppLocalNetworkService(
     internal async Task<IReadOnlyList<IPAddress?>> GetFirstHops(VpnProfileInfo profileInfo, Token token,
         ProxyOptions? proxyOptions, CancellationToken cancellationToken)
     {
-        switch (proxyOptions?.Mode) {
-            case ProxyMode.Simple when proxyOptions.ProxyEndPoint is { } proxyEndPoint:
-                return [IPAddress.TryParse(proxyEndPoint.Host, out var proxyAddress) ? proxyAddress : null];
-
-            case ProxyMode.Managed:
-                var proxyHosts = await proxyEndPointService.GetEnabledHosts(cancellationToken).Vhc();
-                return proxyHosts
-                    .Select(x => IPAddress.TryParse(x, out var address) ? address : null)
-                    .ToArray();
+        if (proxyOptions?.Mode is ProxyMode.Managed) {
+            var proxyHosts = await proxyEndPointService.GetEnabledHosts(cancellationToken).Vhc();
+            return proxyHosts
+                .Select(x => IPAddress.TryParse(x, out var address) ? address : null)
+                .ToArray();
         }
 
         if (profileInfo is { IsCustomServerEndpointsEnabled: true, CustomServerEndpoints.Length: > 0 })

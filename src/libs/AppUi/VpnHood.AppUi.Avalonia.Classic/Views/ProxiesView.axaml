@@ -5,9 +5,8 @@
              xmlns:ui="using:VpnHood.AppUi.Avalonia.Classic.Resources"
              xmlns:controls="using:VpnHood.AppUi.Avalonia.Classic.Controls"
              x:Class="VpnHood.AppUi.Avalonia.Classic.Views.ProxiesView">
-  <!-- The mode - none, the device's, a list of the person's own - and
-       under it what the mode needs: the device's proxy as it reads it; or the list, its source URL,
-       its statistics, and the ways to add to it and to clean it. -->
+  <!-- The mode - none, or a list of the person's own - and under it what the list needs: its source URL, its
+       statistics, and the ways to add to it and to clean it. -->
   <DockPanel Classes="page">
     <controls:PageHeader x:Name="Header" DockPanel.Dock="Top" Title="{Binding Proxies, Source={x:Static res:Strings.Current}}" />
     <ScrollViewer HorizontalScrollBarVisibility="Disabled">
@@ -31,15 +30,6 @@
               </Button.Flyout>
             </Button>
           </Grid>
-        </Border>
-
-        <!-- DeviceProxy: the device's proxy, or the word that it has none -->
-        <Border x:Name="DevicePanel" Classes="config-card" Padding="4" IsVisible="False">
-          <StackPanel>
-            <StackPanel x:Name="DeviceList" />
-            <TextBlock x:Name="NoDeviceProxy" Classes="body-medium disabled" Margin="12,12" IsVisible="False"
-                       Text="{Binding NoSystemProxy, Source={x:Static res:Strings.Current}}" />
-          </StackPanel>
         </Border>
 
         <!-- ManualProxies -->

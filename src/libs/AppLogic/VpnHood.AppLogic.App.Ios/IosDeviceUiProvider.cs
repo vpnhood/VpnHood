@@ -65,6 +65,11 @@ internal class IosDeviceUiProvider : NullDeviceUiProvider
 
     public override void ShareFile(IUiContext uiContext, string fileName, byte[] content)
     {
+        // a file of the temp folder: a rooted name, or one with a folder in it, would write elsewhere
+        ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
+        if (Path.GetFileName(fileName) != fileName || fileName is "." or "..")
+            throw new ArgumentException($"The file's name is no plain file name: {fileName}", nameof(fileName));
+
         var filePath = Path.Combine(Path.GetTempPath(), fileName);
         File.WriteAllBytes(filePath, content);
 

@@ -24,6 +24,7 @@ internal sealed class WindowsVpnPluginSleepWatch : IDisposable
     private readonly IntPtr _parameters;
     private readonly IntPtr _registration;
     private readonly IntPtr _displayRegistration;
+    private bool _disposed;
 
     // onDisplayChanged: whether the screen is on; Windows tells it once at the registration too
     public WindowsVpnPluginSleepWatch(Action onSuspend, Action onWake, Action<bool> onDisplayChanged)
@@ -75,8 +76,12 @@ internal sealed class WindowsVpnPluginSleepWatch : IDisposable
         _onDisplayChanged(Marshal.ReadInt32(setting, 20) != DisplayOff);
     }
 
+    // once: a second free of the parameters would corrupt the heap
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, true))
+            return;
+
         PowerSettingUnregisterNotification(_displayRegistration);
         PowerUnregisterSuspendResumeNotification(_registration);
         Marshal.FreeHGlobal(_parameters);

@@ -39,7 +39,15 @@ public static class VhApp
     private static bool _isInfoStale;
     private static bool _isInfoReadFailing; // the last read of the information failed, which was logged as a warning
     private static IReadOnlyList<string> _availableCultures = [];
-    private static string? _sentCultureName;
+
+    // The UI's words the app has, as last sent: a send that failed is tried again at a state's read after a pause, as
+    // the words may not change again
+    private static IReadOnlyDictionary<string, string>? _sentWords;
+    private static int _isSendingWords;
+    private static long _wordsRetryTime;
+    private static bool _isWordsSendFailing;
+    private static bool _isWordsHandlerAdded;
+    internal static TimeSpan WordsRetryDelay { get; set; } = TimeSpan.FromSeconds(10);
 
     /// <summary>
     /// Occurs once <see cref="ReloadState"/> has read the app's state, for a page that shows what the session decides,
@@ -55,7 +63,10 @@ public static class VhApp
     /// <summary>Gets a value indicating whether the UI has the app's API.</summary>
     public static bool IsInit => _api != null;
 
-    /// <summary>Gets a value indicating whether the head has configured the UI (<see cref="Configure"/>).</summary>
+    /// <summary>
+    /// Gets a value indicating whether the head has configured the app (<see cref="Configure"/>) since the UI was given it
+    /// (<see cref="Init"/>).
+    /// </summary>
     public static bool IsConfigured { get; private set; }
 
     /// <summary>
@@ -84,6 +95,10 @@ public static class VhApp
         _accountTime = null;
         _accountRetryTime = 0;
         _accountReadFailed = false;
+
+        // nor its configuration: Configure tells that app the languages and gives it the words
+        IsConfigured = false;
+        _sentWords = null;
         _info = await Api.App.GetInfo(cancellationToken).ConfigureAwait(false);
         _state = _info.State;
         _isInfoStale = false;
@@ -96,7 +111,10 @@ public static class VhApp
     /// <param name="availableCultures">The languages the UI has words for.</param>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>A task that represents the asynchronous operation.</returns>
-    /// <remarks>From then on, the app gets the UI's words again whenever the UI's language changes.</remarks>
+    /// <remarks>
+    /// From then on, the app gets the UI's words again whenever they change, as the UI's language does; a send that fails
+    /// is tried again at a later <see cref="ReloadState"/>.
+    /// </remarks>
     /// <exception cref="OperationCanceledException">
     /// <paramref name="cancellationToken"/> was canceled, or, over HTTP, a request timed out.
     /// </exception>
@@ -112,38 +130,54 @@ public static class VhApp
     public static async Task Configure(IReadOnlyList<string> availableCultures, CancellationToken cancellationToken)
     {
         _availableCultures = availableCultures;
-        _info = await Api.App.Configure(CreateConfigParams(), cancellationToken).ConfigureAwait(false);
+        var words = Strings.Current.Texts;
+        _info = await Api.App.Configure(CreateConfigParams(words), cancellationToken).ConfigureAwait(false);
+        _sentWords = words;
         _state = _info.State;
         _isInfoStale = false;
 
-        // the words again when the language changes
-        if (!IsConfigured)
-            Strings.Current.PropertyChanged += (_, _) => _ = SendWords(CancellationToken.None);
+        // the words again when they change: another language, or a source laid over them
+        if (!_isWordsHandlerAdded)
+            Strings.Current.PropertyChanged += (_, _) => {
+                if (IsConfigured)
+                    _ = TrySendWords(CancellationToken.None);
+            };
+
+        _isWordsHandlerAdded = true;
         IsConfigured = true;
     }
 
     // The app's own words - Android's VPN notification and messages - in the language this UI shows,
     // which is the device's on a paired browser too: it takes it from the app's settings.
-    private static ConfigParams CreateConfigParams()
+    private static ConfigParams CreateConfigParams(IReadOnlyDictionary<string, string> words)
     {
-        _sentCultureName = Strings.Current.CultureName;
         return new ConfigParams {
             AvailableCultures = [.. _availableCultures],
-            Strings = Strings.Current.Texts
+            Strings = words
         };
     }
 
-    // Once per language: configuring the app applies its settings again, which reconfigures a session.
-    private static async Task SendWords(CancellationToken cancellationToken)
+    // Once per change of the words, one send at a time: configuring the app applies its settings again, which
+    // reconfigures a session. The words are the app's only once it has taken them
+    private static async Task TrySendWords(CancellationToken cancellationToken)
     {
-        if (Strings.Current.CultureName == _sentCultureName)
+        var words = Strings.Current.Texts;
+        if (ReferenceEquals(words, _sentWords) || Interlocked.Exchange(ref _isSendingWords, 1) == 1)
             return;
 
         try {
-            await Api.App.Configure(CreateConfigParams(), cancellationToken).ConfigureAwait(false);
+            await Api.App.Configure(CreateConfigParams(words), cancellationToken).ConfigureAwait(false);
+            _sentWords = words;
+            _isWordsSendFailing = false;
         }
         catch (Exception ex) {
-            VhLogger.Instance.LogError(ex, "Could not give the app the words of the UI's language.");
+            _wordsRetryTime = Environment.TickCount64 + (long)WordsRetryDelay.TotalMilliseconds;
+            VhLogger.Instance.Log(_isWordsSendFailing ? LogLevel.Debug : LogLevel.Error, ex,
+                "Could not give the app the words of the UI's language. They are sent again in a while.");
+            _isWordsSendFailing = true;
+        }
+        finally {
+            Volatile.Write(ref _isSendingWords, 0);
         }
     }
 
@@ -202,8 +236,8 @@ public static class VhApp
     /// <remarks>
     /// The information is read again as well where its last read, or a save of the settings, failed, so the pages show
     /// the app's settings again, not a change that may never have reached it; a failed read of it is logged and tried
-    /// again at the next state. A failed account read is logged and tried again after a pause. The state still shows
-    /// either way.
+    /// again at the next state. A failed account read is logged and tried again after a pause, and so are the UI's words
+    /// where the app has not taken them. The state still shows either way.
     /// </remarks>
     /// <exception cref="OperationCanceledException">
     /// <paramref name="cancellationToken"/> was canceled, or, over HTTP, a request timed out.
@@ -225,6 +259,10 @@ public static class VhApp
         // a sign-in or sign-out from another UI: a paired browser's reaches the TV's own screen
         if (state.AccountTime != _accountTime && Environment.TickCount64 >= _accountRetryTime)
             await ReloadAccount(cancellationToken);
+
+        // words the app has not taken yet, as a send that failed
+        if (IsConfigured && Environment.TickCount64 >= _wordsRetryTime)
+            _ = TrySendWords(CancellationToken.None);
 
         StateReloaded?.Invoke(null, EventArgs.Empty);
     }

@@ -115,11 +115,4 @@ public class NullDeviceUiProvider : IDeviceUiProvider
     /// <exception cref="NotSupportedException">Always.</exception>
     public virtual void ShareFile(IUiContext uiContext, string fileName, byte[] content) =>
         throw new NotSupportedException();
-
-    /// <inheritdoc/>
-    public virtual bool IsProxySettingsSupported => false;
-
-    /// <inheritdoc/>
-    /// <remarks>It gives <see langword="null"/>.</remarks>
-    public virtual DeviceProxySettings? GetProxySettings() => null;
 }

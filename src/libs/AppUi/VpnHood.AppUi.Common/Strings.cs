@@ -106,9 +106,10 @@ public sealed partial class Strings : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// Gets the language asked for last (<see cref="SetCultureAsync"/>), English at first; where neither the store nor an
-    /// added source has it, the words shown are its language's alone, or English.
+    /// Gets the language the words were last loaded for (<see cref="SetCultureAsync"/>), English at first; where neither
+    /// the store nor an added source has it, the words shown are its language's alone, or English.
     /// </summary>
+    /// <remarks>A language whose words failed to load is not taken, so asking for it again loads them again.</remarks>
     public string CultureName => _cultureName;
 
     /// <summary>Gets the words shown now, by key, which the app is given for its own text.</summary>
@@ -148,17 +149,19 @@ public sealed partial class Strings : INotifyPropertyChanged
         if (_cultureName == culture.Name)
             return false;
 
-        _cultureName = culture.Name;
         await Reload(culture, cancellationToken).ConfigureAwait(false);
         return true;
     }
 
+    // The language is taken with its words, once they are read: a failed read leaves the one shown, which a caller
+    // that compares the names asks for again
     private async Task Reload(CultureInfo culture, CancellationToken cancellationToken)
     {
         var texts = await Load(culture.Name, cancellationToken).ConfigureAwait(false)
                     ?? await Load(culture.TwoLetterISOLanguageName, cancellationToken).ConfigureAwait(false);
         await CountryNames.LoadAsync(Assets, culture, cancellationToken).ConfigureAwait(false);
         _texts = texts ?? English;
+        _cultureName = culture.Name;
         // the direction of the words shown, not of the culture asked for: a language we have no
         // file for is shown in English, which runs left to right
         IsRightToLeft = texts != null && culture.TextInfo.IsRightToLeft;

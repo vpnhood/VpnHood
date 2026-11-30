@@ -41,6 +41,7 @@ public class AppSettingsService
         ClientProfileMigration.MigrateSettings(Path.Combine(storage.FolderPath, FileNameSettings));
         KillSwitchSettingsMigration.MigrateSettings(Path.Combine(storage.FolderPath, FileNameSettings));
         TcpForwardingSettingsMigration.MigrateSettings(storage, FileNameSettings);
+        ProxyModeSettingsMigration.MigrateSettings(storage, FileNameSettings);
 #pragma warning restore CS0618 // Type or member is obsolete
 
         // A file that cannot be read is replaced by defaults - a new client id among them - so the

@@ -18,11 +18,6 @@ internal sealed class ProxyEndPointsApi(VpnHoodApp app) : IProxyEndPointsApi
         return ProxyEndPointService.ResetStates(cancellationToken);
     }
 
-    public Task<AppProxyEndPointInfo?> GetDevice(CancellationToken cancellationToken)
-    {
-        return ApiTask.Run(() => ProxyEndPointService.GetDeviceProxy());
-    }
-
     public Task<ListResult<AppProxyEndPointInfo>> List(
         string? search,
         bool includeSucceeded,

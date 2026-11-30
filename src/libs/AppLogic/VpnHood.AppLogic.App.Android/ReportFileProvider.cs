@@ -42,9 +42,17 @@ public sealed class ReportFileProvider : ContentProvider
     /// <param name="fileName">The report's file name.</param>
     /// <param name="content">The report.</param>
     /// <returns>The content address.</returns>
+    /// <exception cref="ArgumentException">
+    /// The file name is empty or white space, or no plain file name, as one with a folder in it.
+    /// </exception>
     /// <exception cref="Exception">Android built no content address.</exception>
     public static AndroidUri SaveAndGetUri(Context context, string fileName, byte[] content)
     {
+        // a file of the folder, as the read takes its name back: a path would write outside it
+        ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
+        if (Path.GetFileName(fileName) != fileName || fileName is "." or "..")
+            throw new ArgumentException($"The report's name is no plain file name: {fileName}", nameof(fileName));
+
         var dir = GetReportsDir(context);
         var file = new JavaFile(dir, fileName);
         File.WriteAllBytes(file.AbsolutePath, content);

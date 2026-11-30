@@ -49,6 +49,7 @@ public static partial class Markdown
         var markup = new StringBuilder();
         var paragraph = new StringBuilder();
         string? listTag = null;
+        var isItemOpen = false; // an item stays open for the lines that continue it
 
         void CloseParagraph()
         {
@@ -59,6 +60,8 @@ public static partial class Markdown
 
         void CloseList()
         {
+            if (isItemOpen) markup.Append("</li>");
+            isItemOpen = false;
             if (listTag == null) return;
             markup.Append('<').Append('/').Append(listTag).Append('>');
             listTag = null;
@@ -93,7 +96,9 @@ public static partial class Markdown
                     listTag = tag;
                 }
                 var item = isBullet ? trimmed[2..] : NumberedRegex().Replace(trimmed, "");
-                markup.Append("<li>").Append(Inline(item.Trim())).Append("</li>");
+                if (isItemOpen) markup.Append("</li>");
+                markup.Append("<li>").Append(Inline(item.Trim()));
+                isItemOpen = true;
                 continue;
             }
 

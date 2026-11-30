@@ -2,8 +2,8 @@ namespace VpnHood.AppUi.Common;
 
 // What the UI does about one failure. A failure ends in exactly one of three ways, so they are
 // three types rather than three flags on one: nothing can be silenced AND carry buttons, and a
-// page cannot arrive with a sentence nobody will read. Only this file can add a fourth - the
-// private constructor closes the set - so a UI that handles these three handles all of them.
+// page cannot arrive with a sentence nobody will read. ErrorMessages makes these three alone, so a
+// UI that handles them handles every failure it is given.
 
 /// <summary>
 /// Represents what the UI does about one failure, as one of the three cases provided: <see cref="Ignored"/>,

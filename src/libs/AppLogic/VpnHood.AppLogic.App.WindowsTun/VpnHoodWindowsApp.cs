@@ -23,18 +23,21 @@ namespace VpnHood.AppLogic.App.WindowsTun;
 /// </remarks>
 public class VpnHoodWindowsApp : Singleton<VpnHoodWindowsApp>, IAsyncDisposable
 {
-    private static IDisposable? _singleInstanceLock;
+    private readonly IDisposable _singleInstanceLock;
     private readonly VpnHoodApp _app;
     private bool _disposed;
 
-    private VpnHoodWindowsApp(AppOptions appOptions, IDevice device)
+    // made once its app is, and registered once its fields are, so no other thread finds it half made
+    private VpnHoodWindowsApp(IDisposable singleInstanceLock, VpnHoodApp app) : base(register: false)
     {
-        _app = VpnHoodApp.Init(device, appOptions);
+        _singleInstanceLock = singleInstanceLock;
+        _app = app;
+        Register();
     }
 
     // device: a head's own, where the head runs the VPN service in its one process - a MAUI app, which has no daemon,
     // hands VpnServices.Host.WindowsTun's WindowsInProcessDevice on the same storage; null for the daemon, whose device
-    // starts the VPN host (paths.VpnHostPath). The app owns it from here; a started app takes no other.
+    // starts the VPN host (paths.VpnHostPath). The started app owns it; a started app takes no other.
     /// <summary>
     /// Starts the app, once: it takes the single-instance lock before anything is built, then starts the app; a second call
     /// with no device gives the app started already.
@@ -43,7 +46,8 @@ public class VpnHoodWindowsApp : Singleton<VpnHoodWindowsApp>, IAsyncDisposable
     /// <param name="paths">Where the app keeps things, as its host decides.</param>
     /// <param name="device">
     /// The head's own device, where the head runs the VPN service in its one process, as a MAUI app does; or
-    /// <see langword="null"/> for the daemon's, which starts the VPN host. The app owns it from here.
+    /// <see langword="null"/> for the daemon's, which starts the VPN host. The started app owns it; a start that fails
+    /// before it makes the app leaves it to the head.
     /// </param>
     /// <returns>The app.</returns>
     /// <exception cref="OverflowException">A duration in a built-in access key is out of range.</exception>
@@ -64,7 +68,8 @@ public class VpnHoodWindowsApp : Singleton<VpnHoodWindowsApp>, IAsyncDisposable
     /// <exception cref="ArgumentException"><paramref name="paths"/> names no VPN host, and no device is given.</exception>
     /// <remarks>
     /// The service's lock is one per app ID on the machine; a run as the person keeps its lock in the paths' lock folder.
-    /// An ad provider that names countries both to include and to exclude fails the start.
+    /// An ad provider that names countries both to include and to exclude fails the start. A start that fails lets go
+    /// of the lock and leaves nothing registered, so the head may call it again.
     /// </remarks>
     public static VpnHoodWindowsApp Init(AppInitParams initParams, VpnHoodWindowsAppPaths paths, IDevice? device = null)
     {
@@ -74,10 +79,36 @@ public class VpnHoodWindowsApp : Singleton<VpnHoodWindowsApp>, IAsyncDisposable
                 ? Instance
                 : throw new InvalidOperationException("The app has started already, with its device: it takes no other.");
 
-        _singleInstanceLock = paths.LockFolderPath is null
+        if (device is null && paths.VpnHostPath is null)
+            throw new ArgumentException("The daemon's app needs its VPN host.", nameof(paths));
+
+        IDisposable singleInstanceLock = paths.LockFolderPath is null
             ? ServiceInstanceLock.Take(initParams.AppId)
             : InstanceLockFile.Take(paths.LockFolderPath, initParams.AppId);
+        try {
+            return Create(singleInstanceLock, StartApp(initParams, paths, device));
+        }
+        catch {
+            // or the next try in this process would meet its own lock
+            singleInstanceLock.Dispose();
+            throw;
+        }
+    }
 
+    // a wrapper that fails, as one whose registration loses to another's, ends the app it would own
+    private static VpnHoodWindowsApp Create(IDisposable singleInstanceLock, VpnHoodApp app)
+    {
+        try {
+            return new VpnHoodWindowsApp(singleInstanceLock, app);
+        }
+        catch {
+            app.Dispose();
+            throw;
+        }
+    }
+
+    private static VpnHoodApp StartApp(AppInitParams initParams, VpnHoodWindowsAppPaths paths, IDevice? device)
+    {
         Directory.CreateDirectory(paths.StoragePath);
         var context = new AppOptionsContext {
             AppId = initParams.AppId,
@@ -89,7 +120,6 @@ public class VpnHoodWindowsApp : Singleton<VpnHoodWindowsApp>, IAsyncDisposable
         };
 
         var appOptions = initParams.AppOptionsFactory(context);
-        appOptions.DeviceUiProvider ??= new WindowsDeviceUiProvider();
         appOptions.EventWatcherInterval ??= TimeSpan.FromSeconds(1);
 
         // No DeviceId: the service's account is every machine's same S-1-5-18, so the install's own id
@@ -98,10 +128,19 @@ public class VpnHoodWindowsApp : Singleton<VpnHoodWindowsApp>, IAsyncDisposable
         // the service control manager stops the daemon, and the tunnel must end with it
         appOptions.DisconnectOnDispose = true;
 
-        device ??= new WindowsDevice(appOptions.StorageFolderPath, appOptions.IsDebugMode, serviceName: paths.ServiceName,
-            vpnHostPath: paths.VpnHostPath ??
-                         throw new ArgumentException("The daemon's app needs its VPN host.", nameof(paths)));
-        return new VpnHoodWindowsApp(appOptions, device);
+        // a start that fails leaves the device to its maker: the head's to the head, and the one made here is closed
+        if (device != null)
+            return VpnHoodApp.Init(device, appOptions);
+
+        var windowsDevice = new WindowsDevice(appOptions.StorageFolderPath, appOptions.IsDebugMode,
+            serviceName: paths.ServiceName, vpnHostPath: paths.VpnHostPath);
+        try {
+            return VpnHoodApp.Init(windowsDevice, appOptions);
+        }
+        catch {
+            windowsDevice.Dispose();
+            throw;
+        }
     }
 
     // VpnHoodApp.DisposeAsync disconnects first (DisconnectOnDispose); its plain Dispose would not.
@@ -124,8 +163,7 @@ public class VpnHoodWindowsApp : Singleton<VpnHoodWindowsApp>, IAsyncDisposable
         if (disposing) {
             // the app made here, not VpnHoodApp.Instance, which the app's own close may clear between two reads
             _app.Dispose();
-            _singleInstanceLock?.Dispose();
-            _singleInstanceLock = null;
+            _singleInstanceLock.Dispose();
         }
 
         base.Dispose(disposing);

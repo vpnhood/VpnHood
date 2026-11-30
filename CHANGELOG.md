@@ -1,5 +1,10 @@
 # Latest
 
+* Update: The proxy settings no longer offer System. If you chose it, the app now tries to connect directly; if your network needs a proxy, add it under Manual
+* Fix: A request that runs out of time, as a sign-in on a slow network, says so, where it ended with no word
+* Fix: On Android, connecting again just as a connection ends is far less likely to end the new connection with it #android
+* Fix: On Android, a connect no longer waits for the notification permission where the system dropped the question #android
+* Fix: On a phone paired with the app, a language you pick shows also where its words did not load at the first try, and the VPN's notification follows it, where both could stay in the old language #nostore
 * Fix: The offer to extend a session by an ad says what the ad gives, as the server tells it: more free time in a free session, more premium in a premium one, with its minutes, where it always offered premium, with premium's minutes, and offered 0 minutes for no limit
 * Update: On Android 17, the app asks you to allow Nearby devices where it needs your local network: for the phone pairing screen, and for a server or proxy on your own network. Without it, the app says what to allow, where a server on your network looked unreachable #android
 * Fix: On Linux, the installer runs only a whole download of itself, where a download cut short and tried again could run as two copies joined together; the install command it suggests stops when its download fails and says so, with the reason where curl is installed, where it could end with nothing done and no error, or with only "curl: command not found" #linux

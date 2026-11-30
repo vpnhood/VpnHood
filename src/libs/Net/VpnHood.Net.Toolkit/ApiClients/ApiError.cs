@@ -14,6 +14,13 @@ public class ApiError : ICloneable, IEquatable<ApiError>
     /// <summary>The data key that marks an exception made from an <see cref="ApiError"/>: <c>IsApiError</c>.</summary>
     public const string Flag = "IsApiError";
 
+    /// <summary>
+    /// The data key that marks a cancel a timeout caused, as an <see cref="System.Net.Http.HttpClient"/>'s, which
+    /// <c>ToApiError</c> names <see cref="TimeoutException"/>: <c>IsTimeoutCancel</c>. A
+    /// <see cref="TimeoutException"/> thrown as such has no mark.
+    /// </summary>
+    public const string TimeoutCancelFlag = "IsTimeoutCancel";
+
     // A copy of the context's settings, as new ones would write by reflection, which the browser page has off.
     private static readonly JsonSerializerOptions IndentedOptions = new(ApiErrorJsonContext.Default.Options) { WriteIndented = true };
 

@@ -25,7 +25,7 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<!-- VhApp.AccountRetryDelay: the account tests need no ten-second wait -->
+		<!-- VhApp.AccountRetryDelay and WordsRetryDelay: the tests need no ten-second wait -->
 		<InternalsVisibleTo Include="VpnHood.AppLogic.Test" />
 	</ItemGroup>
 </Project>

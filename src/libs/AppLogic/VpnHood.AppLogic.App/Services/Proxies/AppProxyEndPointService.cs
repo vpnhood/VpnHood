@@ -1,10 +1,8 @@
 ﻿using Microsoft.Extensions.Logging;
-using VpnHood.AppLogic.Abstractions.Device;
 using VpnHood.AppLogic.Api.Proxies;
 using VpnHood.AppLogic.App.DtoConverters;
 using VpnHood.AppLogic.Api.Settings;
 using VpnHood.AppLogic.App.Settings;
-using VpnHood.Core.Client.VpnServices.Manager;
 using VpnHood.Net.IpLocations;
 using VpnHood.Core.Proxies.Management.Abstractions;
 using VpnHood.Core.Proxies.Management.Abstractions.Options;
@@ -23,8 +21,6 @@ namespace VpnHood.AppLogic.App.Services.Proxies;
 /// <summary>Provides the proxies the client connects through, and their settings.</summary>
 /// <param name="dbPath">The proxies' database, which the VPN service shares.</param>
 /// <param name="ipLocationProvider">What tells a proxy's country, or <see langword="null"/> for none.</param>
-/// <param name="deviceUiProvider">What the app asks of the device's own UI, such as its proxy.</param>
-/// <param name="vpnServiceManager">The VPN service's manager.</param>
 /// <param name="settingsService">The app's settings.</param>
 /// <param name="endPointCopy">
 /// The copy of the person's proxies in the app's storage, where the platform may delete the database, or
@@ -33,8 +29,6 @@ namespace VpnHood.AppLogic.App.Services.Proxies;
 internal class AppProxyEndPointService(
     string dbPath,
     IIpLocationProvider? ipLocationProvider,
-    IDeviceUiProvider deviceUiProvider,
-    VpnServiceManager vpnServiceManager,
     AppSettingsService settingsService,
     ProxyEndPointCopy? endPointCopy)
 {
@@ -46,60 +40,7 @@ internal class AppProxyEndPointService(
     private AppProxySettings ProxySettings => settingsService.UserSettings.ProxySettings;
 
     // Manual: the person's list, whatever it holds, as the connect goes through it or not at all
-    internal bool IsProxyEndPointActive {
-        get {
-            return ProxySettings.Mode switch {
-                AppProxyMode.NoProxy => false,
-                AppProxyMode.Device =>
-                    deviceUiProvider.IsProxySettingsSupported &&
-                    deviceUiProvider.GetProxySettings() != null,
-                _ => true
-            };
-        }
-    }
-
-    private CoreProxy.ProxyEndPoint? GetDeviceProxyEndPoint()
-    {
-        if (!deviceUiProvider.IsProxySettingsSupported)
-            return null;
-
-        var deviceProxySettings = deviceUiProvider.GetProxySettings();
-        if (deviceProxySettings?.ProxyUrl is null)
-            return null;
-
-        return VhInvoker.TryInvoke("parse the device's proxy URL", LogLevel.Debug,
-            () => ProxyEndPointParser.FromUrl(deviceProxySettings.ProxyUrl));
-    }
-
-    internal AppProxyEndPointInfo? GetDeviceProxy()
-    {
-        var deviceProxyEndPoint = GetDeviceProxyEndPoint();
-        if (deviceProxyEndPoint is null)
-            return null;
-
-        // the device proxy is not stored; while connected in Device mode its status is the
-        // session status reported by the core's single-proxy connector, projected onto the
-        // endpoint dto (rating fields stay at their defaults; nothing rates a device proxy)
-        var sessionStatus = ProxySettings.Mode is AppProxyMode.Device
-            ? vpnServiceManager.ConnectionInfo.ProxyConnectorStatus?.SessionStatus
-            : null;
-
-        var status = new CoreProxy.ProxyEndPointStatus();
-        if (sessionStatus != null) {
-            status.SucceededCount = sessionStatus.SucceededCount;
-            status.FailedCount = sessionStatus.FailedCount;
-            status.Latency = sessionStatus.Latency;
-            status.LastSucceeded = sessionStatus.LastSucceeded;
-            status.LastFailed = sessionStatus.LastFailed;
-            status.ErrorMessage = sessionStatus.ErrorMessage;
-        }
-
-        return new AppProxyEndPointInfo {
-            EndPoint = deviceProxyEndPoint.ToAppDto(),
-            CountryCode = null,
-            Status = status.ToAppDto()
-        };
-    }
+    internal bool IsProxyEndPointActive => ProxySettings.Mode is AppProxyMode.Manual;
 
     internal async Task<ListResult<AppProxyEndPointInfo>> ListProxies(
         string? search,
@@ -283,25 +224,15 @@ internal class AppProxyEndPointService(
 
         // The person's list whatever it holds: an empty one waits in the core for its first download from the URL, or
         // fails with no proxy reached, and never goes straight to the server once the person's proxies are on
-        var mode = ProxySettings.Mode switch {
-            AppProxyMode.Device => ProxyMode.Simple,
-            AppProxyMode.Manual => ProxyMode.Managed,
-            _ => ProxyMode.None
-        };
+        var mode = ProxySettings.Mode is AppProxyMode.Manual ? ProxyMode.Managed : ProxyMode.None;
 
         // the store opened before the core reads it: its open brings back the proxies the person added where the
         // platform emptied it, as tvOS does while the app is closed
         if (mode is ProxyMode.Managed)
             await GetStore(cancellationToken).Vhc();
 
-        // the device proxy travels inline; it never enters the shared store
-        var singleProxyEndPoint = mode is ProxyMode.Simple ? GetDeviceProxyEndPoint() : null;
-        if (mode is ProxyMode.Simple && singleProxyEndPoint is null)
-            mode = ProxyMode.None;
-
         return new ProxyOptions {
             Mode = mode,
-            ProxyEndPoint = singleProxyEndPoint,
             ResetStates = resetStates,
             AutoUpdateOptions = ProxySettings.AutoUpdateOptions.ToEngine()
         };

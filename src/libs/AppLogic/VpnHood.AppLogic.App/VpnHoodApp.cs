@@ -248,7 +248,8 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             ConnectTimeout = options.ConnectTimeout,
             LogServiceOptions = options.LogServiceOptions,
             Transport = options.Transport,
-            AdapterName = AppUtils.GetAdapterName(options)
+            AdapterName = AppUtils.GetAdapterName(options),
+            AppIdBase = options.AppIdBase
         };
 
         _ipRangeLocationProvider = options.IpLocationZipAsset is { } ipLocationZipAsset
@@ -1375,6 +1376,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
         var clientOptions = new ClientOptions {
             AdapterName = Config.AdapterName,
             AppId = Descriptor.AppId,
+            AppIdBase = Config.AppIdBase,
             ClientId = Descriptor.ClientId,
             AccessKey = token.ToAccessKey(),
             Transport = Config.Transport,

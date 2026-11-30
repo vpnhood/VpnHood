@@ -42,6 +42,7 @@ public class TestAppHelper(CancellationToken testCt) : TestHelper(testCt)
     {
         var context = CreateAppOptionsContext(storagePath, noBackupStoragePath, storageProvider);
         var appOptions = new AppOptions(context, isDebugMode) {
+            AppIdBase = "com.vpnhood.client",
             PackageTitle = "VpnHoodTest",
             CompanyName = "VpnHood",
             LogoAssetPath = "images/logo-client.png",

@@ -253,6 +253,8 @@ public class VpnHoodClient : IDisposable, IAsyncDisposable
             AllowStreamReuse = options.AllowChannelReuse,
             Version = options.Version,
             UserAgent = options.UserAgent,
+            AppId = options.AppId,
+            AppIdBase = options.AppIdBase,
             ClientId = options.ClientId,
             IncludeLocalNetwork = !options.SplitLocalNetwork, // split is out of the VPN, the reverse of include
             SplitDnsMode = options.SplitDnsMode,

@@ -561,6 +561,7 @@ Languages = Regex.Matches(index, "\"([^\"]+)\"").Cast<Match>().Select(x => x.Gro
 
 internal static class AppConstants
 {$(_VhAppIdConstant)
+    public const string AppIdBase = @"$(VhAppIdBase.Replace('"', '""'))";
     public const string AppName = @"$(VhAppDisplayName.Replace('"', '""'))";
     public const string AppVersion = @"$(Version.Replace('"', '""'))";
     public const string CompanyName = @"$(Company.Replace('"', '""'))";

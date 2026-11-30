@@ -65,6 +65,7 @@ internal static class Program
         };
 
         var appOptions = new AppOptions(appOptionsContext, isDebugMode: true) {
+            AppIdBase = "com.vpnhood.avalonia.dev",
             PackageTitle = isConnect ? "VpnHoodConnect" : "VpnHoodClient",
             CompanyName = "VpnHood",
             // the pages the product links to, which every head takes from its appsettings.json:

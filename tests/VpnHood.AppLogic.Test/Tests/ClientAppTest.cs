@@ -226,6 +226,24 @@ public class ClientAppTest : TestAppBase
         await app.WaitForState(AppConnectionState.None, TestCt);
     }
 
+    // the servers' records tell one app, and its build, from another by these two
+    [TestMethod]
+    public async Task The_servers_get_the_apps_id_and_its_base()
+    {
+        using var accessManager = await TestHelper.CreateAccessManager();
+        await using var server = await TestHelper.CreateServer(accessManager);
+        var token = await TestHelper.CreateAccessToken(server);
+
+        await using var app = TestAppHelper.CreateClientApp(device: TestAppHelper.CreateDevice());
+        var vpnProfile = app.VpnProfileService.ImportAccessKey(token.ToAccessKey());
+        await app.Connect(vpnProfile.VpnProfileId, cancellationToken: TestCt);
+        await app.WaitForState(AppConnectionState.Connected, TestCt);
+
+        var clientInfo = accessManager.LastClientInfo ?? throw new InvalidOperationException("No hello came.");
+        Assert.AreEqual("com.vpnhood.client.test", clientInfo.AppId);
+        Assert.AreEqual("com.vpnhood.client", clientInfo.AppIdBase);
+    }
+
     [TestMethod]
     public async Task update_server_token_url_from_server()
     {

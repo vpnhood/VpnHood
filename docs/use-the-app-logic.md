@@ -14,11 +14,12 @@ The app starts from who it is and its options, which your UI framework's host ha
 ```csharp Snippet:AppLogicInit
 // who the app is and its options, which a UI framework's host hands its platform
 var initParams = new AppInitParams {
-    AppId = "com.example.myvpn",
+    AppId = "com.example.myvpn.android", // the base, then the platform and store
     AppName = "My VPN",
     AppVersion = new Version(1, 0, 0),
     StorageFolderName = "MyVpn", // the app's folder in the platform's place for app data
     AppOptionsFactory = context => new AppOptions(context, isDebugMode) {
+        AppIdBase = "com.example.myvpn", // your domain reversed, then the app's name
         PackageTitle = "MyVpn",
         CompanyName = "Example Ltd",
         // a UI's logo and first-run consent, from its assets; your screens may skip them

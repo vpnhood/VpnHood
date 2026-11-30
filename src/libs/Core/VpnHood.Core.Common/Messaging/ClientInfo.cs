@@ -20,6 +20,20 @@ public class ClientInfo
     /// <summary>Gets the client's user agent, which names its app and platform.</summary>
     public required string UserAgent { get; init; }
 
+    /// <summary>
+    /// Gets the ID of the app the client runs in, one for each platform and store, such as
+    /// <c>com.vpnhood.connect.android</c>, or <see langword="null"/>.
+    /// </summary>
+    /// <remarks>The client states it, and nothing checks it: it serves records, never a decision.</remarks>
+    public string? AppId { get; init; }
+
+    /// <summary>
+    /// Gets the base of the app's IDs, which names the app on every platform and store, such as
+    /// <c>com.vpnhood.connect</c>, or <see langword="null"/>.
+    /// </summary>
+    /// <remarks>The client states it, and nothing checks it: it serves records, never a decision.</remarks>
+    public string? AppIdBase { get; init; }
+
     /// <summary>Writes the client's ID, as <c>ClientId=...</c>.</summary>
     /// <returns>The text.</returns>
     public override string ToString()

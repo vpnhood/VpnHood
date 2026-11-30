@@ -123,6 +123,14 @@ public class VpnHoodClientConfig
     /// <summary>Gets the user agent the servers get (<see cref="ClientOptions.UserAgent"/>).</summary>
     public required string UserAgent { get; init; }
 
+    /// <summary>Gets the app's ID the servers get, or <see langword="null"/> (<see cref="ClientOptions.AppId"/>).</summary>
+    public required string? AppId { get; init; }
+
+    /// <summary>
+    /// Gets the base of the app's IDs the servers get, or <see langword="null"/> (<see cref="ClientOptions.AppIdBase"/>).
+    /// </summary>
+    public required string? AppIdBase { get; init; }
+
     /// <summary>
     /// Gets a value indicating whether the client keeps its links to the server for the next request
     /// (<see cref="ClientOptions.AllowChannelReuse"/>).

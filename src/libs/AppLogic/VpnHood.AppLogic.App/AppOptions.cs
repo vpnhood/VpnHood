@@ -41,6 +41,13 @@ public class AppOptions(AppOptionsContext context, bool isDebugMode)
     /// <summary>Gets the app's ID on the device (<see cref="AppOptionsContext.AppId"/>).</summary>
     public string AppId => context.AppId;
 
+    /// <summary>
+    /// Gets the base of the app's IDs, the same on every platform and store, such as <c>com.vpnhood.connect</c>: the
+    /// build's <c>AppConstants.AppIdBase</c>. The servers get it beside <see cref="AppId"/>, so they can tell one app
+    /// from another whatever its platform.
+    /// </summary>
+    public required string AppIdBase { get; init; }
+
     /// <summary>Gets a value indicating whether this is a Debug build.</summary>
     public bool IsDebugMode { get; } = isDebugMode;
 

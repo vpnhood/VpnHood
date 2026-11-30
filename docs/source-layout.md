@@ -307,12 +307,13 @@ package reference of it imports) make the rest, so a head names no id and no nam
 - **on iOS**, the bundle's display name, the network extension's id (`<base>.ios.networkextension`)
   and the App Group (`group.<base>.ios`), which the build adds to both targets' entitlements;
 - **`AppConstants`**, a class the build writes for the code: `AppId` and `AdMobApplicationId`,
-  `AppName`, `CompanyName`, `PackageTitle` and `IsDebugMode`, and
+  `AppIdBase`, `AppName`, `CompanyName`, `PackageTitle` and `IsDebugMode`, and
   on iOS `AppGroupId` and `ProviderBundleId`. At run time Android and iOS read the id their package or
   bundle has; the desktops read `AppConstants.AppId`. Every head states `AppConstants.AppName` beside
   the id, since a desktop host names its service and its message with it where no options are
   built. The product library gets one too, without the ids, which are each head's own: its options
-  builder reads the company and the package title there.
+  builder reads the id base, the company and the package title there. The servers get the app's id
+  and its base with every connect, so they can tell one app, and one build of it, from another.
 
 What a head states itself is kept. A store build's id never changes - the store keys its listing on
 it. On Windows and Linux the id is also part of every install's client id, so changing a website

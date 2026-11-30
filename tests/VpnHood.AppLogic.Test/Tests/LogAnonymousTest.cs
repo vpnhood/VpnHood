@@ -52,6 +52,7 @@ public class LogAnonymousTest : TestAppBase
     private AppOptions CreateHeadOptions(bool isDebugMode)
     {
         return new AppOptions(TestAppHelper.CreateAppOptionsContext(), isDebugMode) {
+            AppIdBase = "com.vpnhood.client",
             PackageTitle = "VpnHoodTest",
             CompanyName = "VpnHood",
             LogoAssetPath = "images/logo-client.png",

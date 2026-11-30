@@ -48,6 +48,7 @@ public static class ConnectAppOptions
                                // ReSharper disable once HeuristicUnreachableCode
                                (AppConstants.IsDebugMode ? ClientOptions.TestAccessKey : null);
         return new AppOptions(context, AppConstants.IsDebugMode) {
+            AppIdBase = AppConstants.AppIdBase,
             PackageTitle = AppConstants.PackageTitle,
             CompanyName = AppConstants.CompanyName,
             LogoAssetPath = "images/logo-connect.png",

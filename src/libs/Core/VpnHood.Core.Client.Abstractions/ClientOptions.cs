@@ -46,10 +46,16 @@ public class ClientOptions
     public required string AdapterName { get; set; }
 
     /// <summary>
-    /// Gets or sets the app's ID, which the adapter writes on its interface where it can
+    /// Gets or sets the app's ID, which the servers get and the adapter writes on its interface where it can
     /// (<c>VpnAdapterSettings.AppId</c>), or <see langword="null"/>.
     /// </summary>
     public string? AppId { get; set; }
+
+    /// <summary>
+    /// Gets or sets the base of the app's IDs, which the servers get beside <see cref="AppId"/>, or
+    /// <see langword="null"/>.
+    /// </summary>
+    public string? AppIdBase { get; set; }
 
     /// <summary>Gets or sets the access key to connect with, in its text form.</summary>
     public required string AccessKey { get; set; }

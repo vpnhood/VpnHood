@@ -8,8 +8,10 @@ nor build VpnHood itself, and taking a newer VpnHood means changing one version 
 
 1. **Use the template.** Choose *Use this template* on its GitHub page, then clone your copy.
 2. **Make it yours.** Everything you change is in its `app/` folder:
-   - `app.props`: your app's id base and name, your company and its version. The stores and every install know your
-     app by the ids built from the base, so choose it before your first release.
+   - `app.props`: your app's id base and name, your company and its version. Make the base your domain reversed, then
+     the app's name, as VpnHood's own apps do (`com.vpnhood.connect`): `com.example.myvpn` is My VPN from example.com.
+     Each build adds its platform and store to it, and the stores and every install know your app by these ids, so
+     choose the base before your first release.
    - `appsettings.json`: its settings; a key you leave out is off. `DefaultAccessKey` is the access key of the server
      your app connects to; keep it out of a public repository.
    - `branding/` and `icons/`: your logo, the first-run privacy summary and your icons.

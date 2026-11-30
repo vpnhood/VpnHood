@@ -9,6 +9,9 @@ namespace VpnHood.AppLogic.Test.Tests;
 [TestClass]
 public class DesktopUiInstanceTest
 {
+    public required TestContext TestContext { get; set; }
+    private CancellationToken TestCt => TestContext.CancellationToken;
+
     [TestMethod]
     public async Task Launches_at_the_same_moment_open_one_window()
     {
@@ -19,7 +22,7 @@ public class DesktopUiInstanceTest
 
         var claims = await Task.WhenAll(Enumerable.Range(0, launchCount)
             .Select(_ => Task.Run(() =>
-                DesktopUiInstance.TryClaim(paths, desktopSession, ui, accessKey: null, isQuickLaunch: false))));
+                DesktopUiInstance.TryClaim(paths, desktopSession, ui, accessKey: null, isQuickLaunch: false, TestCt))));
         try {
             Assert.AreEqual(1, claims.Count(x => x != null));
             Assert.AreEqual(launchCount - 1, desktopSession.HandForegroundCount);
@@ -31,8 +34,8 @@ public class DesktopUiInstanceTest
         }
 
         // the window gone, the next launch opens one
-        await using var next = DesktopUiInstance.TryClaim(paths, desktopSession, ui, accessKey: null,
-            isQuickLaunch: false);
+        await using var next = await DesktopUiInstance.TryClaim(paths, desktopSession, ui, accessKey: null,
+            isQuickLaunch: false, TestCt);
         Assert.IsNotNull(next);
     }
 
@@ -46,10 +49,11 @@ public class DesktopUiInstanceTest
         var ui = new TestDesktopUi();
         var desktopSession = new TestDesktopSession();
 
-        await using var window = DesktopUiInstance.TryClaim(paths, desktopSession, ui, accessKey: null,
-            isQuickLaunch: false);
+        await using var window = await DesktopUiInstance.TryClaim(paths, desktopSession, ui, accessKey: null,
+            isQuickLaunch: false, TestCt);
         Assert.IsNotNull(window);
-        Assert.IsNull(DesktopUiInstance.TryClaim(paths, desktopSession, ui, accessKey, isQuickLaunch: false));
+        Assert.IsNull(await DesktopUiInstance.TryClaim(paths, desktopSession, ui, accessKey, isQuickLaunch: false,
+            TestCt));
 
         await VhTestUtil.AssertEqualsWait(1, () => ui.BringToFrontCount);
         CollectionAssert.AreEqual(new[] { accessKey }, ui.ImportedAccessKeys.ToArray());
@@ -65,10 +69,11 @@ public class DesktopUiInstanceTest
         var ui = new TestDesktopUi();
         var desktopSession = new TestDesktopSession();
 
-        await using var window = DesktopUiInstance.TryClaim(paths, desktopSession, ui, accessKey: null,
-            isQuickLaunch: false);
+        await using var window = await DesktopUiInstance.TryClaim(paths, desktopSession, ui, accessKey: null,
+            isQuickLaunch: false, TestCt);
         Assert.IsNotNull(window);
-        Assert.IsNull(DesktopUiInstance.TryClaim(paths, desktopSession, ui, accessKey: null, isQuickLaunch: true));
+        Assert.IsNull(await DesktopUiInstance.TryClaim(paths, desktopSession, ui, accessKey: null,
+            isQuickLaunch: true, TestCt));
 
         await VhTestUtil.AssertEqualsWait(1, () => ui.BringToFrontCount);
         Assert.AreEqual(1, ui.QuickLaunchCount);
@@ -81,10 +86,10 @@ public class DesktopUiInstanceTest
     {
         var paths = new TestDesktopPaths("VpnHoodTest-" + Guid.CreateVersion7().ToString("N"));
 
-        await using var consoleWindow = DesktopUiInstance.TryClaim(paths, new TestDesktopSession("1"),
-            new TestDesktopUi(), accessKey: null, isQuickLaunch: false);
-        await using var remoteWindow = DesktopUiInstance.TryClaim(paths, new TestDesktopSession("2"),
-            new TestDesktopUi(), accessKey: null, isQuickLaunch: false);
+        await using var consoleWindow = await DesktopUiInstance.TryClaim(paths, new TestDesktopSession("1"),
+            new TestDesktopUi(), accessKey: null, isQuickLaunch: false, TestCt);
+        await using var remoteWindow = await DesktopUiInstance.TryClaim(paths, new TestDesktopSession("2"),
+            new TestDesktopUi(), accessKey: null, isQuickLaunch: false, TestCt);
         Assert.IsNotNull(consoleWindow);
         Assert.IsNotNull(remoteWindow);
     }
@@ -100,10 +105,10 @@ public class DesktopUiInstanceTest
         var desktopSession = new TestDesktopSession();
         var releaseUi = new TestDesktopUi();
 
-        await using var releaseWindow = DesktopUiInstance.TryClaim(release, desktopSession, releaseUi, accessKey: null,
-            isQuickLaunch: false);
-        await using var debugWindow = DesktopUiInstance.TryClaim(debug, desktopSession, new TestDesktopUi(),
-            accessKey: null, isQuickLaunch: false);
+        await using var releaseWindow = await DesktopUiInstance.TryClaim(release, desktopSession, releaseUi,
+            accessKey: null, isQuickLaunch: false, TestCt);
+        await using var debugWindow = await DesktopUiInstance.TryClaim(debug, desktopSession, new TestDesktopUi(),
+            accessKey: null, isQuickLaunch: false, TestCt);
         Assert.IsNotNull(releaseWindow);
         Assert.IsNotNull(debugWindow);
         Assert.AreEqual(0, releaseUi.BringToFrontCount);
@@ -113,8 +118,8 @@ public class DesktopUiInstanceTest
     public async Task A_second_close_after_the_first_does_nothing()
     {
         var paths = new TestDesktopPaths("VpnHoodTest-" + Guid.CreateVersion7().ToString("N"));
-        var instance = DesktopUiInstance.TryClaim(paths, new TestDesktopSession(), new TestDesktopUi(), accessKey: null,
-            isQuickLaunch: false);
+        var instance = await DesktopUiInstance.TryClaim(paths, new TestDesktopSession(), new TestDesktopUi(),
+            accessKey: null, isQuickLaunch: false, TestCt);
         Assert.IsNotNull(instance);
 
         await instance.DisposeAsync();

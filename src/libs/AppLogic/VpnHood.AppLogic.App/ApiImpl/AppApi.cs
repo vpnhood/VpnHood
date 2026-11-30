@@ -47,12 +47,12 @@ internal sealed class AppApi(VpnHoodApp app) : IAppApi
 
     public Task<AppInfo> GetInfo(CancellationToken cancellationToken)
     {
-        return ApiTask.Run(() => new AppInfo {
+        return ApiTask.Run(async () => new AppInfo {
             Descriptor = app.Descriptor,
             IntentFeatures = app.AppServices.DeviceUiProvider.ToIntentFeatures(app.AppServices.UserReviewProvider),
             UserSettings = JsonUtils.JsonClone(app.UserSettings), // a copy, as over HTTP: the app's own changed unsaved
             VpnProfileInfos = app.VpnProfileService.List().Select(x => x.ToInfo(app.Descriptor)).ToArray(),
-            State = app.GetState(AppUiContext.Context),
+            State = await app.GetState(AppUiContext.Context, cancellationToken).Vhc(),
             AvailableCultureInfos = app.AppServices.CultureProvider.AvailableCultures
                 .Select(x => new UiCultureInfo(x))
                 .ToArray()
@@ -91,7 +91,7 @@ internal sealed class AppApi(VpnHoodApp app) : IAppApi
 
     public Task<AppState> GetState(CancellationToken cancellationToken)
     {
-        return ApiTask.Run(() => app.GetState(AppUiContext.Context));
+        return ApiTask.Run(() => app.GetState(AppUiContext.Context, cancellationToken));
     }
 
     public Task Connect(Guid? vpnProfileId,

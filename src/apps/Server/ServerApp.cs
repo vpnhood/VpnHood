@@ -40,7 +40,7 @@ public class ServerApp : IDisposable
     // close and the adapter's release
     private static readonly TimeSpan ServerDisposeTimeout = TimeSpan.FromSeconds(25);
     private readonly ITracker _tracker;
-    private readonly Lazy<IAccessManager> _accessManager;
+    private IAccessManager? _accessManager; // made at its first use (GetAccessManager)
     private readonly CommandListener _commandListener;
     private readonly CancellationTokenSource _stopCts = new(); // never disposed: a late stop must not hit a disposed source
     // ReSharper disable once NotAccessedField.Local
@@ -53,8 +53,6 @@ public class ServerApp : IDisposable
     private readonly string? _downloadsPath;
     private readonly string _appSettingsSource;
 
-    public IAccessManager AccessManager => _accessManager.Value;
-    public FileAccessManager? FileAccessManager => AccessManager as FileAccessManager;
     public static string AppName => "VpnHoodServer";
     public static string AppId => "com.vpnhood.server";
     public static string AppFolderPath =>
@@ -93,12 +91,6 @@ public class ServerApp : IDisposable
         //create command Listener
         _commandListener = new CommandListener(Path.Combine(storagePath, FileNameAppCommand));
         _commandListener.CommandReceived += CommandListener_CommandReceived;
-
-        // The access manager is made at its first use, since its making logs: at start after the
-        // log exists, so its lines are in the log; by a token command, on the terminal.
-        _accessManager = new Lazy<IAccessManager>(() => AppSettings.HttpAccessManager != null
-            ? CreateHttpAccessManager(AppSettings.HttpAccessManager)
-            : CreateFileAccessManager(StoragePath, AppSettings.FileAccessManager, CancellationToken.None).Result);
 
         // tracker
         var anonyClientId = GetServerId(Path.Combine(InternalStoragePath, "server-id")).ToString();
@@ -163,6 +155,20 @@ public class ServerApp : IDisposable
         serverId = Guid.NewGuid();
         File.WriteAllText(serverIdFile, serverId.ToString());
         return serverId;
+    }
+
+    // The access manager is made at its first use, since its making logs: at start after the log exists, so its lines
+    // are in the log; by a token command, on the terminal. One command runs per process, so one use makes it
+    private async Task<IAccessManager> GetAccessManager(CancellationToken cancellationToken)
+    {
+        if (_accessManager != null)
+            return _accessManager;
+
+        _accessManager = AppSettings.HttpAccessManager != null
+            ? CreateHttpAccessManager(AppSettings.HttpAccessManager)
+            : await CreateFileAccessManager(StoragePath, AppSettings.FileAccessManager, cancellationToken).Vhc();
+
+        return _accessManager;
     }
 
     private static async Task<FileAccessManager> CreateFileAccessManager(string storageFolderPath,
@@ -326,12 +332,6 @@ public class ServerApp : IDisposable
             _commandListener.Start();
 
             try {
-                // check FileAccessManager; the access manager's first use, now that the log exists
-                if (FileAccessManager != null && await FileAccessManager.AccessTokenService.GetTotalCount().Vhc() == 0)
-                    VhLogger.Instance.LogWarning(
-                        "There is no token in the store! Use the following command to create one:\n {Command} gen -?",
-                        CommandName);
-
                 await RunServer().Vhc();
             }
             catch (Exception ex) {
@@ -368,10 +368,18 @@ public class ServerApp : IDisposable
         var virtualIpNetworkV4 = ServerTransportDefaults.VirtualIpNetworkV4;
         var virtualIpNetworkV6 = ServerTransportDefaults.VirtualIpNetworkV6;
         try {
+            // the access manager's first use, now that the log exists
+            var accessManager = await GetAccessManager(stopToken).Vhc();
+            if (accessManager is FileAccessManager fileAccessManager &&
+                await fileAccessManager.AccessTokenService.GetTotalCount().Vhc() == 0)
+                VhLogger.Instance.LogWarning(
+                    "There is no token in the store! Use the following command to create one:\n {Command} gen -?",
+                    CommandName);
+
             // a stop that came before: no adapter to build and tear down again
             stopToken.ThrowIfCancellationRequested();
             _vpnAdapter = await CreateTunProvider(virtualIpNetworkV4, virtualIpNetworkV6, stopToken).Vhc();
-            var server = new VpnHoodServer(AccessManager, new ServerOptions {
+            var server = new VpnHoodServer(accessManager, new ServerOptions {
                 Tracker = _tracker,
                 VpnAdapter = _vpnAdapter,
                 OsConfigurationProvider = osConfigurationProvider,
@@ -540,8 +548,9 @@ public class ServerApp : IDisposable
         };
 
         if (AppSettings.HttpAccessManager == null)
-            new FileAccessManagerCommand(() => FileAccessManager ??
-                                               throw new InvalidOperationException("The access manager is not a FileAccessManager."))
+            new FileAccessManagerCommand(async cancellationToken =>
+                    await GetAccessManager(cancellationToken).Vhc() as FileAccessManager ??
+                    throw new InvalidOperationException("The access manager is not a FileAccessManager."))
                 .AddCommands(rootCommand);
 
         // start logs by NLog.config (ServerLog); any other command logs to the terminal, so the

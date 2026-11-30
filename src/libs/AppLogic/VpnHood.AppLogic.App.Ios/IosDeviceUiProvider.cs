@@ -12,14 +12,14 @@ internal class IosDeviceUiProvider : NullDeviceUiProvider
     // The UI renders edge-to-edge, so it needs the status-bar / home-indicator inset sizes to pad
     // itself. Mirrors AndroidDeviceUiProvider.GetBarsInfo. Heights are reported in PHYSICAL PIXELS
     // (points * screen scale), which a UI converts back by the screen scale it draws at.
-    public override SystemBarsInfo GetBarsInfo(IUiContext uiContext)
+    public override Task<SystemBarsInfo> GetBarsInfo(IUiContext uiContext, CancellationToken cancellationToken)
     {
         // A TV has no bars: tvOS's safe area is overscan, which a TV page keeps clear by itself
         // (AppTheme's .tv .page), and a paired phone's browser takes these heights as its own.
         if (OperatingSystem.IsTvOS())
-            return SystemBarsInfo.Default;
+            return Task.FromResult(SystemBarsInfo.Default);
 
-        // BuildAppState may call this off the main thread; SafeAreaInsets must be read on the UI thread.
+        // The app's API reads the state off the main thread; SafeAreaInsets must be read on the UI thread.
         return IosUtils.RunOnUiThread(() => {
             var window = GetKeyWindow();
             if (window == null)
@@ -36,7 +36,7 @@ internal class IosDeviceUiProvider : NullDeviceUiProvider
                 TopHeight = (int)Math.Ceiling(insets.Top * scale),
                 BottomHeight = (int)Math.Ceiling(insets.Bottom * scale)
             };
-        }).GetAwaiter().GetResult();
+        });
     }
 
     public override Task KeepScreenOn(IUiContext uiContext, bool value)
@@ -63,7 +63,8 @@ internal class IosDeviceUiProvider : NullDeviceUiProvider
 #if !__TVOS__
     public override bool IsShareSupported => true;
 
-    public override void ShareFile(IUiContext uiContext, string fileName, byte[] content)
+    public override async Task ShareFile(IUiContext uiContext, string fileName, byte[] content,
+        CancellationToken cancellationToken)
     {
         // a file of the temp folder: a rooted name, or one with a folder in it, would write elsewhere
         ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
@@ -71,9 +72,9 @@ internal class IosDeviceUiProvider : NullDeviceUiProvider
             throw new ArgumentException($"The file's name is no plain file name: {fileName}", nameof(fileName));
 
         var filePath = Path.Combine(Path.GetTempPath(), fileName);
-        File.WriteAllBytes(filePath, content);
+        await File.WriteAllBytesAsync(filePath, content, cancellationToken).ConfigureAwait(false);
 
-        IosUtils.RunOnUiThread(() => {
+        await IosUtils.RunOnUiThread(() => {
             var presenter = GetKeyWindow()?.RootViewController ??
                             throw new InvalidOperationException("There is no window to share from.");
             while (presenter.PresentedViewController is { } presented)
@@ -89,7 +90,7 @@ internal class IosDeviceUiProvider : NullDeviceUiProvider
             }
 
             presenter.PresentViewController(sheet, animated: true, completionHandler: null);
-        }).GetAwaiter().GetResult();
+        }).ConfigureAwait(false);
     }
 #endif
 

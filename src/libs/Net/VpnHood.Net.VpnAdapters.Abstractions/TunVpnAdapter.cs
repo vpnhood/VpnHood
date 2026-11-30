@@ -841,7 +841,7 @@ public abstract class TunVpnAdapter : PacketTransport, IVpnAdapter
         Interlocked.Increment(ref _ownerStopCount);
         _keepStarted = false;
         _keepStartedCts.TryCancel();
-        using var restartLock = WaitForRestart();
+        using var restartLock = WaitForRestart().GetAwaiter().GetResult();
         Stop(throwException: true);
     }
 
@@ -1246,7 +1246,7 @@ public abstract class TunVpnAdapter : PacketTransport, IVpnAdapter
 
             // wait for the next try
             delay *= 2;
-            Task.Delay(delay).Wait();
+            Thread.Sleep(delay);
             WaitForTunWrite();
         }
 
@@ -1766,9 +1766,9 @@ public abstract class TunVpnAdapter : PacketTransport, IVpnAdapter
 
     // A restart runs on a task of its own and would go on making what a stop removes, so a stop
     // waits for it. The lock is taken on the thread pool: no caller's synchronization context needed.
-    private AsyncLock.ILockAsyncResult WaitForRestart()
+    private Task<AsyncLock.ILockAsyncResult> WaitForRestart()
     {
-        return Task.Run(() => _restartLock.LockAsync(CancellationToken.None)).GetAwaiter().GetResult();
+        return Task.Run(() => _restartLock.LockAsync(CancellationToken.None));
     }
 
     /// <summary>
@@ -1778,7 +1778,7 @@ public abstract class TunVpnAdapter : PacketTransport, IVpnAdapter
     {
         _keepStarted = false;
         _keepStartedCts.TryCancel();
-        using var restartLock = WaitForRestart();
+        using var restartLock = WaitForRestart().GetAwaiter().GetResult();
         Stop(false);
         base.PreDispose();
     }

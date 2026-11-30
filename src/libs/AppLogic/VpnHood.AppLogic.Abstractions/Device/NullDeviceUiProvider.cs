@@ -16,7 +16,8 @@ public class NullDeviceUiProvider : IDeviceUiProvider
 
     /// <inheritdoc/>
     /// <remarks>It gives no height.</remarks>
-    public virtual SystemBarsInfo GetBarsInfo(IUiContext uiContext) => SystemBarsInfo.Default;
+    public virtual Task<SystemBarsInfo> GetBarsInfo(IUiContext uiContext, CancellationToken cancellationToken) =>
+        Task.FromResult(SystemBarsInfo.Default);
 
     /// <inheritdoc/>
     /// <remarks>It does nothing.</remarks>
@@ -113,6 +114,7 @@ public class NullDeviceUiProvider : IDeviceUiProvider
 
     /// <inheritdoc/>
     /// <exception cref="NotSupportedException">Always.</exception>
-    public virtual void ShareFile(IUiContext uiContext, string fileName, byte[] content) =>
+    public virtual Task ShareFile(IUiContext uiContext, string fileName, byte[] content,
+        CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 }

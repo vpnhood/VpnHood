@@ -64,8 +64,8 @@ internal static class UiCommand
 
             // One window per person and session: a second launch brings the open one forward, after
             // handing it the key it was given, and that is all it does.
-            await using (var uiInstance = DesktopUiInstance.TryClaim(platform.Paths, platform.DesktopSession,
-                initParams.Ui, accessKey, isQuickLaunch: false)) {
+            await using (var uiInstance = await DesktopUiInstance.TryClaim(platform.Paths, platform.DesktopSession,
+                initParams.Ui, accessKey, isQuickLaunch: false, cancellationToken).Vhc()) {
                 if (uiInstance == null)
                     return 0;
 

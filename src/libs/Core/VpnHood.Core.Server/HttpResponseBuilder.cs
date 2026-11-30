@@ -23,9 +23,9 @@ internal static class HttpResponseBuilder
 
         responseBuilder.Append("\r\n");
 
-        // add content if available
-        var context = httpResponse.Content.ReadAsStringAsync().Result;
-        responseBuilder.Append(context);
+        // add content if available: it is in memory, so its read waits on nothing
+        using var contentReader = new StreamReader(httpResponse.Content.ReadAsStream());
+        responseBuilder.Append(contentReader.ReadToEnd());
 
         return Encoding.UTF8.GetBytes(responseBuilder.ToString());
     }

@@ -81,12 +81,13 @@ them before implementing. A rule that no longer holds is deleted here, not kept 
     do its callers, up to the head. It is sync only on a hot path, for a sync lock's own wait, where the
     I/O has no async form (SQLite opening its databases), or under a caller that is sync by contract
     and needs the answer before it returns, which then blocks on the task (Android's `OnStartCommand`,
-    Avalonia's `Main`). A constructor is not such a caller: a type that must wait to be made gets a
-    static async `Create`. The app's own state stays sync: `VpnHoodApp.Init` and the services it makes
-    read their small files (settings, profiles, saved state, update state, the portal sign-in) sync, at
-    the start or behind a sync property. Every head starts the app from such an entry point on the main
-    thread (`OnCreate`, `FinishedLaunching`, `Main`), where a blocked task freezes the start if anything
-    below awaits without `ConfigureAwait(false)`.
+    Avalonia's `Main`). The block is that caller's own: a method under it that waits is still async,
+    even where that caller is its only one. A constructor is not such a caller: a type that must wait
+    to be made gets a static async `Create`. The app's own state stays sync: `VpnHoodApp.Init` and the
+    services it makes read their small files (settings, profiles, saved state, update state, the portal
+    sign-in) sync, at the start or behind a sync property. Every head starts the app from such an entry
+    point on the main thread (`OnCreate`, `FinishedLaunching`, `Main`), where a blocked task freezes
+    the start if anything below awaits without `ConfigureAwait(false)`.
 18. A LINQ query ends in its own `.ToArray()` or `.ToList()`, never in a collection expression: no
     `[.. query]`. ReSharper's `UseCollectionExpression`, which asks for just that, is off in
     `VpnHood.sln.DotSettings`. A spread takes what is a collection already.
@@ -119,7 +120,7 @@ them before implementing. A rule that no longer holds is deleted here, not kept 
     `status --json`, and the files and calls between the app and its VPN service. Two things must
     keep working across versions. A settings file must still load: a renamed setting is migrated as
     its file loads, through the `Storage`, since tvOS keeps the app's files in its defaults. And the
-    client and the server must still understand each other; for the access manager, see rule 19.
+    client and the server must still understand each other; for the access manager, see rule 20.
 26. VpnHood.Net.Toolkit is the base every other project builds on, so it references no other project
     of ours. A reference it seems to need is a design question for the owner before it is added; a
     type it would need lives in the project that needs it, or behind an interface of its own there.

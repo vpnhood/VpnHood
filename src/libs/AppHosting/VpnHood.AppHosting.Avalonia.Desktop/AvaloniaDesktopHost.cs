@@ -81,8 +81,8 @@ public static class AvaloniaDesktopHost
         bool keepRunningWhileConnected, IDesktopShell? shell, bool startHidden, CancellationToken cancellationToken)
         where TUi : VpnHoodAvaloniaAppBase, IAvaloniaUi, new()
     {
-        using var trayArea = useTray ? AvaloniaTrayArea.Watch() : null;
-        if (startHidden && !WaitForTray(trayArea, cancellationToken)) {
+        using var trayArea = useTray ? AvaloniaTrayArea.Watch().GetAwaiter().GetResult() : null;
+        if (startHidden && !WaitForTray(trayArea, cancellationToken).GetAwaiter().GetResult()) {
             cancellationToken.ThrowIfCancellationRequested();
             VhLogger.Instance.LogInformation("The desktop shows no tray icons, so the start in the tray ends.");
             return;
@@ -229,7 +229,7 @@ public static class AvaloniaDesktopHost
     // Whether a start in the tray goes on: once the desktop shows tray icons, or a launch asks for the
     // window. A sign-in's start may come before the desktop's panel, so it waits a while; with neither,
     // there is no tray to wait in. A stop ends the wait at once.
-    private static bool WaitForTray(AvaloniaTrayArea? trayArea, CancellationToken cancellationToken)
+    private static async Task<bool> WaitForTray(AvaloniaTrayArea? trayArea, CancellationToken cancellationToken)
     {
         if (trayArea == null)
             return ShowRequest.Task.IsCompleted;
@@ -237,7 +237,7 @@ public static class AvaloniaDesktopHost
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         cancellation.CancelAfter(TrayAreaWait);
         var shown = trayArea.WaitShownAsync(cancellation.Token);
-        Task.WaitAny(shown, ShowRequest.Task);
+        await Task.WhenAny(shown, ShowRequest.Task).ConfigureAwait(false);
         cancellation.Cancel();
         return !cancellationToken.IsCancellationRequested && (ShowRequest.Task.IsCompleted || trayArea.IsShown);
     }
@@ -258,7 +258,10 @@ public static class AvaloniaDesktopHost
         };
         BuildAvaloniaApp<TUi>().SetupWithLifetime(lifetime);
 
-        var strings = messageParams.UiAssetProvider is { } assets ? TryLoadStrings<TUi>(assets) : null;
+        var strings = messageParams.UiAssetProvider is { } assets
+            ? TryLoadStrings<TUi>(assets).GetAwaiter().GetResult()
+            : null;
+
         var text = strings != null && messageParams.Kind == DesktopUiMessageKind.AdministratorsOnly
             ? strings.AdministratorsOnly
             : messageParams.Text;
@@ -284,14 +287,14 @@ public static class AvaloniaDesktopHost
     // be loaded - a broken store, fonts that cannot be read, a cache that cannot be written - and the
     // message is the host's English: it is the last word a person gets, and must not fail with what
     // it reports, so nothing cancels it.
-    private static IDesktopStrings? TryLoadStrings<TUi>(IAssetProvider assets)
+    private static async Task<IDesktopStrings?> TryLoadStrings<TUi>(IAssetProvider assets)
         where TUi : IAvaloniaUi
     {
         try {
-            TUi.PrepareContentAsync(assets, CancellationToken.None).GetAwaiter().GetResult();
+            await TUi.PrepareContentAsync(assets, CancellationToken.None).ConfigureAwait(false);
             var strings = (Application.Current as VpnHoodAvaloniaAppBase)?.DesktopStrings ??
                           throw new InvalidOperationException($"The UI is no {nameof(VpnHoodAvaloniaAppBase)}, so it has no words for the host.");
-            strings.SetCultureAsync(CultureInfo.CurrentUICulture, CancellationToken.None).GetAwaiter().GetResult();
+            await strings.SetCultureAsync(CultureInfo.CurrentUICulture, CancellationToken.None).ConfigureAwait(false);
             return strings;
         }
         catch (Exception ex) {

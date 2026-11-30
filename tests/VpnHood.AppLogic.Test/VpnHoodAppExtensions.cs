@@ -12,13 +12,6 @@ public static class VpnHoodAppExtensions
 {
     extension(VpnHoodApp app)
     {
-        public AppSessionStatus GetSessionStatus(CancellationToken cancellationToken)
-        {
-            app.ForceUpdateState(cancellationToken).Wait(cancellationToken);
-            return app.State.SessionStatus ??
-                   throw new InvalidOperationException("Session has not been initialized yet");
-        }
-
         public async Task<AppSessionStatus> GetSessionStatusAsync(CancellationToken cancellationToken)
         {
             await app.ForceUpdateState(cancellationToken);

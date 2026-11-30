@@ -73,7 +73,7 @@ public class FileAccessManagerTest : TestBase
 
         // ************
         // *** TEST ***: Removing token
-        accessManager1.AccessTokenService.Delete(token1.TokenId, TestCt).Wait();
+        await accessManager1.AccessTokenService.Delete(token1.TokenId, TestCt);
         accessTokenDatas = await accessManager1.AccessTokenService.List(TestCt);
         Assert.DoesNotContain(x => x.AccessToken.TokenId == token1.TokenId, accessTokenDatas);
         Assert.Contains(x => x.AccessToken.TokenId == token2.TokenId, accessTokenDatas);

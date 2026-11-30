@@ -29,7 +29,7 @@ public sealed class VpnBackgroundTask : IBackgroundTask
 
             // Windows ends its connection once Disconnect returns, not once this run does: the session's close that
             // Disconnect started ends under this deferral
-            bridge.WaitForDisconnect();
+            bridge.WaitForDisconnect().GetAwaiter().GetResult();
         }
         catch (Exception ex) {
             VhLogger.Instance.LogError(ex, "The VPN background task failed.");

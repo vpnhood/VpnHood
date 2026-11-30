@@ -59,19 +59,21 @@ internal sealed class DesktopUiInstance : IAsyncDisposable
 
     // This launch's window, the UI a later launch brings forward, or null when this person already
     // has one open in this session, which has been asked to come forward and been handed the access
-    // key, if this launch has one, or asked to connect, if it is a Quick Launch. On the calling thread
-    // throughout: the lock is let go only once this launch's server holds the name.
-    public static DesktopUiInstance? TryClaim(IDesktopUiPaths paths, IDesktopSession desktopSession, IDesktopUi ui,
-        string? accessKey, bool isQuickLaunch)
+    // key, if this launch has one, or asked to connect, if it is a Quick Launch. The lock is let go only
+    // once this launch's server holds the name.
+    public static async Task<DesktopUiInstance?> TryClaim(IDesktopUiPaths paths, IDesktopSession desktopSession,
+        IDesktopUi ui, string? accessKey, bool isQuickLaunch, CancellationToken cancellationToken)
     {
         var name = BuildName(paths.AppId, desktopSession.Name);
-        using var sessionLock = TakeSessionLock(paths.UiDataPath, name);
+        using var sessionLock = await TakeSessionLock(paths.UiDataPath, name, cancellationToken).Vhc();
         var (pipeName, pipeOptions) = desktopSession.IsSandboxed
             ? (SandboxedPipePrefix + name, SandboxedOptions)
             : (name, Options);
-        return TryShowExisting(pipeName, pipeOptions, desktopSession, accessKey, isQuickLaunch)
-            ? null
-            : new DesktopUiInstance(pipeName, pipeOptions, ui);
+
+        var isExistingShown = await TryShowExisting(pipeName, pipeOptions, desktopSession, accessKey, isQuickLaunch,
+            cancellationToken).Vhc();
+
+        return isExistingShown ? null : new DesktopUiInstance(pipeName, pipeOptions, ui);
     }
 
     // One name per app, person and session, in characters every platform's pipe and file names take: the app by its
@@ -87,7 +89,8 @@ internal sealed class DesktopUiInstance : IAsyncDisposable
     // A file of the person's held with no sharing: an exclusive flock on Linux, a share lock on
     // Windows, which the system lets go of with the process, so a launch that dies holding it leaves
     // nothing behind. Another launch holds it for half a second at most, while it looks for the window.
-    private static FileStream TakeSessionLock(string folderPath, string name)
+    private static async Task<FileStream> TakeSessionLock(string folderPath, string name,
+        CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(folderPath);
         var options = new FileStreamOptions {
@@ -106,17 +109,17 @@ internal sealed class DesktopUiInstance : IAsyncDisposable
                 return new FileStream(path, options);
             }
             catch (IOException ex) when (InstanceLockFile.IsHeld(ex) && stopwatch.Elapsed < LockTimeout) {
-                Thread.Sleep(LockRetryDelay);
+                await Task.Delay(LockRetryDelay, cancellationToken).Vhc();
             }
         }
     }
 
-    private static bool TryShowExisting(string pipeName, PipeOptions pipeOptions, IDesktopSession desktopSession,
-        string? accessKey, bool isQuickLaunch)
+    private static async Task<bool> TryShowExisting(string pipeName, PipeOptions pipeOptions,
+        IDesktopSession desktopSession, string? accessKey, bool isQuickLaunch, CancellationToken cancellationToken)
     {
-        using var client = new NamedPipeClientStream(".", pipeName, PipeDirection.Out, pipeOptions);
+        await using var client = new NamedPipeClientStream(".", pipeName, PipeDirection.Out, pipeOptions);
         try {
-            client.Connect(ConnectTimeout);
+            await client.ConnectAsync(ConnectTimeout, cancellationToken).Vhc();
         }
         catch (Exception ex) when (ex is TimeoutException or IOException) {
             return false; // nobody serves it: this launch is the window
@@ -126,19 +129,19 @@ internal sealed class DesktopUiInstance : IAsyncDisposable
         desktopSession.HandForegroundTo(client);
 
         // a key is one line: vh: and its base64
-        using var writer = new StreamWriter(client);
+        await using var writer = new StreamWriter(client);
         if (accessKey != null) {
-            writer.WriteLine(ImportAccessKeyCommand);
-            writer.WriteLine(accessKey);
+            await writer.WriteLineAsync(ImportAccessKeyCommand.AsMemory(), cancellationToken).Vhc();
+            await writer.WriteLineAsync(accessKey.AsMemory(), cancellationToken).Vhc();
         }
         else if (isQuickLaunch) {
-            writer.WriteLine(QuickLaunchCommand);
+            await writer.WriteLineAsync(QuickLaunchCommand.AsMemory(), cancellationToken).Vhc();
         }
         else {
-            writer.WriteLine(ShowCommand);
+            await writer.WriteLineAsync(ShowCommand.AsMemory(), cancellationToken).Vhc();
         }
 
-        writer.Flush();
+        await writer.FlushAsync(cancellationToken).Vhc();
         return true;
     }
 

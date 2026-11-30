@@ -218,7 +218,7 @@ internal class AndroidDeviceUiProvider : IDeviceUiProvider
     public bool IsShareSupported => !IsTv;
 
     // As a file, never as Intent.ExtraText: ReportFileProvider says why.
-    public void ShareFile(IUiContext uiContext, string fileName, byte[] content)
+    public Task ShareFile(IUiContext uiContext, string fileName, byte[] content, CancellationToken cancellationToken)
     {
         if (!IsShareSupported)
             throw new NotSupportedException("Sharing is not supported on this device.");
@@ -230,6 +230,7 @@ internal class AndroidDeviceUiProvider : IDeviceUiProvider
         intent.PutExtra(Intent.ExtraStream, ReportFileProvider.SaveAndGetUri(activity, fileName, content));
         intent.AddFlags(ActivityFlags.GrantReadUriPermission);
         activity.StartActivity(Intent.CreateChooser(intent, fileName));
+        return Task.CompletedTask;
     }
 
     public void OpenAppNotificationSettings(IUiContext context)
@@ -279,23 +280,23 @@ internal class AndroidDeviceUiProvider : IDeviceUiProvider
         };
     }
 
-    public SystemBarsInfo GetBarsInfo(IUiContext uiContext)
+    public Task<SystemBarsInfo> GetBarsInfo(IUiContext uiContext, CancellationToken cancellationToken)
     {
         // check is request supported for WindowInsets.Type.SystemBars()
         if (!OperatingSystem.IsAndroidVersionAtLeast(30))
-            return SystemBarsInfo.Default;
+            return Task.FromResult(SystemBarsInfo.Default);
 
         // get system bars info
         var appUiContext = (AndroidUiContext)uiContext;
         var contentRoot = appUiContext.Activity.Window?.DecorView;
         var rect = contentRoot?.RootWindowInsets?.GetInsets(WindowInsets.Type.SystemBars());
 
-        return rect == null
+        return Task.FromResult(rect == null
             ? SystemBarsInfo.Default
             : new SystemBarsInfo {
                 TopHeight = rect.Top,
                 BottomHeight = rect.Bottom
-            };
+            });
     }
 
     public Task KeepScreenOn(IUiContext uiContext, bool value)

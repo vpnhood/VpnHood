@@ -47,7 +47,7 @@ public sealed class VpnPluginBridge : IVpnPlugIn
     public void Disconnect(VpnChannel channel) => _service.Disconnect(channel);
 
     // the VPN task's run, after Windows' callback
-    internal void WaitForDisconnect() => _service.WaitForDisconnect();
+    internal Task WaitForDisconnect() => _service.WaitForDisconnect();
 
     /// <inheritdoc/>
     /// <param name="channel">The VPN channel of the connection.</param>

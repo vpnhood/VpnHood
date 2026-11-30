@@ -60,7 +60,9 @@ public class WindowsWebViewUi(DesktopWindowFitOptions windowFit) : IDesktopUi
 
         var launch = TakeLaunch(uiParams);
         try {
-            RunWindow(uiParams, launch, cancellationToken);
+            // the run's one wait, on this thread, which has no loop running yet for an await to come back to
+            var windowParams = PrepareWindow(uiParams, launch, cancellationToken).GetAwaiter().GetResult();
+            RunWindow(windowParams, cancellationToken);
         }
         finally {
             // a launch after the run, which no window shows, waits for the next run
@@ -69,22 +71,23 @@ public class WindowsWebViewUi(DesktopWindowFitOptions windowFit) : IDesktopUi
         }
     }
 
-    private void RunWindow(DesktopUiParams uiParams, WebViewUiLaunch launch, CancellationToken cancellationToken)
+    // The launch's access keys imported and its Quick Launch begun, then what the window draws with, read before it is
+    // made: a window that changes colour under the person is seen, one that appears a moment later is not
+    private async Task<WebViewWindowParams> PrepareWindow(DesktopUiParams uiParams, WebViewUiLaunch launch,
+        CancellationToken cancellationToken)
     {
         foreach (var accessKey in launch.AccessKeys)
-            ImportAccessKey(uiParams.Api, accessKey, cancellationToken).GetAwaiter().GetResult();
+            await ImportAccessKey(uiParams.Api, accessKey, cancellationToken).ConfigureAwait(false);
 
         // beside the window, which a connect would keep waiting for its whole length
         if (launch.IsQuickLaunch)
             _ = QuickLaunch(uiParams.Api, cancellationToken);
 
-        // What the window draws with, read before it is made: a window that changes colour under the
-        // person is seen, one that appears a moment later is not. The calls do not come back to this
-        // thread, which has no loop running yet.
-        var info = uiParams.Api.App.GetInfo(cancellationToken).GetAwaiter().GetResult();
-        var colors = ThemeColors.LoadAsync(uiParams.UiAssetProvider, info.Descriptor.UiTheme, cancellationToken).GetAwaiter().GetResult();
+        var info = await uiParams.Api.App.GetInfo(cancellationToken).ConfigureAwait(false);
+        var colors = await ThemeColors.LoadAsync(uiParams.UiAssetProvider, info.Descriptor.UiTheme, cancellationToken)
+            .ConfigureAwait(false);
 
-        var window = new WebViewMainWindow(new WebViewWindowParams {
+        return new WebViewWindowParams {
             Api = uiParams.Api,
             ApiUrlProvider = uiParams.ApiUrlProvider,
             AppName = info.Descriptor.AppName,
@@ -93,8 +96,13 @@ public class WindowsWebViewUi(DesktopWindowFitOptions windowFit) : IDesktopUi
             WindowFit = windowFit,
             WebViewDataPath = Path.Combine(uiParams.UiDataPath, "WebView2"),
             IsAppInProcess = uiParams.KeepRunningWhileConnected
-        });
+        };
+    }
 
+    // on the run's thread, which the window belongs to and its message loop runs on
+    private void RunWindow(WebViewWindowParams windowParams, CancellationToken cancellationToken)
+    {
+        var window = new WebViewMainWindow(windowParams);
         var previousContext = SynchronizationContext.Current;
         SynchronizationContext.SetSynchronizationContext(new Win32SynchronizationContext(window.Window));
         AppUiContext.Context = new Win32UiContext(window.Window);

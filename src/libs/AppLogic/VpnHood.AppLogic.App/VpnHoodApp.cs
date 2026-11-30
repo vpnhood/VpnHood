@@ -759,11 +759,21 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
     /// Gets the app's state, made at each read, for a caller with no window to measure, whose system bars are then the
     /// defaults.
     /// </summary>
-    public AppState State => GetState(uiContext: null);
+    public AppState State => BuildState(VpnHood.AppLogic.Api.Device.SystemBarsInfo.Default);
 
     /// <param name="uiContext">The caller's window, whose system bars the state reports; null when it has
     /// none.</param>
-    internal AppState GetState(IUiContext? uiContext)
+    /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
+    internal async Task<AppState> GetState(IUiContext? uiContext, CancellationToken cancellationToken)
+    {
+        var systemBarsInfo = uiContext != null
+            ? (await AppServices.DeviceUiProvider.GetBarsInfo(uiContext, cancellationToken).Vhc()).ToAppDto()
+            : VpnHood.AppLogic.Api.Device.SystemBarsInfo.Default;
+
+        return BuildState(systemBarsInfo);
+    }
+
+    private AppState BuildState(VpnHood.AppLogic.Api.Device.SystemBarsInfo systemBarsInfo)
     {
         var vpnProfileInfo = CurrentVpnProfileInfo;
         var connectionState = ConnectionState;
@@ -813,9 +823,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             SplitTunnelingState = StateHelper.GetSplitTunnelingState(UserSettings, connectionInfo?.SessionInfo, this),
             AlwaysOnState = _alwaysOnService.State,
             IsKillSwitchBlocking = _killSwitchService?.IsBlocking ?? false,
-            SystemBarsInfo = uiContext != null
-                ? AppServices.DeviceUiProvider.GetBarsInfo(uiContext).ToAppDto()
-                : VpnHood.AppLogic.Api.Device.SystemBarsInfo.Default
+            SystemBarsInfo = systemBarsInfo
         };
 
         return appState;

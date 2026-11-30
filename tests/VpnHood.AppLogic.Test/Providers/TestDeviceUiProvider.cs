@@ -8,7 +8,8 @@ internal class TestDeviceUiProvider : NullDeviceUiProvider
     public PrivateDns? SystemPrivateDns { get; set; }
 
     public override PrivateDns? GetPrivateDns() => SystemPrivateDns;
-    public override SystemBarsInfo GetBarsInfo(IUiContext uiContext) => SystemBarsInfo.Default;
+    public override Task<SystemBarsInfo> GetBarsInfo(IUiContext uiContext, CancellationToken cancellationToken) =>
+        Task.FromResult(SystemBarsInfo.Default);
 
     // the UI the last settings request was carried out through: which window a request ran as
     public IUiContext? LastSettingsUiContext { get; private set; }

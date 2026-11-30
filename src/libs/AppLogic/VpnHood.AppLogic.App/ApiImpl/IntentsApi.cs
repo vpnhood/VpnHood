@@ -39,7 +39,8 @@ internal sealed class IntentsApi(VpnHoodApp app) : IIntentsApi
     {
         await using var stream = new MemoryStream();
         await app.CopyLogToStream(stream).Vhc();
-        app.AppServices.DeviceUiProvider.ShareFile(AppUiContext.RequiredContext, "report.txt", stream.ToArray());
+        await app.AppServices.DeviceUiProvider.ShareFile(AppUiContext.RequiredContext, "report.txt", stream.ToArray(),
+            cancellationToken).Vhc();
     }
 
     public Task OpenKillSwitchSettings(CancellationToken cancellationToken)

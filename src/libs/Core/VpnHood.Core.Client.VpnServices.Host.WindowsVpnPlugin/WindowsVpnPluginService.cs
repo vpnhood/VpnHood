@@ -95,7 +95,7 @@ internal sealed class WindowsVpnPluginService : IVpnServiceHandler
 
             // a session that ended itself has written why; a disconnect could write its end first, with no reason
             if (ex is not OperationCanceledException)
-                TryDisconnect();
+                TryDisconnect().GetAwaiter().GetResult();
 
             channel.TerminateConnection(ex.Message);
         }
@@ -123,11 +123,13 @@ internal sealed class WindowsVpnPluginService : IVpnServiceHandler
 
     // The VPN task's run, after Windows' callback: Windows suspends this process between VPN events, so a session's
     // close that Disconnect started ends first. Bounded, so a hung close never holds the run for good.
-    public void WaitForDisconnect()
+    public async Task WaitForDisconnect()
     {
         try {
-            if (!_disconnectTask.Wait(DisconnectTimeout))
-                VhLogger.Instance.LogWarning("The disconnect did not finish in time; returning to Windows.");
+            await _disconnectTask.WaitAsync(DisconnectTimeout).Vhc();
+        }
+        catch (TimeoutException) {
+            VhLogger.Instance.LogWarning("The disconnect did not finish in time; returning to Windows.");
         }
         catch (Exception ex) {
             VhLogger.Instance.LogError(ex, "The Windows VPN plug-in could not disconnect.");
@@ -387,7 +389,7 @@ internal sealed class WindowsVpnPluginService : IVpnServiceHandler
     // The wait is required: the background task's deferral completes right after this callback returns, and
     // Windows may then suspend the host mid-teardown. Bounded, so a hung disconnect never holds Windows'
     // callback thread for good.
-    private void TryDisconnect()
+    private async Task TryDisconnect()
     {
         VpnServiceHost? host;
         lock (_hostLock)
@@ -397,8 +399,10 @@ internal sealed class WindowsVpnPluginService : IVpnServiceHandler
             return;
 
         try {
-            if (!host.TryDisconnect().Wait(DisconnectTimeout))
-                VhLogger.Instance.LogWarning("The disconnect did not finish in time; returning to Windows.");
+            await host.TryDisconnect().WaitAsync(DisconnectTimeout).Vhc();
+        }
+        catch (TimeoutException) {
+            VhLogger.Instance.LogWarning("The disconnect did not finish in time; returning to Windows.");
         }
         catch (Exception ex) {
             VhLogger.Instance.LogError(ex, "The Windows VPN plug-in could not disconnect.");

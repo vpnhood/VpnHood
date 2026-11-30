@@ -64,7 +64,7 @@ public class CommandListener(string commandFilePath) : IDisposable
     private void FileSystemWatcher_Changed(object? sender, FileSystemEventArgs e)
     {
         try {
-            var command = ReadAllTextAndWait(e.FullPath);
+            var command = ReadAllTextAndWait(e.FullPath, cancellationToken: CancellationToken.None).GetAwaiter().GetResult();
             OnCommand(VhUtils.ParseArguments(command).ToArray());
         }
         catch (Exception ex) {
@@ -79,16 +79,17 @@ public class CommandListener(string commandFilePath) : IDisposable
         _fileSystemWatcher = null;
     }
 
-    private static string ReadAllTextAndWait(string fileName, long retry = 5)
+    private static async Task<string> ReadAllTextAndWait(string fileName, long retry = 5,
+        CancellationToken cancellationToken = default)
     {
         Exception exception = new($"Could not read {fileName}");
         for (var i = 0; i < retry; i++)
             try {
-                return File.ReadAllText(fileName);
+                return await File.ReadAllTextAsync(fileName, cancellationToken).ConfigureAwait(false);
             }
             catch (IOException ex) {
                 exception = ex;
-                Thread.Sleep(500);
+                await Task.Delay(500, cancellationToken).ConfigureAwait(false);
             }
 
         throw exception;

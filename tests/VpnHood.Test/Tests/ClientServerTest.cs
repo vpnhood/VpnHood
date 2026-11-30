@@ -356,13 +356,6 @@ public class ClientServerTest : TestBase
     }
 
     [TestMethod]
-    public void Client_must_dispose_after_device_closed_foo()
-    {
-        Client_must_dispose_after_device_closed().GetAwaiter().GetResult();
-    }
-
-
-    [TestMethod]
     public async Task Client_must_dispose_after_device_closed()
     {
         await using var server = await TestHelper.CreateServer();

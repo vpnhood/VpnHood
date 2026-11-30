@@ -23,16 +23,17 @@ internal sealed class AvaloniaTrayArea : IDisposable
         _watcher = watcher;
     }
 
-    public static AvaloniaTrayArea Watch()
+    public static async Task<AvaloniaTrayArea> Watch()
     {
-        return new AvaloniaTrayArea(OperatingSystem.IsLinux() ? TryWatchLinux() : null);
+        var watcher = OperatingSystem.IsLinux() ? await TryWatchLinux().ConfigureAwait(false) : null;
+        return new AvaloniaTrayArea(watcher);
     }
 
     // No session bus - a session without D-Bus - is a desktop that shows no tray icons.
-    private static NameOwnerWatcher? TryWatchLinux()
+    private static async Task<NameOwnerWatcher?> TryWatchLinux()
     {
         try {
-            return DBusConnection.Session.WatchNameOwnerAsync(StatusNotifierWatcherName).GetAwaiter().GetResult();
+            return await DBusConnection.Session.WatchNameOwnerAsync(StatusNotifierWatcherName).ConfigureAwait(false);
         }
         catch (Exception ex) {
             VhLogger.Instance.LogWarning(ex, "Could not reach the session bus, so the window has no tray icon.");

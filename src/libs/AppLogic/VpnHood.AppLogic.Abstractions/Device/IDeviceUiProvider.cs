@@ -147,10 +147,13 @@ public interface IDeviceUiProvider
     /// <param name="uiContext">The app's UI context.</param>
     /// <param name="fileName">The file's name: a plain file name, with no folder in it.</param>
     /// <param name="content">The file's content.</param>
+    /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
+    /// <returns>A task that represents the asynchronous operation.</returns>
     /// <exception cref="NotSupportedException">The device has no share sheet.</exception>
     /// <exception cref="InvalidOperationException">There is no window to share from, as iOS's finds none.</exception>
     /// <exception cref="ArgumentException">The file's name is empty or white space, or no plain file name.</exception>
-    void ShareFile(IUiContext uiContext, string fileName, byte[] content);
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    Task ShareFile(IUiContext uiContext, string fileName, byte[] content, CancellationToken cancellationToken);
 
     /// <summary>Gets the device's private DNS, which can take the DNS past the VPN.</summary>
     /// <returns>The private DNS, or <see langword="null"/> where the device cannot tell it.</returns>
@@ -158,8 +161,9 @@ public interface IDeviceUiProvider
 
     /// <summary>Gets the heights of the system bars over the app's window, for its layout to leave room.</summary>
     /// <param name="uiContext">The app's UI context.</param>
-    /// <returns>The bars' heights; none where the device cannot tell them.</returns>
-    SystemBarsInfo GetBarsInfo(IUiContext uiContext);
+    /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
+    /// <returns>A task whose result is the bars' heights; none where the device cannot tell them.</returns>
+    Task<SystemBarsInfo> GetBarsInfo(IUiContext uiContext, CancellationToken cancellationToken);
 
     /// <summary>
     /// Holds off the screen's idle sleep while the app is in front, for a page that is meant to stay up

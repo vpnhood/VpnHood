@@ -62,8 +62,8 @@ public static class InProcessDesktopHost
             if (accessKeyInput != null && accessKey == null)
                 return 1;
 
-            await using var uiInstance = DesktopUiInstance.TryClaim(platform.Paths, platform.DesktopSession,
-                initParams.Ui, accessKey, isQuickLaunch);
+            await using var uiInstance = await DesktopUiInstance.TryClaim(platform.Paths, platform.DesktopSession,
+                initParams.Ui, accessKey, isQuickLaunch, cancellationToken).Vhc();
             if (uiInstance == null)
                 return 0;
 

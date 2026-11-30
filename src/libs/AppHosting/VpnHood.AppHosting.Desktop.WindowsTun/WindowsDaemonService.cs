@@ -77,23 +77,23 @@ internal sealed class WindowsDaemonService : ServiceBase
     {
         RequestAdditionalTime((int)StopWaitHint.TotalMilliseconds);
         _quickClose.CancelAfter(GracefulCloseTimeout);
-        EndRun();
+        EndRun().GetAwaiter().GetResult();
     }
 
     protected override void OnShutdown()
     {
         Cancel(_quickClose);
-        EndRun();
+        EndRun().GetAwaiter().GetResult();
     }
 
     // A run that ended by itself keeps its code, so the manager restarts a failed one
     // (ServiceRegistration). A stop that was asked for reports success even when the run fails or
     // outlasts it, or the manager would start the service again after an installer stopped it.
-    private void EndRun()
+    private async Task EndRun()
     {
         var endedByItself = _running is { IsCompleted: true };
         Cancel(_cancellation);
-        var exitCode = WaitRun();
+        var exitCode = await WaitRun().ConfigureAwait(false);
         ExitCode = endedByItself ? exitCode : 0;
     }
 
@@ -110,13 +110,13 @@ internal sealed class WindowsDaemonService : ServiceBase
     }
 
     // The run's code once it ends; 1 for a run that failed or outlasted the stop.
-    private int WaitRun()
+    private async Task<int> WaitRun()
     {
+        var running = _running ?? Task.FromResult(0);
         try {
-            var running = _running ?? Task.FromResult(0);
-            if (running.Wait(StopTimeout))
-                return running.Result;
-
+            return await running.WaitAsync(StopTimeout).ConfigureAwait(false);
+        }
+        catch (System.TimeoutException) when (!running.IsCompleted) { // the wait's, not the service manager's
             VhLogger.Instance.LogError("The service's run did not end within {StopTimeout} of the stop.", StopTimeout);
             return 1;
         }

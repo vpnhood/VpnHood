@@ -42,7 +42,7 @@ has.
 Run this command, on x64 or ARM64:
 
 ```bash
-sudo bash -c 'u=https://github.com/vpnhood/VpnHood/releases/latest/download/VpnHoodClient-linux.sh; s=$(wget -qO- $u 2>/dev/null) || s=$(curl -fsSL $u) && bash -c "$s" --'
+sudo bash -c 'u=https://github.com/vpnhood/VpnHood/releases/latest/download/VpnHoodClient-linux.sh; if command -v curl >/dev/null; then s=$(curl -fsSL $u); else s=$(wget -qO- $u); fi || { echo "Could not download $u" >&2; exit 1; }; bash -c "$s" vpnhood-install'
 ```
 
 It supports Ubuntu 22.04 and later (Kubuntu and Lubuntu too), Debian 13 and Arch Linux; other distributions with systemd

@@ -19,9 +19,13 @@ fi
 # Pass all arguments to the downloaded script
 echo "Executing VpnHood! $arch_raw installer ..."
 
-# Download the script content first, by wget or, on a machine with only curl, curl: the installer then adds wget.
-# Each try is kept on its own: in one capture, a wget download cut short and curl's whole one would run joined.
-script_content=$(wget -qO- "$script_url" 2>/dev/null) || script_content=$(curl -fsSL "$script_url") || {
+# Download the script content first: by curl where it is installed, as its error says why a download failed, and by
+# wget otherwise, which says nothing. The installer then adds wget where it is missing.
+if command -v curl >/dev/null; then
+    script_content=$(curl -fsSL "$script_url")
+else
+    script_content=$(wget -qO- "$script_url")
+fi || {
     echo "Error: Failed to download installation script from $script_url" >&2
     exit 1
 }
@@ -32,8 +36,8 @@ if [ -z "$script_content" ]; then
     exit 1
 fi
 
-# Execute it with all arguments
-bash -c "$script_content" -- "$@" || {
+# Execute it with all arguments, under a name that begins the lines bash prints for an error
+bash -c "$script_content" vpnhood-install "$@" || {
     echo "Error: Installation script failed." >&2
     exit 1
 }

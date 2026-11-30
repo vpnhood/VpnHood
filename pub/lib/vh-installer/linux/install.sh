@@ -156,7 +156,7 @@ if [ "$machineCpu" != "$packageCpu" ]; then
 	echo "This installer is for $packageCpu, and this machine is $machineCpu, so nothing was installed.";
 	echo "Download the $machineCpu one: $releaseUrl/$assemblyName-linux-$machineCpu.sh";
 	echo "Or run this command, which picks it for you:";
-	echo "  sudo bash -c 'u=$releaseUrl/$assemblyName-linux.sh; s=\$(wget -qO- \$u 2>/dev/null) || s=\$(curl -fsSL \$u) && bash -c \"\$s\" -- $*'";
+	echo "  sudo bash -c 'u=$releaseUrl/$assemblyName-linux.sh; if command -v curl >/dev/null; then s=\$(curl -fsSL \$u); else s=\$(wget -qO- \$u); fi || { echo \"Could not download \$u\" >&2; exit 1; }; bash -c \"\$s\" vpnhood-install $*'";
 	exit 1;
 fi
 
@@ -177,10 +177,10 @@ fi
 # Root, said here: everything below writes where only root may, and a run that finds that out one
 # folder at a time leaves half an install behind.
 if [ "$(id -u)" != "0" ]; then
-	# Not $0, which names nothing to run again: "--" under the website's command and the any-CPU script,
+	# Not $0, which names nothing to run again: "vpnhood-install" under the website's command and the any-CPU script,
 	# /dev/fd/63 under bash <(...). Nor sudo bash <(...): sudo closes the descriptor that /dev/fd/63 is.
 	echo "This installer must run as root. Try:";
-	echo "  sudo bash -c 'u=$releaseUrl/$assemblyName-linux.sh; s=\$(wget -qO- \$u 2>/dev/null) || s=\$(curl -fsSL \$u) && bash -c \"\$s\" -- $*'";
+	echo "  sudo bash -c 'u=$releaseUrl/$assemblyName-linux.sh; if command -v curl >/dev/null; then s=\$(curl -fsSL \$u); else s=\$(wget -qO- \$u); fi || { echo \"Could not download \$u\" >&2; exit 1; }; bash -c \"\$s\" vpnhood-install $*'";
 	exit 1;
 fi
 

@@ -100,7 +100,7 @@ fi
 if [ "$(id -u)" = "0" ]; then
 	echo "This installer is for a user without root: run it as that user, without sudo.";
 	echo "As root, install $productName for the whole machine:";
-	echo "  bash -c 'u=$releaseUrl/$assemblyName-linux.sh; s=\$(wget -qO- \$u 2>/dev/null) || s=\$(curl -fsSL \$u) && bash -c \"\$s\" --'";
+	echo "  bash -c 'u=$releaseUrl/$assemblyName-linux.sh; if command -v curl >/dev/null; then s=\$(curl -fsSL \$u); else s=\$(wget -qO- \$u); fi || { echo \"Could not download \$u\" >&2; exit 1; }; bash -c \"\$s\" vpnhood-install'";
 	exit 1;
 fi
 

@@ -108,10 +108,10 @@ if [ "$(readlink -f "/usr/local/bin/$launcher")" = "$destinationPath/$launcher" 
 	rm -f "/usr/local/bin/$launcher";
 fi
 
-# The client's menu entry and its icon
+# The client's menu entry and its icon, at every size
 desktopEntry="/usr/share/applications/$assemblyName.desktop";
 if [ -f "$desktopEntry" ]; then
-	rm -f "$desktopEntry" "/usr/share/icons/hicolor/256x256/apps/$assemblyName.png";
+	rm -f "$desktopEntry" /usr/share/icons/hicolor/*/apps/"$assemblyName.png";
 	update-desktop-database /usr/share/applications >/dev/null 2>&1;
 	if command -v gtk-update-icon-cache >/dev/null 2>&1; then
 		gtk-update-icon-cache -f -t /usr/share/icons/hicolor >/dev/null 2>&1;

@@ -8,12 +8,12 @@ using Avalonia.Media.Imaging;
 namespace VpnHood.AppHosting.Avalonia.Desktop;
 
 // The app's own icon, as its build made it from the head's ApplicationIcon: on Windows the icon the
-// executable holds, every size of it; on Linux, whose executables hold none, its largest picture,
-// which the build places beside the binary as AppIcon.png (VpnHood.AppHosting.Desktop.Linux's
-// targets) and the installer gives the menu too. None where the build named no icon.
+// executable holds, every size of it; on Linux, whose executables hold none, the pictures the build
+// places beside the binary, AppIcon.png and AppIcon-<pixels>.png (VpnHood.AppHosting.Desktop.Linux's
+// targets), which the installer gives the menu too. None where the build named no icon.
 internal static class AvaloniaAppIcon
 {
-    private const string LinuxFileName = "AppIcon.png";
+    private const string LinuxFilePattern = "AppIcon*.png";
     private const uint LoadLibraryAsDatafile = 0x2;
     private const uint LoadLibraryAsImageResource = 0x20;
     private static readonly IntPtr RtIcon = 3;
@@ -26,8 +26,23 @@ internal static class AvaloniaAppIcon
         if (OperatingSystem.IsWindows())
             return Environment.ProcessPath is { } exePath ? ReadExecutableIcon(exePath) : [];
 
-        var file = Path.Combine(AppContext.BaseDirectory, LinuxFileName);
-        return File.Exists(file) ? [new Bitmap(file)] : [];
+        return ReadFiles(Directory.GetFiles(AppContext.BaseDirectory, LinuxFilePattern));
+    }
+
+    private static IReadOnlyList<Bitmap> ReadFiles(IReadOnlyList<string> files)
+    {
+        var pictures = new List<Bitmap>(files.Count);
+        try {
+            foreach (var file in files)
+                pictures.Add(new Bitmap(file));
+        }
+        catch {
+            foreach (var picture in pictures)
+                picture.Dispose();
+            throw;
+        }
+
+        return pictures.OrderBy(x => x.PixelSize.Width).ToArray();
     }
 
     [SupportedOSPlatform("windows")]

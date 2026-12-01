@@ -419,6 +419,8 @@ Points that are easy to get wrong:
 The installer is [`pub/lib/vh-installer/linux/install-client.sh`](../../pub/lib/vh-installer/linux/install-client.sh),
 which is **not** the server's `install.sh` next to it. Each head picks its template in its
 `_publish.ps1` (`-installTemplate`). The menu entry's icon, and the tray's, is the head's own: the
-icon file it names as a Windows head does (`ApplicationIcon`), whose largest picture the build
-writes beside the binary as `AppIcon.png`. That picture must be stored as PNG in the icon, as icon
-editors store their 256 px one.
+icon file it names as a Windows head does (`ApplicationIcon`), whose pictures the build writes beside
+the binary, the largest as `AppIcon.png` and each other as `AppIcon-<pixels>.png`. The installer puts
+each smaller one at its size in the icon theme, and the tray draws each size from its own picture, so
+a small icon is the one drawn for that size, as on Windows. The largest picture must be stored as PNG
+in the icon, as icon editors store their 256 px one; a smaller one stored as a bitmap is left out.

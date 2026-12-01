@@ -14,7 +14,7 @@
 #   /etc/systemd/system/<name>Updater.timer      at boot and every 12 hours, while updates are on
 #   /usr/share/applications/<name>.desktop       the window, in the app grid
 #   /etc/xdg/autostart/<name>.desktop            the tray, at every sign-in
-#   /usr/share/icons/hicolor/256x256/apps/<name>.png   its icon
+#   /usr/share/icons/hicolor/256x256/apps/<name>.png   its icon, and its smaller pictures at their sizes
 #
 # Ubuntu and Debian are what it is tested on; anything with systemd and apt, or systemd and the
 # GUI libraries already present, will do.
@@ -759,15 +759,27 @@ if [ "$withDesktop" == "y" ]; then
 	echo "Adding $productName to the application menu...";
 
 	# The head's own icon, published beside the binary: AppIcon.png, the 256 px picture of the icon
-	# the head names (ApplicationIcon), placed at that size. Older installers put the UI's 60 px logo
-	# in 512x512, which the dock blew up into a blur, so it goes. No icon, and the entry is still a
-	# working entry, with the desktop's generic one.
+	# the head names (ApplicationIcon), placed at that size, and each smaller picture, AppIcon-<pixels>.png,
+	# at its own size where the icon theme has one, so a small menu or dock shows the picture drawn for it
+	# rather than the large one shrunk. An earlier install's sizes go first, the 512x512 of older
+	# installers too, which held the UI's 60 px logo. No icon, and the entry is still a working entry,
+	# with the desktop's generic one.
 	iconLine="";
-	iconDir="/usr/share/icons/hicolor/256x256/apps";
-	rm -f "/usr/share/icons/hicolor/512x512/apps/$assemblyName.png";
-	if [ -f "$binDir/AppIcon.png" ] && mkdir -p "$iconDir" && cp -f "$binDir/AppIcon.png" "$iconDir/$assemblyName.png" &&
-		chmod 644 "$iconDir/$assemblyName.png"; then
+	iconTheme="/usr/share/icons/hicolor";
+	rm -f "$iconTheme"/*/apps/"$assemblyName.png";
+	if [ -f "$binDir/AppIcon.png" ] && mkdir -p "$iconTheme/256x256/apps" &&
+		cp -f "$binDir/AppIcon.png" "$iconTheme/256x256/apps/$assemblyName.png" &&
+		chmod 644 "$iconTheme/256x256/apps/$assemblyName.png"; then
 		iconLine="Icon=$assemblyName";
+		for picture in "$binDir"/AppIcon-*.png; do
+			size="${picture##*/AppIcon-}";
+			size="${size%.png}";
+			if [ -f "$picture" ] && grep -q "^\[${size}x${size}/apps\]" "$iconTheme/index.theme" 2>/dev/null &&
+				mkdir -p "$iconTheme/${size}x${size}/apps"; then
+				cp -f "$picture" "$iconTheme/${size}x${size}/apps/$assemblyName.png";
+				chmod 644 "$iconTheme/${size}x${size}/apps/$assemblyName.png";
+			fi
+		done
 	fi
 	if [ -z "$iconLine" ]; then
 		echo "WARNING: Could not place the application icon; the menu entry will use a generic one.";

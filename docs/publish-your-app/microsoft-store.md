@@ -56,7 +56,8 @@ The first package is yours to build; the pipeline builds the later ones (step 9)
 It writes `bin/Publish-microsoft-store/<name>.msix`: the Release build, under the Store's identity,
 with a version ending in `.0` (the Store keeps the last part for itself), and **unsigned** — Partner
 Center signs it. Its logos are drawn from the app's icon, `app.ico`, whose 256-pixel picture must be
-a PNG.
+a PNG; each logo from the icon's smallest PNG picture at least its size, so the small ones show the
+icon's small pictures, as Windows does.
 
 **Try it as the testers will** before you submit. The same script without `-store` writes
 `bin/Publish-microsoft/<name>.msix`, signed with a development certificate, `dev-certificate.cer`,

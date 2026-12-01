@@ -1,3 +1,7 @@
+# Latest
+
+* Update: Where the app's icon is too small for its name to be read, as in the tray, the taskbar or a small menu, it shows without the ribbon that carries the name #windows #linux
+
 # v9.1.882
 
 * Update: The proxy settings no longer offer System. If you chose it, the app now tries to connect directly; if your network needs a proxy, add it under Manual

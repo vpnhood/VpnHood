@@ -116,18 +116,24 @@ if ($vpnHostConfig.runtimeOptions.configProperties.CSWINRT_LOAD_COMPONENTS_IN_DE
 # The logos, drawn from the app's icon (the head's ApplicationIcon, the website edition's too) at each size Windows
 # shows them, none above its 256-pixel picture: Square44x44Logo's target sizes are the taskbar's and Start's,
 # unplated, one set for a dark taskbar and one for a light: Windows plates the icon on the accent colour for a
-# taskbar that has no set of its own.
+# taskbar that has no set of its own. Each from the icon's smallest PNG picture as large as it, as Windows picks
+# from the icon itself, so a small logo shows what the icon's small pictures do (CLIENT's and CONNECT's drop the
+# name they carry from 128 pixels).
 $icon = [IO.File]::ReadAllBytes((Join-Path $projectDir $app.ApplicationIcon));
-$picture = $null;
+$pictures = @();
 for ($i = 0; $i -lt [BitConverter]::ToUInt16($icon, 4); $i++) {
 	$entry = 6 + 16 * $i;
 	$offset = [BitConverter]::ToInt32($icon, $entry + 12);
-	# the 256-pixel one, whose width byte is 0, kept as a PNG
-	if ($icon[$entry] -eq 0 -and $icon[$offset] -eq 0x89) {
-		$picture = [byte[]]$icon[$offset..($offset + [BitConverter]::ToInt32($icon, $entry + 8) - 1)];
+	# a width byte of 0 is 256 pixels; bitmap pictures are left out, as System.Drawing reads only the PNG ones
+	if ($icon[$offset] -eq 0x89) {
+		$pictures += [pscustomobject]@{ Size = ($icon[$entry] -eq 0 ? 256 : $icon[$entry]);
+			Bytes = [byte[]]$icon[$offset..($offset + [BitConverter]::ToInt32($icon, $entry + 8) - 1)] };
 	}
 }
-if (-not $picture) { throw "The app's icon has no 256-pixel PNG picture to draw the package's logos from." }
+$pictures = @($pictures | Sort-Object Size);
+if ($pictures.Count -eq 0 -or $pictures[-1].Size -ne 256) {
+	throw "The app's icon has no 256-pixel PNG picture to draw the package's logos from.";
+}
 
 $logos = @{ "StoreLogo.scale-100" = 50; "StoreLogo.scale-200" = 100; "Square44x44Logo.scale-100" = 44;
 	"Square44x44Logo.scale-200" = 88; "Square150x150Logo.scale-100" = 150; "Square150x150Logo.scale-150" = 225 };
@@ -139,9 +145,10 @@ foreach ($size in @(16, 24, 32, 48, 256)) {
 
 Add-Type -AssemblyName System.Drawing;
 New-Item -ItemType Directory -Path (Join-Path $logosDir "Assets") -Force | Out-Null;
-$image = [System.Drawing.Image]::FromStream([IO.MemoryStream]::new($picture));
-try {
-	foreach ($logo in $logos.GetEnumerator()) {
+foreach ($logo in $logos.GetEnumerator()) {
+	$picture = ($pictures | Where-Object { $_.Size -ge $logo.Value } | Select-Object -First 1).Bytes;
+	$image = [System.Drawing.Image]::FromStream([IO.MemoryStream]::new($picture));
+	try {
 		$bitmap = [System.Drawing.Bitmap]::new($logo.Value, $logo.Value);
 		$graphics = [System.Drawing.Graphics]::FromImage($bitmap);
 		$graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic;
@@ -151,9 +158,9 @@ try {
 		$bitmap.Save((Join-Path $logosDir "Assets/$($logo.Key).png"), [System.Drawing.Imaging.ImageFormat]::Png);
 		$bitmap.Dispose();
 	}
-}
-finally {
-	$image.Dispose();
+	finally {
+		$image.Dispose();
+	}
 }
 Copy-Item -Path (Join-Path $logosDir "Assets/*") -Destination (Join-Path $stageDir "Assets") -Force;
 

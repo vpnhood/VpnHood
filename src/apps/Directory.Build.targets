@@ -21,7 +21,7 @@
   <Import Project="$(MSBuildThisFileDirectory)..\libs\AppHosting\VpnHood.AppHosting.Desktop.WindowsTun\buildTransitive\VpnHood.AppHosting.Desktop.WindowsTun.targets"
           Condition="$(TargetFramework.Contains('-windows'))" />
 
-  <!-- The app's icon beside a Linux head's binary, AppIcon.png, likewise: the Linux hosting package's
+  <!-- The app's icon beside a Linux head's binary, its pictures as AppIcon*.png, likewise: the Linux hosting package's
        targets. They act only on an app that names an icon (ApplicationIcon). -->
   <Import Project="$(MSBuildThisFileDirectory)..\libs\AppHosting\VpnHood.AppHosting.Desktop.Linux\buildTransitive\VpnHood.AppHosting.Desktop.Linux.targets"
           Condition="'$(VhAppPlatform)' == 'linux'" />

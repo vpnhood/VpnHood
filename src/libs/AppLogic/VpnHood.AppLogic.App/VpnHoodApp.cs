@@ -474,9 +474,10 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             consentProvider: options.AdOptions.ConsentProvider,
             uiProvider: deviceUiProvider);
 
-        // temporary, enable internal ad provider if exists and setting is enabled
+        // The app's own ad, off only where the remote settings say so: with no copy of them read yet, as on a first
+        // run or where their host is blocked, a free connect whose networks all failed would show no ad at all.
         foreach (var item in adProviderItems.Where(x => x.Name == "InternalAd"))
-            item.IsEnabled = SettingsService.RemoteSettings?.ShowInternalAd == true;
+            item.IsEnabled = SettingsService.RemoteSettings?.ShowInternalAd != false;
 
         // The API over this app, built last: every service it reaches through must already exist.
         Api = new VpnHoodApi(

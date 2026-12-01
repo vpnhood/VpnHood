@@ -76,6 +76,10 @@ does two things for you:
 It earns nothing from a network, so it never takes a paid ad's turn: it comes only when no network's ad showed. It
 stands in for ordinary ads only. A rewarded ad must come from a network, as the server checks it with that network.
 
+An app whose ad items include one named `InternalAd` can turn it off from its remote settings (`RemoteSettingsUrl`):
+`"ShowInternalAd": false`. Nothing else does: an app that has not read its remote settings yet, as on its first run,
+or cannot reach them, shows it.
+
 ## More time for an ad
 
 A session can have a time limit, which the app counts down. Where the server's side allows it, the person can watch a

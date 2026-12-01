@@ -53,6 +53,42 @@ public class InternalAdTest : TestAppBase
         await showAd.WaitAsync(TestCt);
     }
 
+    // only the remote settings' false turns the app's own ad off: a run with no copy of them read, as a first run,
+    // showed no ad at all where every network failed
+    [TestMethod]
+    [DataRow(null, true)]
+    [DataRow("{}", true)]
+    [DataRow("{\"ShowInternalAd\":true}", true)]
+    [DataRow("{\"ShowInternalAd\":false}", false)]
+    public async Task Only_the_remote_settings_turn_the_apps_own_ad_off(string? savedRemoteSettings, bool isShown)
+    {
+        // the copy an earlier start saved, if any; their address answers nothing, so no download replaces it
+        var appOptions = TestAppHelper.CreateAppOptions();
+        if (savedRemoteSettings != null) {
+            Directory.CreateDirectory(appOptions.StorageFolderPath);
+            await File.WriteAllTextAsync(Path.Combine(appOptions.StorageFolderPath, "remote_settings.json"),
+                savedRemoteSettings, TestCt);
+        }
+
+        appOptions.RemoteSettingsUrl = new Uri("http://127.0.0.1:9/remote_settings.json");
+        appOptions.AdProviderItems = [
+            new AppAdProviderItem { AdProvider = new InternalInAdProvider(), ProviderName = "InternalAd" }
+        ];
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+
+        var adService = app.AdManager.AdService;
+        var showAd = adService.ShowInterstitial(AppUiContext.RequiredContext, sessionId: "test-session",
+            AdRoute.Passthrough, isLastRoute: true, TestCt);
+        if (!isShown) {
+            await Assert.ThrowsAsync<Exception>(() => showAd);
+            return;
+        }
+
+        await AssertEqualsWait(true, () => adService.IsWaitingForInternalAd);
+        adService.InternalAdDismiss(ShowAdResult.Closed);
+        await showAd.WaitAsync(TestCt);
+    }
+
     // a cancel during the ad's show, as a disconnect's, came out as the network's failure to show it, and was
     // reported as a failed ad
     [TestMethod]

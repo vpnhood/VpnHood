@@ -1,5 +1,6 @@
 # Latest
 
+* Update: An ad item named InternalAd (VpnHood.AppLogic.App) shows unless the app's remote settings say "ShowInternalAd": false, where it showed only when they said true, so an app that had not read them yet, as on its first run, or could not reach them, let a free connect whose networks all failed show no ad; RemoteSettings.ShowInternalAd is a bool?
 * Feature: AvaloniaUiHosting.HasSystemProxy (VpnHood.AppHosting.Avalonia), which the Windows desktop host sets from the person's Internet settings: the classic UI's home tells them in a session that apps may take that proxy rather than the VPN
 * Feature: A Linux head's build places every PNG picture of its icon (ApplicationIcon) beside the binary, the largest as AppIcon.png and each other as AppIcon-<pixels>.png (VpnHood.AppHosting.Desktop.Linux), where it placed the largest alone: the tray draws each size from its own picture, and install-client.sh puts each at its size in the icon theme, so a small icon is the picture drawn for that size, as on Windows. A smaller picture stored as a bitmap is left out.
 * Breaking: TaskExtensions.VhBlock (VpnHood.Net.Toolkit) is VhWaitSync, which waits on a Task and a Task<T> too, for a caller that is sync by contract: GetAwaiter().GetResult() under one name

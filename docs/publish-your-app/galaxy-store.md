@@ -115,9 +115,22 @@ break cross-store updates. *Add Binary* takes the APK from a publish run
 ([every release](#5-every-release)), `<title>-android-samsung.apk`. It holds arm64 and 32-bit arm, for
 old phones; it leaves out x64, since every Samsung phone and tablet is ARM. It targets a recent Android,
 well above Samsung's minimum (target API 34 for every country but mainland China). Samsung then asks
-whether the app uses *Google MobileService*: answer from what your build carries; the Galaxy Store build
-has no Firebase and no Google Play services, so *No*. Once read, the binary shows its version, package,
-signing certificate and the number of Samsung devices it supports.
+whether the app uses *Google MobileService*: answer from what your build carries. A Client-shaped build has
+no Firebase and no Google Play services, so *No*. A Connect-shaped one shows AdMob's ads, a Google service, so
+*Yes*. That answer only keeps the app out of countries that ban Google services, mainland China among them,
+and the app still runs on phones without them: AdMob's library works without Google Play services, and
+where it shows no ad, the app shows its own ([ads](../ads.md#the-apps-own-ad)). Once read, the binary shows
+its version, package, signing certificate and the number of Samsung devices it supports.
+
+**Android developer verification.** Since September 2026, Seller Portal refuses a new app or an update whose
+package Google's developer verification does not know: the binary's row shows *Not installable*, and the
+app *ADV verification required*. Certified Android phones install only apps whose package and key a
+verified developer has registered. Play registers your Play apps, so a build with Play's package passes.
+A package of its own does not: in Play Console → *Android developer verification* → *Register package
+name*, give the package and a friendly name, then *Add key* with the APK's SHA-256 certificate
+fingerprint (`apksigner verify --print-certs`). Where that key already signs one of your Play apps, as
+the upload key does, Google registers it in about a minute with no proof APK; a new key asks for one
+([Google Play, §8](google-play.md#8-register-the-website-build)). Samsung's row then reads *Install available*.
 
 A Connect-shaped app, which shows ads and sells, needs two more things before that first upload:
 
@@ -176,7 +189,8 @@ The form's other pages, and what each asks:
   order before you tick it.
 - **Minor Regulations Management**: whether the app qualifies for an exception to the US states'
   parental-consent laws for minors (Texas, Utah, Louisiana). An app not meant for minors answers
-  *Not applicable*.
+  *Not applicable*. The page has a *Save* of its own, below the answer: the form's *Save* at the top keeps
+  nothing there, and *Submit* then refuses an app offered in the United States.
 
 *Submit* checks two more things before the review starts:
 

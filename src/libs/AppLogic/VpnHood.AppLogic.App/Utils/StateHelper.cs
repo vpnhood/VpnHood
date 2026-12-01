@@ -23,6 +23,16 @@ internal static class StateHelper
         return FastDateTime.UtcNow - connectionInfo?.ClientStateChangedTime > TimeSpan.FromMilliseconds(2000);
     }
 
+    // A split's rebuild reads as initializing only beside a connect or a session: a reconfigure rebuilds the splits
+    // with neither too, and an idle app then read as busy, its last error hidden and a connect made to disconnect first
+    public static bool IsRebuildingSplitsForSession(ClientState clientState, bool isConnecting, bool isSplitDbBusy)
+    {
+        if (!isConnecting && clientState is ClientState.None or ClientState.Disconnecting or ClientState.Disposed)
+            return false;
+
+        return isSplitDbBusy;
+    }
+
     public static int? GetProgress(ConnectionInfo? connectionInfo, AppAdService adService)
     {
         if (!IsLongRunningState(connectionInfo))

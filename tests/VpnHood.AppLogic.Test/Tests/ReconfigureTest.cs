@@ -1,4 +1,5 @@
 using System.Net;
+using VpnHood.AppLogic.Api.App;
 using VpnHood.AppLogic.Api.WebHost.Helpers;
 using VpnHood.Test;
 using WatsonWebserver.Core;
@@ -51,5 +52,26 @@ public class ReconfigureTest : TestAppBase
         }
 
         await AssertEqualsWait(dropQuic, () => app.State.SessionStatus?.IsDropQuic, "the session's QUIC drop");
+    }
+
+    // A reconfigure rebuilds the split filters with no session too, as a profile change makes one: an idle app read
+    // as initializing meanwhile, which hid its last error, as a refused connect's, and made a connect disconnect first
+    [TestMethod]
+    public async Task An_idle_app_stays_idle_while_a_reconfigure_rebuilds_its_split_filters()
+    {
+        await using var app = TestAppHelper.CreateClientApp();
+
+        // the state as the rebuild starts: the service tells it right after it turns busy, as it tells the app
+        var splitDbPublisher = app.AppServices.SplitDbPublisherService;
+        var statesWhileBusy = new List<AppConnectionState>();
+        splitDbPublisher.StateChanged += (_, _) => {
+            if (splitDbPublisher.IsBusy)
+                statesWhileBusy.Add(app.State.ConnectionState);
+        };
+
+        await app.ReconfigureVpnService(TestCt);
+        Assert.IsNotEmpty(statesWhileBusy, "The reconfigure should have rebuilt a split filter.");
+        Assert.IsTrue(statesWhileBusy.All(x => x == AppConnectionState.None),
+            $"States while the rebuild ran: {string.Join(", ", statesWhileBusy)}");
     }
 }

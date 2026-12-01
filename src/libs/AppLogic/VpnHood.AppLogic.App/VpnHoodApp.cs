@@ -283,13 +283,13 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
         // (this app implements IPremiumFeatureChecker)
         var splitCountryService = new SplitCountryService(settingsService, this, _ipRangeLocationProvider,
             ipLocationZipAsset: options.IpLocationZipAsset);
-        splitCountryService.StateChanged += LocationService_StateChanged;
 
         var splitIpViaAppService = new SplitIpViaAppService(settingsService, this);
-        splitIpViaAppService.StateChanged += LocationService_StateChanged;
-
         var splitDomainService = new SplitDomainService(settingsService, this);
-        splitDomainService.StateChanged += LocationService_StateChanged;
+        var splitDbPublisherService = new SplitDbPublisherService(device.VpnServiceConfigFolder,
+            splitCountryService, splitIpViaAppService, splitDomainService);
+
+        splitDbPublisherService.StateChanged += SplitDbPublisherService_StateChanged;
 
         // The split text-file settings live outside UserSettings, so their session business wires
         // here — the counterpart of ApplySettings for a UserSettings save. The via-app/domain lists
@@ -428,8 +428,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             SplitCountryService = splitCountryService,
             SplitIpViaAppService = splitIpViaAppService,
             SplitDomainService = splitDomainService,
-            SplitDbPublisherService = new SplitDbPublisherService(device.VpnServiceConfigFolder,
-                splitCountryService, splitIpViaAppService, splitDomainService),
+            SplitDbPublisherService = splitDbPublisherService,
             AccountService = options.AccountProvider is null
                 ? null
                 : new AccountService(
@@ -735,25 +734,27 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
     /// ended with no error, or with <see cref="UserCanceledException"/>, <see cref="NoErrorFoundException"/>'s; else
     /// the last connect's failure; else the VPN service's last error, unless it was cleared.
     /// </summary>
-    internal ApiError? LastError {
-        get {
-            // don't show an error if it is not idle
-            if (!IsIdle)
-                return null;
+    internal ApiError? LastError => GetLastError(IsIdle);
 
-            // Show error if a diagnosis has been requested and there is no error
-            if (_appPersistState is { HasDiagnoseRequested: true } &&
-                _appPersistState.LastError?.TypeName is null or nameof(UserCanceledException))
-                return new NoErrorFoundException().ToApiError();
+    // isIdle as the caller read it: a state built from one read of the connection state stays one state
+    private ApiError? GetLastError(bool isIdle)
+    {
+        // don't show an error if it is not idle
+        if (!isIdle)
+            return null;
 
-            // show last error
-            if (_appPersistState.LastError != null)
-                return _appPersistState.LastError;
+        // Show error if a diagnosis has been requested and there is no error
+        if (_appPersistState is { HasDiagnoseRequested: true } &&
+            _appPersistState.LastError?.TypeName is null or nameof(UserCanceledException))
+            return new NoErrorFoundException().ToApiError();
 
-            return ConnectionInfo.Error?.Equals(_appPersistState.LastClearedError) == true
-                ? null
-                : ConnectionInfo.Error;
-        }
+        // show last error
+        if (_appPersistState.LastError != null)
+            return _appPersistState.LastError;
+
+        return ConnectionInfo.Error?.Equals(_appPersistState.LastClearedError) == true
+            ? null
+            : ConnectionInfo.Error;
     }
 
     /// <summary>
@@ -777,9 +778,11 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
     private AppState BuildState(VpnHood.AppLogic.Api.Device.SystemBarsInfo systemBarsInfo)
     {
         var vpnProfileInfo = CurrentVpnProfileInfo;
+        // one read of the connection state, which changes under the app, for every field below
         var connectionState = ConnectionState;
+        var isIdle = connectionState.IsIdle();
         var lastConnectionInfo = ConnectionInfo;
-        var connectionInfo = connectionState.IsIdle() ? null : lastConnectionInfo;
+        var connectionInfo = isIdle ? null : lastConnectionInfo;
 
         var appState = new AppState {
             ConfigTime = Settings.ConfigTime,
@@ -797,10 +800,10 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             IsAdPrivacyOptionsRequired = AdManager.IsAdPrivacyOptionsRequired,
             IsQuickLaunchRecommended = _quickLaunchRecommended && !Settings.UserSettings.IsQuickLaunchPrompted,
             IsAnonymousTrackerPromptRequired = AppServices.TrackerService.IsPromptRequired,
-            IsIdle = IsIdle,
-            PromptForLog = IsIdle && _appPersistState.HasDiagnoseRequested && _logService.Exists,
+            IsIdle = isIdle,
+            PromptForLog = isIdle && _appPersistState.HasDiagnoseRequested && _logService.Exists,
             LogExists = _logService.Exists,
-            IsDiagnosing = _appPersistState.HasDiagnoseRequested && !IsIdle,
+            IsDiagnosing = _appPersistState.HasDiagnoseRequested && !isIdle,
             HasDiagnoseRequested = _appPersistState.HasDiagnoseRequested,
             IsReconnectRequired = _appPersistState.IsReconnectRequired,
             ClientCountryCode = AppRegionInfo.CurrentCountryCode,
@@ -809,7 +812,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             SystemUiCultureInfo = new UiCultureInfo(SystemUiCulture),
             PurchaseState = AppServices.AccountService?.BillingService?.PurchaseState.ToAppDto(),
             UpdaterStatus = AppServices.UpdaterService?.Status,
-            LastError = LastError?.ToAppDto(),
+            LastError = GetLastError(isIdle)?.ToAppDto(),
             VpnProfile = vpnProfileInfo?.ToBaseInfo(),
             ChannelProtocol = connectionInfo?.SessionStatus?.ChannelProtocol.ToAppDto() ??
                               UserSettings.ChannelProtocol,
@@ -858,7 +861,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
     /// It reads <see cref="AppConnectionState.Updating"/> while the app installs its update,
     /// <see cref="AppConnectionState.Diagnosing"/> while a check of the network runs, and
     /// <see cref="AppConnectionState.None"/> while a disconnect finishes in the background;
-    /// <see cref="AppConnectionState.Initializing"/> while the split by country or by IP address builds its list, and
+    /// <see cref="AppConnectionState.Initializing"/> while a split builds its list for a connect or a session, and
     /// <see cref="AppConnectionState.Connected"/> for the last seconds after an ad closed.
     /// </remarks>
     public AppConnectionState ConnectionState {
@@ -883,8 +886,8 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
                 return AppConnectionState.WaitingForVpnPermission;
 
             if (clientState == ClientState.Initializing ||
-                AppServices.SplitCountryService.IsBusy ||
-                AppServices.SplitIpViaAppService.IsBusy)
+                StateHelper.IsRebuildingSplitsForSession(clientState, _isConnecting,
+                    isSplitDbBusy: AppServices.SplitDbPublisherService.IsBusy))
                 return AppConnectionState.Initializing;
 
             if (clientState == ClientState.Waiting)
@@ -924,7 +927,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
         }
     }
 
-    private void LocationService_StateChanged(object? sender, EventArgs e)
+    private void SplitDbPublisherService_StateChanged(object? sender, EventArgs e)
     {
         FireConnectionStateChanged();
     }
@@ -2190,8 +2193,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
         _alwaysOnService.Dispose();
         SettingsService.BeforeSave -= SettingsBeforeSave;
         _vpnServiceManager.StateChanged -= VpnService_StateChanged;
-        AppServices.SplitCountryService.StateChanged -= LocationService_StateChanged;
-        AppServices.SplitIpViaAppService.StateChanged -= LocationService_StateChanged;
+        AppServices.SplitDbPublisherService.StateChanged -= SplitDbPublisherService_StateChanged;
         _webHostManager.Dispose();
         _vpnServiceManager.Dispose();
         AppServices.UpdaterService?.Dispose();

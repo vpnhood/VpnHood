@@ -80,6 +80,8 @@ public partial class MainView : UserControl
                 ReconnectBar.IsVisible = ViewModel.IsReconnectRequired;
             if (e.PropertyName is nameof(MainViewModel.IsKillSwitchBlocking) or nameof(MainViewModel.IsKillSwitchLockdown) or "")
                 ShowKillSwitchBar();
+            if (e.PropertyName is nameof(MainViewModel.IsSystemProxyShown) or nameof(MainViewModel.IsReconnectRequired) or "")
+                ShowSystemProxyBar();
             if (e.PropertyName is nameof(MainViewModel.SystemBarsTopHeight) or nameof(MainViewModel.SystemBarsBottomHeight) or "")
                 ApplySystemBars();
         };
@@ -227,6 +229,7 @@ public partial class MainView : UserControl
         UpdateNoticeLayer.IsVisible = page is HomeView;
         ApplyUpdateBarRoom(); // the page's padding too
         ShowKillSwitchBar(); // over the home only, as the update notice
+        ShowSystemProxyBar();
         Dispatcher.UIThread.Post(() => TakeFocus(page, back), DispatcherPriority.Loaded);
     }
 
@@ -850,6 +853,19 @@ public partial class MainView : UserControl
         catch (Exception ex) {
             await this.ReportError(ex);
         }
+    }
+
+    // ---- the system proxy bar ----
+
+    // Over the home only, as the kill switch bar
+    private void ShowSystemProxyBar()
+    {
+        SystemProxyBar.IsVisible = ViewModel.IsSystemProxyShown && !ViewModel.IsReconnectRequired && Host.Content is HomeView;
+    }
+
+    private void OnSystemProxyCloseClick(object? sender, RoutedEventArgs e)
+    {
+        ViewModel.CloseSystemProxyNotice();
     }
 
     // ---- the drawer ----

@@ -120,6 +120,20 @@
       </Grid>
     </Border>
 
+    <!-- a proxy the system has for its apps, which they take in a session rather than the VPN: told, not turned off, as
+         an office network may need it; in the reconnect bar's place only while that one, which asks for something, is
+         down -->
+    <Border x:Name="SystemProxyBar" Classes="reconnect-bar" VerticalAlignment="Top" IsVisible="False" Margin="0,78,0,0">
+      <Grid ColumnDefinitions="*,Auto" MaxWidth="720">
+        <TextBlock Text="{Binding SystemProxyMsg, Source={x:Static res:Strings.Current}}" VerticalAlignment="Center"
+                   TextWrapping="Wrap" />
+        <Button Grid.Column="1" Classes="icon small" Click="OnSystemProxyCloseClick"
+                AutomationProperties.Name="{Binding Close, Source={x:Static res:Strings.Current}}">
+          <TextBlock Classes="mdi" FontSize="18" Text="{x:Static res:Mdi.Close}" />
+        </Button>
+      </Grid>
+    </Border>
+
     <!-- the drawer, off the TV UI: a scrim, and the panel from the start edge. Both are animated
          from the code-behind. -->
     <Panel x:Name="DrawerLayer" IsVisible="False">

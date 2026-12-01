@@ -46,6 +46,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     private string? _shownErrorMessage;
     private DateTime? _ignoredSuppressTime;
     private bool _isUpdatePostponed;
+    private bool _isSystemProxyClosed;
     private AppUpdateStage? _lastUpdateStage;
     private bool _isReviewShown;
     private bool _isQuickLaunchPrompted;
@@ -132,6 +133,10 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     // does not lift
     public bool IsKillSwitchBlocking { get; private set => Set(ref field, value); }
     public bool IsKillSwitchLockdown { get; private set => Set(ref field, value); }
+
+    // a proxy the system has for its apps, which they take in a session rather than the VPN: told until the person closes
+    // the notice, for this window's life
+    public bool IsSystemProxyShown { get; private set => Set(ref field, value); }
 
     // the system bars drawn over the window, in device pixels: MainView keeps clear of them
     public int SystemBarsTopHeight { get; private set => Set(ref field, value); }
@@ -353,6 +358,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         IsReconnectRequired = state.IsReconnectRequired && IsConnected;
         IsKillSwitchBlocking = state.IsKillSwitchBlocking;
         IsKillSwitchLockdown = VhApp.UserSettings.KillSwitch == KillSwitchMode.Lockdown;
+        IsSystemProxyShown = IsConnected && !_isSystemProxyClosed && AvaloniaUiHosting.HasSystemProxy?.Invoke() == true;
         SystemBarsTopHeight = state.SystemBarsInfo.TopHeight;
         SystemBarsBottomHeight = state.SystemBarsInfo.BottomHeight;
 
@@ -901,6 +907,13 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     {
         await VhApp.Api.App.ClearReconnectRequired(cancellationToken);
         IsReconnectRequired = false;
+    }
+
+    // the system proxy's notice read: not again while this window lives
+    public void CloseSystemProxyNotice()
+    {
+        _isSystemProxyClosed = true;
+        IsSystemProxyShown = false;
     }
 
     // A server the person typed the key of. The key is the app's to judge: an unreadable one throws,

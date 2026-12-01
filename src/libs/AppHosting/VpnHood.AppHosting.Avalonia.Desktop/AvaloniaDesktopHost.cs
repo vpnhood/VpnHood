@@ -90,6 +90,9 @@ public static class AvaloniaDesktopHost
         }
 
         AvaloniaUiHosting.Shell = shell;
+        if (OperatingSystem.IsWindows())
+            AvaloniaUiHosting.HasSystemProxy = () => WindowsSystemProxy.IsSet();
+
         AvaloniaUiHosting.StartAsync<TUi>(api, uiAssetProvider, cancellationToken).VhWaitSync();
 
         var lifetime = new ClassicDesktopStyleApplicationLifetime {

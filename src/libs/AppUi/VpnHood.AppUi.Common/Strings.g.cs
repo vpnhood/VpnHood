@@ -789,6 +789,9 @@ public sealed partial class Strings
     /// <summary>The kill switch is blocking the internet.</summary>
     public string KillSwitchBlockingMsg => Get("KILL_SWITCH_BLOCKING_MSG");
 
+    /// <summary>Windows has a proxy set. Apps that use it may connect through it instead of the VPN.</summary>
+    public string SystemProxyMsg => Get("SYSTEM_PROXY_MSG");
+
     /// <summary>If {appName} won't open while the internet is blocked, open the Start menu and choose "{shortcutName}". Uninstalling ...</summary>
     /// <param name="appName">The value in place of <c>{appName}</c>.</param>
     /// <param name="shortcutName">The value in place of <c>{shortcutName}</c>.</param>

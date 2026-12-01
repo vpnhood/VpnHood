@@ -109,6 +109,14 @@ public static class AvaloniaUiHosting
     public static Action<string>? CopyText { get; set; }
 
     /// <summary>
+    /// Gets or sets whether the system has a proxy that its apps take while the VPN is on, rather than the VPN, which the
+    /// UI tells the person of in a session; a desktop host names it where the system keeps such a proxy (Windows), and
+    /// it is <see langword="null"/> anywhere else.
+    /// </summary>
+    /// <remarks>The UI asks it at each refresh of its state while connected, on the UI thread, so it must be quick.</remarks>
+    public static Func<bool>? HasSystemProxy { get; set; }
+
+    /// <summary>
     /// Prepares the UI's content and its theme's colours, then has the UI configure the app for it: the second half of
     /// <see cref="StartAsync{TUi}"/>.
     /// </summary>

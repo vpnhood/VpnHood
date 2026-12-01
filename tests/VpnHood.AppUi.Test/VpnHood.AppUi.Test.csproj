@@ -17,6 +17,8 @@
 	<ItemGroup>
 		<!-- the UI itself: the pages, the controls, the themes -->
 		<ProjectReference Include="..\..\src\libs\AppUi\VpnHood.AppUi.Avalonia.Classic\VpnHood.AppUi.Avalonia.Classic.csproj" />
+		<!-- the desktop host's own pieces, as its reading of Windows' proxy -->
+		<ProjectReference Include="..\..\src\libs\AppHosting\VpnHood.AppHosting.Avalonia.Desktop\VpnHood.AppHosting.Avalonia.Desktop.csproj" />
 		<!-- the real app the pages drive, made as the app's own tests make it -->
 		<ProjectReference Include="..\VpnHood.AppLogic.Test\VpnHood.AppLogic.Test.csproj" />
 	</ItemGroup>

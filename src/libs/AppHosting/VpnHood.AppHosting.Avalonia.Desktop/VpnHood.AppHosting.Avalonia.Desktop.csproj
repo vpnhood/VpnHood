@@ -10,6 +10,10 @@
 	</ItemGroup>
 
 	<ItemGroup>
+		<InternalsVisibleTo Include="VpnHood.AppUi.Test" />
+	</ItemGroup>
+
+	<ItemGroup>
 		<!-- The UI itself, over the app's API alone: the engine (VpnHood.AppLogic.App) is the service's, and
 		     the window's look is the UI's. -->
 		<ProjectReference Include="..\VpnHood.AppHosting.Avalonia\VpnHood.AppHosting.Avalonia.csproj" />

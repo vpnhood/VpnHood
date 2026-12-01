@@ -18,16 +18,19 @@ Work through it in order. Come back to [start here](README.md) when you are done
 1. **A Samsung account.** It is your only way into Seller Portal, so open it under an address your
    company keeps, not a person's. Use your company's own mail domain: Samsung asks why when you apply
    with a public one such as Gmail. *Sign in with Google* makes the account from a Google account's name and
-   address, with no password of its own. Its **country** becomes your Seller Portal country, and cannot be
-   changed later without deleting the seller account and starting again.
+   address, with no password of its own; give it one, as Samsung's checks ask for it. Open *Security* at
+   `account.samsung.com`: Samsung mails a verification link, and the same mail carries *Register password*.
+   Keep it to 15 characters: Samsung warns that older devices refuse a longer one. Its **country** becomes
+   your Seller Portal country, and cannot be changed later without deleting the seller account and starting
+   again.
 2. **Seller Portal** (`seller.samsungapps.com`) → *Sign Up Now*, signed in with that account. Choose
    **Corporate Seller**, to sell under your company's name. The form asks for the company's name, address
    and phone, its **representative**, and a **primary contact**: the person who runs the account, whom
    Samsung writes to. The address fields reject `#`: write a mailbox or suite number as `PMB` or `Ste`.
    Samsung then emails a link that completes the sign-up. The name you enter must match the government
    ID you submit exactly. The profile starts subscribed to *News, Benefits, Newsletter*: untick it under
-   *Profile* → *Edit*, which first asks Samsung to confirm it is you (a one-time email code, for an
-   account made with Google).
+   *Profile* → *Edit*, which first asks Samsung to confirm it is you (the password, or a one-time email
+   code).
 3. **Get your D‑U‑N‑S record ready first.** A corporate seller with an Android app must verify a
    **D‑U‑N‑S number**, the same one Apple asks for, and Samsung's review reads Dun & Bradstreet's
    record of your company. It rejects the request unless that record:
@@ -103,15 +106,24 @@ keystore secret is missing makes.
 
 ## 3. Register the app
 
-Seller Portal → *Add New Application* → *Android*. Upload the APK from a publish run
+Seller Portal → *Apps* → *Add New App* → *Android*, with *English (Recommended)* as the default
+language. The app's form opens as a draft: its *Save* keeps it, and only *Submit* sends it to review.
+
+On its **Binary** page, choose *Upload APK binary* as the signing key: your APK is already signed with
+the Play build's key ([§2](#2-choose-the-package-name-and-the-key)), and Samsung's own signing would
+break cross-store updates. *Add Binary* takes the APK from a publish run
 ([every release](#5-every-release)), `<title>-android-samsung.apk`. It holds arm64 and 32-bit arm, for
 old phones; it leaves out x64, since every Samsung phone and tablet is ARM. It targets a recent Android,
-well above Samsung's minimum (target API 33, and a 64-bit binary, in its latest notice).
+well above Samsung's minimum (target API 34 for every country but mainland China). Samsung then asks
+whether the app uses *Google MobileService*: answer from what your build carries; the Galaxy Store build
+has no Firebase and no Google Play services, so *No*. Once read, the binary shows its version, package,
+signing certificate and the number of Samsung devices it supports.
 
 A Connect-shaped app, which shows ads and sells, needs two more things before that first upload:
 
-- **Its consent message in AdMob.** *Privacy & messaging* → *European regulations*: add the Galaxy Store
-  AdMob app to your message. A message covers only the apps it names, so until it names this one, the
+- **Its consent message in AdMob.** *Privacy & messaging* → *European regulations*: open your message,
+  *edit* beside *Your apps*, tick the Galaxy Store AdMob app, give it your privacy policy's URL (*Add
+  URL*), then *Publish changes*. A message covers only the apps it names, so until it names this one, the
   Galaxy Store build shows no consent form in Europe.
 - **Its package in the portal**, under `web`, as the website build's is: the portal refuses sign-in,
   plans and purchase to a package it does not know (`unknown_app`), and Samsung's reviewer tries them.
@@ -128,9 +140,55 @@ is what the review checks. The rules a VPN app meets most often:
 - **A way in for the reviewer** (1.1.5): an app that needs an account or a key to work needs test
   credentials in the review notes. Give the reviewer an access key to a server of yours.
 - **English** (1.3.2): the default language when the app is offered in more than one country.
-- **No other stores** (1.3.7): the description and screenshots name no other app store.
+- **No other stores** (1.3.7): the description and screenshots name no other app store. That includes
+  the app's own lists: a split-tunnel screenshot whose list of apps shows *Play Store* is one to leave
+  out of your Galaxy Store set.
 - **Local law** (3.4.1): Samsung removes an app from a country whose law forbids it; VPN apps have
   been removed this way.
+
+The form's other pages, and what each asks:
+
+- **App Information**: title, description (up to 12,000 bytes), short description, up to five search
+  keywords (no hyphen: Samsung refuses `-` there), icon, screenshots, category, an age
+  restriction from Samsung's own scale (0+ for a VPN client whose content is rated *Everyone* on Play),
+  **supported languages** (required: the languages of your app's interface), the privacy policy URL,
+  the support email and URL. A box that lets Samsung use the app's content to promote it starts ticked.
+  - **The icon** is 512 × 512, and Galaxy Store shows it as uploaded, square corners and all, where Play
+    rounds its own. Give it rounded corners and a transparent outside: ours is the website's logo, rounded
+    as the website shows it, in the brand repo's `store/galaxy-store/icon.png`.
+  - **The description** takes no emoji beyond Unicode's basic plane: *Save* answers "The statement
+    contains the invalid text" for 🛡 or 📧, while ★ and ✔ pass. Take them out of the Play text.
+  - **Each listing language** has its own title, description and short description, but takes the
+    default's icon and screenshots.
+- **Country/Region & Price**: free or paid, and the countries, all ticked at first. Untick any your app
+  must not be offered in; mainland China's Galaxy Store has its own licensing.
+- **Data Safety**: a five-step questionnaire, Play's in all but its form: the data collected and its
+  purposes, the data shared, encryption in transit, accounts and deletion. Give the same answers as
+  your Play form. It also asks where the server that stores the data is, picked from Samsung's list of
+  countries (the United States is *USA* there). An app that signs in to an account answers that it
+  supports account creation, also where the account is made on a web page the app opens, as a
+  Connect-shaped app's checkout does, and gives the page where people ask to delete it.
+- **Review**: the notes for Samsung's reviewer, in English, up to 4,000 bytes: room for an access key
+  inline.
+- **Publication**: when the approved app goes live. *Publish Manually* holds it until you press
+  *Publish*, so you can check its store page first. The page ends with a required acknowledgment that
+  the app may be subject to US export law; an app with encryption needs its export classification in
+  order before you tick it.
+- **Minor Regulations Management**: whether the app qualifies for an exception to the US states'
+  parental-consent laws for minors (Texas, Utah, Louisiana). An app not meant for minors answers
+  *Not applicable*.
+
+*Submit* checks two more things before the review starts:
+
+- **A Russian listing**, for an app offered in Russia: add languages beside *English (Default)* on
+  *App Information* and give each its title, description and short description, the translations of
+  your Play listing.
+- **Your business registration number**, for the EU's Digital Services Act: *Profile* → *Edit* →
+  *Business Registration Number*. A US company can give its D‑U‑N‑S number. Saving the profile asks
+  Samsung to confirm it is you, with the account's password or a one-time email code.
+
+To change an app that is waiting for review, *Cancel* beside it on the *Apps* list: it goes back to
+*Registering*, with everything you entered, and *Submit* sends it again.
 
 ---
 

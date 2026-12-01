@@ -2,13 +2,13 @@
 
 * Update: The proxy settings no longer offer System. If you chose it, the app now tries to connect directly; if your network needs a proxy, add it under Manual
 * Fix: A request that runs out of time, as a sign-in on a slow network, says so, where it ended with no word
-* Fix: On Android, connecting again just as a connection ends is far less likely to end the new connection with it #android
+* Fix: On Android, connecting again just as a connection ends is far less likely to end the new connection with it #android #store
 * Fix: On Android, a connect no longer waits for the notification permission where the system dropped the question #android
 * Fix: On a phone paired with the app, a language you pick shows also where its words did not load at the first try, and the VPN's notification follows it, where both could stay in the old language #nostore
 * Fix: The offer to extend a session by an ad says what the ad gives, as the server tells it: more free time in a free session, more premium in a premium one, with its minutes, where it always offered premium, with premium's minutes, and offered 0 minutes for no limit
 * Update: On Android 17, the app asks you to allow Nearby devices where it needs your local network: for the phone pairing screen, and for a server or proxy on your own network. Without it, the app says what to allow, where a server on your network looked unreachable #android
 * Fix: On Linux, the installer runs only a whole download of itself, where a download cut short and tried again could run as two copies joined together; the install command it suggests stops when its download fails and says so, with the reason where curl is installed, where it could end with nothing done and no error, or with only "curl: command not found" #linux
-* Fix: A promotion shows from its start until its end, where it showed only before it started
+* Fix: A promotion shows from its start until its end, where it showed only before it started #store
 * Fix: On Linux, an update the system could not start no longer leaves the app installing, and refusing to connect, until it restarts #linux
 * Fix: On Windows, an update that installed nothing says why from its own try, where it could give an earlier try's words #windows
 * Fix: On Windows and Linux, a connect made just as the app was about to install a downloaded update is no longer cut off by the install #windows #linux
@@ -25,7 +25,7 @@
 * Fix: The phone pairing screen shows its address once the network is there, also where it opened without one or lost it, where it kept an error or an address nothing answered
 * Fix: Leaving the phone pairing screen turns the remote access off, where a check the screen made at that moment could turn it on again
 * Fix: On Android, CLIENT offers to reconnect for a setting that needs it, such as the split tunneling, also at the first change after it opened, where it offered nothing then #android
-* Fix: Disconnecting while the VPN is still starting stops it, where it could come up and connect after you disconnected
+* Fix: Disconnecting while the VPN is still starting stops it, where it could come up and connect after you disconnected #store
 * Fix: With always on, a VPN that another app took over just as your connection ended stays with that app, where always on could take it back #windows #linux
 * Fix: With an account, a code you type while the app hands another to your account still goes to your account, also where the account's answer comes meanwhile, where it could be replaced, or taken for the account's and leave at a sign-out #connect
 * Fix: When a connect is canceled while the app's own ad shows, the ad closes, where its page stayed #connect

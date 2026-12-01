@@ -5,6 +5,7 @@ using System.Net.Sockets;
 using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
 using VpnHood.Core.Server.Access;
+using VpnHood.Net.Toolkit.Extensions;
 
 namespace VpnHood.Test.Providers.Proxies;
 
@@ -87,7 +88,7 @@ internal sealed class PausingTlsServer : IDisposable
     public void Dispose()
     {
         _cts.Cancel();
-        _accepting.GetAwaiter().GetResult();
+        _accepting.VhWaitSync();
         Task.WaitAll(_answers.ToArray());
         _listener.Stop();
         _certificate.Dispose();

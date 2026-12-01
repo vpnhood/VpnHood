@@ -1,5 +1,6 @@
 # Latest
 
+* Breaking: TaskExtensions.VhBlock (VpnHood.Net.Toolkit) is VhWaitSync, which waits on a Task and a Task<T> too, for a caller that is sync by contract: GetAwaiter().GetResult() under one name
 * Breaking: IDeviceUiProvider.GetBarsInfo and IDeviceUiProvider.ShareFile (VpnHood.AppLogic.Abstractions) return a task and take a token, as NullDeviceUiProvider's do: iOS's wait for its main thread without blocking a thread
 * Feature: ClientInfo.AppId and ClientInfo.AppIdBase (VpnHood.Core.Common), the app's ID, one for each platform and store (com.vpnhood.connect.android), and the base of its IDs, the same on all of them (com.vpnhood.connect), which a client states in its hello, so an access manager can tell one app, and one build of it, from another in its records. The client takes them from ClientOptions.AppId and ClientOptions.AppIdBase (VpnHood.Core.Client.Abstractions); nothing checks them, so they serve records, never a decision.
 * Breaking: AppOptions.AppIdBase (VpnHood.AppLogic.App) is required: the base of the app's IDs, which the app sends its servers beside its ID. A product's options builder sets it from AppConstants.AppIdBase, which the build now writes beside AppConstants.AppName, from the app's VhAppIdBase.

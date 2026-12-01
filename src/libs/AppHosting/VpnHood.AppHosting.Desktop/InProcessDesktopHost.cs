@@ -43,7 +43,7 @@ public static class InProcessDesktopHost
         // ReSharper disable once AccessToDisposedClosure
         var run = Task.Run(() => RunAsync(args, initParams, platform, mainThread, CancellationToken.None));
         mainThread.RunUntil(run);
-        return run.GetAwaiter().GetResult();
+        return run.VhWaitSync();
     }
 
     private static async Task<int> RunAsync(string[] args, DesktopInitParams initParams,

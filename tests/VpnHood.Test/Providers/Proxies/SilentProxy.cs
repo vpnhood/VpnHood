@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 using System.Threading.Channels;
+using VpnHood.Net.Toolkit.Extensions;
 
 namespace VpnHood.Test.Providers.Proxies;
 
@@ -68,7 +69,7 @@ internal sealed class SilentProxy : IDisposable
     public void Dispose()
     {
         _cts.Cancel();
-        _accepting.GetAwaiter().GetResult();
+        _accepting.VhWaitSync();
         _listener.Stop();
         _accepted.Writer.TryComplete();
         foreach (var connection in _connections)

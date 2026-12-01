@@ -157,7 +157,7 @@ internal sealed class AndroidQuicStream : Stream
         ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
 
     public override int Read(byte[] buffer, int offset, int count) =>
-        ReadAsync(buffer.AsMemory(offset, count), CancellationToken.None).AsTask().GetAwaiter().GetResult();
+        ReadAsync(buffer.AsMemory(offset, count), CancellationToken.None).AsTask().VhWaitSync();
 
     public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
     {
@@ -177,7 +177,7 @@ internal sealed class AndroidQuicStream : Stream
         WriteAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
 
     public override void Write(byte[] buffer, int offset, int count) =>
-        WriteAsync(buffer.AsMemory(offset, count), CancellationToken.None).AsTask().GetAwaiter().GetResult();
+        WriteAsync(buffer.AsMemory(offset, count), CancellationToken.None).AsTask().VhWaitSync();
 
     // One native block holds [QUIC_BUFFER][data] so both survive until SEND_COMPLETE.
     private unsafe TaskCompletionSource PostSend(ReadOnlySpan<byte> data)

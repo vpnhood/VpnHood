@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging;
 using VpnHood.AppLogic.Api;
 using VpnHood.AppHosting.Desktop.Abstractions;
 using VpnHood.Net.Toolkit.Assets;
+using VpnHood.Net.Toolkit.Extensions;
 using VpnHood.Net.Toolkit.Graphics;
 using VpnHood.Net.Toolkit.Logging;
 using VpnHood.Net.Toolkit.Utils;
@@ -81,15 +82,15 @@ public static class AvaloniaDesktopHost
         bool keepRunningWhileConnected, IDesktopShell? shell, bool startHidden, CancellationToken cancellationToken)
         where TUi : VpnHoodAvaloniaAppBase, IAvaloniaUi, new()
     {
-        using var trayArea = useTray ? AvaloniaTrayArea.Watch().GetAwaiter().GetResult() : null;
-        if (startHidden && !WaitForTray(trayArea, cancellationToken).GetAwaiter().GetResult()) {
+        using var trayArea = useTray ? AvaloniaTrayArea.Watch().VhWaitSync() : null;
+        if (startHidden && !WaitForTray(trayArea, cancellationToken).VhWaitSync()) {
             cancellationToken.ThrowIfCancellationRequested();
             VhLogger.Instance.LogInformation("The desktop shows no tray icons, so the start in the tray ends.");
             return;
         }
 
         AvaloniaUiHosting.Shell = shell;
-        AvaloniaUiHosting.StartAsync<TUi>(api, uiAssetProvider, cancellationToken).GetAwaiter().GetResult();
+        AvaloniaUiHosting.StartAsync<TUi>(api, uiAssetProvider, cancellationToken).VhWaitSync();
 
         var lifetime = new ClassicDesktopStyleApplicationLifetime {
             Args = args,
@@ -259,7 +260,7 @@ public static class AvaloniaDesktopHost
         BuildAvaloniaApp<TUi>().SetupWithLifetime(lifetime);
 
         var strings = messageParams.UiAssetProvider is { } assets
-            ? TryLoadStrings<TUi>(assets).GetAwaiter().GetResult()
+            ? TryLoadStrings<TUi>(assets).VhWaitSync()
             : null;
 
         var text = strings != null && messageParams.Kind == DesktopUiMessageKind.AdministratorsOnly

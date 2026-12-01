@@ -1,4 +1,5 @@
 using System.Runtime.ExceptionServices;
+using VpnHood.Net.Toolkit.Extensions;
 
 namespace VpnHood.Test.KestrelParity.Servers;
 
@@ -66,7 +67,7 @@ internal sealed class ReferenceRequestGateSession : IDisposable
         try {
             using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _deadlineToken);
             // MeterListener is synchronous by contract, so returning would release application dispatch.
-            _released.Task.WaitAsync(lifetime.Token).GetAwaiter().GetResult();
+            _released.Task.WaitAsync(lifetime.Token).VhWaitSync();
         }
         catch (OperationCanceledException ex) {
             Volatile.Write(ref _failure, ExceptionDispatchInfo.Capture(

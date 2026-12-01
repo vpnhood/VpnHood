@@ -51,7 +51,7 @@ public static class DesktopHost
         }, TaskScheduler.Default);
 
         mainThread.RunUntil(run);
-        return run.GetAwaiter().GetResult();
+        return run.VhWaitSync();
     }
 
     private static async Task<int> RunAsync(string[] args, DesktopInitParams initParams, IDesktopPlatform platform,

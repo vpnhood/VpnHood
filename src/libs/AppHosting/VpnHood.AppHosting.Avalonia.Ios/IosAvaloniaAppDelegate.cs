@@ -7,6 +7,7 @@ using UIKit;
 using VpnHood.AppLogic.App;
 using VpnHood.AppLogic.App.Ios;
 using VpnHood.AppLogic.Abstractions.UiContexts;
+using VpnHood.Net.Toolkit.Extensions;
 
 namespace VpnHood.AppHosting.Avalonia.Ios;
 
@@ -86,7 +87,7 @@ public abstract class IosAvaloniaAppDelegate<TUi> : AvaloniaAppDelegate<TUi>
     {
         VpnHoodIosApp.Init(CreateInitParams());
         AvaloniaUiHosting.StartAsync<TUi>(VpnHoodApp.Instance.Api, VpnHoodApp.Instance.UiAssetProvider,
-            CancellationToken.None).GetAwaiter().GetResult();
+            CancellationToken.None).VhWaitSync();
         AppUiContext.Context = new IosUiContext();
         _foregroundObserver = UIApplication.Notifications.ObserveWillEnterForeground(
             (_, _) => AppUiContext.NotifyResumed());

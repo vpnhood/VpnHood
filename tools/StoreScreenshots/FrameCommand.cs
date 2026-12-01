@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Headless;
 using VpnHood.AppUi.Avalonia.Classic;
 using VpnHood.AppUi.Avalonia.Classic.Resources;
+using VpnHood.Net.Toolkit.Extensions;
 
 namespace VpnHood.App.StoreScreenshots;
 
@@ -23,7 +24,7 @@ internal static class FrameCommand
 
         try {
             ClassicAvaloniaApp.PrepareContentAsync(Store.Open(options.AssetsPath), cancellationToken)
-                .GetAwaiter().GetResult();
+                .VhWaitSync();
             AppBuilder.Configure<FrameApp>()
                 .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                 .UseSkia()

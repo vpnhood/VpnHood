@@ -77,7 +77,7 @@ internal sealed class WindowsVpnPluginService : IVpnServiceHandler
                 throw new OperationCanceledException("The VPN session ended before its adapter started.");
 
             // an adapter's start failure surfaces here
-            startedTask.GetAwaiter().GetResult();
+            startedTask.VhWaitSync();
 
             // Under the lock StopSelf takes the connection in: a session that ended once its adapter had started
             // found none to give back, and Windows would hold the VPN connected with no adapter.
@@ -95,7 +95,7 @@ internal sealed class WindowsVpnPluginService : IVpnServiceHandler
 
             // a session that ended itself has written why; a disconnect could write its end first, with no reason
             if (ex is not OperationCanceledException)
-                TryDisconnect().GetAwaiter().GetResult();
+                TryDisconnect().VhWaitSync();
 
             channel.TerminateConnection(ex.Message);
         }

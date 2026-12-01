@@ -12,6 +12,7 @@ using VpnHood.AppLogic.App;
 using VpnHood.Core.Client.Devices.Android.ActivityEvents;
 using VpnHood.Core.Client.Devices.Android.Utils;
 using VpnHood.AppLogic.Abstractions.UiContexts;
+using VpnHood.Net.Toolkit.Extensions;
 
 namespace VpnHood.AppHosting.Avalonia.Android;
 
@@ -79,7 +80,7 @@ public class AndroidAvaloniaMainActivity<TUi> : AvaloniaMainActivity, IActivityE
         // the store could be read. Then the app is told which languages the UI has; in process that
         // completes at once.
         AvaloniaUiHosting.PrepareAsync<TUi>(VpnHoodApp.Instance.UiAssetProvider, CancellationToken.None)
-            .GetAwaiter().GetResult();
+            .VhWaitSync();
 
         // also before base.OnCreate, so the handler is subscribed when the create event fires; the system
         // bars take the UI's chrome colour, which its theme's manifest gave as the UI was prepared

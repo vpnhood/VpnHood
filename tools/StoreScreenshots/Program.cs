@@ -8,6 +8,7 @@ using VpnHood.AppHosting.Avalonia;
 using VpnHood.AppUi.Avalonia.Classic;
 using VpnHood.AppUi.Avalonia.Classic.Views;
 using VpnHood.Net.Toolkit.Assets;
+using VpnHood.Net.Toolkit.Extensions;
 using VpnHood.Net.Toolkit.Logging;
 
 namespace VpnHood.App.StoreScreenshots;
@@ -82,7 +83,7 @@ internal static class Program
         // The UI's start, as every host runs it before Avalonia starts: the API, the content out of
         // the store, the languages the UI has words for.
         AvaloniaUiHosting.StartAsync<ClassicAvaloniaApp>(api, Store.Open(options.AssetsPath), cancellationToken)
-            .GetAwaiter().GetResult();
+            .VhWaitSync();
 
         // Strings falls back to the language alone and then to English for a culture the store has
         // no words for, which on a screen is a listing in the wrong language: refused by name here.

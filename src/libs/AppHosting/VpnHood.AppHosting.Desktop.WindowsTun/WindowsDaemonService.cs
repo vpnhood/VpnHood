@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using VpnHood.AppHosting.Desktop.Daemon;
 using VpnHood.AppHosting.Desktop.Daemon.Platform;
 using VpnHood.Core.Client.Devices.WindowsTun;
+using VpnHood.Net.Toolkit.Extensions;
 using VpnHood.Net.Toolkit.Logging;
 
 namespace VpnHood.AppHosting.Desktop.WindowsTun;
@@ -77,13 +78,13 @@ internal sealed class WindowsDaemonService : ServiceBase
     {
         RequestAdditionalTime((int)StopWaitHint.TotalMilliseconds);
         _quickClose.CancelAfter(GracefulCloseTimeout);
-        EndRun().GetAwaiter().GetResult();
+        EndRun().VhWaitSync();
     }
 
     protected override void OnShutdown()
     {
         Cancel(_quickClose);
-        EndRun().GetAwaiter().GetResult();
+        EndRun().VhWaitSync();
     }
 
     // A run that ended by itself keeps its code, so the manager restarts a failed one

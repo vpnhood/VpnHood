@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using VpnHood.Net.Toolkit.Extensions;
 using VpnHood.Net.Toolkit.Logging;
 using Windows.ApplicationModel.Background;
 using Windows.Networking.Vpn;
@@ -29,7 +30,7 @@ public sealed class VpnBackgroundTask : IBackgroundTask
 
             // Windows ends its connection once Disconnect returns, not once this run does: the session's close that
             // Disconnect started ends under this deferral
-            bridge.WaitForDisconnect().GetAwaiter().GetResult();
+            bridge.WaitForDisconnect().VhWaitSync();
         }
         catch (Exception ex) {
             VhLogger.Instance.LogError(ex, "The VPN background task failed.");

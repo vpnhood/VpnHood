@@ -544,7 +544,7 @@ public class VpnServiceHost : IVpnTunnelHolder, IDisposable
     // own time. The hold's callback is sync, the head: it waits here until the tunnel may go, not for the disconnect
     void IVpnTunnelHolder.OnTunnelRevoked()
     {
-        RevokeTunnel().GetAwaiter().GetResult();
+        RevokeTunnel().VhWaitSync();
     }
 
     // Completes once the tunnel may go, with the disconnect it starts, which a test waits for. The order matters: the

@@ -2,6 +2,7 @@
 using Avalonia.Android;
 using VpnHood.AppLogic.App;
 using VpnHood.AppLogic.App.Android;
+using VpnHood.Net.Toolkit.Extensions;
 
 namespace VpnHood.AppHosting.Avalonia.Android;
 
@@ -47,7 +48,7 @@ public abstract class AndroidAvaloniaApplication<TUi>(IntPtr javaReference, JniH
         if (!VpnHoodApp.IsInit)
             return; // Avalonia's OnCreate starts it; Android's own does nothing
 
-        AvaloniaUiHosting.InitAsync<TUi>(VpnHoodApp.Instance.Api, CancellationToken.None).GetAwaiter().GetResult();
+        AvaloniaUiHosting.InitAsync<TUi>(VpnHoodApp.Instance.Api, CancellationToken.None).VhWaitSync();
         base.OnCreate();
     }
 

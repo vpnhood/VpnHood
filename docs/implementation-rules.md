@@ -80,14 +80,15 @@ them before implementing. A rule that no longer holds is deleted here, not kept 
 17. A method that waits on I/O - a file, the network, a delay between tries - returns a `Task`, and so
     do its callers, up to the head. It is sync only on a hot path, for a sync lock's own wait, where the
     I/O has no async form (SQLite opening its databases), or under a caller that is sync by contract
-    and needs the answer before it returns, which then blocks on the task (Android's `OnStartCommand`,
-    Avalonia's `Main`). The block is that caller's own: a method under it that waits is still async,
-    even where that caller is its only one. A constructor is not such a caller: a type that must wait
-    to be made gets a static async `Create`. The app's own state stays sync: `VpnHoodApp.Init` and the
-    services it makes read their small files (settings, profiles, saved state, update state, the portal
-    sign-in) sync, at the start or behind a sync property. Every head starts the app from such an entry
-    point on the main thread (`OnCreate`, `FinishedLaunching`, `Main`), where a blocked task freezes
-    the start if anything below awaits without `ConfigureAwait(false)`.
+    and needs the answer before it returns, which then blocks on the task with `VhWaitSync` (Android's
+    `OnStartCommand`, Avalonia's `Main`). The block is that caller's own: a method under it that waits
+    is still async, even where that caller is its only one. A constructor is not such a caller: a type
+    that must wait to be made gets a static async `Create`. The app's own state stays sync:
+    `VpnHoodApp.Init` and the services it makes read their small files (settings, profiles, saved
+    state, update state, the portal sign-in) sync, at the start or behind a sync property. Every head
+    starts the app from such an entry point on the main thread (`OnCreate`, `FinishedLaunching`,
+    `Main`), where a blocked task freezes the start if anything below awaits without
+    `ConfigureAwait(false)`.
 18. A LINQ query ends in its own `.ToArray()` or `.ToList()`, never in a collection expression: no
     `[.. query]`. ReSharper's `UseCollectionExpression`, which asks for just that, is off in
     `VpnHood.sln.DotSettings`. A spread takes what is a collection already.

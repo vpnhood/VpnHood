@@ -5,6 +5,7 @@ using VpnHood.AppLogic.Api.App;
 using VpnHood.AppHosting.Common;
 using VpnHood.AppHosting.Desktop.Abstractions;
 using VpnHood.AppHosting.WebView.Windows.WinNative;
+using VpnHood.Net.Toolkit.Extensions;
 using VpnHood.Net.Toolkit.Logging;
 using VpnHood.AppLogic.Abstractions.UiContexts;
 
@@ -61,7 +62,7 @@ public class WindowsWebViewUi(DesktopWindowFitOptions windowFit) : IDesktopUi
         var launch = TakeLaunch(uiParams);
         try {
             // the run's one wait, on this thread, which has no loop running yet for an await to come back to
-            var windowParams = PrepareWindow(uiParams, launch, cancellationToken).GetAwaiter().GetResult();
+            var windowParams = PrepareWindow(uiParams, launch, cancellationToken).VhWaitSync();
             RunWindow(windowParams, cancellationToken);
         }
         finally {

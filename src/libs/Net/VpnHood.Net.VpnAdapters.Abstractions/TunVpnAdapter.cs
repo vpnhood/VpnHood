@@ -841,7 +841,7 @@ public abstract class TunVpnAdapter : PacketTransport, IVpnAdapter
         Interlocked.Increment(ref _ownerStopCount);
         _keepStarted = false;
         _keepStartedCts.TryCancel();
-        using var restartLock = WaitForRestart().GetAwaiter().GetResult();
+        using var restartLock = WaitForRestart().VhWaitSync();
         Stop(throwException: true);
     }
 
@@ -1778,7 +1778,7 @@ public abstract class TunVpnAdapter : PacketTransport, IVpnAdapter
     {
         _keepStarted = false;
         _keepStartedCts.TryCancel();
-        using var restartLock = WaitForRestart().GetAwaiter().GetResult();
+        using var restartLock = WaitForRestart().VhWaitSync();
         Stop(false);
         base.PreDispose();
     }

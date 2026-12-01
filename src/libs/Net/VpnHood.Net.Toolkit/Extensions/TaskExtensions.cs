@@ -5,8 +5,8 @@ using VpnHood.Net.Toolkit.Utils;
 namespace VpnHood.Net.Toolkit.Extensions;
 
 /// <summary>
-/// Provides VpnHood's await helpers: <see cref="Vhc(Task)"/>, which configures every await the same way, a helper that
-/// blocks on a value task, and helpers that cancel a token source without throwing.
+/// Provides VpnHood's await helpers: <see cref="Vhc(Task)"/>, which configures every await the same way, helpers that
+/// block on a task at a caller that is sync by contract, and helpers that cancel a token source without throwing.
 /// </summary>
 public static class TaskExtensions
 {
@@ -89,6 +89,36 @@ public static class TaskExtensions
         return source.ConfigureAwait(DefaultContinueOnCapturedContext);
     }
 
+    /// <summary>Blocks the calling thread until a task completes, and rethrows its exception.</summary>
+    /// <remarks>
+    /// For a caller that is sync by contract and needs the task's end before it returns, as an entry point or a system's
+    /// callback; below such a caller the task is awaited. It is <c>GetAwaiter().GetResult()</c>: the exception comes as
+    /// the task's own, not in an <see cref="AggregateException"/>.
+    /// </remarks>
+    /// <param name="task">The task.</param>
+    /// <exception cref="OperationCanceledException">The task was canceled.</exception>
+    /// <exception cref="Exception">The task's own exception.</exception>
+    public static void VhWaitSync(this Task task)
+    {
+        task.GetAwaiter().GetResult();
+    }
+
+    /// <summary>Blocks the calling thread until a task completes, and returns its result or rethrows its exception.</summary>
+    /// <remarks>
+    /// For a caller that is sync by contract and needs the task's result before it returns, as an entry point or a
+    /// system's callback; below such a caller the task is awaited. It is <c>GetAwaiter().GetResult()</c>: the exception
+    /// comes as the task's own, not in an <see cref="AggregateException"/>.
+    /// </remarks>
+    /// <typeparam name="T">The type of the task's result.</typeparam>
+    /// <param name="task">The task.</param>
+    /// <returns>The task's result.</returns>
+    /// <exception cref="OperationCanceledException">The task was canceled.</exception>
+    /// <exception cref="Exception">The task's own exception.</exception>
+    public static T VhWaitSync<T>(this Task<T> task)
+    {
+        return task.GetAwaiter().GetResult();
+    }
+
     /// <summary>Blocks the calling thread until a value task completes, and rethrows its exception.</summary>
     /// <remarks>
     /// A task not complete yet is turned into a <see cref="Task"/> first, as some value task sources do not allow
@@ -97,7 +127,7 @@ public static class TaskExtensions
     /// <param name="task">The task, which must not be awaited elsewhere.</param>
     /// <exception cref="OperationCanceledException">The task was canceled.</exception>
     /// <exception cref="Exception">The task's own exception.</exception>
-    public static void VhBlock(this ValueTask task)
+    public static void VhWaitSync(this ValueTask task)
     {
         // Some IValueTaskSource-backed ValueTasks do not support GetResult before completion.
         // Use the fast path when already completed; otherwise convert to Task and block on it.

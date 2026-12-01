@@ -301,7 +301,7 @@ public abstract class PacketTransportBase : IPacketTransport
         try {
             _sendChannel.Writer
                 .WriteAsync(ipPacket, timeoutCancellationTokenSource?.Token ?? CancellationToken.None)
-                .VhBlock();
+                .VhWaitSync();
             return true;
         }
         catch (ChannelClosedException) {

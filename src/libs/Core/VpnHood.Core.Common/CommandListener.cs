@@ -1,4 +1,5 @@
 ﻿using Microsoft.Extensions.Logging;
+using VpnHood.Net.Toolkit.Extensions;
 using VpnHood.Net.Toolkit.Logging;
 using VpnHood.Net.Toolkit.Utils;
 
@@ -64,7 +65,7 @@ public class CommandListener(string commandFilePath) : IDisposable
     private void FileSystemWatcher_Changed(object? sender, FileSystemEventArgs e)
     {
         try {
-            var command = ReadAllTextAndWait(e.FullPath, cancellationToken: CancellationToken.None).GetAwaiter().GetResult();
+            var command = ReadAllTextAndWait(e.FullPath, cancellationToken: CancellationToken.None).VhWaitSync();
             OnCommand(VhUtils.ParseArguments(command).ToArray());
         }
         catch (Exception ex) {

@@ -2,6 +2,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using VpnHood.Net.Toolkit.Extensions;
 
 namespace VpnHood.App.StoreScreenshots;
 
@@ -25,7 +26,7 @@ internal static class GenerateCommand
         }
 
         try {
-            RunAsync(options, cancellationToken).GetAwaiter().GetResult();
+            RunAsync(options, cancellationToken).VhWaitSync();
             return 0;
         }
         catch (Exception ex) {

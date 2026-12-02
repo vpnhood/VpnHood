@@ -64,8 +64,8 @@
 		<!-- A network whose ads the app shows has its sellers' lines in vpnhood.com/app-ads.txt, which buyers read at the
 		     root of the website the store listing names: a network added here without them loses the buyers who check. -->
 		<ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.Ads.AdMob.Android\VpnHood.AppLogic.Ads.AdMob.Android.csproj" />
-		<ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.Stores.GooglePlay.Core\VpnHood.AppLogic.Stores.GooglePlay.Core.csproj" />
 		<ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.Stores.GooglePlay\VpnHood.AppLogic.Stores.GooglePlay.csproj" />
+		<ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.Stores.GooglePlay.Billing\VpnHood.AppLogic.Stores.GooglePlay.Billing.csproj" />
 		<ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.Accounts.Google.Android\VpnHood.AppLogic.Accounts.Google.Android.csproj" />
 		<ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.App.Android\VpnHood.AppLogic.App.Android.csproj" />
 		<!-- the VPN service, which the APK carries beside the app -->
@@ -77,7 +77,7 @@
 		<ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.Portal\VpnHood.AppLogic.Portal.csproj" />
 		<ProjectReference Include="..\Connect\VpnHood.App.Connect.csproj" />
 		<!-- Firebase Analytics and Crashlytics, with google-services.json below -->
-		<ProjectReference Include="..\Connect.Android.Firebase\VpnHood.App.Connect.Android.Firebase.csproj" />
+		<ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.Tracking.Firebase.Android\VpnHood.AppLogic.Tracking.Firebase.Android.csproj" />
 	</ItemGroup>
 
 	<ItemGroup>

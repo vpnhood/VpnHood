@@ -1,0 +1,5 @@
+<resources>
+	<!-- Crashlytics refuses to start without a build id, which its Gradle plugin writes for a Java
+	     app; a .NET build has no such plugin, so the project states one, for every app that takes it. -->
+	<string name="com.crashlytics.android.build_id">1</string>
+</resources>

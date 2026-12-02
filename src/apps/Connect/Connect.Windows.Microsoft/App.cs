@@ -4,6 +4,7 @@ using VpnHood.AppLogic.App;
 using VpnHood.AppLogic.App.Services.Updaters;
 using VpnHood.AppLogic.Portal;
 using VpnHood.AppLogic.Stores.MicrosoftStore;
+using VpnHood.AppLogic.Stores.MicrosoftStore.Billing;
 using VpnHood.AppHosting.Avalonia.Desktop;
 using VpnHood.AppHosting.Desktop;
 using VpnHood.AppHosting.Desktop.WindowsVpnPlugin;

@@ -1,6 +1,6 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
-		<Description>Google Play billing for VpnHood apps on Android. Sign-in with Google is in VpnHood.AppLogic.Accounts.Google.Android.</Description>
+		<Description>Google Play updates and in-app reviews for VpnHood apps, which any Google Play app can use. Billing is in VpnHood.AppLogic.Stores.GooglePlay.Billing, and sign-in with Google in VpnHood.AppLogic.Accounts.Google.Android.</Description>
 		<TargetFramework>net11.0-android37.0</TargetFramework>
 		<VhApiDocsComplete>true</VhApiDocsComplete>
 		<SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
@@ -10,15 +10,17 @@
 		<BaseIntermediateOutputPath />
 	</PropertyGroup>
 
-	<!--Xamarin.Android.Google.BillingClient 8.0.0 required to prevent conflict Tried: 2025/12/25-->
 	<ItemGroup>
-		<PackageReference Include="Xamarin.Android.Google.BillingClient" Version="9.1.0.2" />
+	  <PackageReference Include="Xamarin.Google.Android.Play.App.Update" Version="2.1.0.20" />
+	  <PackageReference Include="Xamarin.Google.Android.Play.Review" Version="2.0.2.10" />
+	  <!-- Play Services takes AndroidX Lifecycle to 2.11, and the Lifecycle.Process 2.10 that
+	       Avalonia.Android's AppCompat brings allows only 2.10 beside it (NU1608). -->
+	  <PackageReference Include="Xamarin.AndroidX.Lifecycle.Process" Version="2.11.0.1" />
 	</ItemGroup>
 
 	<ItemGroup>
 	  <ProjectReference Include="..\VpnHood.AppLogic.Abstractions\VpnHood.AppLogic.Abstractions.csproj" />
 	  <ProjectReference Include="..\..\Core\VpnHood.Core.Client.Devices.Android\VpnHood.Core.Client.Devices.Android.csproj" />
-	  <ProjectReference Include="..\VpnHood.AppLogic.Stores.GooglePlay.Core\VpnHood.AppLogic.Stores.GooglePlay.Core.csproj" />
 	</ItemGroup>
 
 </Project>

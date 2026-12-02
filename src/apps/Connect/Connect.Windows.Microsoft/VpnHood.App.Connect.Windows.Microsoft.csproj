@@ -40,7 +40,9 @@
 		<!-- the account: the portal's sign-in and its web checkout -->
 		<ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.Portal\VpnHood.AppLogic.Portal.csproj" />
 		<!-- the Store's own update and its rating dialog -->
-		<ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.Stores.MicrosoftStore.Core\VpnHood.AppLogic.Stores.MicrosoftStore.Core.csproj" />
+		<ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.Stores.MicrosoftStore\VpnHood.AppLogic.Stores.MicrosoftStore.csproj" />
+		<!-- the Store's subscriptions -->
+		<ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.Stores.MicrosoftStore.Billing\VpnHood.AppLogic.Stores.MicrosoftStore.Billing.csproj" />
 		<!-- Windows as this head runs on it: the app and its window in one process, Windows' VPN host
 		     holding the tunnel. -->
 		<ProjectReference Include="..\..\..\libs\AppHosting\VpnHood.AppHosting.Desktop.WindowsVpnPlugin\VpnHood.AppHosting.Desktop.WindowsVpnPlugin.csproj" />

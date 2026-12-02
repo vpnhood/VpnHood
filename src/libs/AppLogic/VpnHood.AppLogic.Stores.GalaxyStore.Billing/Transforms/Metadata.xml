@@ -1,0 +1,22 @@
+<metadata>
+	<!-- Only what the billing provider calls: the helper, its listeners, its value objects and its constants. The
+	     SDK's activities, dialogs, services, tasks and utilities stay in the AAR, unbound. -->
+	<remove-node path="/api/package[@name='com.samsung.android.sdk.iap.lib.activity']" />
+	<remove-node path="/api/package[@name='com.samsung.android.sdk.iap.lib.dialog']" />
+	<remove-node path="/api/package[@name='com.samsung.android.sdk.iap.lib.service']" />
+	<remove-node path="/api/package[@name='com.samsung.android.sdk.iap.lib.task']" />
+	<remove-node path="/api/package[@name='com.samsung.android.sdk.iap.lib.util']" />
+	<remove-node path="/api/package[@name='com.samsung.android.iap']" />
+	<remove-node path="/api/package[@name='com.samsung.android.sdk.iap.lib']" />
+	<remove-node path="/api/package[@name='com.samsung.android.sdk.iap.lib.helper']/class[@name='HelperListenerManager']" />
+	<!-- Internal: this package's public API is the billing provider alone. -->
+	<attr path="/api/package/class" name="visibility">internal</attr>
+	<attr path="/api/package/interface" name="visibility">internal</attr>
+	<!-- No event wrappers for the listeners: the provider implements them, and their EventArgs would be public. -->
+	<attr path="/api/package/interface/method" name="eventName"></attr>
+	<!-- One namespace, ours. -->
+	<attr path="/api/package[@name='com.samsung.android.sdk.iap.lib.helper']" name="managedName">VpnHood.AppLogic.Stores.GalaxyStore.Billing.Iap</attr>
+	<attr path="/api/package[@name='com.samsung.android.sdk.iap.lib.listener']" name="managedName">VpnHood.AppLogic.Stores.GalaxyStore.Billing.Iap</attr>
+	<attr path="/api/package[@name='com.samsung.android.sdk.iap.lib.vo']" name="managedName">VpnHood.AppLogic.Stores.GalaxyStore.Billing.Iap</attr>
+	<attr path="/api/package[@name='com.samsung.android.sdk.iap.lib.constants']" name="managedName">VpnHood.AppLogic.Stores.GalaxyStore.Billing.Iap</attr>
+</metadata>

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<Description>VpnHood Microsoft Store updates and reviews, which any Microsoft Store app can use. Subscriptions are in VpnHood.AppLogic.Stores.MicrosoftStore.Billing.</Description>
+		<TargetFramework>net11.0-windows10.0.26100.0</TargetFramework>
+		<VhApiDocsComplete>true</VhApiDocsComplete>
+		<SupportedOSPlatformVersion>10.0.22000.0</SupportedOSPlatformVersion>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\VpnHood.AppLogic.Abstractions\VpnHood.AppLogic.Abstractions.csproj" />
+	</ItemGroup>
+
+</Project>

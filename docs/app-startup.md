@@ -92,7 +92,7 @@ A build for another store swaps the classes and keeps the rest:
 | `UpdaterOptions.UpdaterProvider` · `IAppUpdaterProvider` | Google Play: `GooglePlayAppUpdaterProvider`. Galaxy Store: `GalaxyStoreAppUpdaterProvider`. App Store: `AppStoreAppUpdaterProvider`. Windows, Linux, installed from your website: `WindowsAppUpdaterProvider`, `LinuxAppUpdaterProvider`. |
 | `UserReviewProvider` · `IAppUserReviewProvider` | Google Play: `GooglePlayInAppUserReviewProvider`. Galaxy Store: `GalaxyStoreInAppUserReviewProvider`. App Store: `AppStoreInAppUserReviewProvider`. |
 | `AdProviderItems` · `IAdProvider` | Google Play, Galaxy Store: AdMob's, from `VpnHood.AppLogic.Ads.AdMob.Android`. |
-| `TrackerFactories` · `ITrackerFactory` | `Ga4TrackerFactory`. Google Play, Galaxy Store: CONNECT's `FirebaseAnalyticsTrackerFactory` (`Connect.Android.Firebase`) instead. App Store: none, as that build sends no analytics. |
+| `TrackerFactories` · `ITrackerFactory` | `Ga4TrackerFactory`. Google Play, Galaxy Store: `FirebaseAnalyticsTrackerFactory`, from `VpnHood.AppLogic.Tracking.Firebase.Android`, instead. App Store: none, as that build sends no analytics. |
 | `DeviceUiProvider` · `IDeviceUiProvider`, `CultureProvider` · `IAppCultureProvider` | Left out: the host fills the platform's own. |
 
 A provider your head leaves out is a feature the app goes without: no account means no sign-in and no

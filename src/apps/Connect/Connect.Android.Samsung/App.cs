@@ -1,6 +1,6 @@
 ﻿using Android.Runtime;
 using Microsoft.Extensions.Logging;
-using VpnHood.App.Connect.Android.Firebase;
+using VpnHood.AppLogic.Tracking.Firebase.Android;
 using VpnHood.AppLogic.Abstractions.Accounts;
 using VpnHood.AppLogic.Accounts.Google.Android;
 using VpnHood.AppLogic.Ads.AdMob.Android;
@@ -10,6 +10,7 @@ using VpnHood.AppLogic.App.Android.Constants;
 using VpnHood.AppLogic.App.Services.Ads;
 using VpnHood.AppLogic.App.Services.Updaters;
 using VpnHood.AppLogic.Stores.GalaxyStore;
+using VpnHood.AppLogic.Stores.GalaxyStore.Billing;
 using VpnHood.AppLogic.Portal;
 using VpnHood.AppHosting.Avalonia.Android;
 using VpnHood.AppUi.Avalonia.Classic;
@@ -90,7 +91,7 @@ public class App(IntPtr javaReference, JniHandleOwnership transfer)
             FirebaseAnalyticsTracker.Init();
 
             // a Debug build runs Firebase as Release does but sends nothing (the manifest's flags cover a
-            // fresh install: Connect.Android.Firebase)
+            // fresh install: VpnHood.AppLogic.Tracking.Firebase.Android)
             if (AppConstants.IsDebugMode)
                 FirebaseAnalyticsTracker.Instance.IsEnabled = false;
         }

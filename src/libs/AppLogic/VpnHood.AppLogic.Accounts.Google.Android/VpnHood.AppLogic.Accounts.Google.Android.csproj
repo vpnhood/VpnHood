@@ -15,7 +15,7 @@
 		<PackageReference Include="Xamarin.GoogleAndroid.Libraries.Identity.GoogleId" Version="1.1.0.13" />
 		<!-- Play Services takes AndroidX Lifecycle to 2.11, and the Lifecycle.Process 2.10 that Avalonia.Android's
 		     AppCompat brings allows only 2.10 beside it (NU1608), in a head with no Play package to hold it at 2.11
-		     (VpnHood.AppLogic.Stores.GooglePlay.Core), as Galaxy Store's. -->
+		     (VpnHood.AppLogic.Stores.GooglePlay), as Galaxy Store's. -->
 		<PackageReference Include="Xamarin.AndroidX.Lifecycle.Process" Version="2.11.0.1" />
 	</ItemGroup>
 

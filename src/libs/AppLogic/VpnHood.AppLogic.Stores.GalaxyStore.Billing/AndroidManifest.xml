@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The package names this library's manifest, which the SDK packs only with one; the app keeps its own. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="vpnhood.applogic.stores.galaxystore.billing">
+	<!-- The app's own target (the shared manifest's): a library manifest that names none counts as written for
+	     Android 1, and the merger then gives the app that Android's implied phone and storage permissions. -->
+	<uses-sdk android:targetSdkVersion="37" />
+	<!-- Samsung IAP's own permission, which Galaxy Store checks before it takes a payment (Samsung's sample asks
+	     it in the app). Merged into the app's manifest. -->
+	<uses-permission android:name="com.samsung.android.iap.permission.BILLING" />
+</manifest>

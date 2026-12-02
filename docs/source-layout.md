@@ -111,6 +111,7 @@ src/libs/Core/
 ```text
 src/libs/AppLogic/
 ├── VpnHood.AppLogic.Abstractions/                the contracts the providers implement
+├── VpnHood.AppLogic.Accounts.Apple.Ios/          Sign in with Apple
 ├── VpnHood.AppLogic.Accounts.Google.Android/     Google sign-in, for a build on any Android store
 ├── VpnHood.AppLogic.Ads.AdMob.Android/
 ├── VpnHood.AppLogic.Api/                         the app's API: its interfaces and DTOs
@@ -123,18 +124,23 @@ src/libs/AppLogic/
 ├── VpnHood.AppLogic.App.WindowsTun/
 ├── VpnHood.AppLogic.App.WindowsVpnPlugin/
 ├── VpnHood.AppLogic.Portal/                      accounts and purchases through the VpnHood Portal API
-├── VpnHood.AppLogic.Stores.AppStore/             App Store billing and Sign in with Apple
-├── VpnHood.AppLogic.Stores.AppStore.Core/        App Store updates and reviews
-├── VpnHood.AppLogic.Stores.GalaxyStore/          Samsung In-App Purchase billing
-├── VpnHood.AppLogic.Stores.GalaxyStore.Core/     Galaxy Store updates and reviews
-├── VpnHood.AppLogic.Stores.GooglePlay/           Play Billing
-└── VpnHood.AppLogic.Stores.GooglePlay.Core/      Play in-app updates and reviews
+├── VpnHood.AppLogic.Stores.AndroidWeb/           self-updates for an APK handed out outside the stores
+├── VpnHood.AppLogic.Stores.AppStore/             App Store updates and reviews
+├── VpnHood.AppLogic.Stores.AppStore.Billing/     App Store billing
+├── VpnHood.AppLogic.Stores.GalaxyStore/          Galaxy Store updates and reviews
+├── VpnHood.AppLogic.Stores.GalaxyStore.Billing/  Samsung In-App Purchase billing
+├── VpnHood.AppLogic.Stores.GooglePlay/           Play in-app updates and reviews
+├── VpnHood.AppLogic.Stores.GooglePlay.Billing/   Play Billing
+├── VpnHood.AppLogic.Stores.MicrosoftStore/       Microsoft Store updates and reviews
+├── VpnHood.AppLogic.Stores.MicrosoftStore.Billing/ Microsoft Store subscriptions
+└── VpnHood.AppLogic.Tracking.Firebase.Android/   Firebase Analytics and Crashlytics
 ```
 
-The store packages take their names from `StoreIds`, so a Microsoft Store package would be
-`VpnHood.AppLogic.Stores.Microsoft`. Google sign-in is a package apart from Play's billing, named after the
-`Accounts` contracts it implements, as the Galaxy Store build signs in with Google and must not carry Play Billing. A project's namespace is its id: `VpnHood.AppLogic.App.Android`,
-`VpnHood.AppLogic.Stores.GooglePlay`, `VpnHood.AppLogic.Ads.AdMob.Android`.
+Each store has a package by its name for its updates and reviews, which any app on that store can use, and one
+for its billing, `.Billing`, which a build that sells takes beside it; a build never carries another store's
+billing. Sign-in is apart from billing too, named after the `Accounts` contracts it implements, as the Galaxy
+Store build signs in with Google and must not carry Play Billing. A project's namespace is its id:
+`VpnHood.AppLogic.App.Android`, `VpnHood.AppLogic.Stores.GooglePlay.Billing`, `VpnHood.AppLogic.Ads.AdMob.Android`.
 
 ## `src/apps/` — one folder per product
 
@@ -279,12 +285,11 @@ address, an id or a key stays null, so what needs it is off or fails where it is
 It is deliberately small. Everything that varies per platform stays in the head, and everything
 that a fork would want different stays out of the libraries underneath.
 
-`Connect/Connect.Android.Firebase/` is what CONNECT's Android heads that carry Google's services, Google
-Play's and Galaxy Store's, share for Firebase: the analytics tracker (`FirebaseAnalyticsTracker`), the
-native crash report (`NativeCrashReporter`), Firebase's manifest flags and Crashlytics' build id. Its
-Firebase packages pass their build steps on to the head (`PrivateAssets="none"`), and each head brings
-its own `Properties/google-services.json`, as Firebase knows each package as an app of its own. Like
-the heads, it is no NuGet package.
+CONNECT's Android heads that carry Google's services, Google Play's and Galaxy Store's, take Firebase from
+`VpnHood.AppLogic.Tracking.Firebase.Android`: the analytics tracker (`FirebaseAnalyticsTracker`), the native
+crash report (`NativeCrashReporter`), Firebase's manifest flags and Crashlytics' build id. Its Firebase
+packages pass their build steps on to the app (`PrivateAssets="none"`), and each head brings its own
+`Properties/google-services.json`, as Firebase knows each package as an app of its own.
 
 ## The app's identity
 

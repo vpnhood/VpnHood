@@ -242,7 +242,7 @@ Galaxy Store allows no update from outside the store (1.1.8) and no download of 
   binary does not fit would be sent to a page with no update for it.
 - Its **review prompt is Galaxy Store's**: Samsung's review broadcast asks the store whether the person
   may review, and opens its review screen.
-- Both come from `VpnHood.AppLogic.Stores.GalaxyStore.Core`, which also names Galaxy Store in the app's
+- Both come from `VpnHood.AppLogic.Stores.GalaxyStore`, which also names Galaxy Store in the app's
   manifest, as Android 11 and later hide an app no manifest names.
 - Its first run shows **the agreement screen**, as the website build's does: Galaxy Store's install
   takes no acceptance of your terms.
@@ -251,7 +251,7 @@ Galaxy Store allows no update from outside the store (1.1.8) and no download of 
   (`VhAdMobApplicationId`), its units in the settings (`AdMobSamsung…`). Its ads are not personalized
   unless the person has answered Google's consent form (`personalizationRequiresConsent`), as Galaxy Store
   allows no ads based on user data without the person's yes (3.1.7). It **sells as its Play build
-  does**: the store's own checkout, Samsung In-App Purchase (`VpnHood.AppLogic.Stores.GalaxyStore`),
+  does**: the store's own checkout, Samsung In-App Purchase (`VpnHood.AppLogic.Stores.GalaxyStore.Billing`),
   beside a typed code, and its account signs in with Google as on Play
   (`VpnHood.AppLogic.Accounts.Google.Android`), or with the portal's password. Samsung recommends its
   in-app purchase (1.1.10); the listing says that the app shows ads and how it sells (1.3.4). Section 7

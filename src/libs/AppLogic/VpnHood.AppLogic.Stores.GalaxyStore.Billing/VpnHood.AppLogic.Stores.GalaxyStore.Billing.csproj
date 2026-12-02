@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<Description>Samsung In-App Purchase billing for VpnHood apps on Galaxy Store.</Description>
+		<TargetFramework>net11.0-android37.0</TargetFramework>
+		<VhApiDocsComplete>true</VhApiDocsComplete>
+		<SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
+		<!-- Its manifest's target is the app's, below the API the build compiles against, as VpnHood.AppLogic.Stores.GalaxyStore's. -->
+		<NoWarn>$(NoWarn);XA4211</NoWarn>
+	</PropertyGroup>
+
+	<PropertyGroup>
+		<BaseIntermediateOutputPath />
+	</PropertyGroup>
+
+	<!-- Samsung's IAP SDK, from Maven Central as Samsung's own sample takes it (Samsung publishes no .NET binding).
+	     The binding is cut to the helper, its listeners, its value objects and its constants, all internal
+	     (Transforms/Metadata.xml): this package's API is the billing provider alone. -->
+	<ItemGroup>
+		<AndroidMavenLibrary Include="com.samsung.developer:iap" Version="6.5.2" />
+		<ProguardConfiguration Include="proguard.cfg" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\VpnHood.AppLogic.Abstractions\VpnHood.AppLogic.Abstractions.csproj" />
+		<ProjectReference Include="..\..\Core\VpnHood.Core.Client.Devices.Android\VpnHood.Core.Client.Devices.Android.csproj" />
+		<ProjectReference Include="..\VpnHood.AppLogic.Stores.GalaxyStore\VpnHood.AppLogic.Stores.GalaxyStore.csproj" />
+	</ItemGroup>
+
+</Project>

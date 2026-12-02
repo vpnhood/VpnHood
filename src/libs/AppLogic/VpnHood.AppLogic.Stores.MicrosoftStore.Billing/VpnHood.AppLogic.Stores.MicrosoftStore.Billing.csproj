@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<Description>VpnHood Microsoft Store subscriptions: the Store's subscription add-ons, priced and bought through the Store, with a purchase Store ID key as the proof.</Description>
+		<TargetFramework>net11.0-windows10.0.26100.0</TargetFramework>
+		<VhApiDocsComplete>true</VhApiDocsComplete>
+		<SupportedOSPlatformVersion>10.0.22000.0</SupportedOSPlatformVersion>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\VpnHood.AppLogic.Abstractions\VpnHood.AppLogic.Abstractions.csproj" />
+		<!-- the Store's context, which the updates and reviews share -->
+		<ProjectReference Include="..\VpnHood.AppLogic.Stores.MicrosoftStore\VpnHood.AppLogic.Stores.MicrosoftStore.csproj" />
+	</ItemGroup>
+
+</Project>

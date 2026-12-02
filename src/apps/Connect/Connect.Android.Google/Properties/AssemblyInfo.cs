@@ -3,7 +3,7 @@
 // values defined in project properties. For details of which attributes are included
 // and how to customise this process see: https://aka.ms/assembly-info-properties
 
-// Firebase's manifest flags come with Connect.Android.Firebase (its Properties/AssemblyInfo.cs).
+// Firebase's manifest flags come with VpnHood.AppLogic.Tracking.Firebase.Android (its Properties/AssemblyInfo.cs).
 
 // [assembly: UsesPermission(Name = "android.permission.ACCESS_WIFI_STATE")] // InMobi
 // [assembly: UsesPermission(Name = "android.permission.CHANGE_WIFI_STATE")] // InMobi

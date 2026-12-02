@@ -76,6 +76,9 @@
     <Project Path="src/libs/AppLogic/VpnHood.AppLogic.Portal/VpnHood.AppLogic.Portal.csproj" />
   </Folder>
   <Folder Name="/src/libs/AppLogic/Accounts/">
+    <Project Path="src/libs/AppLogic/VpnHood.AppLogic.Accounts.Apple.Ios/VpnHood.AppLogic.Accounts.Apple.Ios.csproj">
+      <Build Solution="Debug|*" Project="false" />
+    </Project>
     <Project Path="src/libs/AppLogic/VpnHood.AppLogic.Accounts.Google.Android/VpnHood.AppLogic.Accounts.Google.Android.csproj" />
   </Folder>
   <Folder Name="/src/libs/AppLogic/Ads/">
@@ -98,17 +101,21 @@
   </Folder>
   <Folder Name="/src/libs/AppLogic/Stores/">
     <Project Path="src/libs/AppLogic/VpnHood.AppLogic.Stores.AndroidWeb/VpnHood.AppLogic.Stores.AndroidWeb.csproj" />
-    <Project Path="src/libs/AppLogic/VpnHood.AppLogic.Stores.AppStore.Core/VpnHood.AppLogic.Stores.AppStore.Core.csproj">
+    <Project Path="src/libs/AppLogic/VpnHood.AppLogic.Stores.AppStore.Billing/VpnHood.AppLogic.Stores.AppStore.Billing.csproj">
       <Build Solution="Debug|*" Project="false" />
     </Project>
     <Project Path="src/libs/AppLogic/VpnHood.AppLogic.Stores.AppStore/VpnHood.AppLogic.Stores.AppStore.csproj">
       <Build Solution="Debug|*" Project="false" />
     </Project>
-    <Project Path="src/libs/AppLogic/VpnHood.AppLogic.Stores.GalaxyStore.Core/VpnHood.AppLogic.Stores.GalaxyStore.Core.csproj" />
+    <Project Path="src/libs/AppLogic/VpnHood.AppLogic.Stores.GalaxyStore.Billing/VpnHood.AppLogic.Stores.GalaxyStore.Billing.csproj" />
     <Project Path="src/libs/AppLogic/VpnHood.AppLogic.Stores.GalaxyStore/VpnHood.AppLogic.Stores.GalaxyStore.csproj" />
-    <Project Path="src/libs/AppLogic/VpnHood.AppLogic.Stores.GooglePlay.Core/VpnHood.AppLogic.Stores.GooglePlay.Core.csproj" />
+    <Project Path="src/libs/AppLogic/VpnHood.AppLogic.Stores.GooglePlay.Billing/VpnHood.AppLogic.Stores.GooglePlay.Billing.csproj" />
     <Project Path="src/libs/AppLogic/VpnHood.AppLogic.Stores.GooglePlay/VpnHood.AppLogic.Stores.GooglePlay.csproj" />
-    <Project Path="src/libs/AppLogic/VpnHood.AppLogic.Stores.MicrosoftStore.Core/VpnHood.AppLogic.Stores.MicrosoftStore.Core.csproj" />
+    <Project Path="src/libs/AppLogic/VpnHood.AppLogic.Stores.MicrosoftStore.Billing/VpnHood.AppLogic.Stores.MicrosoftStore.Billing.csproj" />
+    <Project Path="src/libs/AppLogic/VpnHood.AppLogic.Stores.MicrosoftStore/VpnHood.AppLogic.Stores.MicrosoftStore.csproj" />
+  </Folder>
+  <Folder Name="/src/libs/AppLogic/Tracking/">
+    <Project Path="src/libs/AppLogic/VpnHood.AppLogic.Tracking.Firebase.Android/VpnHood.AppLogic.Tracking.Firebase.Android.csproj" />
   </Folder>
   <Folder Name="/src/libs/AppUi/Assets/">
     <Project Path="src/libs/AppUi/VpnHood.AppUi.Assets.Classic/VpnHood.AppUi.Assets.Classic.csproj" />
@@ -173,7 +180,6 @@
   </Folder>
   <Folder Name="/src/apps/Connect/">
     <Project Path="src/apps/Connect/Connect/VpnHood.App.Connect.csproj" />
-    <Project Path="src/apps/Connect/Connect.Android.Firebase/VpnHood.App.Connect.Android.Firebase.csproj" />
     <Project Path="src/apps/Connect/Connect.Android.Google/VpnHood.App.Connect.Android.Google.csproj">
       <Deploy />
     </Project>

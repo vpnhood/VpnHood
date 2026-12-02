@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<Description>Sign in with Apple for VpnHood apps on iOS and tvOS. It holds no store's billing, which is in VpnHood.AppLogic.Stores.AppStore.Billing.</Description>
+		<TargetFrameworks>$(VhAppleTargetFrameworks)</TargetFrameworks>
+		<VhApiDocsComplete>true</VhApiDocsComplete>
+		<SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion>
+		<SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('-tvos'))">17.0</SupportedOSPlatformVersion>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\VpnHood.AppLogic.Abstractions\VpnHood.AppLogic.Abstractions.csproj" />
+		<!-- for the shared iOS helpers: the window to present from, NSError to an exception -->
+		<ProjectReference Include="..\..\Core\VpnHood.Core.Client.Devices.Ios\VpnHood.Core.Client.Devices.Ios.csproj" />
+	</ItemGroup>
+
+</Project>

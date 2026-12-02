@@ -1,0 +1,24 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<Description>Google Play billing for VpnHood apps on Android. Sign-in with Google is in VpnHood.AppLogic.Accounts.Google.Android.</Description>
+		<TargetFramework>net11.0-android37.0</TargetFramework>
+		<VhApiDocsComplete>true</VhApiDocsComplete>
+		<SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
+	</PropertyGroup>
+
+	<PropertyGroup>
+		<BaseIntermediateOutputPath />
+	</PropertyGroup>
+
+	<!--Xamarin.Android.Google.BillingClient 8.0.0 required to prevent conflict Tried: 2025/12/25-->
+	<ItemGroup>
+		<PackageReference Include="Xamarin.Android.Google.BillingClient" Version="9.1.0.2" />
+	</ItemGroup>
+
+	<ItemGroup>
+	  <ProjectReference Include="..\VpnHood.AppLogic.Abstractions\VpnHood.AppLogic.Abstractions.csproj" />
+	  <ProjectReference Include="..\..\Core\VpnHood.Core.Client.Devices.Android\VpnHood.Core.Client.Devices.Android.csproj" />
+	  <ProjectReference Include="..\VpnHood.AppLogic.Stores.GooglePlay\VpnHood.AppLogic.Stores.GooglePlay.csproj" />
+	</ItemGroup>
+
+</Project>

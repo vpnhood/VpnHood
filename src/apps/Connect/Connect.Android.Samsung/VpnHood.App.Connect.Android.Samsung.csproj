@@ -57,8 +57,8 @@
 		<ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.Ads.AdMob.Android\VpnHood.AppLogic.Ads.AdMob.Android.csproj" />
 		<ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.App.Android\VpnHood.AppLogic.App.Android.csproj" />
 		<!-- Galaxy Store's own update check and in-app review, and its billing, Samsung IAP -->
-		<ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.Stores.GalaxyStore.Core\VpnHood.AppLogic.Stores.GalaxyStore.Core.csproj" />
 		<ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.Stores.GalaxyStore\VpnHood.AppLogic.Stores.GalaxyStore.csproj" />
+		<ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.Stores.GalaxyStore.Billing\VpnHood.AppLogic.Stores.GalaxyStore.Billing.csproj" />
 		<!-- the VPN service, which the APK carries beside the app -->
 		<ProjectReference Include="..\..\..\libs\Core\VpnHood.Core.Client.VpnServices.Host.Android\VpnHood.Core.Client.VpnServices.Host.Android.csproj" />
 		<!-- The UI this head runs, which MainActivity is the activity of. -->
@@ -71,7 +71,7 @@
 		<ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.Accounts.Google.Android\VpnHood.AppLogic.Accounts.Google.Android.csproj" />
 		<ProjectReference Include="..\Connect\VpnHood.App.Connect.csproj" />
 		<!-- Firebase Analytics and Crashlytics, as on Play, with this package's own Firebase app below -->
-		<ProjectReference Include="..\Connect.Android.Firebase\VpnHood.App.Connect.Android.Firebase.csproj" />
+		<ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.Tracking.Firebase.Android\VpnHood.AppLogic.Tracking.Firebase.Android.csproj" />
 	</ItemGroup>
 
 	<!-- Firebase's app for this package (com.vpnhood.connect.android.samsung, "VpnHood! CONNECT (Galaxy Store)" in the

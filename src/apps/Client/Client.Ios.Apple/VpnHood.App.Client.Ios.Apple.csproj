@@ -58,7 +58,7 @@
     <!-- iOS shared app code: the VpnHoodIosApp bootstrap and the UI context. -->
     <ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.App.Ios\VpnHood.AppLogic.App.Ios.csproj" />
     <!-- App Store updates and, on iOS, reviews (AppStoreAppUpdaterProvider / AppStoreInAppUserReviewProvider). -->
-    <ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.Stores.AppStore.Core\VpnHood.AppLogic.Stores.AppStore.Core.csproj" />
+    <ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.Stores.AppStore\VpnHood.AppLogic.Stores.AppStore.csproj" />
     <!-- The UI this head runs, which AppDelegate is the application delegate of. -->
     <ProjectReference Include="..\..\..\libs\AppHosting\VpnHood.AppHosting.Avalonia.Ios\VpnHood.AppHosting.Avalonia.Ios.csproj" />
     <!-- The UI itself: the pages, the controls, the themes. -->

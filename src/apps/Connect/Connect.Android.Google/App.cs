@@ -1,7 +1,7 @@
 ﻿using VpnHood.AppLogic.App.Utils;
 using Android.Runtime;
 using Microsoft.Extensions.Logging;
-using VpnHood.App.Connect.Android.Firebase;
+using VpnHood.AppLogic.Tracking.Firebase.Android;
 using VpnHood.AppUi.Avalonia.Classic;
 using VpnHood.AppLogic.Api.Accounts;
 using VpnHood.AppLogic.App;
@@ -13,6 +13,7 @@ using VpnHood.AppLogic.Ads.AdMob.Android;
 using VpnHood.AppLogic.App.Android;
 using VpnHood.AppLogic.App.Android.Constants;
 using VpnHood.AppLogic.Stores.GooglePlay;
+using VpnHood.AppLogic.Stores.GooglePlay.Billing;
 using VpnHood.AppLogic.Portal;
 using VpnHood.AppLogic.App.Services.Ads;
 using VpnHood.AppLogic.App.Services.Updaters;

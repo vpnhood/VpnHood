@@ -109,8 +109,10 @@ public class VpnHoodLinuxApp : Singleton<VpnHoodLinuxApp>, IAsyncDisposable
 
         // after the lock, so a tun of this app id is never one another of its instances is using, and before
         // the app, whose always on connects as it starts; the adapter's name as LinuxVpnService gives it
-        LinuxTunVpnAdapter.RemoveLeftovers(initParams.AppId,
-            LinuxTunVpnAdapter.GetValidAdapterName(AppUtils.GetAdapterName(appOptions)));
+        // The app's start, sync as every head's (rule 17): its one block. Its commands end by themselves
+        var adapterName = LinuxTunVpnAdapter.GetValidAdapterName(AppUtils.GetAdapterName(appOptions));
+        Task.Run(() => LinuxTunVpnAdapter.RemoveLeftovers(initParams.AppId, adapterName, CancellationToken.None))
+            .VhWaitSync();
 
         // a start that fails leaves the device to its maker
         var device = new LinuxDevice(appOptions.StorageFolderPath, vpnHostPath: paths.VpnHostPath);

@@ -11,6 +11,7 @@ using VpnHood.Core.Client.VpnServices.Abstractions.Messaging;
 using VpnHood.Net.Quic.MsQuic;
 using VpnHood.Net.Toolkit.Extensions;
 using VpnHood.Net.Toolkit.Logging;
+using VpnHood.Net.Toolkit.Utils;
 using Windows.ApplicationModel;
 using Windows.Networking.Vpn;
 
@@ -167,7 +168,7 @@ public sealed class WindowsVpnPluginDevice : IDevice
             profile = await GetOrCreateProfile(cancellationToken).Vhc();
         }
 
-        SetInterfaceMetric();
+        await SetInterfaceMetric(cancellationToken).Vhc();
 
         // A connect the VPN host took up ends in its status file, whose reason the manager reports - the server's
         // refusal, say - rather than Windows' bare status; one it never reached is Windows' own failure. Its
@@ -219,7 +220,7 @@ public sealed class WindowsVpnPluginDevice : IDevice
         CancellationToken cancellationToken)
     {
         var deadline = connectTime + HandoffTimeout;
-        while (!dialTask.IsCompleted && !IsTakenUp(statusFilePath, connectTime)) {
+        while (!dialTask.IsCompleted && !await IsTakenUp(statusFilePath, connectTime, cancellationToken).Vhc()) {
             if (DateTime.UtcNow > deadline)
                 return false;
 
@@ -233,15 +234,19 @@ public sealed class WindowsVpnPluginDevice : IDevice
     // The VPN host's status file holds a live state written since the dial began: the app writes only None and Disposed
     // there, and a session that ended before the dial - its close may run on after a wake - only Disconnecting and
     // Disposed. A file being written reads as not yet.
-    private static bool IsTakenUp(string statusFilePath, DateTime connectTime)
+    private static async Task<bool> IsTakenUp(string statusFilePath, DateTime connectTime,
+        CancellationToken cancellationToken)
     {
         try {
             if (File.GetLastWriteTimeUtc(statusFilePath) < connectTime)
                 return false;
 
-            using var stream = new FileStream(statusFilePath, FileMode.Open, FileAccess.Read,
+            await using var stream = new FileStream(statusFilePath, FileMode.Open, FileAccess.Read,
                 FileShare.ReadWrite | FileShare.Delete);
-            var connectionInfo = JsonSerializer.Deserialize<ConnectionInfo>(stream);
+
+            var connectionInfo = await JsonSerializer
+                .DeserializeAsync<ConnectionInfo>(stream, cancellationToken: cancellationToken).Vhc();
+
             return connectionInfo is not null &&
                    connectionInfo.ClientState is not (ClientState.None or ClientState.Disconnecting or ClientState.Disposed);
         }
@@ -265,12 +270,12 @@ public sealed class WindowsVpnPluginDevice : IDevice
 
     // Before a dial, which reads the entry: a DNS server the physical adapter uses too is reached around the VPN
     // otherwise, so a failure says so, but the VPN still connects.
-    private void SetInterfaceMetric()
+    private async Task SetInterfaceMetric(CancellationToken cancellationToken)
     {
         var phonebookPath = Path.Combine(WindowsVpnPluginFolders.LocalFolder, PhonebookFileName);
         try {
             // Latin-1 maps each byte to one char and back, so the rest stays as Windows wrote it
-            var text = File.ReadAllText(phonebookPath, Encoding.Latin1);
+            var text = await File.ReadAllTextAsync(phonebookPath, Encoding.Latin1, cancellationToken).Vhc();
             var entry = Regex.Match(text, $@"(?ms)^\[{Regex.Escape(_profileName)}\]\r?$.*?(?=^\[|\z)");
             if (!entry.Success)
                 throw new InvalidDataException("The phonebook has no entry for the VPN profile.");
@@ -283,9 +288,15 @@ public sealed class WindowsVpnPluginDevice : IDevice
             if (newEntry == entry.Value)
                 return;
 
-            File.WriteAllText(phonebookPath,
-                text[..entry.Index] + newEntry + text[(entry.Index + entry.Length)..], Encoding.Latin1);
+            // whole, as Latin-1, so a cut leaves the phonebook, with every other entry in it, as it was
+            var newText = text[..entry.Index] + newEntry + text[(entry.Index + entry.Length)..];
+            await FileUtils.WriteAllBytesAtomicAsync(phonebookPath, Encoding.Latin1.GetBytes(newText), cancellationToken)
+                .Vhc();
+
             VhLogger.Instance.LogInformation("The VPN profile's interface metric is set. Metric: {Metric}", InterfaceMetric);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+            throw;
         }
         catch (Exception ex) {
             VhLogger.Instance.LogWarning(ex,

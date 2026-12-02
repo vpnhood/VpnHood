@@ -40,10 +40,12 @@ public interface IOsConfigurationProvider
     /// <summary>Removes an IP address from a network interface.</summary>
     /// <param name="ipAddress">The address.</param>
     /// <param name="interfaceName">The interface's name.</param>
-    /// <remarks>It is synchronous, as the server's quick close calls it too.</remarks>
+    /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
+    /// <returns>A task that represents the asynchronous operation.</returns>
     /// <exception cref="ArgumentException"><paramref name="interfaceName"/> is no interface name.</exception>
     /// <exception cref="NotSupportedException">The machine takes no change from the server.</exception>
-    void RemoveIpAddress(IPAddress ipAddress, string interfaceName);
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    Task RemoveIpAddress(IPAddress ipAddress, string interfaceName, CancellationToken cancellationToken);
 
     /// <summary>Gets the name of the TCP congestion control the machine uses, such as <c>bbr</c> or <c>cubic</c>.</summary>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>

@@ -1,4 +1,6 @@
-﻿namespace VpnHood.Net.VpnAdapters.LinuxTun;
+﻿using VpnHood.Net.Toolkit.Extensions;
+
+namespace VpnHood.Net.VpnAdapters.LinuxTun;
 
 // A tun as sysfs shows it: its name, the tag its creator wrote as its alias, and whether a
 // process holds it open. The tun driver keeps the carrier up exactly while a queue is attached, so
@@ -15,37 +17,42 @@ internal sealed record LinuxTunInfo(string Name, string Alias, bool IsHeld, bool
     }
 
     // Null when no interface has the name, or when the one that has it is not a tun.
-    public static LinuxTunInfo? Find(string name)
+    public static async Task<LinuxTunInfo?> Find(string name, CancellationToken cancellationToken)
     {
         var folder = Path.Combine(NetFolder, name);
         if (!File.Exists(Path.Combine(folder, "tun_flags")))
             return null;
 
-        var carrier = TryReadCarrier(folder);
-        return new LinuxTunInfo(name, ReadAlias(folder),
-            IsHeld: carrier is not (null or "0"), IsDown: carrier is null);
+        var carrier = await TryReadCarrier(folder, cancellationToken).Vhc();
+        var alias = await ReadAlias(folder, cancellationToken).Vhc();
+        return new LinuxTunInfo(name, alias, IsHeld: carrier is not (null or "0"), IsDown: carrier is null);
     }
 
     // The entries are links into /sys/devices, so they are listed as entries, not as folders.
-    public static IReadOnlyList<LinuxTunInfo> List()
+    public static async Task<IReadOnlyList<LinuxTunInfo>> List(CancellationToken cancellationToken)
     {
-        return Directory.EnumerateFileSystemEntries(NetFolder)
-            .Select(path => Find(Path.GetFileName(path)))
-            .OfType<LinuxTunInfo>()
-            .ToArray();
+        var tuns = new List<LinuxTunInfo>();
+        foreach (var path in Directory.EnumerateFileSystemEntries(NetFolder))
+            if (await Find(Path.GetFileName(path), cancellationToken).Vhc() is { } tun)
+                tuns.Add(tun);
+
+        return tuns;
     }
 
-    private static string ReadAlias(string folder)
+    private static async Task<string> ReadAlias(string folder, CancellationToken cancellationToken)
     {
         var aliasFile = Path.Combine(folder, "ifalias");
-        return File.Exists(aliasFile) ? File.ReadAllText(aliasFile).Trim() : "";
+        return File.Exists(aliasFile)
+            ? (await File.ReadAllTextAsync(aliasFile, cancellationToken).Vhc()).Trim()
+            : "";
     }
 
     // Null when the tun is down (EINVAL), or gone since it was listed.
-    private static string? TryReadCarrier(string folder)
+    private static async Task<string?> TryReadCarrier(string folder, CancellationToken cancellationToken)
     {
         try {
-            return File.ReadAllText(Path.Combine(folder, "carrier")).Trim();
+            var carrier = await File.ReadAllTextAsync(Path.Combine(folder, "carrier"), cancellationToken).Vhc();
+            return carrier.Trim();
         }
         catch (IOException) {
             return null;

@@ -218,19 +218,22 @@ internal class AndroidDeviceUiProvider : IDeviceUiProvider
     public bool IsShareSupported => !IsTv;
 
     // As a file, never as Intent.ExtraText: ReportFileProvider says why.
-    public Task ShareFile(IUiContext uiContext, string fileName, byte[] content, CancellationToken cancellationToken)
+    public async Task ShareFile(IUiContext uiContext, string fileName, byte[] content, CancellationToken cancellationToken)
     {
         if (!IsShareSupported)
             throw new NotSupportedException("Sharing is not supported on this device.");
 
+        // the chooser opens on the caller's thread, as before the file's write became a wait
         var activity = ((AndroidUiContext)uiContext).Activity;
+        var contentUri = await ReportFileProvider.SaveAndGetUri(activity, fileName, content, cancellationToken)
+            .ConfigureAwait(true);
+
         var intent = new Intent(Intent.ActionSend);
         intent.SetType("text/plain");
         intent.PutExtra(Intent.ExtraSubject, fileName);
-        intent.PutExtra(Intent.ExtraStream, ReportFileProvider.SaveAndGetUri(activity, fileName, content));
+        intent.PutExtra(Intent.ExtraStream, contentUri);
         intent.AddFlags(ActivityFlags.GrantReadUriPermission);
         activity.StartActivity(Intent.CreateChooser(intent, fileName));
-        return Task.CompletedTask;
     }
 
     public void OpenAppNotificationSettings(IUiContext context)

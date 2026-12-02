@@ -127,8 +127,9 @@ public class NullVpnAdapter : TunVpnAdapter
     }
 
     /// <inheritdoc/>
-    protected override void AdapterRemove()
+    protected override Task AdapterRemove(CancellationToken cancellationToken)
     {
+        return Task.CompletedTask;
     }
 
     /// <inheritdoc/>
@@ -139,11 +140,12 @@ public class NullVpnAdapter : TunVpnAdapter
 
     /// <inheritdoc/>
     /// <remarks>It releases the run's reader, which then leaves.</remarks>
-    protected override void AdapterClose()
+    protected override Task AdapterClose(CancellationToken cancellationToken)
     {
         var readerRelease = _readerRelease;
         _readerRelease = new ManualResetEventSlim(false);
         readerRelease.Set();
+        return Task.CompletedTask;
     }
 
     /// <inheritdoc/>

@@ -61,7 +61,7 @@ internal sealed class LinuxDesktopPlatform : IDesktopPlatform
     // As a unit of the person's systemd: a desktop runs the window as a unit of its own - the sign-in tray's is a
     // service (systemd-xdg-autostart-generator) - and a process the window left in it would end with the window.
     // Started directly where there is no such systemd.
-    public void StartUiAgain(bool startHidden)
+    public async Task StartUiAgain(bool startHidden, CancellationToken cancellationToken)
     {
         if (_paths.InstalledLauncherPath is not { } launcherPath)
             return;
@@ -69,7 +69,7 @@ internal sealed class LinuxDesktopPlatform : IDesktopPlatform
         string[] uiArguments = startHidden ? ["ui", "--tray"] : ["ui"];
         try {
             using var systemdRun = Start("systemd-run", ["--user", "--collect", "--quiet", launcherPath, .. uiArguments]);
-            systemdRun.WaitForExit();
+            await systemdRun.WaitForExitAsync(cancellationToken).Vhc();
             if (systemdRun.ExitCode == 0)
                 return;
 

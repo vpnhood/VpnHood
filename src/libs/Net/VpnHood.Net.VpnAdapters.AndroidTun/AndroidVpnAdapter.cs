@@ -108,9 +108,9 @@ public class AndroidVpnAdapter(VpnService vpnService, AndroidVpnAdapterSettings 
 
     /// <inheritdoc/>
     /// <remarks>It closes the interface, as <see cref="AdapterClose"/> does.</remarks>
-    protected override void AdapterRemove()
+    protected override Task AdapterRemove(CancellationToken cancellationToken)
     {
-        AdapterClose();
+        return AdapterClose(cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -171,7 +171,13 @@ public class AndroidVpnAdapter(VpnService vpnService, AndroidVpnAdapterSettings 
     /// It invalidates the file descriptor while no read or write is under way, then closes it, which ends the VPN. A
     /// failure to close is logged as an error, and the descriptor's Java object is disposed all the same.
     /// </remarks>
-    protected override void AdapterClose()
+    protected override Task AdapterClose(CancellationToken cancellationToken)
+    {
+        CloseDescriptor();
+        return Task.CompletedTask;
+    }
+
+    private void CloseDescriptor()
     {
         var parcelFileDescriptor = TakeDescriptor();
         if (parcelFileDescriptor == null)
@@ -507,7 +513,7 @@ public class AndroidVpnAdapter(VpnService vpnService, AndroidVpnAdapterSettings 
     protected override void DisposeUnmanaged()
     {
         if (_parcelFileDescriptor != null)
-            AdapterRemove();
+            CloseDescriptor();
 
         base.DisposeUnmanaged();
     }

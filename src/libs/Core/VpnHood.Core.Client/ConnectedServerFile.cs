@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using VpnHood.Net.Toolkit.Logging;
+using VpnHood.Net.Toolkit.Extensions;
 using VpnHood.Net.Toolkit.Utils;
 
 namespace VpnHood.Core.Client;
@@ -14,8 +15,9 @@ namespace VpnHood.Core.Client;
 internal class ConnectedServerFile(string folderPath, string tokenId)
 {
     // the process's clients' writes and closes, one at a time, and the client that last wrote each record, by its path,
-    // whose case Windows and macOS do not tell apart: two clients may name one folder in two ways
-    private static readonly Lock FolderLock = new();
+    // whose case Windows and macOS do not tell apart: two clients may name one folder in two ways. A write holds the
+    // lock across its file's write, so it is a semaphore, never disposed: it has no wait handle to free
+    private static readonly SemaphoreSlim FolderLock = new(1, 1);
     private static readonly Dictionary<string, ConnectedServerFile> Writers = new(
         OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() || OperatingSystem.IsMacCatalyst()
             ? StringComparer.OrdinalIgnoreCase
@@ -25,7 +27,10 @@ internal class ConnectedServerFile(string folderPath, string tokenId)
     private readonly string _filePath =
         Path.GetFullPath(Path.Combine(folderPath, FileUtils.ReplaceInvalidFileNameChars(tokenId) + ".json"));
 
-    private bool _isClosed;
+    private volatile bool _isClosed;
+
+    // a close's wait, for a write under way at most: no caller's cancel stops a close, this ends only one that would hang
+    private static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(10);
 
     // a file an update left mid-session may not parse: that is no server to try, not a failed connect
     public Task<VpnEndPoint?> Read(CancellationToken cancellationToken)
@@ -35,29 +40,37 @@ internal class ConnectedServerFile(string folderPath, string tokenId)
 
     // nothing once the client's close has begun (Retire): a write after it would be the record's last, which the close then
     // deletes, a newer client's own write gone with it
-    public void Write(VpnEndPoint vpnEndPoint)
+    public async Task Write(VpnEndPoint vpnEndPoint, CancellationToken cancellationToken)
     {
-        lock (FolderLock) {
+        await FolderLock.WaitAsync(cancellationToken).Vhc();
+        try {
             if (_isClosed)
                 return;
 
             Directory.CreateDirectory(folderPath);
-            FileUtils.WriteAllTextAtomic(_filePath, JsonSerializer.Serialize(vpnEndPoint));
+            await FileUtils.WriteAllTextAtomicAsync(_filePath, JsonSerializer.Serialize(vpnEndPoint), cancellationToken)
+                .Vhc();
+
             Writers[_filePath] = this;
+        }
+        finally {
+            FolderLock.Release();
         }
     }
 
     // At the client's close's start, which a graceful close's teardown may keep from its end for a while
+    // no wait: a write under way finishes, and the close, which takes the lock, removes what it wrote
     public void Retire()
     {
-        lock (FolderLock)
-            _isClosed = true;
+        _isClosed = true;
     }
 
-    // In the client's close, which must run to its end.
-    public void Close()
+    // In the client's close, which must run to its end: the graceful close awaits it, the quick close starts it.
+    public async Task Close()
     {
-        lock (FolderLock) {
+        using var timeoutCts = new CancellationTokenSource(CloseTimeout);
+        await FolderLock.WaitAsync(timeoutCts.Token).Vhc();
+        try {
             _isClosed = true;
             try {
                 if (!Directory.Exists(folderPath))
@@ -78,6 +91,9 @@ internal class ConnectedServerFile(string folderPath, string tokenId)
             catch (Exception ex) {
                 VhLogger.Instance.LogWarning(ex, "Could not delete the connected servers' records.");
             }
+        }
+        finally {
+            FolderLock.Release();
         }
     }
 }

@@ -510,7 +510,7 @@ public class VpnHoodClient : IDisposable, IAsyncDisposable
 
         // before the adapter starts: a crash from then on leaves it for the redial. A close since has deleted it, and
         // the record writes nothing after its client's close
-        _connectedServerFile.Write(session.VpnEndPoint);
+        await _connectedServerFile.Write(session.VpnEndPoint, cancellationToken).Vhc();
 
         await session.Start(cancellationToken).Vhc();
         State = ClientState.Connected;
@@ -577,6 +577,9 @@ public class VpnHoodClient : IDisposable, IAsyncDisposable
         // flush and dispose the proxy connector while we can still await
         await ProxyConnector.TryDisposeAsync().Vhc();
 
+        // the record of the server, awaited here: the quick close below only starts its close
+        await _connectedServerFile.Close().Vhc();
+
         // the rest is local, as in the quick close, whose cancel and closes of the session and the proxy connector
         // find this one's done. The session's disposed state may have begun it already, on another thread: this close
         // ends with its release, as its caller may take the client for gone and start the next one at once
@@ -616,8 +619,8 @@ public class VpnHoodClient : IDisposable, IAsyncDisposable
         if (session != null)
             VhInvoker.TryInvoke("close the session", LogLevel.Error, session.Dispose);
 
-        // a close, not a crash: the next connect looks its server up again
-        _connectedServerFile.Close();
+        // a close, not a crash: the next connect looks its server up again. Started, not waited for (rule 13)
+        _ = _connectedServerFile.Close();
 
         // dispose ProxyConnector before adapter get closed and it needs Adapter's SocketFactory.
         // this sync path cannot await; the flush runs in the background and only touches the

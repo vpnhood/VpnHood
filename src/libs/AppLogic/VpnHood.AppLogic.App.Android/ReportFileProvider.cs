@@ -3,6 +3,7 @@ using Android.Database;
 using Android.OS;
 using AndroidUri = Android.Net.Uri;
 using JavaFile = Java.IO.File;
+using FileUtils = VpnHood.Net.Toolkit.Utils.FileUtils;
 
 namespace VpnHood.AppLogic.App.Android;
 
@@ -41,12 +42,15 @@ public sealed class ReportFileProvider : ContentProvider
     /// <param name="context">The app's context.</param>
     /// <param name="fileName">The report's file name.</param>
     /// <param name="content">The report.</param>
-    /// <returns>The content address.</returns>
+    /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
+    /// <returns>A task whose result is the content address.</returns>
     /// <exception cref="ArgumentException">
     /// The file name is empty or white space, or no plain file name, as one with a folder in it.
     /// </exception>
     /// <exception cref="Exception">Android built no content address.</exception>
-    public static AndroidUri SaveAndGetUri(Context context, string fileName, byte[] content)
+    /// <exception cref="System.OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    public static async Task<AndroidUri> SaveAndGetUri(Context context, string fileName, byte[] content,
+        CancellationToken cancellationToken)
     {
         // a file of the folder, as the read takes its name back: a path would write outside it
         ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
@@ -55,7 +59,7 @@ public sealed class ReportFileProvider : ContentProvider
 
         var dir = GetReportsDir(context);
         var file = new JavaFile(dir, fileName);
-        File.WriteAllBytes(file.AbsolutePath, content);
+        await FileUtils.WriteAllBytesAtomicAsync(file.AbsolutePath, content, cancellationToken).ConfigureAwait(false);
         var ret = new AndroidUri.Builder()
             .Scheme("content")?
             .Authority(context.PackageName + AuthoritySuffix)?

@@ -143,7 +143,7 @@ public class IosVpnAdapter(
 
     /// <inheritdoc/>
     /// <remarks>It does nothing.</remarks>
-    protected override void AdapterRemove() { }
+    protected override Task AdapterRemove(CancellationToken cancellationToken) => Task.CompletedTask;
 
     /// <inheritdoc/>
     /// <remarks>
@@ -310,7 +310,7 @@ public class IosVpnAdapter(
     /// hand on its batch; a callback that finds the flow gone drops its batch and asks for no more. The settings applied
     /// to the tunnel stay.
     /// </remarks>
-    protected override void AdapterClose()
+    protected override Task AdapterClose(CancellationToken cancellationToken)
     {
         // Clearing the config means a bare AdapterClose -> AdapterOpen would apply EMPTY settings.
         // The base never does that: its only recovery is a full Restart, which re-runs Start, and
@@ -322,6 +322,7 @@ public class IosVpnAdapter(
         _dnsServers.Clear();
         _mtu = null;
         _packetFlow = null;
+        return Task.CompletedTask;
     }
 
     /// <inheritdoc/>

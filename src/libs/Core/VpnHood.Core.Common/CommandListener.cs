@@ -98,19 +98,31 @@ public class CommandListener(string commandFilePath) : IDisposable
 
     /// <summary>Writes a command line to the command file, for the run that watches it.</summary>
     /// <param name="command">The command line.</param>
-    public void SendCommand(string command)
+    /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
+    /// <returns>A task that represents the asynchronous operation.</returns>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    public async Task SendCommand(string command, CancellationToken cancellationToken)
     {
         VhLogger.Instance.LogInformation("Broadcasting a command. Command: {Command}", command);
         Directory.CreateDirectory(Path.GetDirectoryName(commandFilePath)!);
-        File.WriteAllText(commandFilePath, command);
+
+        // in place, not replaced whole: the run that watches the file sees its own writes, not a rename. A line of a
+        // few bytes, which one write puts in
+        await File.WriteAllTextAsync(commandFilePath, command, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Writes a command line to the command file, as <see cref="SendCommand"/> does, logging a failure.</summary>
     /// <param name="command">The command line.</param>
-    public void TrySendCommand(string command)
+    /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
+    /// <returns>A task that represents the asynchronous operation.</returns>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    public async Task TrySendCommand(string command, CancellationToken cancellationToken)
     {
         try {
-            SendCommand(command);
+            await SendCommand(command, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+            throw;
         }
         catch (Exception ex) {
             VhLogger.Instance.LogError(ex, "Could not send command.");

@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using VpnHood.Net.Toolkit.Extensions;
 using VpnHood.Net.Toolkit.Logging;
 using VpnHood.Net.Toolkit.Utils;
 
@@ -13,8 +14,8 @@ namespace VpnHood.Net.VpnAdapters.LinuxTun;
 internal sealed class LinuxLinkDomainsKeeper(
     string adapterName,
     string recordPath,
-    Func<string, string> executeCommand,
-    Func<int, bool> isManagedByNetworkd)
+    Func<string, CancellationToken, Task<string>> executeCommand,
+    Func<int, CancellationToken, Task<bool>> isManagedByNetworkd)
 {
     // "--" before the words: a domain may begin with a dash, and resolvectl would take it for an option of its own
     // ('--help' printed its help, said nothing was wrong, and set no domain)
@@ -32,23 +33,26 @@ internal sealed class LinuxLinkDomainsKeeper(
     /// <exception cref="InvalidOperationException">A link still has its domains after it, as its command failed or
     /// the system kept them.</exception>
     /// <exception cref="AggregateException">More than one did.</exception>
-    public void Take()
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    public async Task Take(CancellationToken cancellationToken)
     {
-        var withDomains = ListOtherLinks().Where(x => x.Domains.Count > 0).ToArray();
+        var otherLinks = await ListOtherLinks(cancellationToken).Vhc();
+        var withDomains = otherLinks.Where(x => x.Domains.Count > 0).ToArray();
         _keptLinks = _keptLinks.Where(x => withDomains.Any(y => IsSame(x, y))).ToArray();
-        var links = withDomains
-            .Where(x => !_keptLinks.Any(y => IsSame(x, y)))
-            .Select(x => x with { IsManagedByNetworkd = isManagedByNetworkd(x.Index) })
-            .ToArray();
+        var links = new List<LinuxLinkDomains>();
+        foreach (var link in withDomains.Where(x => !_keptLinks.Any(y => IsSame(x, y)))) {
+            var isManaged = await isManagedByNetworkd(link.Index, cancellationToken).Vhc();
+            links.Add(link with { IsManagedByNetworkd = isManaged });
+        }
 
-        if (links.Length == 0)
+        if (links.Count == 0)
             return;
 
         // Recorded first: a crash from here on leaves the links without their domains, and the record is what the
         // app's next start gives them back from. Every link is asked, whatever an earlier one's command did, and the
         // failures are thrown after the look below: a link the system keeps is remembered then, which a failure
         // thrown at once would skip, and its command would be sent again at the next look, with no end.
-        Record(links);
+        await Record(links, cancellationToken).Vhc();
         var asked = new List<LinuxLinkDomains>();
         var failures = new List<Exception>();
         foreach (var link in links) {
@@ -57,7 +61,7 @@ internal sealed class LinuxLinkDomainsKeeper(
                 link.Name, string.Join(' ', link.Domains.Select(x => VhLogger.FormatHostName(x))));
 
             try {
-                executeCommand(SetCommand(link.Index, []));
+                await executeCommand(SetCommand(link.Index, []), cancellationToken).Vhc();
                 asked.Add(link);
             }
             catch (Exception ex) {
@@ -70,7 +74,8 @@ internal sealed class LinuxLinkDomainsKeeper(
         // command says nothing is wrong and the domain stays (seen on both). From 255 on the domain goes. A link
         // whose domains changed meanwhile is no kept one: the change brings another look. Nor is one whose command
         // failed, which is asked again at the next look: its failure made the system write nothing.
-        var kept = ListOtherLinks().Where(x => asked.Any(y => IsSame(x, y))).ToArray();
+        var linksAfter = await ListOtherLinks(cancellationToken).Vhc();
+        var kept = linksAfter.Where(x => asked.Any(y => IsSame(x, y))).ToArray();
         _keptLinks = [.. _keptLinks, .. kept];
         failures.AddRange(kept.Select(x => CreateKeptException(x.Name, innerException: null)));
         if (failures.Count == 1)
@@ -93,16 +98,17 @@ internal sealed class LinuxLinkDomainsKeeper(
     /// A link is settled when it has its domains again, from this call or from its own manager since, or is gone. One
     /// whose command fails stays in the record for the next call, and the failure is logged.
     /// </remarks>
-    public void GiveBack()
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    public async Task GiveBack(CancellationToken cancellationToken)
     {
         if (!File.Exists(recordPath))
             return;
 
-        var recorded = ReadRecordOrDrop();
+        var recorded = await ReadRecordOrDrop(cancellationToken).Vhc();
         if (recorded.Count == 0)
             return;
 
-        var links = LinuxLinkDomains.ParseAll(executeCommand(ListCommand));
+        var links = LinuxLinkDomains.ParseAll(await executeCommand(ListCommand, cancellationToken).Vhc());
         var unsettled = new List<LinuxLinkDomains>();
         foreach (var link in recorded) {
             // By its index, which no other link gets while the system is up: its name may have changed since. A
@@ -112,7 +118,7 @@ internal sealed class LinuxLinkDomainsKeeper(
 
             try {
                 VhLogger.Instance.LogInformation("Giving {InterfaceName} its DNS domains back.", link.Name);
-                executeCommand(GiveBackCommand(link));
+                await executeCommand(GiveBackCommand(link), cancellationToken).Vhc();
             }
             catch (Exception ex) {
                 VhLogger.Instance.LogError(ex,
@@ -122,7 +128,7 @@ internal sealed class LinuxLinkDomainsKeeper(
         }
 
         if (unsettled.Count > 0)
-            WriteRecord(unsettled);
+            await WriteRecord(unsettled, cancellationToken).Vhc();
         else
             File.Delete(recordPath);
     }
@@ -148,9 +154,10 @@ internal sealed class LinuxLinkDomainsKeeper(
         return $"resolvectl -- domain {linkIndex} {words}";
     }
 
-    private LinuxLinkDomains[] ListOtherLinks()
+    private async Task<LinuxLinkDomains[]> ListOtherLinks(CancellationToken cancellationToken)
     {
-        return LinuxLinkDomains.ParseAll(executeCommand(ListCommand))
+        var list = await executeCommand(ListCommand, cancellationToken).Vhc();
+        return LinuxLinkDomains.ParseAll(list)
             .Where(x => x.Name != adapterName)
             .ToArray();
     }
@@ -169,24 +176,28 @@ internal sealed class LinuxLinkDomainsKeeper(
     // A link keeps its last entry: one taken before, which has no domain now, is not among the new ones. A record
     // that is there and cannot be read fails the taking, before any link is touched: written over, what it holds of
     // the links taken before would be lost.
-    private void Record(IReadOnlyList<LinuxLinkDomains> links)
+    private async Task Record(IReadOnlyList<LinuxLinkDomains> links, CancellationToken cancellationToken)
     {
-        var recorded = File.Exists(recordPath) ? LinuxLinkDomains.ParseAll(File.ReadAllText(recordPath)) : [];
-        WriteRecord(recorded.Where(x => links.All(y => y.Index != x.Index)).Concat(links));
+        var recorded = File.Exists(recordPath)
+            ? LinuxLinkDomains.ParseAll(await File.ReadAllTextAsync(recordPath, cancellationToken).Vhc())
+            : [];
+
+        await WriteRecord(recorded.Where(x => links.All(y => y.Index != x.Index)).Concat(links), cancellationToken).Vhc();
     }
 
-    private void WriteRecord(IEnumerable<LinuxLinkDomains> links)
+    private async Task WriteRecord(IEnumerable<LinuxLinkDomains> links, CancellationToken cancellationToken)
     {
         if (Path.GetDirectoryName(recordPath) is { Length: > 0 } folderPath)
             Directory.CreateDirectory(folderPath);
 
-        FileUtils.WriteAllTextAtomic(recordPath, string.Join('\n', links.Select(x => x.ToLine())) + "\n");
+        await FileUtils.WriteAllTextAtomicAsync(recordPath, string.Join('\n', links.Select(x => x.ToLine())) + "\n",
+            cancellationToken).Vhc();
     }
 
     // A record whose lines cannot be read gives nothing back, now or later: it goes, and the loss is said
-    private IReadOnlyList<LinuxLinkDomains> ReadRecordOrDrop()
+    private async Task<IReadOnlyList<LinuxLinkDomains>> ReadRecordOrDrop(CancellationToken cancellationToken)
     {
-        var text = File.ReadAllText(recordPath);
+        var text = await File.ReadAllTextAsync(recordPath, cancellationToken).Vhc();
         try {
             return LinuxLinkDomains.ParseAll(text);
         }

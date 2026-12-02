@@ -401,7 +401,7 @@ public class FileAccessManager : IAccessManager
                 };
         }
 
-        var ret = SessionService.CreateSession(sessionRequestEx, accessTokenData);
+        var ret = await SessionService.CreateSession(sessionRequestEx, accessTokenData, cancellationToken).Vhc();
         if (ret.ErrorCode is SessionErrorCode.AccessError or SessionErrorCode.AccessLocked)
             return ret; // not more information should send
 
@@ -459,10 +459,11 @@ public class FileAccessManager : IAccessManager
             var accessTokenData = await AccessTokenService.Get(tokenId, cancellationToken).Vhc();
 
             // the server recovers a session for its client's request: a use
-            SessionService.UpdateLastUsedTime(sessionId);
+            await SessionService.UpdateLastUsedTime(sessionId, cancellationToken).Vhc();
 
             // read usage
-            return SessionService.GetSessionResponse(sessionId, accessTokenData, hostEndPoint);
+            return await SessionService.GetSessionResponse(sessionId, accessTokenData, hostEndPoint, isValidAd: null,
+                cancellationToken).Vhc();
         }
         catch (KeyNotFoundException) {
             return new SessionResponseEx {
@@ -485,8 +486,8 @@ public class FileAccessManager : IAccessManager
                 // read accessItem
                 var accessTokenData = await AccessTokenService.Find(session.Value.TokenId, cancellationToken).Vhc();
                 if (accessTokenData != null)
-                    responses.Add(SessionService.GetSessionResponse(session.Key, accessTokenData,
-                        session.Value.HostEndPoint));
+                    responses.Add(await SessionService.GetSessionResponse(session.Key, accessTokenData,
+                        session.Value.HostEndPoint, isValidAd: null, cancellationToken).Vhc());
             }
             // a cancellation is no failure of this session: it passes
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
@@ -613,15 +614,17 @@ public class FileAccessManager : IAccessManager
 
         // a session's traffic is its use
         if (traffic.Total > 0)
-            SessionService.UpdateLastUsedTime(sessionId);
+            await SessionService.UpdateLastUsedTime(sessionId, cancellationToken).Vhc();
 
         if (sessionUsage.ErrorCode != SessionErrorCode.Ok)
-            SessionService.CloseSession(sessionId, sessionUsage.ErrorCode);
+            await SessionService.CloseSession(sessionId, sessionUsage.ErrorCode, cancellationToken).Vhc();
 
         // manage adData for simulation
         var isValidAd = string.IsNullOrEmpty(sessionUsage.AdData) ? (bool?)null : IsValidAd(sessionUsage.AdData);
 
-        var res = SessionService.GetSessionResponse(sessionId, accessTokenData, null, isValidAd: isValidAd);
+        var res = await SessionService.GetSessionResponse(sessionId, accessTokenData, null, isValidAd: isValidAd,
+            cancellationToken).Vhc();
+
         var ret = new SessionResponse {
             ErrorCode = res.ErrorCode,
             AccessUsage = res.AccessUsage,

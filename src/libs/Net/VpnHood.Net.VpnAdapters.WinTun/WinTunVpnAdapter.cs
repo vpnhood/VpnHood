@@ -58,8 +58,9 @@ public class WinTunVpnAdapter(WinTunVpnAdapterSettings adapterSettings)
     // _tunAdapter and _tunSession are raw native pointers freed by WintunCloseAdapter and
     // WintunEndSession; passing one after (or while) it is freed corrupts the process. This lock makes
     // AdapterOpen atomic against AdapterClose and AdapterRemove, which can run concurrently when the
-    // user disconnects while a connection is still setting up the adapter.
-    private readonly Lock _adapterLock = new();
+    // user disconnects while a connection is still setting up the adapter. The close holds it across its
+    // wait for the session's threads, so it is a semaphore; never disposed, as it has no wait handle to free.
+    private readonly SemaphoreSlim _adapterLock = new(1, 1);
 
     // Ending a session frees its rings, so the reader and the batch being sent are waited for first: a
     // stop pays it, never a packet. Past the limit the session is left allocated, never ended. The batch
@@ -218,20 +219,24 @@ public class WinTunVpnAdapter(WinTunVpnAdapterSettings adapterSettings)
     /// It also removes the interface's NRPT rule and, with NAT, the NAT; a failure of either is logged, not thrown. A
     /// later start tries to replace or remove the NRPT rule, and one that adds NAT tries to remove a NAT left behind.
     /// </remarks>
-    protected override void AdapterRemove()
+    protected override async Task AdapterRemove(CancellationToken cancellationToken)
     {
-        lock (_adapterLock) {
+        await _adapterLock.WaitAsync(cancellationToken).Vhc();
+        try {
             // A session ends before its adapter's close, never after: the close removes the device, whose
             // driver then closes the session's device handle, so a later end would close a handle value
             // the process may have reused. A live session may still exist here when AdapterOpen raced a
             // concurrent Stop and won, so it is closed here too.
-            AdapterClose();
+            await CloseSession(cancellationToken).Vhc();
 
             // close the adapter
             if (_tunAdapter != IntPtr.Zero) {
                 WinTunApi.WintunCloseAdapter(_tunAdapter);
                 _tunAdapter = IntPtr.Zero;
             }
+        }
+        finally {
+            _adapterLock.Release();
         }
 
         // the DNS client would keep asking the tunnel's servers alone, now around it
@@ -248,7 +253,9 @@ public class WinTunVpnAdapter(WinTunVpnAdapterSettings adapterSettings)
         if (UseNat) {
             VhLogger.Instance.LogDebug("Removing the NAT of the {AdapterName} TUN adapter...", AdapterName);
             try {
-                RemoveNat();
+                // before the command, never in it: its own time limit ends PowerShell
+                cancellationToken.ThrowIfCancellationRequested();
+                await RemoveNat(CancellationToken.None).Vhc();
             }
             catch (Exception ex) {
                 VhLogger.Instance.LogWarning(ex,
@@ -265,11 +272,12 @@ public class WinTunVpnAdapter(WinTunVpnAdapterSettings adapterSettings)
     /// <exception cref="Win32Exception">
     /// WinTun could not start the session, as for a ring size it does not take.
     /// </exception>
-    protected override Task AdapterOpen(CancellationToken cancellationToken)
+    protected override async Task AdapterOpen(CancellationToken cancellationToken)
     {
         // start WinTun session
         VhLogger.Instance.LogInformation("Starting WinTun session...");
-        lock (_adapterLock) {
+        await _adapterLock.WaitAsync(cancellationToken).Vhc();
+        try {
             // a disconnect during connect may have already removed the adapter; the freed native
             // handle must never reach WintunStartSession
             if (_tunAdapter == IntPtr.Zero)
@@ -285,8 +293,9 @@ public class WinTunVpnAdapter(WinTunVpnAdapterSettings adapterSettings)
             VhLogger.Instance.LogDebug("Creating event object for WinTun...");
             _readEvent = WinTunApi.WintunGetReadWaitEvent(_tunSession); // do not close this handle by documentation
         }
-
-        return Task.CompletedTask;
+        finally {
+            _adapterLock.Release();
+        }
     }
 
     /// <inheritdoc/>
@@ -297,36 +306,46 @@ public class WinTunVpnAdapter(WinTunVpnAdapterSettings adapterSettings)
     /// for. When one does not leave in time, the session stays allocated until the process exits, which is logged as
     /// an error.
     /// </remarks>
-    protected override void AdapterClose()
+    protected override async Task AdapterClose(CancellationToken cancellationToken)
     {
-        lock (_adapterLock) {
-            // The fields first, with a full fence: from here the reader and the sender find no session
-            var session = Interlocked.Exchange(ref _tunSession, IntPtr.Zero);
-            var readEvent = Interlocked.Exchange(ref _readEvent, IntPtr.Zero);
-            if (session == IntPtr.Zero)
-                return;
-
-            // then what may still hold the session leaves before it is freed: the reader, woken from
-            // its wait, and the batch being sent; a finalizer finds neither, as either keeps the adapter
-            // alive. One that does not leave in time may still be inside a WinTun call, so the session is
-            // left allocated, never freed under it; the adapter's removal closes its device handle and
-            // ends its rings' use.
-            if (!WaitForSessionThreads(readEvent))
-                return;
-
-            WinTunApi.WintunEndSession(session);
+        await _adapterLock.WaitAsync(cancellationToken).Vhc();
+        try {
+            await CloseSession(cancellationToken).Vhc();
+        }
+        finally {
+            _adapterLock.Release();
         }
     }
 
+    // Under the adapter's lock
+    private async Task CloseSession(CancellationToken cancellationToken)
+    {
+        // The fields first, with a full fence: from here the reader and the sender find no session
+        var session = Interlocked.Exchange(ref _tunSession, IntPtr.Zero);
+        var readEvent = Interlocked.Exchange(ref _readEvent, IntPtr.Zero);
+        if (session == IntPtr.Zero)
+            return;
+
+        // then what may still hold the session leaves before it is freed: the reader, woken from
+        // its wait, and the batch being sent; a finalizer finds neither, as either keeps the adapter
+        // alive. One that does not leave in time may still be inside a WinTun call, so the session is
+        // left allocated, never freed under it; the adapter's removal closes its device handle and
+        // ends its rings' use.
+        if (!await WaitForSessionThreads(readEvent, cancellationToken).Vhc())
+            return;
+
+        WinTunApi.WintunEndSession(session);
+    }
+
     // Whether the reader and the batch being sent have left the session
-    private bool WaitForSessionThreads(IntPtr readEvent)
+    private async Task<bool> WaitForSessionThreads(IntPtr readEvent, CancellationToken cancellationToken)
     {
         if (!Kernel32.SetEvent(readEvent))
             VhLogger.Instance.LogWarning(new Win32Exception(), "Could not wake the WinTun reader.");
 
-        var readerEnded = WaitForReader(StopWaitTimeout);
+        var readerEnded = await WaitForReader(StopWaitTimeout, cancellationToken).Vhc();
         var senderEnded = WaitForSender(_senderStopWaitTimeout);
-        readerEnded = readerEnded || WaitForReader(StopRewaitTimeout);
+        readerEnded = readerEnded || await WaitForReader(StopRewaitTimeout, cancellationToken).Vhc();
         senderEnded = senderEnded || WaitForSender(StopRewaitTimeout);
         if (readerEnded && senderEnded)
             return true;
@@ -544,8 +563,10 @@ public class WinTunVpnAdapter(WinTunVpnAdapterSettings adapterSettings)
     protected override async Task AddNat(IpNetwork ipNetwork, CancellationToken cancellationToken)
     {
         // WinNAT keeps a NAT after its process, so one a killed run left goes first; a failure here
-        // shows in New-NetNat's own
-        VhInvoker.TryInvoke("remove the NAT a previous run left", LogLevel.Debug, RemoveNat);
+        // shows in New-NetNat's own. Never cut off once begun, as the add below: a removal left running could
+        // remove the NAT this start adds
+        await VhInvoker.TryInvokeAsync("remove the NAT a previous run left", LogLevel.Debug,
+            () => RemoveNat(CancellationToken.None)).Vhc();
 
         // Never cut off by a stop once begun, only by its own time limit, which ends PowerShell: a NAT the command
         // made after the start's cleanup looked would stay, whether a stop or the limit had left it running.
@@ -556,11 +577,11 @@ public class WinTunVpnAdapter(WinTunVpnAdapterSettings adapterSettings)
     }
 
     // by the name alone: a NAT of this adapter's name is its own, whatever network a run gave it
-    private void RemoveNat()
+    private Task<string> RemoveNat(CancellationToken cancellationToken)
     {
-        ExecutePowerShellCommand(
+        return ExecutePowerShellCommandAsync(
             $"Get-NetNat | Where-Object {{ $_.Name -eq '{NatName}' }} | Remove-NetNat -Confirm:$false",
-            NatRemoveTimeout);
+            NatRemoveTimeout, cancellationToken);
     }
 
     private static Task<string> ExecutePowerShellCommandAsync(string command, TimeSpan timeout,
@@ -568,12 +589,6 @@ public class WinTunVpnAdapter(WinTunVpnAdapterSettings adapterSettings)
     {
         var ps = $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"{command}\"";
         return OsUtils.ExecuteCommandAsync("powershell.exe", ps, timeout, cancellationToken);
-    }
-
-    private static void ExecutePowerShellCommand(string command, TimeSpan timeout)
-    {
-        var ps = $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"{command}\"";
-        OsUtils.ExecuteCommand("powershell.exe", ps, timeout);
     }
 
     /// <inheritdoc/>
@@ -748,8 +763,9 @@ public class WinTunVpnAdapter(WinTunVpnAdapterSettings adapterSettings)
     /// </remarks>
     protected override void DisposeUnmanaged()
     {
+        // sync by the dispose pattern, the finalizer's too: its one block. The removal logs its failures
         if (_tunAdapter != IntPtr.Zero)
-            AdapterRemove();
+            Task.Run(() => AdapterRemove(CancellationToken.None)).VhWaitSync();
 
         base.DisposeUnmanaged();
     }

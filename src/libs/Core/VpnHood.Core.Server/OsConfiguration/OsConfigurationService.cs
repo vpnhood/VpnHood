@@ -210,5 +210,10 @@ internal class OsConfigurationService(
         }
     }
 
+    /// <summary>Removes the listeners' addresses the service added to the machine, logging a failure.</summary>
+    /// <returns>A task that represents the asynchronous operation.</returns>
+    // the server's graceful close; its quick close does it in Dispose, sync
+    public Task RemoveListenerIpAddresses() => _listenerIpAddresses.RemoveAll();
+
     public void Dispose() => _listenerIpAddresses.Dispose();
 }

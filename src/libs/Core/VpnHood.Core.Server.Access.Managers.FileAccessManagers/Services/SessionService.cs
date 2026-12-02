@@ -18,6 +18,9 @@ public class SessionService : IDisposable
 {
     internal bool IsUnitTest { get; }
     private const string SessionFileExtension = "session";
+
+    // a save records a change already made, so no caller's cancel cuts it; this ends only one that would hang
+    private static readonly TimeSpan SaveTimeout = TimeSpan.FromSeconds(10);
     private readonly TimeSpan _sessionPermanentlyTimeout = TimeSpan.FromHours(48);
     private readonly TimeSpan _sessionTemporaryTimeout = TimeSpan.FromHours(20);
     private readonly TimeSpan _adRequiredTimeout = TimeSpan.FromMinutes(4);
@@ -25,12 +28,16 @@ public class SessionService : IDisposable
     private long _lastSessionId;
     private readonly string _sessionsFolderPath;
     private readonly ConcurrentDictionary<ulong, bool> _updatedSessionIds = new();
-    private readonly Lock _fileLock = new();
+    // held across a session file's write, so a semaphore, as are the admissions' below; never disposed: they have no
+    // wait handle to free
+    private readonly SemaphoreSlim _fileLock = new(1, 1);
 
     // A key's admissions, one at a time: a session's suppressions, its count of the key's clients and its own addition
     // are one step, or two opens at once each count the key without the other and both pass its client limit. A fixed
     // set of locks, a key's by its hash, as one per key would grow with every key the manager has seen
-    private readonly Lock[] _admissionLocks = Enumerable.Range(0, 64).Select(_ => new Lock()).ToArray();
+    private readonly SemaphoreSlim[] _admissionLocks =
+        Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
+
     private readonly Job _cleanupSessionsJob;
     internal ConcurrentDictionary<ulong, Session> Sessions { get; }
 
@@ -81,30 +88,45 @@ public class SessionService : IDisposable
 
     // the file follows the session (its creation, its end, its use), so a restart loads it as it was: loaded as live,
     // an ended session suppressed its client's live one at the server's recovery. One write at a time, as two calls
-    // may change a session at once; a session the cleanup has removed is not written back. The write truncates
-    // first: a crash in it leaves a file the load deletes, and that client connects anew (left so: rare and cheap)
-    private void Save(Session session)
+    // may change a session at once; a session the cleanup has removed is not written back. The write replaces the file
+    // whole, so a crash leaves the one before it. It records a change made in memory, which nothing writes again, so
+    // a caller's cancel never cuts it: a deadline of its own (SaveTimeout)
+    private async Task Save(Session session)
     {
-        lock (_fileLock) {
-            if (Sessions.ContainsKey(session.SessionId))
-                File.WriteAllText(GetSessionFilePath(session.SessionId), JsonSerializer.Serialize(session));
+        using var timeoutCts = new CancellationTokenSource(SaveTimeout);
+        await _fileLock.WaitAsync(timeoutCts.Token).Vhc();
+        try {
+            await WriteSessionFile(session, timeoutCts.Token).Vhc();
+        }
+        finally {
+            _fileLock.Release();
         }
     }
 
-    private ValueTask Cleanup(CancellationToken cancellationToken)
+    // under the file lock
+    private async Task WriteSessionFile(Session session, CancellationToken cancellationToken)
+    {
+        if (Sessions.ContainsKey(session.SessionId))
+            await FileUtils.WriteAllTextAtomicAsync(GetSessionFilePath(session.SessionId),
+                JsonSerializer.Serialize(session), cancellationToken).Vhc();
+    }
+
+    private async ValueTask Cleanup(CancellationToken cancellationToken)
     {
         foreach (var session in Sessions.Values.Where(IsTimedOut)) {
             // checked again under the file lock: a use may have just moved its time
-            lock (_fileLock) {
+            await _fileLock.WaitAsync(cancellationToken).Vhc();
+            try {
                 if (!IsTimedOut(session))
                     continue;
 
                 Sessions.TryRemove(session.SessionId, out _);
                 VhUtils.TryDeleteFile(GetSessionFilePath(session.SessionId));
             }
+            finally {
+                _fileLock.Release();
+            }
         }
-
-        return default;
     }
 
     // a live session times out 48 hours after its last use, an ended one 20 hours after
@@ -115,14 +137,20 @@ public class SessionService : IDisposable
     }
 
     // saved so a restart keeps it; under the file lock, so the cleanup either sees the use or has removed the session
-    internal void UpdateLastUsedTime(ulong sessionId)
+    internal async Task UpdateLastUsedTime(ulong sessionId, CancellationToken cancellationToken)
     {
-        lock (_fileLock) {
+        await _fileLock.WaitAsync(cancellationToken).Vhc();
+        try {
             if (!Sessions.TryGetValue(sessionId, out var session))
                 return;
 
+            // the change is made: its save, as Save's, by a deadline of its own
             session.UpdateLastUsedTime();
-            Save(session);
+            using var timeoutCts = new CancellationTokenSource(SaveTimeout);
+            await WriteSessionFile(session, timeoutCts.Token).Vhc();
+        }
+        finally {
+            _fileLock.Release();
         }
     }
 
@@ -131,7 +159,8 @@ public class SessionService : IDisposable
         return Sessions.TryGetValue(sessionId, out var session) ? session.TokenId : null;
     }
 
-    internal SessionResponseEx CreateSession(SessionRequestEx sessionRequestEx, AccessTokenData accessTokenData)
+    internal async Task<SessionResponseEx> CreateSession(SessionRequestEx sessionRequestEx,
+        AccessTokenData accessTokenData, CancellationToken cancellationToken)
     {
         // the increment's own value: a read of the field after it may see another create's
         var sessionId = (ulong)Interlocked.Increment(ref _lastSessionId);
@@ -163,8 +192,10 @@ public class SessionService : IDisposable
         session.IsRewardedAdPending = adRequirement == AdRequirement.Rewarded;
 
         // create the response, and add the session, as one admission of the key
-        lock (GetAdmissionLock(session.TokenId)) {
-            var responseEx = BuildSessionResponse(session, accessTokenData);
+        var admissionLock = GetAdmissionLock(session.TokenId);
+        await admissionLock.WaitAsync(cancellationToken).Vhc();
+        try {
+            var responseEx = await BuildSessionResponse(session, accessTokenData, isValidAd: null).Vhc();
 
             // add session creation data
             responseEx.AdRequirement = adRequirement;
@@ -178,10 +209,13 @@ public class SessionService : IDisposable
                 throw new InvalidOperationException(
                     $"A session of this ID exists already. SessionId: {session.SessionId}");
 
-            Save(session);
+            await Save(session).Vhc();
 
             responseEx.SessionId = session.SessionId;
             return responseEx;
+        }
+        finally {
+            admissionLock.Release();
         }
     }
 
@@ -206,8 +240,8 @@ public class SessionService : IDisposable
         }
     }
 
-    internal SessionResponseEx GetSessionResponse(ulong sessionId, AccessTokenData accessTokenData,
-        IPEndPoint? hostEndPoint, bool? isValidAd = null)
+    internal async Task<SessionResponseEx> GetSessionResponse(ulong sessionId, AccessTokenData accessTokenData,
+        IPEndPoint? hostEndPoint, bool? isValidAd, CancellationToken cancellationToken)
     {
         // check existence
         if (!Sessions.TryGetValue(sessionId, out var session))
@@ -220,8 +254,10 @@ public class SessionService : IDisposable
             session.HostEndPoint = hostEndPoint;
 
         // create response, with its suppressions and count of the key's clients, in the key's turn
-        lock (GetAdmissionLock(session.TokenId)) {
-            var ret = BuildSessionResponse(session, accessTokenData, isValidAd);
+        var admissionLock = GetAdmissionLock(session.TokenId);
+        await admissionLock.WaitAsync(cancellationToken).Vhc();
+        try {
+            var ret = await BuildSessionResponse(session, accessTokenData, isValidAd).Vhc();
 
             // the key's limits too: a restarted server takes a session's from its recovery's look-ups
             ret.AccessInfo = BuildAccessInfo(accessTokenData);
@@ -231,14 +267,17 @@ public class SessionService : IDisposable
                 ret.ErrorCode is not (SessionErrorCode.Ok or SessionErrorCode.RewardedAdRejected)) {
                 session.ErrorCode = ret.ErrorCode;
                 session.EndTime = DateTime.UtcNow;
-                Save(session);
+                await Save(session).Vhc();
             }
 
             // a valid ad cleared the session's timeout, which a restart would otherwise bring back
             if (isValidAd == true)
-                Save(session);
+                await Save(session).Vhc();
 
             return ret;
+        }
+        finally {
+            admissionLock.Release();
         }
     }
 
@@ -265,13 +304,13 @@ public class SessionService : IDisposable
         }
     }
 
-    private Lock GetAdmissionLock(string tokenId)
+    private SemaphoreSlim GetAdmissionLock(string tokenId)
     {
         return _admissionLocks[(StringComparer.Ordinal.GetHashCode(tokenId) & int.MaxValue) % _admissionLocks.Length];
     }
 
-    private SessionResponseEx BuildSessionResponse(Session session, AccessTokenData accessTokenData,
-        bool? isValidAd = null)
+    private async Task<SessionResponseEx> BuildSessionResponse(Session session, AccessTokenData accessTokenData,
+        bool? isValidAd)
     {
         // check if the ad is valid. MUST before access usage
         if (isValidAd == true) {
@@ -346,10 +385,13 @@ public class SessionService : IDisposable
                     selfSession.SuppressedBy = SessionSuppressType.YourSelf;
                     selfSession.ErrorCode = SessionErrorCode.SessionSuppressedBy;
                     selfSession.Kill();
-                    Save(selfSession);
+
+                    // told before the save, which its deadline may cut: the server must hear of the session's end
                     lock (_updatedSessionIds) {
                         _updatedSessionIds.TryAdd(selfSession.SessionId, true);
                     }
+
+                    await Save(selfSession).Vhc();
                 }
             }
 
@@ -366,11 +408,14 @@ public class SessionService : IDisposable
                     otherSession.SuppressedBy = SessionSuppressType.Other;
                     otherSession.ErrorCode = SessionErrorCode.SessionSuppressedBy;
                     otherSession.EndTime = FastDateTime.UtcNow;
-                    Save(otherSession);
                     session.SuppressedTo = SessionSuppressType.Other;
+
+                    // told before the save, as above
                     lock (_updatedSessionIds) {
                         _updatedSessionIds.TryAdd(otherSession.SessionId, true);
                     }
+
+                    await Save(otherSession).Vhc();
                 }
             }
 
@@ -400,8 +445,10 @@ public class SessionService : IDisposable
         };
     }
 
-    internal void CloseSession(ulong sessionId, SessionErrorCode errorCode)
+    internal async Task CloseSession(ulong sessionId, SessionErrorCode errorCode, CancellationToken cancellationToken)
     {
+        // a cancel before the change only: its save is never cut (Save)
+        cancellationToken.ThrowIfCancellationRequested();
         if (!Sessions.TryGetValue(sessionId, out var session) || !session.IsAlive)
             return; // an ended session keeps its end
 
@@ -409,7 +456,7 @@ public class SessionService : IDisposable
             session.ErrorCode = errorCode;
 
         session.Kill();
-        Save(session);
+        await Save(session).Vhc();
     }
 
     /// <inheritdoc/>

@@ -162,7 +162,8 @@ internal sealed class AndroidReportViewer
             foreach (var header in _headers)
                 httpClient.DefaultRequestHeaders.Add(header.Key, header.Value);
             var content = await httpClient.GetByteArrayAsync(_reportUri);
-            var contentUri = ReportFileProvider.SaveAndGetUri(_activity, ReportFileName(), content);
+            var contentUri = await ReportFileProvider.SaveAndGetUri(_activity, ReportFileName(), content,
+                CancellationToken.None);
 
             var intent = new Intent(Intent.ActionSend);
             intent.SetType("text/plain");

@@ -171,16 +171,13 @@ public class VpnAdapterRecoveryTest : TestBase
         // what the Linux adapter does when a new network's link keeps its DNS domain: the run ends, and the owner
         // hears why, where a log line left the VPN up and leaking
         var failure = new InvalidOperationException("Test: the adapter cannot go on.");
-        var ex = await WaitForFailed(adapter, () => {
-            adapter.FailRun(failure);
-            return Task.CompletedTask;
-        });
+        var ex = await WaitForFailed(adapter, () => adapter.FailRun(failure));
         Assert.AreSame(failure, ex);
         Assert.IsFalse(adapter.IsStarted);
         Assert.IsFalse(adapter.IsAdded);
 
         // not started: nothing to stop, and no second notice
-        adapter.FailRun(failure);
+        await adapter.FailRun(failure);
         Assert.AreEqual(1, adapter.StartCount);
     }
 
@@ -190,7 +187,7 @@ public class VpnAdapterRecoveryTest : TestBase
         using var adapter = new TestFaultyVpnAdapter(autoRestart: true);
         await adapter.Start(CreateAdapterOptions(), TestCt);
 
-        adapter.FailRun(new InvalidOperationException("Test: the adapter cannot go on."));
+        await adapter.FailRun(new InvalidOperationException("Test: the adapter cannot go on."));
         Assert.IsFalse(adapter.IsStarted);
         await AssertEqualsWait(2, () => adapter.OpenCount, timeout: 10000);
         Assert.IsTrue(adapter.IsStarted);
@@ -209,11 +206,11 @@ public class VpnAdapterRecoveryTest : TestBase
         adapter.Stop();
         await adapter.Start(CreateAdapterOptions(), TestCt);
         Assert.AreNotEqual(firstRunId, adapter.CurrentRunId);
-        adapter.FailRun(new InvalidOperationException("Test: a failure of the first run."), firstRunId);
+        await adapter.FailRun(new InvalidOperationException("Test: a failure of the first run."), firstRunId);
         Assert.IsTrue(adapter.IsStarted);
 
         // nor one found while no run was up, as in a start that had not yet brought the adapter up
-        adapter.FailRun(new InvalidOperationException("Test: a failure of no run."), runId: 0);
+        await adapter.FailRun(new InvalidOperationException("Test: a failure of no run."), runId: 0);
         Assert.IsTrue(adapter.IsStarted);
         Assert.AreEqual(2, adapter.StartCount);
     }
@@ -871,7 +868,8 @@ public class VpnAdapterRecoveryTest : TestBase
     [DoNotParallelize] // holds every thread of the process's pool for a moment
     public async Task Failed_of_a_run_is_not_raised_in_the_owners_next_run()
     {
-        using var adapter = new TestFaultyVpnAdapter(autoRestart: false);
+        // the restart's stop waits for no reader, so it ends at once with the pool held: an await finished at once
+        using var adapter = new TestFaultyVpnAdapter(autoRestart: false) { ReaderWaitTimeout = TimeSpan.Zero };
         var failedCount = 0;
         adapter.Failed += (_, _) => Interlocked.Increment(ref failedCount);
         await adapter.Start(CreateAdapterOptions(), TestCt);

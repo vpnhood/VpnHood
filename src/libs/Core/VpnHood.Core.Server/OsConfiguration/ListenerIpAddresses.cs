@@ -33,7 +33,7 @@ internal class ListenerIpAddresses(IOsConfigurationProvider osConfigurationProvi
             if (oldInterfaceName == interfaceName)
                 return;
 
-            Remove(ipAddress);
+            await Remove(ipAddress).Vhc();
         }
 
         // add new ip address if it does not exist in the system
@@ -49,7 +49,7 @@ internal class ListenerIpAddresses(IOsConfigurationProvider osConfigurationProvi
 
         // removed at once if a close came meanwhile: it removed only what it found
         if (!Track(ipAddress, interfaceName))
-            Remove(ipAddress);
+            await Remove(ipAddress).Vhc();
     }
 
     // false once closed
@@ -61,7 +61,9 @@ internal class ListenerIpAddresses(IOsConfigurationProvider osConfigurationProvi
         }
     }
 
-    private void Remove(IPAddress ipAddress)
+    // Not under a token, as an add: a cancel would end only the wait for the command, which still removes the address,
+    // and one put back as kept would be gone. Never throws.
+    private async Task Remove(IPAddress ipAddress)
     {
         // taken out first, as both of the server's closes may run at once; put back if it stays on the system
         if (!_ipAddresses.TryRemove(ipAddress, out var interfaceName))
@@ -72,7 +74,7 @@ internal class ListenerIpAddresses(IOsConfigurationProvider osConfigurationProvi
                 "Removing IP address from system. IP: {IP}, InterfaceName: {interfaceName}",
                 ipAddress, interfaceName);
 
-            osConfigurationProvider.RemoveIpAddress(ipAddress, interfaceName);
+            await osConfigurationProvider.RemoveIpAddress(ipAddress, interfaceName, CancellationToken.None).Vhc();
         }
         catch (Exception ex) {
             _ipAddresses.TryAdd(ipAddress, interfaceName);
@@ -82,14 +84,28 @@ internal class ListenerIpAddresses(IOsConfigurationProvider osConfigurationProvi
         }
     }
 
-    // sync only: the removals are local commands, which the server's quick close runs too. An add that ends after
-    // this removes its address itself
+    /// <summary>
+    /// Removes the addresses it added, and from here each one an add under way adds, once added. Never throws.
+    /// </summary>
+    /// <returns>A task that represents the asynchronous operation.</returns>
+    // the server's graceful close; its quick close is Dispose
+    public async Task RemoveAll()
+    {
+        lock (_closeLock)
+            _disposed = true;
+
+        foreach (var ipAddress in _ipAddresses.Keys.ToArray())
+            await Remove(ipAddress).Vhc();
+    }
+
+    // The server's quick close (rule 13): it starts the removals and waits for none, each command running from its
+    // start; a failure is logged. An add that ends after this removes its address itself
     public void Dispose()
     {
         lock (_closeLock)
             _disposed = true;
 
         foreach (var ipAddress in _ipAddresses.Keys.ToArray())
-            Remove(ipAddress);
+            _ = Remove(ipAddress);
     }
 }

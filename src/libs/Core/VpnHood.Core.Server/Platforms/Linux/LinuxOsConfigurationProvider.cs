@@ -47,11 +47,11 @@ public class LinuxOsConfigurationProvider : IOsConfigurationProvider
     }
 
     /// <inheritdoc/>
-    public void RemoveIpAddress(IPAddress ipAddress, string interfaceName)
+    public Task RemoveIpAddress(IPAddress ipAddress, string interfaceName, CancellationToken cancellationToken)
     {
         ValidateInterfaceName(interfaceName);
         var subnet = ipAddress.IsV4 ? 32 : 128;
-        OsUtils.ExecuteShellCommand($"ip addr del {ipAddress}/{subnet} dev {interfaceName}");
+        return ExecuteCommandAsync($"ip addr del {ipAddress}/{subnet} dev {interfaceName}", cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -67,7 +67,7 @@ public class LinuxOsConfigurationProvider : IOsConfigurationProvider
         if (!Regex.IsMatch(name, @"\A[a-z0-9_]{1,16}\z"))
             throw new ArgumentException($"Invalid TCP congestion control name. Name: {name}", nameof(name));
 
-        ThrowIfProcSysReadOnly();
+        await ThrowIfProcSysReadOnly(cancellationToken).Vhc();
 
         // a module only for one the kernel lacks: reno is built in and has none
         if (!await IsTcpCongestionControlAvailable(name, cancellationToken).Vhc()) {
@@ -88,12 +88,13 @@ public class LinuxOsConfigurationProvider : IOsConfigurationProvider
     }
 
     /// <inheritdoc/>
-    public Task SetConnectionTrackingMax(int max, CancellationToken cancellationToken)
+    public async Task SetConnectionTrackingMax(int max, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(max);
-        ThrowIfProcSysReadOnly();
+        await ThrowIfProcSysReadOnly(cancellationToken).Vhc();
         ThrowIfNoConnectionTracking();
-        return WriteProcSys(ConnectionTrackingMaxPath, max.ToString(CultureInfo.InvariantCulture), cancellationToken);
+        await WriteProcSys(ConnectionTrackingMaxPath, max.ToString(CultureInfo.InvariantCulture), cancellationToken)
+            .Vhc();
     }
 
     /// <inheritdoc/>
@@ -105,14 +106,14 @@ public class LinuxOsConfigurationProvider : IOsConfigurationProvider
     }
 
     /// <inheritdoc/>
-    public Task SetConnectionTrackingTcpIdleTimeout(TimeSpan timeout, CancellationToken cancellationToken)
+    public async Task SetConnectionTrackingTcpIdleTimeout(TimeSpan timeout, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(timeout, TimeSpan.FromSeconds(1));
         ArgumentOutOfRangeException.ThrowIfGreaterThan(timeout, TimeSpan.FromSeconds(int.MaxValue));
-        ThrowIfProcSysReadOnly();
+        await ThrowIfProcSysReadOnly(cancellationToken).Vhc();
         ThrowIfNoConnectionTracking();
-        return WriteProcSys(ConnectionTrackingTcpIdleTimeoutPath,
-            ((long)timeout.TotalSeconds).ToString(CultureInfo.InvariantCulture), cancellationToken);
+        await WriteProcSys(ConnectionTrackingTcpIdleTimeoutPath,
+            ((long)timeout.TotalSeconds).ToString(CultureInfo.InvariantCulture), cancellationToken).Vhc();
     }
 
     /// <inheritdoc/>
@@ -157,9 +158,9 @@ public class LinuxOsConfigurationProvider : IOsConfigurationProvider
     }
 
     // a container's kernel settings are its host's: its /proc/sys is read-only
-    private static void ThrowIfProcSysReadOnly()
+    private static async Task ThrowIfProcSysReadOnly(CancellationToken cancellationToken)
     {
-        if (IsProcSysReadOnly())
+        if (await IsProcSysReadOnly(cancellationToken).Vhc())
             throw new NotSupportedException("The kernel's settings are read-only here, as in a container.");
     }
 
@@ -172,13 +173,16 @@ public class LinuxOsConfigurationProvider : IOsConfigurationProvider
 
     // by the mount table, whose last /proc/sys mount is the one in effect; a mountinfo line holds the id, the
     // parent's, major:minor, the root, the mount point and its options, then more
-    private static bool IsProcSysReadOnly()
+    private static async Task<bool> IsProcSysReadOnly(CancellationToken cancellationToken)
     {
-        return File.ReadLines("/proc/self/mountinfo")
-            .Select(line => line.Split(' '))
-            .Where(fields => fields.Length > 5 && fields[4] == "/proc/sys")
-            .Select(fields => fields[5].Split(',').Contains("ro"))
-            .LastOrDefault();
+        var isReadOnly = false;
+        await foreach (var line in File.ReadLinesAsync("/proc/self/mountinfo", cancellationToken).Vhc()) {
+            var fields = line.Split(' ');
+            if (fields.Length > 5 && fields[4] == "/proc/sys")
+                isReadOnly = fields[5].Split(',').Contains("ro");
+        }
+
+        return isReadOnly;
     }
 
     private static async Task<string> ReadProcSys(string path, CancellationToken cancellationToken)

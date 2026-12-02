@@ -1,4 +1,5 @@
 using VpnHood.Core.Client.Abstractions;
+using VpnHood.Net.Toolkit.Extensions;
 using VpnHood.Net.Toolkit.Utils;
 
 namespace VpnHood.Core.Client.VpnServices.Manager;
@@ -8,6 +9,11 @@ namespace VpnHood.Core.Client.VpnServices.Manager;
 internal sealed class VpnServiceStartState(VpnServiceStatus status)
 {
     private readonly Lock _lock = new();
+
+    // Begin's and End's turns at the status file, one at a time, held across its read and write, so a semaphore, never
+    // disposed: it has no wait handle to free. The lock above is never held across them, so the sync members never wait
+    // for a file
+    private readonly SemaphoreSlim _fileLock = new(1, 1);
     private Scope? _current;
 
     // when a start that ended before the service's first word had asked the device for the service, which may come up
@@ -30,15 +36,22 @@ internal sealed class VpnServiceStartState(VpnServiceStatus status)
         }
     }
 
-    // a start cancelled while its stop ran takes nothing over
-    public Scope Begin(CancellationToken cancellationToken)
+    // A start cancelled while its stop ran takes nothing over. The start owns the state before the file says
+    // Initializing: a refresh that reads it then knows a start, not the service, wrote it
+    public async Task<Scope> Begin(CancellationToken cancellationToken)
     {
-        lock (_lock) {
+        await _fileLock.WaitAsync(cancellationToken).Vhc();
+        try {
             cancellationToken.ThrowIfCancellationRequested();
             var scope = new Scope(this);
-            status.Set(ClientState.Initializing);
-            _current = scope;
+            lock (_lock)
+                _current = scope;
+
+            await status.Set(ClientState.Initializing, ex: null).Vhc();
             return scope;
+        }
+        finally {
+            _fileLock.Release();
         }
     }
 
@@ -53,30 +66,41 @@ internal sealed class VpnServiceStartState(VpnServiceStatus status)
         }
     }
 
-    private void End(Scope scope, Exception? error)
+    // No token: a start's end always records how it ended. Its own until the file has its end: a refresh meanwhile
+    // would take the start's Initializing for the service's
+    private async Task End(Scope scope, Exception? error)
     {
-        lock (_lock) {
-            if (!ReferenceEquals(_current, scope))
-                return; // a newer start owns the state
+        await _fileLock.WaitAsync(CancellationToken.None).Vhc();
+        try {
+            lock (_lock) {
+                if (!ReferenceEquals(_current, scope))
+                    return; // a newer start owns the state
+            }
 
             // The service has given no word, so it looks not running: Disposed where the file still holds the start's
             // own Initializing, which carries no time. A word of the service's own, its first Initializing say, stays:
             // the service is up, and a stop finds it started. Where the device was asked for the service, it may still
             // come up and connect, whatever the file showed this read, so a stop waits for its word and tells it
             if (error != null) {
-                if (status.TryRead() is { ClientState: ClientState.Initializing, CreatedTime: null })
-                    status.Set(ClientState.Disposed, error);
+                if (await status.TryRead(CancellationToken.None).Vhc() is
+                    { ClientState: ClientState.Initializing, CreatedTime: null })
+                    await status.Set(ClientState.Disposed, error).Vhc();
 
-                _serviceAskedTime = scope.ServiceAskedTime;
+                lock (_lock)
+                    _serviceAskedTime = scope.ServiceAskedTime;
             }
 
-            _current = null;
+            lock (_lock)
+                _current = null;
+        }
+        finally {
+            _fileLock.Release();
         }
     }
 
     // one start's hold on the state: it keeps the start's failure for its end, and when it asked the device for the
     // service
-    public sealed class Scope(VpnServiceStartState owner) : IDisposable
+    public sealed class Scope(VpnServiceStartState owner) : IAsyncDisposable
     {
         private readonly TaskCompletionSource _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private Exception? _error;
@@ -91,10 +115,10 @@ internal sealed class VpnServiceStartState(VpnServiceStatus status)
 
         public void Fail(Exception error) => _error = error;
 
-        public void Dispose()
+        public async ValueTask DisposeAsync()
         {
             try {
-                owner.End(this, _error);
+                await owner.End(this, _error).Vhc();
             }
             finally {
                 _ended.TrySetResult();

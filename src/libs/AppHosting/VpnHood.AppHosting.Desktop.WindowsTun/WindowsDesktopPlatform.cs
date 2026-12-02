@@ -47,16 +47,17 @@ internal sealed class WindowsDesktopPlatform : IDesktopPlatform
 
     // The root's launcher, over "current". An update's setup closes the window before it switches the version, and
     // the new service opens it again (WindowsUiRelaunch); this is for a window that outlived one nonetheless.
-    public void StartUiAgain(bool startHidden)
+    public Task StartUiAgain(bool startHidden, CancellationToken cancellationToken)
     {
         if (_paths.InstalledLauncherPath is not { } launcherPath)
-            return;
+            return Task.CompletedTask;
 
         var startInfo = new ProcessStartInfo { FileName = launcherPath, UseShellExecute = false };
         startInfo.ArgumentList.Add("ui");
         if (startHidden)
             startInfo.ArgumentList.Add("--tray");
         Process.Start(startInfo)?.Dispose();
+        return Task.CompletedTask;
     }
 
     // By Windows' own PowerShell, which asks for an administrator's OK itself (UAC) where this console has none;

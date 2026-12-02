@@ -250,10 +250,9 @@ public class ServerApp : IDisposable
             Hidden = true
         };
 
-        command.SetAction(_ => {
+        command.SetAction(async (_, cancellationToken) => {
             Console.WriteLine("Sending GC request...");
-            _commandListener.SendCommand("gc");
-            return Task.CompletedTask;
+            await _commandListener.SendCommand("gc", cancellationToken).Vhc();
         });
         return command;
     }
@@ -264,7 +263,7 @@ public class ServerApp : IDisposable
             "Stop all instances of VpnHoodServer that running from this folder");
         command.SetAction(async (_, cancellationToken) => {
             Console.WriteLine("Sending stop server request...");
-            _commandListener.SendCommand("stop");
+            await _commandListener.SendCommand("stop", cancellationToken).Vhc();
 
             // Returns once the server has exited, as systemd expects of ExecStop: right after it,
             // systemd signals every process left in the unit, the cleanup's ip and iptables too.
@@ -293,7 +292,7 @@ public class ServerApp : IDisposable
                 // written in its first moments is sent again. No clock decides: a file a previous
                 // run left is never taken for a new stop.
                 if (!File.Exists(_commandListener.CommandFilePath))
-                    _commandListener.SendCommand("stop");
+                    await _commandListener.SendCommand("stop", cancellationToken).Vhc();
 
                 await Task.Delay(TimeSpan.FromMilliseconds(100), cancellationToken).Vhc();
             }
@@ -306,7 +305,7 @@ public class ServerApp : IDisposable
     private Command CreateStartCommand()
     {
         var command = new Command("start", "Run the server (default command)");
-        command.SetAction(async (_, _) => {
+        command.SetAction(async (_, cancellationToken) => {
 
             // A signal - SIGTERM, Ctrl+C, a terminal's hang-up - stops the server as the stop command
             // does, and the process ends once it has stopped. The parser handles no signal (Start).
@@ -320,7 +319,7 @@ public class ServerApp : IDisposable
             VhLogger.IsAnonymousMode = AppSettings.ServerConfig?.LogAnonymizerValue ?? true;
 
             // find listener port
-            if (IsAnotherInstanceRunning())
+            if (await IsAnotherInstanceRunning(cancellationToken).Vhc())
                 throw new AnotherInstanceIsRunningException();
 
             // initialize logger
@@ -431,13 +430,13 @@ public class ServerApp : IDisposable
 
     private string LockFilePath => Path.Combine(InternalStoragePath, "server.lock");
 
-    private bool IsAnotherInstanceRunning()
+    // The open is the lock, which has no async form; the time written into it has
+    private async Task<bool> IsAnotherInstanceRunning(CancellationToken cancellationToken)
     {
         try {
             _lockStream = File.OpenWrite(LockFilePath);
-            var stream = new StreamWriter(_lockStream, leaveOpen: true);
-            stream.WriteLine(DateTime.UtcNow);
-            stream.Dispose();
+            await using var stream = new StreamWriter(_lockStream, leaveOpen: true);
+            await stream.WriteLineAsync(DateTime.UtcNow.ToString().AsMemory(), cancellationToken).Vhc();
             return false;
         }
         catch (IOException) {

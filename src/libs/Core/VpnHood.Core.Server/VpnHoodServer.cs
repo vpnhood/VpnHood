@@ -679,6 +679,11 @@ public class VpnHoodServer : IAsyncDisposable, IDisposable
             // before disposing session manager to prevent recovering sessions
             await serverHostDisposeTask.Vhc();
             await SessionManager.DisposeAsync().Vhc();
+
+            // the machine's addresses here, awaited, where the quick close below would block on their commands; it finds
+            // none left then
+            if (_osConfigurationService != null)
+                await _osConfigurationService.RemoveListenerIpAddresses().Vhc();
         }
 
         // the rest is local, as in the quick close

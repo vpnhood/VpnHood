@@ -65,9 +65,12 @@ public interface IDesktopPlatform
     /// names now, as after an update replaced the service under the open window; nothing for a copy run where it lies.
     /// </summary>
     /// <param name="startHidden"><see langword="true"/> to start it in the tray.</param>
+    /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
+    /// <returns>A task that represents the asynchronous operation.</returns>
     /// <remarks>The window runs in a process of its own, which outlives this one.</remarks>
     /// <exception cref="InvalidOperationException">The launcher could not be started.</exception>
-    void StartUiAgain(bool startHidden);
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    Task StartUiAgain(bool startHidden, CancellationToken cancellationToken);
 
     /// <summary>
     /// Runs the installer's way out of the kill switch's block as an administrator, and waits for it, for

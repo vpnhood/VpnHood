@@ -82,7 +82,7 @@ internal static class UiCommand
             // out of this window's claim, which the new one takes
             if (isServiceNewer) {
                 VhLogger.Instance.LogInformation("The service is a newer version; starting the window again on it.");
-                platform.StartUiAgain(startHidden);
+                await platform.StartUiAgain(startHidden, cancellationToken).Vhc();
             }
             return 0;
         }

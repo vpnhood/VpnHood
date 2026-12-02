@@ -69,7 +69,7 @@ public class TestFaultyVpnAdapter(bool autoRestart, TimeSpan? maxPacketSendDelay
     protected override bool CheckAdapterInterfaceAfterNetworkChanged => CheckInterface;
 
     // the null adapter has no interface to lose: the look only holds
-    protected override bool IsAdapterInterfaceEnabled()
+    protected override Task<bool> IsAdapterInterfaceEnabled(CancellationToken cancellationToken)
     {
         if (HoldInterfaceCheck) {
             IsInterfaceCheckHeld = true;
@@ -77,7 +77,7 @@ public class TestFaultyVpnAdapter(bool autoRestart, TimeSpan? maxPacketSendDelay
             IsInterfaceCheckHeld = false;
         }
 
-        return true;
+        return Task.FromResult(true);
     }
 
     // with NAT, a start asks it first, before it marks the adapter started; one look holds
@@ -119,9 +119,9 @@ public class TestFaultyVpnAdapter(bool autoRestart, TimeSpan? maxPacketSendDelay
         IsAdded = true;
     }
 
-    protected override void AdapterRemove()
+    protected override async Task AdapterRemove(CancellationToken cancellationToken)
     {
-        base.AdapterRemove();
+        await base.AdapterRemove(cancellationToken);
         IsAdded = false;
     }
 
@@ -219,15 +219,15 @@ public class TestFaultyVpnAdapter(bool autoRestart, TimeSpan? maxPacketSendDelay
     public int CurrentRunId => RunId;
 
     // as a platform's adapter that finds, after its start, that it cannot keep what the run's options asked for
-    public void FailRun(Exception ex)
+    public Task FailRun(Exception ex)
     {
-        StopOnFailure(ex, RunId);
+        return StopOnFailure(ex, RunId);
     }
 
     // as one whose look began in a run and came to its end later
-    public void FailRun(Exception ex, int runId)
+    public Task FailRun(Exception ex, int runId)
     {
-        StopOnFailure(ex, runId);
+        return StopOnFailure(ex, runId);
     }
 
     public void ReleaseStart()
@@ -273,15 +273,15 @@ public class TestFaultyVpnAdapter(bool autoRestart, TimeSpan? maxPacketSendDelay
     }
 
     // as WinTun's: the reader and the batch being sent leave before what they use is freed
-    protected override void AdapterClose()
+    protected override async Task AdapterClose(CancellationToken cancellationToken)
     {
         if (FailClose)
             throw new IOException("Test: the adapter could not be closed.");
 
-        ReaderEndedAtClose = WaitForReader(ReaderWaitTimeout);
+        ReaderEndedAtClose = await WaitForReader(ReaderWaitTimeout, cancellationToken);
         WasReadingAtClose = IsReading;
         SenderEndedAtClose = WaitForSender(SenderWaitTimeout);
-        base.AdapterClose();
+        await base.AdapterClose(cancellationToken);
         IsOpen = false;
     }
 

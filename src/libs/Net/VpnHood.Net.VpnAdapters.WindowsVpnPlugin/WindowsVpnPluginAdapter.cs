@@ -277,7 +277,7 @@ public sealed class WindowsVpnPluginAdapter(VpnChannel vpnChannel, VpnAdapterSet
     /// second for the reader to leave, logging the one that is late, cancels <see cref="StartedTask"/> if it has not
     /// completed, and disposes the channel's transport socket. The channel stays up.
     /// </remarks>
-    protected override void AdapterClose()
+    protected override async Task AdapterClose(CancellationToken cancellationToken)
     {
         ResetPacketQueue(open: false);
 
@@ -289,7 +289,7 @@ public sealed class WindowsVpnPluginAdapter(VpnChannel vpnChannel, VpnAdapterSet
 
         // The reader too, which the closed queue has woken, though it touches only the managed queue: one that
         // outlived the close could take a packet of the adapter's next open and hand it on beside that run's reader.
-        if (!WaitForReader(ReaderStopWaitTimeout))
+        if (!await WaitForReader(ReaderStopWaitTimeout, cancellationToken).Vhc())
             VhLogger.Instance.LogWarning("The VPN adapter's reader did not leave in time; it may read into the next start.");
 
         _started.TrySetCanceled();
@@ -303,8 +303,9 @@ public sealed class WindowsVpnPluginAdapter(VpnChannel vpnChannel, VpnAdapterSet
 
     /// <inheritdoc/>
     /// <remarks>It does nothing: Windows owns the interface and the channel.</remarks>
-    protected override void AdapterRemove()
+    protected override Task AdapterRemove(CancellationToken cancellationToken)
     {
+        return Task.CompletedTask;
     }
 
     /// <inheritdoc/>

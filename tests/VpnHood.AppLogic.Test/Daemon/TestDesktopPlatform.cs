@@ -29,7 +29,9 @@ internal sealed class TestDesktopPlatform : IDesktopPlatform
     public Task<int> HostDaemon(DaemonRun run, CancellationToken cancellationToken) =>
         run(cancellationToken, QuickCloseToken);
 
-    public void StartUiAgain(bool startHidden) => throw new NotSupportedException();
+    public Task StartUiAgain(bool startHidden, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
 
     public Task<int> RunKillSwitchOffScript(string scriptPath, CancellationToken cancellationToken) =>
         throw new NotSupportedException();

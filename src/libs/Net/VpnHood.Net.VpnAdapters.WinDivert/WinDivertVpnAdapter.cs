@@ -127,15 +127,17 @@ public class WinDivertVpnAdapter(WinDivertVpnAdapterSettings adapterSettings) :
 
     /// <inheritdoc/>
     /// <remarks>It closes and releases the capture.</remarks>
-    protected override void AdapterRemove()
+    protected override Task AdapterRemove(CancellationToken cancellationToken)
     {
         lock (_deviceLock) {
-            AdapterClose();
+            CloseDevice();
 
             // SharpPcap's dispose closes the device again, which throws as the close does
             _device.TryDispose(LogLevel.Warning);
             _device = null;
         }
+
+        return Task.CompletedTask;
     }
 
     private static string Ip(IpRange ipRange)
@@ -203,9 +205,15 @@ public class WinDivertVpnAdapter(WinDivertVpnAdapterSettings adapterSettings) :
 
     /// <inheritdoc/>
     /// <remarks>A failure to close the capture is logged, not thrown.</remarks>
-    protected override void AdapterClose()
+    protected override Task AdapterClose(CancellationToken cancellationToken)
     {
-        // SharpPcap throws when the handle's close fails; the adapter's removal goes on all the same
+        CloseDevice();
+        return Task.CompletedTask;
+    }
+
+    // SharpPcap throws when the handle's close fails; the adapter's removal goes on all the same
+    private void CloseDevice()
+    {
         lock (_deviceLock)
             VhInvoker.TryInvoke("close the WinDivert device", LogLevel.Warning, () => _device?.Close());
     }

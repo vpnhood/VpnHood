@@ -127,7 +127,7 @@ public sealed class TcpMessageClient(string configFolder) : IMessageClient
     private async Task<TcpClient> Connect(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var bootstrap = ReadBootstrap();
+        var bootstrap = await ReadBootstrap(cancellationToken).Vhc();
 
         VhLogger.Instance.LogDebug("Connecting to VpnService Host... EndPoint: {EndPoint}", bootstrap.ApiEndPoint);
         using var timeoutCts = new CancellationTokenSource(ConnectTimeout);
@@ -159,19 +159,22 @@ public sealed class TcpMessageClient(string configFolder) : IMessageClient
         }
     }
 
-    private TcpApiBootstrap ReadBootstrap()
+    private async Task<TcpApiBootstrap> ReadBootstrap(CancellationToken cancellationToken)
     {
         if (!File.Exists(_apiFilePath))
             throw new VpnServiceNotReadyException("VpnService API endpoint is not available yet.");
 
         try {
-            var json = File.ReadAllText(_apiFilePath);
+            var json = await File.ReadAllTextAsync(_apiFilePath, cancellationToken).Vhc();
             var bootstrap = JsonSerializer.Deserialize<TcpApiBootstrap>(json);
             if (bootstrap == null)
                 throw new VpnServiceNotReadyException("VpnService API endpoint could not be deserialized.");
             return bootstrap;
         }
         catch (VpnServiceNotReadyException) {
+            throw;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
             throw;
         }
         catch (Exception ex) {

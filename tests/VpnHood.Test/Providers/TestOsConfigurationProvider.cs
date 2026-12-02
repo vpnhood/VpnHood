@@ -51,9 +51,10 @@ public class TestOsConfigurationProvider : IOsConfigurationProvider
         Interlocked.Increment(ref _changeCount);
     }
 
-    public void RemoveIpAddress(IPAddress ipAddress, string interfaceName)
+    public Task RemoveIpAddress(IPAddress ipAddress, string interfaceName, CancellationToken cancellationToken)
     {
         IpAddresses.TryRemove(ipAddress, out _);
+        return Task.CompletedTask;
     }
 
     public Task<string> GetTcpCongestionControl(CancellationToken cancellationToken)

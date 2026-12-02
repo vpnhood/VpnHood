@@ -298,6 +298,26 @@ public class BillingServiceTest : TestAppBase
     }
 
     [TestMethod]
+    public async Task RestorePurchase_hands_the_store_the_attribution_the_backend_prepared()
+    {
+        // a store that proves a purchase with a key it makes for an account, as the Microsoft Store, makes it on a
+        // restore too: for the account restoring, with the backend's ticket
+        var accountProvider = new TestAccountProvider {
+            TestBillingProvider = { RestoreResult = new PurchaseProof { Value = "restored_purchase_data" } },
+            TestOrderProcessor = {
+                Attribution = new PurchaseAttribution { UserId = Guid.NewGuid().ToString(), ServiceTicket = "ticket-1" }
+            }
+        };
+        await using var app = CreateAppWithAccount(accountProvider);
+        var billingService = GetBillingService(app);
+
+        await billingService.RestorePurchase(AppUiContext.RequiredContext, TestCt);
+
+        Assert.AreSame(accountProvider.TestOrderProcessor.Attribution, accountProvider.TestBillingProvider.LastRestoreAttribution);
+        Assert.AreEqual("ticket-1", accountProvider.TestBillingProvider.LastRestoreAttribution?.ServiceTicket);
+    }
+
+    [TestMethod]
     public async Task RestorePurchase_completes_restored_order()
     {
         var accountProvider = new TestAccountProvider {

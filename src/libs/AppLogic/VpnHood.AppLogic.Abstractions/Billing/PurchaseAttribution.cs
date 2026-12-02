@@ -17,4 +17,11 @@ public class PurchaseAttribution
     /// billing provider's job, not this one's.
     /// </summary>
     public required string UserId { get; init; }
+
+    /// <summary>
+    /// The account backend's grant for a store that proves a purchase with a key the app makes rather than a receipt
+    /// it hands over: the Microsoft Store's service ticket, which the app makes the buyer's purchase Store ID key
+    /// with, for <see cref="UserId" />. <see langword="null"/> for every other store.
+    /// </summary>
+    public string? ServiceTicket { get; init; }
 }

@@ -240,19 +240,35 @@ internal class PortalApiClient : ApiClientBase
     /// POST /billing/purchases — redeem a store purchase. The answer is the state alone: once
     /// provisioned, the caller refreshes GET /account, which is where the delivered code and the
     /// subscription live. Each store proves a purchase its own way — Play hands out a purchase
-    /// token, StoreKit 2 a signed transaction — and that wire knowledge lives here so callers pass
-    /// the raw purchase data and nothing else. The proof is only a pointer: the portal re-fetches
-    /// the purchase from the store.
+    /// token, StoreKit 2 a signed transaction, Samsung IAP a purchase ID, the Microsoft Store a
+    /// purchase Store ID key the app made with a service ticket — and that wire knowledge
+    /// lives here so callers pass the raw purchase data and nothing else. The proof is only a
+    /// pointer: the portal re-fetches the purchase from the store.
     /// </summary>
     public Task<PortalPurchaseState> CreatePurchase(string storeId, string packageName, string purchaseProof,
         CancellationToken cancellationToken)
     {
-        object proof = storeId == StoreIds.AppStore
-            ? new { jws = purchaseProof }
-            : new { purchaseToken = purchaseProof };
+        object proof = storeId switch {
+            StoreIds.AppStore => new { jws = purchaseProof },
+            StoreIds.GalaxyStore => new { purchaseId = purchaseProof },
+            StoreIds.Microsoft => new { storeIdKey = purchaseProof },
+            _ => new { purchaseToken = purchaseProof }
+        };
 
         return HttpPostAsync<PortalPurchaseState>("billing/purchases", null,
             new { storeId, packageName, proof }, cancellationToken);
+    }
+
+    /// <summary>
+    /// POST /billing/service-tickets — what a Microsoft Store purchase needs before it is proven: the app makes a
+    /// purchase Store ID key with the ticket and the account's id, and sends the key as the proof. The portal
+    /// refuses every other store.
+    /// </summary>
+    public Task<PortalServiceTicket> CreateServiceTicket(string storeId, string packageName,
+        CancellationToken cancellationToken)
+    {
+        return HttpPostAsync<PortalServiceTicket>("billing/service-tickets", null,
+            new { storeId, packageName }, cancellationToken);
     }
 
     /// <summary>

@@ -138,7 +138,8 @@ public class AppStoreBillingProvider(IStoreKitBridge? bridge = null)
 
     /// <inheritdoc/>
     /// <remarks>It presents the newest of the store account's current entitlements, without a new charge.</remarks>
-    public async Task<PurchaseProof?> RestorePurchase(IUiContext? uiContext, CancellationToken cancellationToken)
+    public async Task<PurchaseProof?> RestorePurchase(IUiContext? uiContext, PurchaseAttribution attribution,
+        CancellationToken cancellationToken)
     {
         var entitlements = await CallBridge(() => _bridge.CurrentEntitlements(cancellationToken), cancellationToken).Vhc();
 

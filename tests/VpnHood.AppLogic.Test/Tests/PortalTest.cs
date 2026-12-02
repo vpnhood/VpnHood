@@ -249,6 +249,53 @@ public class PortalTest
     }
 
     [TestMethod]
+    public async Task OrderProcessor_gets_the_Microsoft_Store_a_service_ticket_and_sends_its_key()
+    {
+        _portal.Enqueue(SignInRoute, SignInData());
+        _portal.Enqueue("POST /billing/service-tickets",
+            new { serviceTicket = "ticket-xyz", expiresAt = DateTime.UtcNow.AddHours(1).ToString("O") });
+        _portal.Enqueue("POST /billing/purchases", "provisioned");
+
+        using var authenticationProvider = CreateAuthenticationProvider();
+        using var accountProvider = new PortalAccountProvider(authenticationProvider,
+            new TestBillingProvider { ProviderId = StoreIds.Microsoft }, _portal.BaseUrl, PackageName);
+        var orderProcessor = accountProvider.Billing?.OrderProcessor
+            ?? throw new InvalidOperationException("Billing must exist when a provider is given.");
+        await authenticationProvider.SignIn(new TestUiContext(), new SignInOptions { ProviderId = AuthProviders.Google },
+            TestCt);
+
+        // the Microsoft Store gives no receipt: the app makes the proof from the portal's ticket
+        var attribution = await orderProcessor.PreparePurchase(TestCt);
+        Assert.AreEqual(ExternalUid.ToString(), attribution.UserId);
+        Assert.AreEqual("ticket-xyz", attribution.ServiceTicket);
+        var ticketRequest = _portal.Requests.Single(x => x.Route == "POST /billing/service-tickets");
+        Assert.AreEqual(StoreIds.Microsoft, ticketRequest.Body.GetProperty("storeId").GetString());
+        Assert.AreEqual(PackageName, ticketRequest.Body.GetProperty("packageName").GetString());
+
+        await orderProcessor.CompleteOrder(new PurchaseProof { Value = "store-id-key" }, TestCt);
+        var purchase = _portal.Requests.Single(x => x.Route == "POST /billing/purchases");
+        Assert.AreEqual("store-id-key", purchase.Body.GetProperty("proof").GetProperty("storeIdKey").GetString());
+    }
+
+    [TestMethod]
+    public async Task OrderProcessor_asks_no_ticket_for_a_store_that_hands_a_receipt()
+    {
+        _portal.Enqueue(SignInRoute, SignInData());
+
+        using var authenticationProvider = CreateAuthenticationProvider();
+        using var accountProvider = new PortalAccountProvider(authenticationProvider,
+            new TestBillingProvider(), _portal.BaseUrl, PackageName);
+        var orderProcessor = accountProvider.Billing?.OrderProcessor
+            ?? throw new InvalidOperationException("Billing must exist when a provider is given.");
+        await authenticationProvider.SignIn(new TestUiContext(), new SignInOptions { ProviderId = AuthProviders.Google },
+            TestCt);
+
+        var attribution = await orderProcessor.PreparePurchase(TestCt);
+        Assert.IsNull(attribution.ServiceTicket);
+        Assert.IsFalse(_portal.Requests.Any(x => x.Route == "POST /billing/service-tickets"));
+    }
+
+    [TestMethod]
     public async Task A_problem_response_becomes_the_standard_ApiException()
     {
         _portal.Enqueue(SignInRoute, new TestPortalServer.ErrorScript {

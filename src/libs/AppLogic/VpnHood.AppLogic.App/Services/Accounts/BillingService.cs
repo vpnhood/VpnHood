@@ -137,7 +137,8 @@ internal class BillingService(
         try {
             _purchaseState = PurchaseState.Started;
             var owner = accountService.AuthenticationService.UserId;
-            var purchaseProof = await _billingProvider.RestorePurchase(uiContext, cancellationToken).Vhc();
+            var attribution = await _orderProcessor.PreparePurchase(cancellationToken).Vhc();
+            var purchaseProof = await _billingProvider.RestorePurchase(uiContext, attribution, cancellationToken).Vhc();
             if (purchaseProof == null)
                 return false;
 

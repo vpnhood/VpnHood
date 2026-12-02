@@ -322,7 +322,8 @@ public class GooglePlayBillingProvider : IBillingProvider
     /// It queries the store account's subscriptions, without a prompt, and presents the newest one Play has given an
     /// order ID, so not one still pending. It does not watch the cancellation token.
     /// </remarks>
-    public async Task<PurchaseProof?> RestorePurchase(IUiContext? uiContext, CancellationToken cancellationToken)
+    public async Task<PurchaseProof?> RestorePurchase(IUiContext? uiContext, PurchaseAttribution attribution,
+        CancellationToken cancellationToken)
     {
         // The SILENT ownership query (lifecycle §7): reads what the device already knows and never
         // prompts, so it is safe on every sign-in as well as behind the visible Restore control.

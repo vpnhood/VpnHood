@@ -88,15 +88,21 @@ public interface IBillingProvider : IDisposable
     /// <summary>
     /// The proof for a subscription this store account already owns, or null when it owns none.
     /// Silent: it reads what the device already knows and never prompts.
+    /// <para>
+    /// Handed the attribution as <see cref="Purchase" /> is: a store whose proof the app makes for an account, as the
+    /// Microsoft Store's Store ID key, makes it here for the account restoring. The others ignore it.
+    /// </para>
     /// </summary>
     /// <param name="uiContext">The window, or <see langword="null"/> where none is open.</param>
+    /// <param name="attribution">Whose account the restore is for.</param>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>
     /// A task whose result is the proof, or <see langword="null"/> where the store account owns no subscription.
     /// </returns>
     /// <exception cref="BillingException">The store failed; its <see cref="BillingException.Code"/> says how.</exception>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
-    Task<PurchaseProof?> RestorePurchase(IUiContext? uiContext, CancellationToken cancellationToken);
+    Task<PurchaseProof?> RestorePurchase(IUiContext? uiContext, PurchaseAttribution attribution,
+        CancellationToken cancellationToken);
 
     /// <summary>
     /// Tells the store the purchase behind this proof is delivered: the account backend has redeemed

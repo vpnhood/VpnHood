@@ -7,12 +7,15 @@ namespace VpnHood.AppLogic.Abstractions.Billing;
 public interface IOrderProcessor
 {
     /// <summary>
-    /// Called before the store's payment flow opens: answers what the purchase must be attributed
-    /// to, and is the point where a backend could also reserve an order of its own.
+    /// Called before the store's payment flow opens, and before a restore: answers what the purchase must be
+    /// attributed to, and is the point where a backend could also reserve an order of its own.
     /// </summary>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>A task whose result is what the purchase must be attributed to.</returns>
     /// <exception cref="System.Security.Authentication.AuthenticationException">Nobody is signed in.</exception>
+    /// <exception cref="VpnHood.Net.Toolkit.ApiClients.ApiException">
+    /// The account backend refused a grant the store needs, as the Microsoft Store's service ticket.
+    /// </exception>
     Task<PurchaseAttribution> PreparePurchase(CancellationToken cancellationToken);
 
     /// <summary>

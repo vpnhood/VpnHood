@@ -56,4 +56,42 @@ internal sealed class MicrosoftStoreContext
             .WaitAsync(cancellationToken).Vhc();
         return await resultTask.Vhc();
     }
+
+    // A subscription add-on is a Durable product whose SKU is a subscription: the Store has no product kind of its own
+    // for it.
+    public async Task<StoreProductQueryResult> GetDurableProducts(IReadOnlyList<string> storeIds,
+        CancellationToken cancellationToken)
+    {
+        var resultTask = await _uiContext.RunOnUiThread(() =>
+                _storeContext.GetStoreProductsAsync(["Durable"], storeIds).AsTask(cancellationToken))
+            .WaitAsync(cancellationToken).Vhc();
+        return await resultTask.Vhc();
+    }
+
+    public async Task<StorePurchaseResult> RequestPurchase(string storeId, CancellationToken cancellationToken)
+    {
+        var resultTask = await _uiContext.RunOnUiThread(() =>
+                _storeContext.RequestPurchaseAsync(storeId).AsTask(cancellationToken))
+            .WaitAsync(cancellationToken).Vhc();
+        return await resultTask.Vhc();
+    }
+
+    public async Task<StoreAppLicense> GetAppLicense(CancellationToken cancellationToken)
+    {
+        var resultTask = await _uiContext.RunOnUiThread(() =>
+                _storeContext.GetAppLicenseAsync().AsTask(cancellationToken))
+            .WaitAsync(cancellationToken).Vhc();
+        return await resultTask.Vhc();
+    }
+
+    // The purchase Store ID key: the person's proof for the account backend, made from its service ticket and the
+    // account's id. An empty answer is the Store's refusal.
+    public async Task<string> GetCustomerPurchaseId(string serviceTicket, string publisherUserId,
+        CancellationToken cancellationToken)
+    {
+        var resultTask = await _uiContext.RunOnUiThread(() =>
+                _storeContext.GetCustomerPurchaseIdAsync(serviceTicket, publisherUserId).AsTask(cancellationToken))
+            .WaitAsync(cancellationToken).Vhc();
+        return await resultTask.Vhc();
+    }
 }

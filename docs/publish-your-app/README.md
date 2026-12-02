@@ -241,9 +241,8 @@ Selling is a separate project from shipping. You need:
    given a review screenshot. Our tooling audits this and tells you exactly what is missing; see
    [the Apple page](apple-app-store.md#6-subscriptions).
 
-The **Microsoft Store** edition sells nothing through the Store: it opens your billing portal's
-checkout in the browser or takes a premium code your portal issued, as Microsoft allows apps on PCs.
-It needs no store products there, and Microsoft takes no fee on those sales
+The **Microsoft Store** edition sells through the Store's subscription add-ons, as the Google Play
+edition sells through Play, and a premium code your portal issued works there too
 ([Microsoft Store](microsoft-store.md#6-purchases)).
 
 What the user sees for each option — free, trial, ad-supported, paid — is explained in

@@ -3,6 +3,7 @@
 * Feature: On Windows, while you are connected, the home page tells you when Windows has a proxy set, as apps that use it may connect through it instead of the VPN #windows
 * Update: Where the app's icon is too small for its name to be read, as in the tray, the taskbar or a small menu, it shows without the ribbon that carries the name #windows #linux
 * Fix: While you are not connected, a change that makes the app prepare your split tunneling again no longer shows the app as starting, which hid why the last connection failed
+* Feature: In the Microsoft Store app on Windows, Premium is bought through the Microsoft Store, with the payment methods of your Microsoft account, and managed in your Microsoft account #windows #store
 
 # v9.1.882
 

@@ -22,6 +22,9 @@ public static class StoreIds
     /// <summary>The Microsoft Store: <c>microsoft</c>.</summary>
     public const string Microsoft = "microsoft";
 
+    /// <summary>Samsung's Galaxy Store: <c>galaxystore</c>.</summary>
+    public const string GalaxyStore = "galaxystore";
+
     /// <summary>
     /// The direct-download distribution channel, which sells on the website: the web billing provider
     /// carries this id. It names the backend's app registration for such builds, and the backend

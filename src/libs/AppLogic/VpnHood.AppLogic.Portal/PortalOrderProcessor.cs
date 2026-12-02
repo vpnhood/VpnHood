@@ -20,14 +20,21 @@ internal class PortalOrderProcessor(
     string packageName)
     : IOrderProcessor
 {
-    public Task<PurchaseAttribution> PreparePurchase(CancellationToken cancellationToken)
+    public async Task<PurchaseAttribution> PreparePurchase(CancellationToken cancellationToken)
     {
         // The portal's external uid is a UUID by contract, which is what lets every store take it as
         // it is — Apple only accepts a UUID. Reshaping it is the billing provider's business.
         var userId = authenticationProvider.UserId
             ?? throw new AuthenticationException("Could not prepare the purchase because the user is not signed in.");
 
-        return Task.FromResult(new PurchaseAttribution { UserId = userId });
+        // The Microsoft Store gives the app no receipt: the app proves a purchase with a key it makes from the
+        // portal's ticket, so the ticket is part of what the purchase is attributed with.
+        var serviceTicket = storeId == StoreIds.Microsoft
+            ? (await new PortalApiClient(httpClient, authenticationProvider)
+                .CreateServiceTicket(storeId, packageName, cancellationToken).Vhc()).ServiceTicket
+            : null;
+
+        return new PurchaseAttribution { UserId = userId, ServiceTicket = serviceTicket };
     }
 
     public async Task CompleteOrder(PurchaseProof purchaseProof, CancellationToken cancellationToken)

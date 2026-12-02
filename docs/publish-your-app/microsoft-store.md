@@ -87,9 +87,9 @@ production servers, the code included. Remove it afterwards.
      refused this project's CLIENT app for lacking "a valid support contact or a developer website
      URL", while the account's details already held both (step 7).
    - **Product declarations:** untick **"Windows can include this product's data in automatic backups
-     to OneDrive"**, on by default: the app's data holds its access keys. If the app sells premium,
-     tick **"This product allows users to make purchases, but does not use the Microsoft Store
-     commerce system"** (step 6).
+     to OneDrive"**, on by default: the app's data holds its access keys. Leave **"This product allows users to make
+     purchases, but does not use the Microsoft Store commerce system"** unticked: the Store edition
+     sells through the Store's own (step 6).
 3. **Age ratings:** if the app already has an IARC certificate — Google Play shows its ID under **App
    content → Content ratings** — Partner Center requires it: **I have already completed the
    questionnaire for this app elsewhere**, the ID, **Search**, then **Save**. Otherwise, answer the
@@ -147,21 +147,27 @@ Then **Submit for certification** on the product's page.
 
 Skip if your app sells nothing.
 
-Microsoft lets a non-game app on PCs sell digital goods and subscriptions through its own payment
-system as well as through the Store's (Store Policies 10.8.1 and 10.8.6), and "purchases made on a
-third-party commerce engine are not subject to the Store Fee" (App Developer Agreement 5(e)). The
-Store edition does not use the Store's commerce system, so it has no add-ons in Partner Center: it
-sells as the website edition does, through your billing portal.
+The Store edition sells through the Microsoft Store, as the Google Play head sells through Play: its
+subscriptions are add-ons of the product, paid with the Store's own payment, and your billing
+portal's IAP module turns each purchase into an order. Microsoft gives the app no receipt: after the
+purchase the app asks your portal for a service ticket and makes a Store ID key with it, which the
+portal reads the buyer's subscriptions with. The portal's side is the IAP module's
+[Microsoft Store setup](https://github.com/vpnhood/VpnHood.WHMCS.Iap/blob/main/docs/IAP-MICROSOFT-STORE.md).
 
-- **Two ways in:** **Purchase via Web** opens your portal's checkout in the browser, after the person
-  signs in; **I have a Premium Code** takes a code your portal issued. The code is also what the
+- **The add-ons:** **Add-ons** › **Create a new add-on** › **Subscription**, one per plan, with its
+  period, price, markets and listing; they go through certification as the app does. Map each one's
+  Store ID on the IAP module's Catalog tab.
+- **The app that reads purchases:** an Entra app in your tenant, its client ID under the product's
+  **Services** › **Product collections and purchases**, its secret in the IAP module.
+- **Microsoft's fee:** these purchases carry the Store Fee, 15% for an app (App Developer Agreement
+  6(b)), and Microsoft pays you the rest monthly once **Account settings** › **Payout and tax** is
+  set up (6(c)). Microsoft would also let a non-game app on PCs sell through its own payment system
+  with no Store Fee (Store Policies 10.8.1 and 10.8.6, App Developer Agreement 5(e)); the Store
+  edition uses the Store's, as the other stores' editions use theirs.
+- **A premium code** your portal issued still works: **I have a Premium Code**. It is also what the
   testers get (step 5).
-- **Declare it** in Properties (step 5), and **say so in the description**: an app that sells within
-  it must disclose that prominently in its product description (App Developer Agreement 5(e)).
-- **The checkout carries the policy's conditions:** it names the payment provider, signs the person
-  in, has them confirm the purchase, and handles cards to PCI DSS.
-- **Your payment provider pays you,** not Microsoft: its payouts cover sales through its own
-  commerce engine only (App Developer Agreement 6(c)).
+- **No sandbox:** Microsoft has none. Try a purchase on a copy installed from the Store, with a
+  Microsoft account of your own.
 - **The trial** your access policy grants shows here as in the other editions
   ([Policies](https://www.vpnhood.com/vpnhood-manager/docs/policies/)); there is no ad-paid free tier, as the Windows
   edition shows no ads (step 5, Store listings).

@@ -99,7 +99,8 @@ public class PortalWebBillingProvider : IBillingProvider
 
     /// <inheritdoc/>
     /// <remarks>It gives <see langword="null"/>: a web purchase lives in the account, and signing in restores it.</remarks>
-    public Task<PurchaseProof?> RestorePurchase(IUiContext? uiContext, CancellationToken cancellationToken)
+    public Task<PurchaseProof?> RestorePurchase(IUiContext? uiContext, PurchaseAttribution attribution,
+        CancellationToken cancellationToken)
     {
         // a web purchase lives in the account, not on the device — signing in restores it by itself
         return Task.FromResult<PurchaseProof?>(null);

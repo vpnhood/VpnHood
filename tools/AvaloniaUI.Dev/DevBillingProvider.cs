@@ -42,7 +42,8 @@ internal sealed class DevBillingProvider(string storeId, bool isSubscriptionMana
         return new PurchaseProof { Value = purchaseParams.PlanToken };
     }
 
-    public Task<PurchaseProof?> RestorePurchase(IUiContext? uiContext, CancellationToken cancellationToken)
+    public Task<PurchaseProof?> RestorePurchase(IUiContext? uiContext, PurchaseAttribution attribution,
+        CancellationToken cancellationToken)
     {
         return Task.FromResult<PurchaseProof?>(null);
     }

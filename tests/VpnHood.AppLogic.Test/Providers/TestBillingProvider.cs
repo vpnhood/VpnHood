@@ -10,6 +10,7 @@ internal class TestBillingProvider : IBillingProvider
     public PurchaseProof? RestoreResult { get; set; }
     public PurchaseParams? LastPurchaseParams { get; private set; }
     public PurchaseAttribution? LastAttribution { get; private set; }
+    public PurchaseAttribution? LastRestoreAttribution { get; private set; }
 
     public string ProviderId { get; set; } = StoreIds.GooglePlay;
     public bool IsSubscriptionManagementSupported { get; set; } = true;
@@ -61,8 +62,10 @@ internal class TestBillingProvider : IBillingProvider
         return new PurchaseProof { Value = "test_purchase_data" };
     }
 
-    public Task<PurchaseProof?> RestorePurchase(IUiContext? uiContext, CancellationToken cancellationToken)
+    public Task<PurchaseProof?> RestorePurchase(IUiContext? uiContext, PurchaseAttribution attribution,
+        CancellationToken cancellationToken)
     {
+        LastRestoreAttribution = attribution;
         return Task.FromResult(RestoreResult);
     }
 

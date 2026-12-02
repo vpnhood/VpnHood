@@ -139,8 +139,10 @@ A Connect-shaped app, which shows ads and sells, needs three more things before 
   *edit* beside *Your apps*, tick the Galaxy Store AdMob app, give it your privacy policy's URL (*Add
   URL*), then *Publish changes*. A message covers only the apps it names, so until it names this one, the
   Galaxy Store build shows no consent form in Europe.
-- **Its package in the portal**, under `web`, as the website build's is: the portal refuses sign-in,
-  plans and purchase to a package it does not know (`unknown_app`), and Samsung's reviewer tries them.
+- **Its package in the portal**, as a `galaxystore` app with the three keys of section 7: the portal
+  refuses sign-in, plans and purchase to a package it does not know (`unknown_app`), and Samsung's
+  reviewer tries them. Never under `web` as well: a package is one app in the portal, and `web` is for
+  the build people download from your website.
 - **Its own Android OAuth client, for Google sign-in.** Google knows an Android app by its package and
   signing key, so Play's clients do not serve this build. In Firebase, the Galaxy Store app → *Add
   fingerprint* → the SHA-1 of the key that signs this APK (Play's upload key, `keytool -list -v`): that makes

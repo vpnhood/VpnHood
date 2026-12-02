@@ -23,7 +23,7 @@ public static class FeaturePages
             Image = "notifications.webp",
             Steps = [S.NotificationHowToTurnOnStep1, S.NotificationHowToTurnOnStep2],
             ButtonText = VhApp.IsNotificationEnabled(VhApp.State) ? S.TurnOffNotification : S.TurnOnNotification,
-            Action = () => VhApp.Api.Intents.OpenAppNotificationSettings(CancellationToken.None),
+            Action = cancellationToken => VhApp.Api.Intents.OpenAppNotificationSettings(cancellationToken),
             IsActionAvailable = VhApp.Intents.IsAppNotificationSettingsSupported
         });
     }
@@ -52,8 +52,8 @@ public static class FeaturePages
                     S.QuickLaunchHowToTurnOnAlternativeStep5
                 ],
             ButtonText = S.QuickLaunchTurnOn,
-            Action = async () => {
-                var added = await VhApp.Api.Intents.RequestQuickLaunch(CancellationToken.None);
+            Action = async cancellationToken => {
+                var added = await VhApp.Api.Intents.RequestQuickLaunch(cancellationToken);
                 if (added)
                     host.GoBack();
             },
@@ -103,7 +103,7 @@ public static class FeaturePages
             Image = "kill-switch.webp",
             Steps = [S.KillSwitchHowToTurnOnStep1, S.KillSwitchHowToTurnOnStep2(VhApp.Descriptor.AppName, "⚙️"), S.KillSwitchHowToTurnOnStep3],
             ButtonText = S.OpenVpnSettings,
-            Action = () => VhApp.Api.Intents.OpenKillSwitchSettings(CancellationToken.None),
+            Action = cancellationToken => VhApp.Api.Intents.OpenKillSwitchSettings(cancellationToken),
             IsActionAvailable = VhApp.Intents.IsKillSwitchSettingsSupported
         });
     }
@@ -114,7 +114,7 @@ public static class FeaturePages
             Title = title,
             Description = description,
             IsChosen = VhApp.UserSettings.KillSwitch == mode,
-            Action = () => SetKillSwitch(mode, CancellationToken.None)
+            Action = cancellationToken => SetKillSwitch(mode, cancellationToken)
         };
     }
 
@@ -138,7 +138,7 @@ public static class FeaturePages
                 Kind = FeaturePageKind.Switch,
                 SwitchTitle = S.AlwaysOn,
                 IsSwitchOn = VhApp.UserSettings.AlwaysOn,
-                SwitchAction = isOn => SetAlwaysOn(isOn, CancellationToken.None),
+                SwitchAction = (isOn, cancellationToken) => SetAlwaysOn(isOn, cancellationToken),
                 IsPremium = VhApp.IsPremiumFeature(AppFeature.AlwaysOn)
             });
         }
@@ -149,7 +149,7 @@ public static class FeaturePages
             Image = "always-on.webp",
             Steps = [S.AlwaysOnHowToTurnOnStep1, S.AlwaysOnHowToTurnOnStep2(VhApp.Descriptor.AppName, "⚙️"), S.AlwaysOnHowToTurnOnStep3],
             ButtonText = S.OpenVpnSettings,
-            Action = () => VhApp.Api.Intents.OpenAlwaysOnSettings(CancellationToken.None),
+            Action = cancellationToken => VhApp.Api.Intents.OpenAlwaysOnSettings(cancellationToken),
             IsPremium = VhApp.IsPremiumFeature(AppFeature.AlwaysOn),
             IsActionAvailable = alwaysOnSupport == AlwaysOnSupport.Device
         });
@@ -170,7 +170,7 @@ public static class FeaturePages
             Image = "private-dns.webp",
             Steps = [S.PrivateDnsTurnOnStep1, S.PrivateDnsTurnOnStep2, S.PrivateDnsTurnOnStep3, S.PrivateDnsTurnOnStep4, S.PrivateDnsTurnOnStep5],
             ButtonText = S.OpenSystemSettings,
-            Action = () => VhApp.Api.Intents.OpenSettings(CancellationToken.None),
+            Action = cancellationToken => VhApp.Api.Intents.OpenSettings(cancellationToken),
             IsPremium = VhApp.IsPremiumFeature(AppFeature.CustomDns),
             IsActionAvailable = VhApp.Intents.IsPrivateDnsSettingsSupported
         });

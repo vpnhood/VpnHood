@@ -11,8 +11,8 @@ namespace VpnHood.AppUi.Avalonia.Classic.Views;
 public partial class FeaturePageView : UserControl, IPage
 {
     private readonly MainView _host;
-    private readonly Func<Task>? _action;
-    private readonly Func<bool, Task>? _switchAction;
+    private readonly Func<CancellationToken, Task>? _action;
+    private readonly Func<bool, CancellationToken, Task>? _switchAction;
     private readonly List<(FeaturePageChoice Choice, OptionRow Row)> _choiceRows = [];
 
     public FeaturePageView(MainView host, FeaturePageOptions options)
@@ -53,7 +53,7 @@ public partial class FeaturePageView : UserControl, IPage
                         Description = choice.Description,
                         IsChecked = choice.IsChosen
                     };
-                    row.Clicked += (_, _) => Choose(choice);
+                    row.Clicked += (_, _) => Choose(choice, CancellationToken.None).Forget("Could not apply the choice.");
                     _choiceRows.Add((choice, row));
                     ChoiceRows.Children.Add(row);
                 }
@@ -118,7 +118,7 @@ public partial class FeaturePageView : UserControl, IPage
             if (_action == null)
                 return;
             try {
-                await _action();
+                await _action(CancellationToken.None);
             }
             catch (Exception ex) {
                 await _host.ProcessError(ex);
@@ -133,7 +133,7 @@ public partial class FeaturePageView : UserControl, IPage
     private async void OnSwitchToggled(object? sender, EventArgs e)
     {
         try {
-            await Toggle(SwitchItem, _switchAction);
+            await Toggle(SwitchItem, _switchAction, CancellationToken.None);
         }
         catch (Exception ex) {
             await this.ReportError(ex);
@@ -141,11 +141,11 @@ public partial class FeaturePageView : UserControl, IPage
     }
 
     // the mark follows the setting; a level that could not be written leaves the marks as they were
-    private async void Choose(FeaturePageChoice choice)
+    private async Task Choose(FeaturePageChoice choice, CancellationToken cancellationToken)
     {
         try {
             try {
-                await choice.Action();
+                await choice.Action(cancellationToken);
             }
             catch (Exception ex) {
                 await _host.ProcessError(ex);
@@ -160,12 +160,13 @@ public partial class FeaturePageView : UserControl, IPage
         }
     }
 
-    private async Task Toggle(SettingsToggleItem switchItem, Func<bool, Task>? switchAction)
+    private async Task Toggle(SettingsToggleItem switchItem, Func<bool, CancellationToken, Task>? switchAction,
+        CancellationToken cancellationToken)
     {
         if (switchAction == null)
             return;
         try {
-            await switchAction(switchItem.IsOn);
+            await switchAction(switchItem.IsOn, cancellationToken);
         }
         catch (Exception ex) {
             switchItem.IsOn = !switchItem.IsOn;

@@ -2,6 +2,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using VpnHood.AppUi.Avalonia.Classic.Helpers;
 using VpnHood.AppUi.Common;
 using VpnHood.AppHosting.Avalonia;
 using VpnHood.AppUi.Avalonia.Classic.Controls;
@@ -83,7 +84,7 @@ public partial class LanguageView : UserControl, IPage
     {
         // the note under the system row reads left to right in every language
         var row = new OptionRow { DescriptionFlowDirection = FlowDirection.LeftToRight };
-        row.Clicked += (_, _) => Choose(code);
+        row.Clicked += (_, _) => Choose(code, CancellationToken.None).Forget("Could not choose the language.");
         _rows.Add((code, row));
         Rows.Children.Add(row);
         return row;
@@ -98,12 +99,12 @@ public partial class LanguageView : UserControl, IPage
     }
 
     // the choice is saved and the app re-reads its culture; the words follow on the next beat
-    private async void Choose(string code)
+    private async Task Choose(string code, CancellationToken cancellationToken)
     {
         try {
             var settings = VhApp.UserSettings;
             settings.CultureCode = code == SystemDefault ? null : code;
-            await VhApp.SaveUserSettings(settings, CancellationToken.None);
+            await VhApp.SaveUserSettings(settings, cancellationToken);
             ShowChoice();
             _host.ViewModel.Refresh();
         }

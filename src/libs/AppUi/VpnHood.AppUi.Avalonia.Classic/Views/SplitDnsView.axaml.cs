@@ -39,12 +39,12 @@ public partial class SplitDnsView : UserControl, IPage
         else Header.FocusBack();
     }
 
-    private async void Choose(SplitDnsMode mode)
+    private async Task Choose(SplitDnsMode mode, CancellationToken cancellationToken)
     {
         try {
             var settings = VhApp.UserSettings;
             settings.SplitTunneling.DnsMode = mode;
-            await VhApp.SaveUserSettings(settings, CancellationToken.None);
+            await VhApp.SaveUserSettings(settings, cancellationToken);
             Show();
         }
         catch (Exception ex) {
@@ -52,8 +52,11 @@ public partial class SplitDnsView : UserControl, IPage
         }
     }
 
-    private void OnIncludeAllClick(object? sender, EventArgs e) => Choose(SplitDnsMode.IncludeAll);
-    private void OnDefaultRouteClick(object? sender, EventArgs e) => Choose(SplitDnsMode.DefaultRoute);
+    private void OnIncludeAllClick(object? sender, EventArgs e) =>
+        Choose(SplitDnsMode.IncludeAll, CancellationToken.None).Forget("Could not choose the DNS split.");
+
+    private void OnDefaultRouteClick(object? sender, EventArgs e) =>
+        Choose(SplitDnsMode.DefaultRoute, CancellationToken.None).Forget("Could not choose the DNS split.");
 
     private void OnTurnedOn(object? sender, EventArgs e)
     {

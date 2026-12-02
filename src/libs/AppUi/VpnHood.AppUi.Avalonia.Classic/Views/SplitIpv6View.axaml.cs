@@ -40,12 +40,12 @@ public partial class SplitIpv6View : UserControl, IPage
         else Header.FocusBack();
     }
 
-    private async void Choose(SplitUnsupportedIpMode mode)
+    private async Task Choose(SplitUnsupportedIpMode mode, CancellationToken cancellationToken)
     {
         try {
             var settings = VhApp.UserSettings;
             settings.SplitTunneling.UnsupportedIpV6Mode = mode;
-            await VhApp.SaveUserSettings(settings, CancellationToken.None);
+            await VhApp.SaveUserSettings(settings, cancellationToken);
             Show();
         }
         catch (Exception ex) {
@@ -53,8 +53,11 @@ public partial class SplitIpv6View : UserControl, IPage
         }
     }
 
-    private void OnBlockClick(object? sender, EventArgs e) => Choose(SplitUnsupportedIpMode.Block);
-    private void OnExcludeClick(object? sender, EventArgs e) => Choose(SplitUnsupportedIpMode.Exclude);
+    private void OnBlockClick(object? sender, EventArgs e) =>
+        Choose(SplitUnsupportedIpMode.Block, CancellationToken.None).Forget("Could not choose the IPv6 split.");
+
+    private void OnExcludeClick(object? sender, EventArgs e) =>
+        Choose(SplitUnsupportedIpMode.Exclude, CancellationToken.None).Forget("Could not choose the IPv6 split.");
 
     private void OnTurnedOn(object? sender, EventArgs e)
     {

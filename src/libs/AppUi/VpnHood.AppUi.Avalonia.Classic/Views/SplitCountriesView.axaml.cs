@@ -1,4 +1,5 @@
 ﻿using Avalonia.Controls;
+using VpnHood.AppUi.Avalonia.Classic.Helpers;
 using VpnHood.AppUi.Common;
 using VpnHood.AppHosting.Avalonia;
 using VpnHood.AppUi.Avalonia.Classic.Resources;
@@ -82,13 +83,13 @@ public partial class SplitCountriesView : UserControl, IPage, ILeaveGuard
         }
     }
 
-    private async void Choose(SplitCountryMode mode)
+    private async Task Choose(SplitCountryMode mode, CancellationToken cancellationToken)
     {
         try {
             if (mode == SplitCountryMode.ExcludeMyCountry)
                 Split.Countries = [];
             Split.CountryMode = mode;
-            await VhApp.SaveUserSettings(VhApp.UserSettings, CancellationToken.None);
+            await VhApp.SaveUserSettings(VhApp.UserSettings, cancellationToken);
             Show();
             _host.ViewModel.Refresh();
         }
@@ -97,9 +98,14 @@ public partial class SplitCountriesView : UserControl, IPage, ILeaveGuard
         }
     }
 
-    private void OnIncludeAllClick(object? sender, EventArgs e) => Choose(SplitCountryMode.IncludeAll);
-    private void OnExcludeMyCountryClick(object? sender, EventArgs e) => Choose(SplitCountryMode.ExcludeMyCountry);
-    private void OnExcludeListClick(object? sender, EventArgs e) => Choose(SplitCountryMode.ExcludeList);
+    private void OnIncludeAllClick(object? sender, EventArgs e) =>
+        Choose(SplitCountryMode.IncludeAll, CancellationToken.None).Forget("Could not choose the countries' split.");
+
+    private void OnExcludeMyCountryClick(object? sender, EventArgs e) =>
+        Choose(SplitCountryMode.ExcludeMyCountry, CancellationToken.None).Forget("Could not choose the countries' split.");
+
+    private void OnExcludeListClick(object? sender, EventArgs e) =>
+        Choose(SplitCountryMode.ExcludeList, CancellationToken.None).Forget("Could not choose the countries' split.");
 
     // the setting follows the switches; the save waits for the leave
     private void OnSelectionChanged(object? sender, EventArgs e)

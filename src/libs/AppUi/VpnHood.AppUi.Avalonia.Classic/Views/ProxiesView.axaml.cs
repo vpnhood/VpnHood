@@ -44,28 +44,28 @@ public partial class ProxiesView : UserControl, IPage, IDisposable
 
         // the mode
         foreach (var (mode, title) in new[] { (AppProxyMode.NoProxy, s.NoProxy), (AppProxyMode.Manual, s.Manual) })
-            ModeMenu.Children.Add(MenuItem(title, () => ChooseMode(mode)));
+            ModeMenu.Children.Add(MenuItem(title, cancellationToken => ChooseMode(mode, cancellationToken)));
 
         // AddByUrl's schedule
         foreach (var (interval, title) in IntervalOptions())
-            IntervalMenu.Children.Add(MenuItem(title, () => ChooseInterval(interval)));
+            IntervalMenu.Children.Add(MenuItem(title, cancellationToken => ChooseInterval(interval, cancellationToken)));
 
         // the list's menu
         ListMenu.Children.Add(MenuItem(s.AutoRefresh, Mdi.RefreshAuto, ToggleAutoRefresh));
-        ListMenu.Children.Add(MenuItem(s.ProxyResetStates, Mdi.Refresh, () => RunListAction(() => VhApp.Api.ProxyEndPoints.ResetStates(CancellationToken.None))));
-        ListMenu.Children.Add(MenuItem(s.DisableAllFailed, Mdi.Cancel, () => RunListAction(() => VhApp.Api.ProxyEndPoints.DisableAllFailed(CancellationToken.None), s.DisableAllFailed, s.DisableAllFailedProxiesMsg)));
+        ListMenu.Children.Add(MenuItem(s.ProxyResetStates, Mdi.Refresh, cancellationToken => RunListAction(VhApp.Api.ProxyEndPoints.ResetStates, null, null, cancellationToken)));
+        ListMenu.Children.Add(MenuItem(s.DisableAllFailed, Mdi.Cancel, cancellationToken => RunListAction(VhApp.Api.ProxyEndPoints.DisableAllFailed, s.DisableAllFailed, s.DisableAllFailedProxiesMsg, cancellationToken)));
         ListMenu.Children.Add(MenuItem(s.RemoveAllFailed, Mdi.DeleteAlert,
-            () => RunListAction(() => VhApp.Api.ProxyEndPoints.DeleteAll(deleteSucceeded: false, deleteFailed: true, deleteUnknown: false, deleteDisabled: false, CancellationToken.None), s.RemoveAllFailed, s.RemoveAllFailedMsg)));
+            cancellationToken => RunListAction(token => VhApp.Api.ProxyEndPoints.DeleteAll(deleteSucceeded: false, deleteFailed: true, deleteUnknown: false, deleteDisabled: false, token), s.RemoveAllFailed, s.RemoveAllFailedMsg, cancellationToken)));
         ListMenu.Children.Add(MenuItem(s.RemoveAllDisabled, Mdi.DeleteForever,
-            () => RunListAction(() => VhApp.Api.ProxyEndPoints.DeleteAll(deleteSucceeded: false, deleteFailed: false, deleteUnknown: false, deleteDisabled: true, CancellationToken.None), s.RemoveAllDisabled, s.RemoveAllDisabledMsg)));
+            cancellationToken => RunListAction(token => VhApp.Api.ProxyEndPoints.DeleteAll(deleteSucceeded: false, deleteFailed: false, deleteUnknown: false, deleteDisabled: true, token), s.RemoveAllDisabled, s.RemoveAllDisabledMsg, cancellationToken)));
         ListMenu.Children.Add(MenuItem(s.RemoveAll, Mdi.Delete,
-            () => RunListAction(() => VhApp.Api.ProxyEndPoints.DeleteAll(deleteSucceeded: true, deleteFailed: true, deleteUnknown: true, deleteDisabled: true, CancellationToken.None), s.RemoveAll, s.RemoveAllProxiesMsg), isError: true));
+            cancellationToken => RunListAction(token => VhApp.Api.ProxyEndPoints.DeleteAll(deleteSucceeded: true, deleteFailed: true, deleteUnknown: true, deleteDisabled: true, token), s.RemoveAll, s.RemoveAllProxiesMsg, cancellationToken), isError: true));
 
         // the filter
-        FilterMenu.Children.Add(MenuItem(s.All, () => ChooseFilter(null)));
-        FilterMenu.Children.Add(MenuItem(s.Succeeded, () => ChooseFilter("succeeded")));
-        FilterMenu.Children.Add(MenuItem(s.Failed, () => ChooseFilter("failed")));
-        FilterMenu.Children.Add(MenuItem(s.Disabled, () => ChooseFilter("disabled")));
+        FilterMenu.Children.Add(MenuItem(s.All, cancellationToken => ChooseFilter(null, cancellationToken)));
+        FilterMenu.Children.Add(MenuItem(s.Succeeded, cancellationToken => ChooseFilter("succeeded", cancellationToken)));
+        FilterMenu.Children.Add(MenuItem(s.Failed, cancellationToken => ChooseFilter("failed", cancellationToken)));
+        FilterMenu.Children.Add(MenuItem(s.Disabled, cancellationToken => ChooseFilter("disabled", cancellationToken)));
 
         UrlBox.PlaceholderText = s.ProxyAutoUpdateUrlPlaceholder;
         ShowMode();
@@ -83,18 +83,18 @@ public partial class ProxiesView : UserControl, IPage, IDisposable
         ];
     }
 
-    private Button MenuItem(string title, Action action)
+    private Button MenuItem(string title, Func<CancellationToken, Task> action)
     {
         var item = new Button { Content = title };
         item.Classes.Add("menu-item");
         item.Click += (_, _) => {
             CloseFlyouts();
-            action();
+            action(CancellationToken.None).Forget($"Could not run the proxies' menu item {title}.");
         };
         return item;
     }
 
-    private Button MenuItem(string title, string glyph, Action action, bool isError = false)
+    private Button MenuItem(string title, string glyph, Func<CancellationToken, Task> action, bool isError = false)
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
         var icon = new TextBlock { Text = glyph, FontSize = 18, VerticalAlignment = VerticalAlignment.Center };
@@ -108,7 +108,7 @@ public partial class ProxiesView : UserControl, IPage, IDisposable
         item.Classes.Add("menu-item");
         item.Click += (_, _) => {
             CloseFlyouts();
-            action();
+            action(CancellationToken.None).Forget($"Could not run the proxies' menu item {title}.");
         };
         return item;
     }
@@ -150,7 +150,7 @@ public partial class ProxiesView : UserControl, IPage, IDisposable
         }
     }
 
-    private async void ChooseMode(AppProxyMode mode)
+    private async Task ChooseMode(AppProxyMode mode, CancellationToken cancellationToken)
     {
         try {
             var settings = VhApp.UserSettings;
@@ -159,7 +159,7 @@ public partial class ProxiesView : UserControl, IPage, IDisposable
                 return;
             settings.ProxySettings.Mode = mode;
             try {
-                await VhApp.SaveUserSettings(settings, CancellationToken.None);
+                await VhApp.SaveUserSettings(settings, cancellationToken);
             }
             catch (Exception ex) {
                 settings.ProxySettings.Mode = previous;
@@ -278,11 +278,11 @@ public partial class ProxiesView : UserControl, IPage, IDisposable
         }
     }
 
-    private async void ChooseInterval(TimeSpan? interval)
+    private async Task ChooseInterval(TimeSpan? interval, CancellationToken cancellationToken)
     {
         try {
             ProxySettings.AutoUpdateOptions.Interval = interval;
-            await SaveAutoUpdateSettings(CancellationToken.None);
+            await SaveAutoUpdateSettings(cancellationToken);
             ShowInterval();
         }
         catch (Exception ex) {
@@ -383,15 +383,16 @@ public partial class ProxiesView : UserControl, IPage, IDisposable
     }
 
     // a menu action, with its question first when it destroys something
-    private async void RunListAction(Func<Task> action, string? confirmTitle = null, string? confirmMessage = null)
+    private async Task RunListAction(Func<CancellationToken, Task> action, string? confirmTitle, string? confirmMessage,
+        CancellationToken cancellationToken)
     {
         try {
             if (confirmTitle != null && confirmMessage != null && !await _host.Confirm(confirmTitle, confirmMessage))
                 return;
             _isBusy = true;
             UpdateButtons();
-            await action();
-            await RefreshList(CancellationToken.None);
+            await action(cancellationToken);
+            await RefreshList(cancellationToken);
         }
         catch (Exception ex) {
             await _host.ProcessError(ex);
@@ -402,11 +403,11 @@ public partial class ProxiesView : UserControl, IPage, IDisposable
         }
     }
 
-    private async void ToggleAutoRefresh()
+    private async Task ToggleAutoRefresh(CancellationToken cancellationToken)
     {
         try {
             var isOn = !UserCustomData.GetBool(AutoRefreshKey);
-            await UserCustomData.SetBool(AutoRefreshKey, isOn, CancellationToken.None);
+            await UserCustomData.SetBool(AutoRefreshKey, isOn, cancellationToken);
             if (isOn) StartPeriodicRefresh();
             else StopPeriodicRefresh();
         }
@@ -428,11 +429,11 @@ public partial class ProxiesView : UserControl, IPage, IDisposable
         _refreshTimer.Stop();
     }
 
-    private async void ChooseFilter(string? filter)
+    private async Task ChooseFilter(string? filter, CancellationToken cancellationToken)
     {
         try {
             _filter = filter;
-            await RefreshList(CancellationToken.None);
+            await RefreshList(cancellationToken);
         }
         catch (Exception ex) {
             await this.ReportError(ex);

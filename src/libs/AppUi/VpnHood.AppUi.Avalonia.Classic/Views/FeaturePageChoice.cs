@@ -7,5 +7,5 @@ public sealed record FeaturePageChoice
     public required string Title { get; init; }
     public string? Description { get; init; }
     public bool IsChosen { get; init; }
-    public required Func<Task> Action { get; init; }
+    public required Func<CancellationToken, Task> Action { get; init; }
 }

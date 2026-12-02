@@ -67,7 +67,7 @@ public partial class ProtocolsView : UserControl, IPage
         var row = new OptionRow { Title = AppText.ProtocolTitle(protocol), Description = description };
         if (isDefault)
             row.ChipLabel = Strings.Current.Default;
-        row.Clicked += (_, _) => Choose(protocol);
+        row.Clicked += (_, _) => Choose(protocol, CancellationToken.None).Forget("Could not choose the protocol.");
         _rows.Add((protocol, row));
         ProtocolRows.Children.Add(row);
     }
@@ -153,12 +153,12 @@ public partial class ProtocolsView : UserControl, IPage
         else Header.FocusBack();
     }
 
-    private async void Choose(ChannelProtocol protocol)
+    private async Task Choose(ChannelProtocol protocol, CancellationToken cancellationToken)
     {
         try {
             var settings = VhApp.UserSettings;
             settings.ChannelProtocol = protocol;
-            await VhApp.SaveUserSettings(settings, CancellationToken.None);
+            await VhApp.SaveUserSettings(settings, cancellationToken);
             Show();
             _host.ViewModel.Refresh();
         }

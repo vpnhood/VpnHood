@@ -9,7 +9,7 @@ public sealed record FeaturePageOptions
     public required string Image { get; init; }
     public IReadOnlyList<string> Steps { get; init; } = [];
     public string? ButtonText { get; init; }
-    public Func<Task>? Action { get; init; }
+    public Func<CancellationToken, Task>? Action { get; init; }
     public bool IsPremium { get; init; }
     public bool IsActionAvailable { get; init; }
     public bool ShowSkip { get; init; }
@@ -18,7 +18,7 @@ public sealed record FeaturePageOptions
     public string? SwitchTitle { get; init; }
     public string? SwitchDescription { get; init; }
     public bool IsSwitchOn { get; init; }
-    public Func<bool, Task>? SwitchAction { get; init; }
+    public Func<bool, CancellationToken, Task>? SwitchAction { get; init; }
 
     // a Choice page's: the setting's levels as radios, in place of a switch, and a note under them (the kill switch's
     // way out)

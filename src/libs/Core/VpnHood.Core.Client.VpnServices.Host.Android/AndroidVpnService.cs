@@ -292,7 +292,7 @@ public class AndroidVpnService : VpnService, IVpnServiceHandler
             var notification = new AndroidVpnNotification(this, new VpnServiceLocalization(), AndroidUtils.GetAppName(this));
             StartForeground(AndroidVpnNotification.NotificationId, notification.Build());
             _notification = notification;
-            _ = Task.Run(() => ApplyLocalization(notification));
+            _ = Task.Run(() => ApplyLocalization(notification, CancellationToken.None));
             return notification;
         }
         catch (Exception ex) {
@@ -306,11 +306,11 @@ public class AndroidVpnService : VpnService, IVpnServiceHandler
     // promotion and off the main thread: Android's window for the promotion counts from the start request,
     // the process's start included, and a new process's first read takes about half a second (its code
     // loading; a second read, milliseconds) - enough to miss the window on a slow phone's cold start.
-    private async Task ApplyLocalization(AndroidVpnNotification notification)
+    private async Task ApplyLocalization(AndroidVpnNotification notification, CancellationToken cancellationToken)
     {
         try {
             var serviceOptions = await new VpnServiceOptionsFile(AndroidDevice.GetVpnServiceConfigFolder())
-                .TryRead(CancellationToken.None).Vhc();
+                .TryRead(cancellationToken).Vhc();
             if (serviceOptions == null)
                 return;
 

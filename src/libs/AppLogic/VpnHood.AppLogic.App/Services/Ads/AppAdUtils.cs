@@ -7,7 +7,8 @@ namespace VpnHood.AppLogic.App.Services.Ads;
 
 internal static class AppAdUtils
 {
-    public static async Task<bool> IsActiveUi(IUiContext uiContext, bool immediately = true)
+    public static async Task<bool> IsActiveUi(IUiContext uiContext, bool immediately = true,
+        CancellationToken cancellationToken = default)
     {
         if (await uiContext.IsActive().Vhc())
             return true;
@@ -22,7 +23,7 @@ internal static class AppAdUtils
 
         // wait for the UI to be active
         for (var i = 0; i < 10; i++) {
-            await Task.Delay(200).Vhc();
+            await Task.Delay(200, cancellationToken).Vhc();
             if (await uiContext.IsActive().Vhc())
                 return true;
         }
@@ -30,9 +31,10 @@ internal static class AppAdUtils
         return false;
     }
 
-    public static async Task VerifyActiveUi(IUiContext uiContext, bool immediately = true)
+    public static async Task VerifyActiveUi(IUiContext uiContext, bool immediately = true,
+        CancellationToken cancellationToken = default)
     {
-        if (!await IsActiveUi(uiContext, immediately).Vhc())
+        if (!await IsActiveUi(uiContext, immediately, cancellationToken).Vhc())
             throw new ShowAdNoUiException();
     }
 }

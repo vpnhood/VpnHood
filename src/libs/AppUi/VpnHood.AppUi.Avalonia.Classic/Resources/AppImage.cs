@@ -42,7 +42,7 @@ public static class AppImage
             if (path == null)
                 return;
 
-            var bitmap = await AppAssets.LoadBitmapAsync(path);
+            var bitmap = await AppAssets.LoadBitmapAsync(path, CancellationToken.None);
             if (GetSource(target) == path)
                 Apply(target, bitmap);
         }

@@ -108,13 +108,16 @@ public sealed class LinuxAppUpdaterProvider : DesktopAppUpdaterProvider
 
     /// <summary>Runs the installer's updater on a package, in a transient unit of its own, and waits for it.</summary>
     /// <param name="packagePath">The package.</param>
+    /// <param name="cancellationToken">The token to monitor for cancellation requests: a cancel ends the wait, never the
+    /// installer.</param>
     /// <returns>
     /// A task whose result is <see langword="null"/> where a signal ended the <c>systemd-run</c> process, taken as the
     /// install stopping this service; else a diagnostic: the update log's last line that is not blank,
     /// <c>systemd-run</c>'s error output, or a message with its exit code, as for a unit that systemd could not start.
     /// </returns>
     /// <exception cref="InvalidOperationException">systemd-run could not be started.</exception>
-    protected override async Task<string?> RunInstaller(string packagePath)
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    protected override async Task<string?> RunInstaller(string packagePath, CancellationToken cancellationToken)
     {
         // systemd's file: output writes from the start without truncating
         File.Delete(_logPath);
@@ -135,9 +138,9 @@ public sealed class LinuxAppUpdaterProvider : DesktopAppUpdaterProvider
         VhLogger.Instance.LogInformation("Installing the update. Unit: {Unit}", unitName);
         using var process = Process.Start(startInfo) ??
                             throw new InvalidOperationException("Could not run systemd-run.");
-        var outputTask = process.StandardOutput.ReadToEndAsync();
-        var errorTask = process.StandardError.ReadToEndAsync();
-        await process.WaitForExitAsync().Vhc();
+        var outputTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
+        var errorTask = process.StandardError.ReadToEndAsync(cancellationToken);
+        await process.WaitForExitAsync(cancellationToken).Vhc();
         await Task.WhenAll(outputTask, errorTask).Vhc();
         VhLogger.Instance.LogInformation("The update's unit ended. ExitCode: {ExitCode}", process.ExitCode);
 

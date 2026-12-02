@@ -15,6 +15,9 @@ namespace VpnHood.Net.Toolkit.Net;
 /// </summary>
 public static class IPAddressUtil
 {
+    // Ping's own default, which a ping that takes a token must name
+    private static readonly TimeSpan PingTimeout = TimeSpan.FromSeconds(5);
+
     /// <summary>
     /// Gets Google Public DNS's addresses: <c>8.8.8.8</c>, <c>8.8.4.4</c>, <c>2001:4860:4860::8888</c> and
     /// <c>2001:4860:4860::8844</c>.
@@ -99,16 +102,18 @@ public static class IPAddressUtil
     }
 
     /// <summary>Determines whether this device reaches the internet over IPv6.</summary>
+    /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>
     /// A task whose result is <see langword="true"/> if the device has an IPv6 route and an IPv6 address of
     /// <see cref="ReliableDnsServers"/> answers a ping or a DNS query; otherwise, <see langword="false"/>.
     /// </returns>
     /// <remarks>
-    /// The servers are pinged one after the other, each with <see cref="Ping"/>'s default timeout of 5 seconds; where
+    /// The servers are pinged one after the other, each with a timeout of 5 seconds, <see cref="Ping"/>'s default; where
     /// none answers, as on a network that drops ICMPv6 echo requests, each is sent a DNS query, with 2 seconds for its
-    /// answer. So the answer can take 14 seconds. It never throws.
+    /// answer. So the answer can take 14 seconds. It throws only for a cancel: a cancel is no answer.
     /// </remarks>
-    public static async Task<bool> IsIpv6Supported()
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    public static async Task<bool> IsIpv6Supported(CancellationToken cancellationToken)
     {
         try {
             // filter IPv6 addresses
@@ -121,15 +126,17 @@ public static class IPAddressUtil
             using var udpClient = new UdpClient(AddressFamily.InterNetworkV6);
             udpClient.Connect(dnsServersV6.First(), 53);
 
-            // it may throw error if IPv6 is not supported before creating task
+            // it may throw error if IPv6 is not supported before the first ping
             using var ping = new Ping();
-            var pingTasks = dnsServersV6
-                .Select(x => ping.SendPingAsync(x));
-
-            foreach (var pingTask in pingTasks) {
+            foreach (var dnsServer in dnsServersV6) {
                 try {
-                    if ((await pingTask.Vhc()).Status == IPStatus.Success)
+                    var reply = await ping.SendPingAsync(dnsServer, PingTimeout, buffer: null, options: null,
+                        cancellationToken).Vhc();
+                    if (reply.Status == IPStatus.Success)
                         return true;
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+                    throw;
                 }
                 catch {
                     //ignore
@@ -139,8 +146,11 @@ public static class IPAddressUtil
             // A network may drop the echo and still carry IPv6: the servers are resolvers, so one that answers a
             // query over IPv6 tells as much.
             foreach (var dnsServer in dnsServersV6)
-                if (await IsDnsServerAnswering(dnsServer).Vhc())
+                if (await IsDnsServerAnswering(dnsServer, cancellationToken).Vhc())
                     return true;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+            throw;
         }
         catch {
             // ignore
@@ -149,15 +159,19 @@ public static class IPAddressUtil
         return false;
     }
 
-    private static async Task<bool> IsDnsServerAnswering(IPAddress dnsServer)
+    private static async Task<bool> IsDnsServerAnswering(IPAddress dnsServer, CancellationToken cancellationToken)
     {
         try {
             using var udpClient = new UdpClient(dnsServer.AddressFamily);
-            using var timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(2));
             var query = Utils.DnsUtils.BuildDnsQuery((ushort)Random.Shared.Next(ushort.MaxValue), "one.one.one.one");
             await udpClient.SendAsync(query, new IPEndPoint(dnsServer, 53), timeoutCts.Token).Vhc();
             await udpClient.ReceiveAsync(timeoutCts.Token).Vhc();
             return true; // any answer came back over IPv6
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+            throw;
         }
         catch {
             return false;

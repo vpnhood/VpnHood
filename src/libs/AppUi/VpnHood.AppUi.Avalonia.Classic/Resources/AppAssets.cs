@@ -19,6 +19,7 @@ public static class AppAssets
     private static IReadOnlyList<byte[]>? _fontFiles;
     private static bool _fontsRegistered;
     private static readonly ConcurrentDictionary<string, Task<Bitmap?>> Bitmaps = new();
+    private static readonly Lock BitmapRetryLock = new();
 
     private static IAssetProvider Assets => _assets ?? throw new InvalidOperationException(
         $"The assets have not been prepared: {nameof(AppAssets)}.{nameof(PrepareAsync)} runs before the first view.");
@@ -65,11 +66,24 @@ public static class AppAssets
 
     // An image of the store by its path ("images/rocket.webp", "flags/us.png"), decoded once: the
     // pages ask for the same handful over and over, and a bitmap is immutable. Null for a path
-    // there is no file for, so a binding shows nothing rather than a broken image.
-    public static Task<Bitmap?> LoadBitmapAsync(string assetPath)
+    // there is no file for, so a binding shows nothing rather than a broken image. A caller's cancel ends its own wait.
+    public static Task<Bitmap?> LoadBitmapAsync(string assetPath, CancellationToken cancellationToken)
     {
-        // one load, cached for every caller: no caller's cancel may end it
-        return Bitmaps.GetOrAdd(assetPath, path => LoadBitmap(path, CancellationToken.None));
+        // one load, cached for every caller: no caller's cancel may end it, and what it reads, a file or a web server's
+        // answer, ends by itself. One that failed is tried again by the next caller
+        var load = Bitmaps.GetOrAdd(assetPath, path => LoadBitmap(path, CancellationToken.None));
+        if (load.IsFaulted || load.IsCanceled) {
+            // one retry, whatever the callers at once
+            lock (BitmapRetryLock) {
+                load = Bitmaps[assetPath];
+                if (load.IsFaulted || load.IsCanceled) {
+                    load = LoadBitmap(assetPath, CancellationToken.None);
+                    Bitmaps[assetPath] = load;
+                }
+            }
+        }
+
+        return load.WaitAsync(cancellationToken);
     }
 
     private static async Task<Bitmap?> LoadBitmap(string assetPath, CancellationToken cancellationToken)

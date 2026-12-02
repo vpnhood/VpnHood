@@ -396,7 +396,8 @@ public class VpnServiceHost : IVpnTunnelHolder, IDisposable
             return await VpnServiceClientBuilder.Build(clientFactory, clientParams, cancellationToken).Vhc();
         }
         catch {
-            VhInvoker.TryInvoke("close the VPN adapter of a client not made", LogLevel.Error, vpnAdapter.Dispose);
+            await VhInvoker.TryInvokeAsync("close the VPN adapter of a client not made", LogLevel.Error,
+                vpnAdapter.DisposeAsync).Vhc();
             throw;
         }
     }
@@ -559,7 +560,8 @@ public class VpnServiceHost : IVpnTunnelHolder, IDisposable
 
         var disconnect = _connectState.MarkDisconnectRequested(new VpnServiceRevokedException());
         if (disconnect.VpnAdapter is { } vpnAdapter)
-            VhInvoker.TryInvoke("take the VPN adapter down for another app", LogLevel.Error, vpnAdapter.Dispose);
+            await VhInvoker.TryInvokeAsync("take the VPN adapter down for another app", LogLevel.Error,
+                vpnAdapter.DisposeAsync).Vhc();
 
         // not canceled: the disconnect must start after it whatever comes, and the timeout bounds it
         await _killSwitch.WaitForChanges(KillSwitchChangeTimeout, CancellationToken.None).Vhc();

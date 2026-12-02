@@ -59,8 +59,8 @@ public class WinTunVpnAdapter(WinTunVpnAdapterSettings adapterSettings)
     // WintunEndSession; passing one after (or while) it is freed corrupts the process. This lock makes
     // AdapterOpen atomic against AdapterClose and AdapterRemove, which can run concurrently when the
     // user disconnects while a connection is still setting up the adapter. The close holds it across its
-    // wait for the session's threads, so it is a semaphore; never disposed, as it has no wait handle to free.
-    private readonly SemaphoreSlim _adapterLock = new(1, 1);
+    // wait for the session's threads, so it is an async lock.
+    private readonly AsyncLock _adapterLock = new();
 
     // Ending a session frees its rings, so the reader and the batch being sent are waited for first: a
     // stop pays it, never a packet. Past the limit the session is left allocated, never ended. The batch
@@ -221,23 +221,7 @@ public class WinTunVpnAdapter(WinTunVpnAdapterSettings adapterSettings)
     /// </remarks>
     protected override async Task AdapterRemove(CancellationToken cancellationToken)
     {
-        await _adapterLock.WaitAsync(cancellationToken).Vhc();
-        try {
-            // A session ends before its adapter's close, never after: the close removes the device, whose
-            // driver then closes the session's device handle, so a later end would close a handle value
-            // the process may have reused. A live session may still exist here when AdapterOpen raced a
-            // concurrent Stop and won, so it is closed here too.
-            await CloseSession(cancellationToken).Vhc();
-
-            // close the adapter
-            if (_tunAdapter != IntPtr.Zero) {
-                WinTunApi.WintunCloseAdapter(_tunAdapter);
-                _tunAdapter = IntPtr.Zero;
-            }
-        }
-        finally {
-            _adapterLock.Release();
-        }
+        await CloseSessionAndAdapter(cancellationToken).Vhc();
 
         // the DNS client would keep asking the tunnel's servers alone, now around it
         try {
@@ -253,9 +237,7 @@ public class WinTunVpnAdapter(WinTunVpnAdapterSettings adapterSettings)
         if (UseNat) {
             VhLogger.Instance.LogDebug("Removing the NAT of the {AdapterName} TUN adapter...", AdapterName);
             try {
-                // before the command, never in it: its own time limit ends PowerShell
-                cancellationToken.ThrowIfCancellationRequested();
-                await RemoveNat(CancellationToken.None).Vhc();
+                await RemoveNat(cancellationToken).Vhc();
             }
             catch (Exception ex) {
                 VhLogger.Instance.LogWarning(ex,
@@ -264,6 +246,23 @@ public class WinTunVpnAdapter(WinTunVpnAdapterSettings adapterSettings)
         }
 
         _adapterIndex = 0;
+    }
+
+    private async Task CloseSessionAndAdapter(CancellationToken cancellationToken)
+    {
+        using var lockResult = await _adapterLock.LockAsync(cancellationToken).Vhc();
+
+        // A session ends before its adapter's close, never after: the close removes the device, whose
+        // driver then closes the session's device handle, so a later end would close a handle value
+        // the process may have reused. A live session may still exist here when AdapterOpen raced a
+        // concurrent Stop and won, so it is closed here too.
+        await CloseSession(cancellationToken).Vhc();
+
+        // close the adapter
+        if (_tunAdapter != IntPtr.Zero) {
+            WinTunApi.WintunCloseAdapter(_tunAdapter);
+            _tunAdapter = IntPtr.Zero;
+        }
     }
 
     /// <inheritdoc/>
@@ -276,26 +275,22 @@ public class WinTunVpnAdapter(WinTunVpnAdapterSettings adapterSettings)
     {
         // start WinTun session
         VhLogger.Instance.LogInformation("Starting WinTun session...");
-        await _adapterLock.WaitAsync(cancellationToken).Vhc();
-        try {
-            // a disconnect during connect may have already removed the adapter; the freed native
-            // handle must never reach WintunStartSession
-            if (_tunAdapter == IntPtr.Zero)
-                throw new InvalidOperationException("Could not start WinTun session. The adapter has been removed.");
+        using var lockResult = await _adapterLock.LockAsync(cancellationToken).Vhc();
 
-            _tunSession = WinTunApi.WintunStartSession(_tunAdapter, _ringCapacity);
-            if (_tunSession == IntPtr.Zero)
-                throw new Win32Exception("Failed to start WinTun session.");
+        // a disconnect during connect may have already removed the adapter; the freed native
+        // handle must never reach WintunStartSession
+        if (_tunAdapter == IntPtr.Zero)
+            throw new InvalidOperationException("Could not start WinTun session. The adapter has been removed.");
 
-            _isLongPacketLogged = false;
+        _tunSession = WinTunApi.WintunStartSession(_tunAdapter, _ringCapacity);
+        if (_tunSession == IntPtr.Zero)
+            throw new Win32Exception("Failed to start WinTun session.");
 
-            // create an event object to wait for packets
-            VhLogger.Instance.LogDebug("Creating event object for WinTun...");
-            _readEvent = WinTunApi.WintunGetReadWaitEvent(_tunSession); // do not close this handle by documentation
-        }
-        finally {
-            _adapterLock.Release();
-        }
+        _isLongPacketLogged = false;
+
+        // create an event object to wait for packets
+        VhLogger.Instance.LogDebug("Creating event object for WinTun...");
+        _readEvent = WinTunApi.WintunGetReadWaitEvent(_tunSession); // do not close this handle by documentation
     }
 
     /// <inheritdoc/>
@@ -308,13 +303,8 @@ public class WinTunVpnAdapter(WinTunVpnAdapterSettings adapterSettings)
     /// </remarks>
     protected override async Task AdapterClose(CancellationToken cancellationToken)
     {
-        await _adapterLock.WaitAsync(cancellationToken).Vhc();
-        try {
-            await CloseSession(cancellationToken).Vhc();
-        }
-        finally {
-            _adapterLock.Release();
-        }
+        using var lockResult = await _adapterLock.LockAsync(cancellationToken).Vhc();
+        await CloseSession(cancellationToken).Vhc();
     }
 
     // Under the adapter's lock
@@ -516,14 +506,17 @@ public class WinTunVpnAdapter(WinTunVpnAdapterSettings adapterSettings)
             if (servers.Length == 0)
                 continue;
 
-            // the API where Windows has it; PowerShell is a process per IP version, ~0.75 s each
+            // the API where Windows has it; PowerShell is a process per IP version, ~0.75 s each, which a cancel never
+            // cuts, as the NAT's add (AddNat): one left at work could set the DNS of the next run's adapter of the name
             if (Win32IpHelper.IsInterfaceDnsSettingsSupported)
                 Win32IpHelper.SetDnsServers(_adapterIndex, addressFamily, servers);
-            else
+            else {
+                cancellationToken.ThrowIfCancellationRequested();
                 await ExecutePowerShellCommandAsync(
                     $"Set-DnsClientServerAddress -InterfaceAlias '{AdapterName}' " +
                     $"-ServerAddresses @({string.Join(",", servers.Select(ip => $"'{ip}'"))})",
-                    Timeout.InfiniteTimeSpan, cancellationToken).Vhc();
+                    DnsSetTimeout, CancellationToken.None).Vhc();
+            }
         }
 
         // a server's adapter has none; a rule a crash left goes
@@ -541,12 +534,18 @@ public class WinTunVpnAdapter(WinTunVpnAdapterSettings adapterSettings)
                 "Group Policy manages the DNS rules (NRPT) of this device, so Windows ignores the VPN's, and asks the " +
                 "other adapters' DNS servers too, outside the VPN.");
 
+        // a stop that came during the commands above has removed the rule already, and must not find it back
+        cancellationToken.ThrowIfCancellationRequested();
         NrptRule.Set(_adapterGuid, dnsServers, AdapterName);
     }
 
     private string NatName => $"{AdapterName}Nat";
     private static readonly TimeSpan NatAddTimeout = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan NatRemoveTimeout = TimeSpan.FromSeconds(15);
+
+    // PowerShell's DNS setting, where Windows has no IP Helper for it: as the NAT's add, a limit that ends only one that
+    // hangs, as PowerShell may take seconds to start on a busy machine
+    private static readonly TimeSpan DnsSetTimeout = TimeSpan.FromSeconds(60);
 
     /// <inheritdoc/>
     /// <remarks>
@@ -563,10 +562,10 @@ public class WinTunVpnAdapter(WinTunVpnAdapterSettings adapterSettings)
     protected override async Task AddNat(IpNetwork ipNetwork, CancellationToken cancellationToken)
     {
         // WinNAT keeps a NAT after its process, so one a killed run left goes first; a failure here
-        // shows in New-NetNat's own. Never cut off once begun, as the add below: a removal left running could
-        // remove the NAT this start adds
+        // shows in New-NetNat's own. Never cut off once begun, as the add below (RemoveNat): a removal left running
+        // could remove the NAT this start adds
         await VhInvoker.TryInvokeAsync("remove the NAT a previous run left", LogLevel.Debug,
-            () => RemoveNat(CancellationToken.None)).Vhc();
+            () => RemoveNat(cancellationToken)).Vhc();
 
         // Never cut off by a stop once begun, only by its own time limit, which ends PowerShell: a NAT the command
         // made after the start's cleanup looked would stay, whether a stop or the limit had left it running.
@@ -576,12 +575,14 @@ public class WinTunVpnAdapter(WinTunVpnAdapterSettings adapterSettings)
             NatAddTimeout, CancellationToken.None).Vhc();
     }
 
-    // by the name alone: a NAT of this adapter's name is its own, whatever network a run gave it
+    // By the name alone: a NAT of this adapter's name is its own, whatever network a run gave it. A cancel comes
+    // before the command, never in it, as OsUtils' cancel ends the wait, not PowerShell: its own time limit ends that
     private Task<string> RemoveNat(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         return ExecutePowerShellCommandAsync(
             $"Get-NetNat | Where-Object {{ $_.Name -eq '{NatName}' }} | Remove-NetNat -Confirm:$false",
-            NatRemoveTimeout, cancellationToken);
+            NatRemoveTimeout, CancellationToken.None);
     }
 
     private static Task<string> ExecutePowerShellCommandAsync(string command, TimeSpan timeout,
@@ -763,11 +764,15 @@ public class WinTunVpnAdapter(WinTunVpnAdapterSettings adapterSettings)
     /// </remarks>
     protected override void DisposeUnmanaged()
     {
-        // sync by the dispose pattern, the finalizer's too: its one block. The removal logs its failures
-        if (_tunAdapter != IntPtr.Zero)
-            Task.Run(() => AdapterRemove(CancellationToken.None)).VhWaitSync();
-
-        base.DisposeUnmanaged();
+        // sync by the dispose pattern, the finalizer's too: its one block. The removal logs its failures, and the base's
+        // release comes whatever it does
+        try {
+            if (_tunAdapter != IntPtr.Zero)
+                Task.Run(() => AdapterRemove(CancellationToken.None)).VhWaitSync();
+        }
+        finally {
+            base.DisposeUnmanaged();
+        }
     }
 
     /// <summary>Removes the interface of an adapter that was not disposed, as <see cref="DisposeUnmanaged"/> does.</summary>

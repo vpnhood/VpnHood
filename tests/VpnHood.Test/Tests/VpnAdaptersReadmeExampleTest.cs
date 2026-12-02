@@ -18,7 +18,7 @@ public class VpnAdaptersReadmeExampleTest
     {
         #region Snippet:VpnAdapterStart
         // in an app, a platform's adapter: WinTunVpnAdapter, LinuxTunVpnAdapter, AndroidVpnAdapter...
-        using var adapter = new NullVpnAdapter(blocking: false);
+        await using var adapter = new NullVpnAdapter(blocking: false);
 
         // what the host routes into the tunnel arrives here, on the adapter's reader task
         adapter.PacketReceived += (_, ipPacket) => {
@@ -41,7 +41,7 @@ public class VpnAdaptersReadmeExampleTest
         packet.UpdateAllChecksums();
         adapter.SendPacketQueued(packet);
 
-        adapter.Stop(); // removes the interface, its routes and its DNS servers
+        await adapter.Stop(); // removes the interface, its routes and its DNS servers
         #endregion
 
         Assert.IsFalse(adapter.IsStarted);

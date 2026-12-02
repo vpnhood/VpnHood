@@ -512,9 +512,12 @@ public class AndroidVpnAdapter(VpnService vpnService, AndroidVpnAdapterSettings 
     // because they may already be collected.
     protected override void DisposeUnmanaged()
     {
-        if (_parcelFileDescriptor != null)
-            CloseDescriptor();
-
-        base.DisposeUnmanaged();
+        try {
+            if (_parcelFileDescriptor != null)
+                CloseDescriptor();
+        }
+        finally {
+            base.DisposeUnmanaged();
+        }
     }
 }

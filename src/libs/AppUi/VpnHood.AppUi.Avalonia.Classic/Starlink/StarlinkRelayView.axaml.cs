@@ -10,6 +10,7 @@ using VpnHood.AppUi.Avalonia.Classic.Controls;
 using VpnHood.AppUi.Avalonia.Classic.Helpers;
 using VpnHood.AppUi.Avalonia.Classic.Views;
 using VpnHood.AppUi.Common;
+using VpnHood.Net.Toolkit.Utils;
 
 namespace VpnHood.AppUi.Avalonia.Classic.Starlink;
 
@@ -17,7 +18,7 @@ public partial class StarlinkRelayView : UserControl, IPage
 {
     private readonly MainView _host;
     private readonly Guid _vpnProfileId;
-    private readonly SemaphoreSlim _updateLock = new(1, 1);
+    private readonly AsyncLock _updateLock = new();
     private StarlinkSettings _settings = new();
     private bool _isLoaded;
     private bool _isLocalNetworkNoteShown;
@@ -73,7 +74,7 @@ public partial class StarlinkRelayView : UserControl, IPage
         VhApp.StateReloaded += VhApp_StateReloaded;
         Show();
         if (!_isLoaded)
-            _ = Load();
+            _ = Load(CancellationToken.None);
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -91,17 +92,17 @@ public partial class StarlinkRelayView : UserControl, IPage
     }
 
     // the saved relay, and for a relay on the LAN, a search as the page opens
-    private async Task Load()
+    private async Task Load(CancellationToken cancellationToken)
     {
         try {
-            _settings = await VhApp.Api.Starlink.GetSettings(_vpnProfileId, CancellationToken.None);
+            _settings = await VhApp.Api.Starlink.GetSettings(_vpnProfileId, cancellationToken);
             _isLoaded = true;
             ShowAddress();
             Show();
             if (CanFind)
-                await Find(isManual: false);
+                await Find(isManual: false, cancellationToken);
             else
-                await CheckReachable();
+                await CheckReachable(cancellationToken);
         }
         catch (Exception ex) {
             await this.ReportError(ex);
@@ -235,7 +236,7 @@ public partial class StarlinkRelayView : UserControl, IPage
 
     // The relay's reachability, asked of the app, as the connect would reach it; a later check makes an earlier one's
     // answer moot. A check that fails says nothing either way.
-    private async Task CheckReachable()
+    private async Task CheckReachable(CancellationToken cancellationToken)
     {
         var version = ++_checkVersion;
         if (!IsLocal(Mode) || RelayAddress(_settings) == null) {
@@ -250,7 +251,7 @@ public partial class StarlinkRelayView : UserControl, IPage
         Show();
         bool? isReachable = null;
         try {
-            isReachable = await VhApp.Api.Starlink.IsRelayReachable(_vpnProfileId, CancellationToken.None);
+            isReachable = await VhApp.Api.Starlink.IsRelayReachable(_vpnProfileId, cancellationToken);
         }
         catch (Exception) {
             // nothing to tell: the flag stays away
@@ -290,12 +291,12 @@ public partial class StarlinkRelayView : UserControl, IPage
 
     private async void OnDisabledClick(object? sender, EventArgs e)
     {
-        await Update(x => x.Mode = StarlinkMode.Disabled);
+        await Update(x => x.Mode = StarlinkMode.Disabled, CancellationToken.None);
     }
 
     private async void OnRemoteClick(object? sender, EventArgs e)
     {
-        await Update(x => x.Mode = StarlinkMode.Remote);
+        await Update(x => x.Mode = StarlinkMode.Remote, CancellationToken.None);
     }
 
     // A relay on this LAN needs the local network: the system asks as it is picked. Local starts from the router the app
@@ -305,35 +306,35 @@ public partial class StarlinkRelayView : UserControl, IPage
         await Update(x => {
             x.Mode = StarlinkMode.Local;
             x.LocalAddress ??= x.Router?.IpAddress?.ToString();
-        });
-        await RequestLocalNetwork(openSettings: false);
+        }, CancellationToken.None);
+        await RequestLocalNetwork(openSettings: false, CancellationToken.None);
         if (CanFind)
-            await Find(isManual: false);
+            await Find(isManual: false, CancellationToken.None);
     }
 
     private async void OnLocalAutoClick(object? sender, EventArgs e)
     {
-        await Update(x => x.Mode = StarlinkMode.LocalAuto);
-        await RequestLocalNetwork(openSettings: false);
+        await Update(x => x.Mode = StarlinkMode.LocalAuto, CancellationToken.None);
+        await RequestLocalNetwork(openSettings: false, CancellationToken.None);
         if (CanFind)
-            await Find(isManual: false);
+            await Find(isManual: false, CancellationToken.None);
     }
 
     // the system's question again, or the app's settings page where it no longer asks
     private async void OnAllowLocalNetworkClick(object? sender, RoutedEventArgs e)
     {
-        await RequestLocalNetwork(openSettings: true);
+        await RequestLocalNetwork(openSettings: true, CancellationToken.None);
     }
 
     // Asked only where the system keeps the network from the app, as Android 17 does until Nearby devices is allowed
-    private async Task RequestLocalNetwork(bool openSettings)
+    private async Task RequestLocalNetwork(bool openSettings, CancellationToken cancellationToken)
     {
         if (VhApp.State.IsLocalNetworkAllowed || !VhApp.Intents.IsRequestLocalNetworkSupported)
             return;
 
         try {
-            await VhApp.Api.Intents.RequestLocalNetwork(openSettings, CancellationToken.None);
-            await _host.ViewModel.Reload(CancellationToken.None);
+            await VhApp.Api.Intents.RequestLocalNetwork(openSettings, cancellationToken);
+            await _host.ViewModel.Reload(cancellationToken);
             Show();
         }
         catch (Exception ex) {
@@ -343,18 +344,18 @@ public partial class StarlinkRelayView : UserControl, IPage
 
     private async void OnAddressBoxLostFocus(object? sender, RoutedEventArgs e)
     {
-        await SaveAddress();
+        await SaveAddress(CancellationToken.None);
     }
 
     private async void OnAddressBoxKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Key == Key.Enter)
-            await SaveAddress();
+            await SaveAddress(CancellationToken.None);
     }
 
     // The address typed, saved to the mode the box shows it for; a new local address is searched for at once, so its
     // router is named as the box is left.
-    private async Task<bool> SaveAddress()
+    private async Task<bool> SaveAddress(CancellationToken cancellationToken)
     {
         var mode = _boxMode;
         if (mode is not (StarlinkMode.Remote or StarlinkMode.Local))
@@ -381,27 +382,27 @@ public partial class StarlinkRelayView : UserControl, IPage
 
             x.LocalAddress = address;
             return true;
-        });
+        }, cancellationToken);
 
         if (isSaved && mode == StarlinkMode.Local && CanFind)
-            await Find(isManual: false);
+            await Find(isManual: false, cancellationToken);
 
         return isSaved;
     }
 
-    private Task<bool> Update(Action<StarlinkSettings> change)
+    private Task<bool> Update(Action<StarlinkSettings> change, CancellationToken cancellationToken)
     {
         return UpdateIf(x => {
             change(x);
             return true;
-        });
+        }, cancellationToken);
     }
 
     // One save at a time, each from the relay as the last one left it; the change says whether there is anything to
     // save. A refused address stays in its box, with the reason.
-    private async Task<bool> UpdateIf(Func<StarlinkSettings, bool> change)
+    private async Task<bool> UpdateIf(Func<StarlinkSettings, bool> change, CancellationToken cancellationToken)
     {
-        await _updateLock.WaitAsync();
+        using var lockResult = await _updateLock.LockAsync(cancellationToken);
         try {
             var settings = new StarlinkSettings {
                 Mode = _settings.Mode,
@@ -414,10 +415,10 @@ public partial class StarlinkRelayView : UserControl, IPage
                 return false;
 
             var isRelayChanged = settings.Mode != _settings.Mode || RelayAddress(settings) != RelayAddress(_settings);
-            _settings = await VhApp.Api.Starlink.UpdateSettings(_vpnProfileId, settings, CancellationToken.None);
+            _settings = await VhApp.Api.Starlink.UpdateSettings(_vpnProfileId, settings, cancellationToken);
             ShowAddress();
             if (isRelayChanged)
-                _ = CheckReachable();
+                _ = CheckReachable(cancellationToken);
 
             return true;
         }
@@ -426,7 +427,6 @@ public partial class StarlinkRelayView : UserControl, IPage
             return false;
         }
         finally {
-            _updateLock.Release();
             Show();
         }
     }
@@ -435,12 +435,12 @@ public partial class StarlinkRelayView : UserControl, IPage
     // again, which may move the relay to its new address, or to another router
     private async void OnRefreshClick(object? sender, RoutedEventArgs e)
     {
-        if (!await SaveAddress())
-            await Find(isManual: true);
+        if (!await SaveAddress(CancellationToken.None))
+            await Find(isManual: true, CancellationToken.None);
     }
 
     // the routers that answer on this LAN within a few seconds (MNDP), asked afresh at each search
-    private async Task Find(bool isManual)
+    private async Task Find(bool isManual, CancellationToken cancellationToken)
     {
         if (_isFinding)
             return;
@@ -448,7 +448,7 @@ public partial class StarlinkRelayView : UserControl, IPage
         _isFinding = true;
         Show();
         try {
-            var result = await VhApp.Api.Starlink.FindRouters(_vpnProfileId, CancellationToken.None);
+            var result = await VhApp.Api.Starlink.FindRouters(_vpnProfileId, cancellationToken);
             _settings = result.Settings;
             _routers = result.Routers;
             _hasFound = true;
@@ -463,21 +463,21 @@ public partial class StarlinkRelayView : UserControl, IPage
         }
 
         if (Mode == StarlinkMode.LocalAuto)
-            await ChooseRouter(isManual);
+            await ChooseRouter(isManual, cancellationToken);
 
-        await CheckReachable();
+        await CheckReachable(cancellationToken);
     }
 
     // Local (Auto): the app took the router picked before, or the only one. A Refresh takes the only router too; several
     // are the person's choice, in a dialog: at a Refresh, or where the router picked before is not among them. Two
     // routers on one network are rare, so the dialog is too.
-    private async Task ChooseRouter(bool isManual)
+    private async Task ChooseRouter(bool isManual, CancellationToken cancellationToken)
     {
         var routers = _routers.Where(x => x.IpAddress != null).ToArray();
         var pickedRouter = _settings.Router;
         var isPickedFound = routers.Any(x => MikroTikRouterText.IsSame(x, pickedRouter));
         if (routers.Length == 1 && isManual && !isPickedFound) {
-            await Update(x => x.Router = routers[0]);
+            await Update(x => x.Router = routers[0], cancellationToken);
             return;
         }
 
@@ -486,7 +486,7 @@ public partial class StarlinkRelayView : UserControl, IPage
 
         var dialog = new StarlinkRouterDialog(routers, pickedRouter);
         if (await _host.ShowDialog(dialog) && dialog.SelectedRouter is { } router)
-            await Update(x => x.Router = router);
+            await Update(x => x.Router = router, cancellationToken);
     }
 
     private static string? TrimAddress(string? text)

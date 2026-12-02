@@ -23,6 +23,7 @@ public class TestFaultyVpnAdapter(bool autoRestart, TimeSpan? maxPacketSendDelay
     private readonly ManualResetEventSlim _natCheckRelease = new(false);
     private readonly TaskCompletionSource _startRelease = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public volatile bool HoldBeforeAdd; // the start holds before it adds the adapter until ReleaseStart
+    public volatile bool HoldToItsEnd; // that hold ignores the start's cancel, as a command that runs to its end
     public volatile bool IsStartHeld;
     public volatile bool FailStart;
     public volatile bool FailRead;
@@ -103,7 +104,7 @@ public class TestFaultyVpnAdapter(bool autoRestart, TimeSpan? maxPacketSendDelay
     {
         Interlocked.Increment(ref StartCount);
         if (StopBeforeAdd)
-            Stop();
+            await Stop();
         if (DisposeBeforeAdd)
             Dispose();
         if (FailStart)
@@ -111,7 +112,7 @@ public class TestFaultyVpnAdapter(bool autoRestart, TimeSpan? maxPacketSendDelay
 
         if (HoldBeforeAdd) {
             IsStartHeld = true;
-            await _startRelease.Task.WaitAsync(cancellationToken);
+            await (HoldToItsEnd ? _startRelease.Task : _startRelease.Task.WaitAsync(cancellationToken));
             IsStartHeld = false;
         }
 
@@ -136,7 +137,7 @@ public class TestFaultyVpnAdapter(bool autoRestart, TimeSpan? maxPacketSendDelay
     protected override async Task AddRoute(IpNetwork ipNetwork, CancellationToken cancellationToken)
     {
         if (Interlocked.Increment(ref RouteCount) == 1 && StopAtRoute)
-            Stop();
+            await Stop();
 
         await base.AddRoute(ipNetwork, cancellationToken);
     }
@@ -147,7 +148,7 @@ public class TestFaultyVpnAdapter(bool autoRestart, TimeSpan? maxPacketSendDelay
         await base.AdapterOpen(cancellationToken);
         IsOpen = true;
         if (StopAfterOpen)
-            Stop();
+            await Stop();
     }
 
     protected override void StartReadingPackets()

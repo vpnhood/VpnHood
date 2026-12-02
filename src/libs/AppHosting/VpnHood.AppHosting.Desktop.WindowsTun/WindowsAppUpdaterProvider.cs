@@ -126,13 +126,16 @@ public sealed class WindowsAppUpdaterProvider : DesktopAppUpdaterProvider
 
     /// <summary>Runs the install's updater on a package, and waits for it.</summary>
     /// <param name="packagePath">The package.</param>
+    /// <param name="cancellationToken">The token to monitor for cancellation requests: a cancel ends the wait, never the
+    /// installer.</param>
     /// <returns>
     /// A task whose result is why the update installed nothing: the last line this run of the updater wrote that is not
     /// blank, its error output, or its exit code. The setup stops this service before it puts anything in, so an updater
     /// that ends first installed nothing.
     /// </returns>
     /// <exception cref="InvalidOperationException">The updater could not be started.</exception>
-    protected override async Task<string?> RunInstaller(string packagePath)
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    protected override async Task<string?> RunInstaller(string packagePath, CancellationToken cancellationToken)
     {
         // its own output, which update.log, shared with the task's runs, holds too: a line there may be another run's
         var startInfo = new ProcessStartInfo {
@@ -153,9 +156,9 @@ public sealed class WindowsAppUpdaterProvider : DesktopAppUpdaterProvider
         VhLogger.Instance.LogInformation("Installing the update. Package: {Package}", Path.GetFileName(packagePath));
         using var process = Process.Start(startInfo) ??
                             throw new InvalidOperationException("Could not run the updater.");
-        var outputTask = process.StandardOutput.ReadToEndAsync();
-        var errorTask = process.StandardError.ReadToEndAsync();
-        await process.WaitForExitAsync().Vhc();
+        var outputTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
+        var errorTask = process.StandardError.ReadToEndAsync(cancellationToken);
+        await process.WaitForExitAsync(cancellationToken).Vhc();
         await Task.WhenAll(outputTask, errorTask).Vhc();
         VhLogger.Instance.LogInformation("The updater ended. ExitCode: {ExitCode}", process.ExitCode);
 

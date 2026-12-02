@@ -60,7 +60,9 @@ public partial class SplitCountriesView : UserControl, IPage, ILeaveGuard
             var mapped = await Task.WhenAll(countryCodes.Select(async countryCode => new FilterItem {
                 Id = countryCode,
                 Name = CountryNames.Get(countryCode),
-                Icon = AppAssets.FlagPath(countryCode) is { } flagPath ? await AppAssets.LoadBitmapAsync(flagPath) : null,
+                Icon = AppAssets.FlagPath(countryCode) is { } flagPath
+                    ? await AppAssets.LoadBitmapAsync(flagPath, cancellationToken)
+                    : null,
                 IsSelected = !excluded.Contains(countryCode, StringComparer.OrdinalIgnoreCase)
             }));
 

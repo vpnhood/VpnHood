@@ -210,22 +210,23 @@ internal sealed class WindowsVpnPluginService : IVpnServiceHandler
 
             listener = new WindowsVpnPluginAppServiceListener();
             _appServiceListener = listener;
-            _ = ExpireWaitingListener(listener);
+            _ = ExpireWaitingListener(listener, CancellationToken.None);
             return listener;
         }
     }
 
     // Closes a waiting listener's connections unless a connect has come: at once when Windows holds the package's profile
     // disconnected, else in SessionWaitTimeout from the app's connection, the look at Windows' profiles within it.
-    private async Task ExpireWaitingListener(WindowsVpnPluginAppServiceListener listener)
+    private async Task ExpireWaitingListener(WindowsVpnPluginAppServiceListener listener,
+        CancellationToken cancellationToken)
     {
         var stopwatch = Stopwatch.StartNew();
-        var profiles = await TryGetLiveProfiles(CancellationToken.None).Vhc();
+        var profiles = await TryGetLiveProfiles(cancellationToken).Vhc();
         VhLogger.Instance.LogInformation(
             "The app connected before a connect. Profiles connected or connecting: {Count}", profiles?.Length);
         var remaining = SessionWaitTimeout - stopwatch.Elapsed;
         if (profiles is not { Length: 0 } && remaining > TimeSpan.Zero)
-            await Task.Delay(remaining).Vhc();
+            await Task.Delay(remaining, cancellationToken).Vhc();
 
         lock (_hostLock) {
             if (_host is not null || _appServiceListener != listener)
@@ -253,22 +254,24 @@ internal sealed class WindowsVpnPluginService : IVpnServiceHandler
             connectedChannel = Interlocked.Exchange(ref _connectedChannel, null);
         }
 
-        _ = Release(host, connectedChannel, Volatile.Read(ref _connectCount));
+        _ = Release(host, connectedChannel, Volatile.Read(ref _connectCount), CancellationToken.None);
     }
 
     // The host goes once Windows has disconnected - the app's connection it serves keeps this process awake, which
     // Windows freezes between VPN events otherwise, and the disconnect waited 7 s for the next one - and SessionWaitTimeout
     // after. A connect meanwhile keeps it, with the app's connection: the app's switch to another server, which Windows
     // connected 2.6 s after its disconnect once, found it closed and took 11.5 s.
-    private async Task Release(VpnServiceHost? host, VpnChannel? connectedChannel, int connectCount)
+    private async Task Release(VpnServiceHost? host, VpnChannel? connectedChannel, int connectCount,
+        CancellationToken cancellationToken)
     {
+        // the profile's disconnect on its own time (ProfileDisconnectTimeout), as Windows' answer must not be cut
         if (connectedChannel is not null)
             await DisconnectProfile(connectedChannel, connectCount).Vhc();
 
         if (host is null)
             return;
 
-        await Task.Delay(SessionWaitTimeout).Vhc();
+        await Task.Delay(SessionWaitTimeout, cancellationToken).Vhc();
         lock (_hostLock) {
             if (_host != host || IsConnectedSince(connectCount))
                 return;
@@ -350,11 +353,15 @@ internal sealed class WindowsVpnPluginService : IVpnServiceHandler
         }
     }
 
-    // The session's close stops its adapter too, later, and finds it stopped.
+    // The session's close stops its adapter too, later, and finds it stopped. Windows' callback is sync, and the stop
+    // its one block; the stop's awaits leave any synchronization context
     private static void StopAdapter(WindowsVpnPluginAdapter? adapter)
     {
+        if (adapter == null)
+            return;
+
         try {
-            adapter?.Stop();
+            adapter.Stop().VhWaitSync();
         }
         catch (ObjectDisposedException) {
             // gone with its session already, so stopped

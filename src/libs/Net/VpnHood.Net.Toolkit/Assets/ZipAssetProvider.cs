@@ -45,7 +45,7 @@ public class ZipAssetProvider(IAsset zip, string extractFolderPath) : IAssetProv
 
     // No extraction takes this long, so an unfinished copy older than this is a leftover: its writer is gone.
     private static readonly TimeSpan UnfinishedCopyTimeout = TimeSpan.FromHours(1);
-    private readonly SemaphoreSlim _extractLock = new(1, 1);
+    private readonly AsyncLock _extractLock = new();
     private FolderAssetProvider? _folder;
 
     // the move into place, which a test makes fail as Windows does
@@ -61,57 +61,52 @@ public class ZipAssetProvider(IAsset zip, string extractFolderPath) : IAssetProv
 
     private async Task<FolderAssetProvider> Extract(CancellationToken cancellationToken)
     {
-        await _extractLock.WaitAsync(cancellationToken).Vhc();
-        try {
-            if (_folder != null)
-                return _folder;
+        using var lockResult = await _extractLock.LockAsync(cancellationToken).Vhc();
+        if (_folder != null)
+            return _folder;
 
-            // This is the whole of a start that finds the version already extracted, which is every
-            // start but the first after the zip changes. Hex digits, a stamp's or a hash's, so a
-            // folder name.
-            var version = await ZipStamp.ReadAsync(zip, cancellationToken).Vhc();
+        // This is the whole of a start that finds the version already extracted, which is every
+        // start but the first after the zip changes. Hex digits, a stamp's or a hash's, so a
+        // folder name.
+        var version = await ZipStamp.ReadAsync(zip, cancellationToken).Vhc();
 
-            var folderPath = Path.Combine(extractFolderPath, version);
-            if (!IsExtracted(folderPath)) {
-                // An archive reads its directory from the end, so this read must rewind: a placed
-                // file does it where it lies, and only a stream that cannot - an Android asset, an
-                // HTTP body - is bought into memory, which ZipArchive would otherwise do itself,
-                // synchronously.
-                var zipStream = await zip.OpenReadAsync(cancellationToken).Vhc();
-                await using var seekable = await zipStream.ToMemoryStreamIfNotSeekableAsync(cancellationToken).Vhc();
+        var folderPath = Path.Combine(extractFolderPath, version);
+        if (!IsExtracted(folderPath)) {
+            // An archive reads its directory from the end, so this read must rewind: a placed
+            // file does it where it lies, and only a stream that cannot - an Android asset, an
+            // HTTP body - is bought into memory, which ZipArchive would otherwise do itself,
+            // synchronously.
+            var zipStream = await zip.OpenReadAsync(cancellationToken).Vhc();
+            await using var seekable = await zipStream.ToMemoryStreamIfNotSeekableAsync(cancellationToken).Vhc();
 
-                // A folder of this copy's own, so two extractions running at once - a second instance,
-                // a second process - write to different places and neither sees the other's half-copy.
-                var tempPath = Path.Combine(extractFolderPath, $"{version}.{Guid.NewGuid():N}{TempExtension}");
-                try {
-                    await using (var archive = new ZipArchive(seekable, ZipArchiveMode.Read, leaveOpen: true))
-                        await archive.ExtractToDirectoryAsync(tempPath, overwriteFiles: true, cancellationToken).Vhc();
+            // A folder of this copy's own, so two extractions running at once - a second instance,
+            // a second process - write to different places and neither sees the other's half-copy.
+            var tempPath = Path.Combine(extractFolderPath, $"{version}.{Guid.NewGuid():N}{TempExtension}");
+            try {
+                await using (var archive = new ZipArchive(seekable, ZipArchiveMode.Read, leaveOpen: true))
+                    await archive.ExtractToDirectoryAsync(tempPath, overwriteFiles: true, cancellationToken).Vhc();
 
-                    // last, so a folder that has it is a folder that was finished
-                    await File.WriteAllTextAsync(Path.Combine(tempPath, MarkerFileName), version, cancellationToken)
-                        .Vhc();
-                }
-                catch {
-                    // a copy that failed goes now, where each start that failed left one for an hour
-                    VhInvoker.TryInvoke("delete the unfinished assets copy", LogLevel.Debug,
-                        () => Directory.Delete(tempPath, true));
+                // last, so a folder that has it is a folder that was finished
+                await File.WriteAllTextAsync(Path.Combine(tempPath, MarkerFileName), version, cancellationToken)
+                    .Vhc();
+            }
+            catch {
+                // a copy that failed goes now, where each start that failed left one for an hour
+                VhInvoker.TryInvoke("delete the unfinished assets copy", LogLevel.Debug,
+                    () => Directory.Delete(tempPath, true));
 
-                    throw;
-                }
-
-                await MoveIntoPlace(tempPath, folderPath, cancellationToken).Vhc();
+                throw;
             }
 
-            // What is left of older versions, and of copies that never finished. After the move, not
-            // before: a reader of this version must never lose the folder under it.
-            DeleteOthers(extractFolderPath, version);
+            await MoveIntoPlace(tempPath, folderPath, cancellationToken).Vhc();
+        }
 
-            _folder = new FolderAssetProvider(folderPath);
-            return _folder;
-        }
-        finally {
-            _extractLock.Release();
-        }
+        // What is left of older versions, and of copies that never finished. After the move, not
+        // before: a reader of this version must never lose the folder under it.
+        DeleteOthers(extractFolderPath, version);
+
+        _folder = new FolderAssetProvider(folderPath);
+        return _folder;
     }
 
     // The move itself tells whether the other one got there first, at any moment up to it: a look before the move

@@ -16,8 +16,8 @@ internal class ConnectedServerFile(string folderPath, string tokenId)
 {
     // the process's clients' writes and closes, one at a time, and the client that last wrote each record, by its path,
     // whose case Windows and macOS do not tell apart: two clients may name one folder in two ways. A write holds the
-    // lock across its file's write, so it is a semaphore, never disposed: it has no wait handle to free
-    private static readonly SemaphoreSlim FolderLock = new(1, 1);
+    // lock across its file's write, so it is an async lock
+    private static readonly AsyncLock FolderLock = new();
     private static readonly Dictionary<string, ConnectedServerFile> Writers = new(
         OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() || OperatingSystem.IsMacCatalyst()
             ? StringComparer.OrdinalIgnoreCase
@@ -29,7 +29,7 @@ internal class ConnectedServerFile(string folderPath, string tokenId)
 
     private volatile bool _isClosed;
 
-    // a close's wait, for a write under way at most: no caller's cancel stops a close, this ends only one that would hang
+    // a close's wait, for a write under way at most, which ends only one that would hang
     private static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(10);
 
     // a file an update left mid-session may not parse: that is no server to try, not a failed connect
@@ -42,19 +42,20 @@ internal class ConnectedServerFile(string folderPath, string tokenId)
     // deletes, a newer client's own write gone with it
     public async Task Write(VpnEndPoint vpnEndPoint, CancellationToken cancellationToken)
     {
-        await FolderLock.WaitAsync(cancellationToken).Vhc();
-        try {
-            if (_isClosed)
-                return;
+        using var lockResult = await FolderLock.LockAsync(cancellationToken).Vhc();
+        if (_isClosed)
+            return;
 
-            Directory.CreateDirectory(folderPath);
-            await FileUtils.WriteAllTextAtomicAsync(_filePath, JsonSerializer.Serialize(vpnEndPoint), cancellationToken)
-                .Vhc();
+        Directory.CreateDirectory(folderPath);
+        await FileUtils.WriteAllTextAtomicAsync(_filePath, JsonSerializer.Serialize(vpnEndPoint), cancellationToken)
+            .Vhc();
 
-            Writers[_filePath] = this;
-        }
-        finally {
-            FolderLock.Release();
+        Writers[_filePath] = this;
+
+        // a close that came during the write may have given up its wait for this lock: the record goes with the client
+        if (_isClosed) {
+            File.Delete(_filePath);
+            Writers.Remove(_filePath);
         }
     }
 
@@ -65,35 +66,33 @@ internal class ConnectedServerFile(string folderPath, string tokenId)
         _isClosed = true;
     }
 
-    // In the client's close, which must run to its end: the graceful close awaits it, the quick close starts it.
-    public async Task Close()
+    // In the client's close: the graceful close awaits it, the quick close starts it (rule 13), each with no token, as a
+    // close. Its one wait, for a write under way, ends at its own limit or the caller's cancel. Never throws, as a
+    // close's step (rule 15): the wait's end too is logged, which would skip the client's release after it
+    public async Task Close(CancellationToken cancellationToken)
     {
-        using var timeoutCts = new CancellationTokenSource(CloseTimeout);
-        await FolderLock.WaitAsync(timeoutCts.Token).Vhc();
         try {
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeoutCts.CancelAfter(CloseTimeout);
+            using var lockResult = await FolderLock.LockAsync(timeoutCts.Token).Vhc();
             _isClosed = true;
-            try {
-                if (!Directory.Exists(folderPath))
-                    return;
+            if (!Directory.Exists(folderPath))
+                return;
 
-                foreach (var filePath in Directory.EnumerateFiles(folderPath).Select(Path.GetFullPath).ToArray()) {
-                    if (Writers.TryGetValue(filePath, out var writer) && writer != this)
-                        continue;
+            foreach (var filePath in Directory.EnumerateFiles(folderPath).Select(Path.GetFullPath).ToArray()) {
+                if (Writers.TryGetValue(filePath, out var writer) && writer != this)
+                    continue;
 
-                    File.Delete(filePath);
-                    Writers.Remove(filePath);
-                }
-
-                // nothing left behind where no newer client's record is
-                if (!Directory.EnumerateFileSystemEntries(folderPath).Any())
-                    Directory.Delete(folderPath);
+                File.Delete(filePath);
+                Writers.Remove(filePath);
             }
-            catch (Exception ex) {
-                VhLogger.Instance.LogWarning(ex, "Could not delete the connected servers' records.");
-            }
+
+            // nothing left behind where no newer client's record is
+            if (!Directory.EnumerateFileSystemEntries(folderPath).Any())
+                Directory.Delete(folderPath);
         }
-        finally {
-            FolderLock.Release();
+        catch (Exception ex) {
+            VhLogger.Instance.LogWarning(ex, "Could not delete the connected servers' records.");
         }
     }
 }

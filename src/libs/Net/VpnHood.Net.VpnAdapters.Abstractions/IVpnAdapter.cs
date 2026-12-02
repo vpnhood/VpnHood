@@ -11,9 +11,10 @@ namespace VpnHood.Net.VpnAdapters.Abstractions;
 /// </summary>
 /// <remarks>
 /// An adapter is made once and started and stopped many times. <see cref="TunVpnAdapter"/> is the base class of
-/// VpnHood's adapters, one per platform.
+/// VpnHood's adapters, one per platform. Its graceful close is <see cref="IAsyncDisposable.DisposeAsync"/>, which awaits
+/// the stop; <see cref="IDisposable.Dispose"/> blocks on it, for a caller that cannot await.
 /// </remarks>
-public interface IVpnAdapter : IPacketTransport
+public interface IVpnAdapter : IPacketTransport, IAsyncDisposable
 {
     /// <summary>
     /// Occurs when the adapter is disposed.
@@ -135,12 +136,13 @@ public interface IVpnAdapter : IPacketTransport
     /// Stops the adapter and removes its interface, with its routes and DNS servers. A restart under way ends
     /// first, and a pending retry is dropped, even when the adapter is already stopped.
     /// </summary>
+    /// <returns>A task that completes once the adapter is stopped.</returns>
     /// <remarks>
     /// The adapter counts as stopped even when closing or removing the interface fails: the error reaches the
-    /// caller.
+    /// caller. A stop is a close, which no caller's cancel cuts short, so it takes no token.
     /// </remarks>
     /// <exception cref="ObjectDisposedException">The adapter is disposed.</exception>
-    void Stop();
+    Task Stop();
 
     /// <summary>
     /// Gets the host's primary address of an IP version: the one it reaches the internet from, outside the

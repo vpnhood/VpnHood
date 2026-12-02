@@ -33,11 +33,11 @@ internal sealed class AppKillSwitchService(VpnHoodApp app, IVpnKillSwitch killSw
     // The block as the OS kept it, through a crash and a reboot; one kept while disconnected is put back too, as
     // another app's disconnect or the way out may have lifted it. The way out is for an app that cannot run: one
     // that runs chooses another level.
-    public Task Start()
+    public Task Start(CancellationToken cancellationToken)
     {
         return VhInvoker.TryInvokeAsync("start the kill switch", LogLevel.Error, () => IsLockdownOn
-            ? UpdateLockdown(CancellationToken.None)
-            : Read(CancellationToken.None));
+            ? UpdateLockdown(cancellationToken)
+            : Read(cancellationToken));
     }
 
     // Turned off, the block goes at once, one an error stop left too, which no session holds; the reconfigure takes

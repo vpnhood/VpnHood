@@ -50,26 +50,29 @@ public abstract class VpnHoodAvaloniaAppBase : Application
     /// the key, in the UI's own words.
     /// </summary>
     /// <param name="accessKey">The access key, as a desktop launch read it from its file.</param>
+    /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>A task that represents the asynchronous operation.</returns>
     /// <remarks>It is called on the UI thread, once the view is made.</remarks>
-    public abstract Task ImportAccessKey(string accessKey);
+    public abstract Task ImportAccessKey(string accessKey, CancellationToken cancellationToken);
 
     /// <summary>
     /// Imports an access key's file the system opened the app with, as iOS hands it over, as <see cref="ImportAccessKey"/>
     /// does.
     /// </summary>
     /// <param name="file">The file.</param>
+    /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>A task that represents the asynchronous operation.</returns>
     /// <remarks>It is called on the UI thread, once the view is made.</remarks>
-    public abstract Task ImportAccessKeyFile(IStorageFile file);
+    public abstract Task ImportAccessKeyFile(IStorageFile file, CancellationToken cancellationToken);
 
     /// <summary>
     /// Connects as the UI's Connect button does, for a Quick Launch, as the Windows Store edition's own entry in Start,
     /// unless the app is connected or on its way.
     /// </summary>
+    /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>A task that represents the asynchronous operation.</returns>
     /// <remarks>It is called on the UI thread, once the view is made.</remarks>
-    public abstract Task QuickLaunch();
+    public abstract Task QuickLaunch(CancellationToken cancellationToken);
 
     /// <inheritdoc/>
     /// <remarks>

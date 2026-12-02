@@ -21,6 +21,10 @@ namespace VpnHood.AppLogic.Stores.GooglePlay.Billing;
 public class GooglePlayBillingProvider : IBillingProvider
 {
     private readonly Lazy<BillingClient> _billingClient;
+
+    // the connection under way, which every caller joins: a caller's cancel ends its own wait, never the connection
+    private readonly Lock _connectionLock = new();
+    private Task<BillingResult>? _connectionTask;
     private TaskCompletionSource<PurchaseProof>? _taskCompletionSource;
 
     /// <inheritdoc/>
@@ -73,6 +77,9 @@ public class GooglePlayBillingProvider : IBillingProvider
             return productId == null || packageName == null
                 ? SubscriptionsUrl
                 : $"{SubscriptionsUrl}?sku={Uri.EscapeDataString(productId)}&package={Uri.EscapeDataString(packageName)}";
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+            throw;
         }
         catch (Exception ex) {
             VhLogger.Instance.LogWarning(ex,
@@ -157,7 +164,7 @@ public class GooglePlayBillingProvider : IBillingProvider
 
         // Get products list from GooglePlay.
         try {
-            var products = await GetProducts(billingClient, productIds).Vhc();
+            var products = await GetProducts(billingClient, productIds, cancellationToken).Vhc();
 
             // One plan per (product, base plan) so every purchasable period surfaces. Which plans exist,
             // their order and labels are catalog decisions and must not be inferred here; the store only prices them.
@@ -220,7 +227,7 @@ public class GooglePlayBillingProvider : IBillingProvider
     }
 
     private static async Task<IReadOnlyList<ProductDetails>> GetProducts(BillingClient billingClient,
-        IReadOnlyList<string> productIds)
+        IReadOnlyList<string> productIds, CancellationToken cancellationToken)
     {
         // Create a generic List to hold the product definitions
         var productsToQuery = productIds
@@ -236,8 +243,10 @@ public class GooglePlayBillingProvider : IBillingProvider
             .Build();
 
         // Query Google Play Billing for Product Details
+        // Play's call takes no token: the cancel ends the wait
         var productDetailsResult = await billingClient
             .QueryProductDetailsAsync(productDetailsParams)
+            .WaitAsync(cancellationToken)
             .Vhc();
 
         // productDetailsResult.ProductDetailsList is obsolete and return null
@@ -267,7 +276,7 @@ public class GooglePlayBillingProvider : IBillingProvider
         // Get the product details for the selected plan. Only the chosen product is queried: the plan
         // token came from GetSubscriptionPlans, so re-reading the whole catalog here would put a
         // catalog lookup — and its failure modes — inside the purchase flow for nothing.
-        var products = await GetProducts(billingClient, [subscriptionToken.ProductId]).Vhc();
+        var products = await GetProducts(billingClient, [subscriptionToken.ProductId], cancellationToken).Vhc();
         var product = products.SingleOrDefault(x => x.ProductId == subscriptionToken.ProductId)
                       ?? throw new ArgumentException($"Product with id {subscriptionToken.ProductId} not found.");
 
@@ -350,7 +359,8 @@ public class GooglePlayBillingProvider : IBillingProvider
             .SetProductType(BillingClient.ProductType.Subs)
             .Build();
 
-        var queryResult = await billingClient.QueryPurchasesAsync(queryPurchasesParams).Vhc();
+        var queryResult = await billingClient.QueryPurchasesAsync(queryPurchasesParams).WaitAsync(cancellationToken)
+            .Vhc();
         if (queryResult.Result.ResponseCode != BillingResponseCode.Ok)
             throw GoogleBillingErrors.Create(queryResult.Result);
 
@@ -360,10 +370,9 @@ public class GooglePlayBillingProvider : IBillingProvider
             .FirstOrDefault();
     }
 
+    // Play's connection takes no token: a cancel ends the wait, and the connection goes on for the next caller to join
     private async Task<BillingClient> GetSafeBillingClient(CancellationToken cancellationToken)
     {
-        _ = cancellationToken;
-
         if (_billingClient.Value.IsReady)
             return _billingClient.Value;
 
@@ -373,11 +382,26 @@ public class GooglePlayBillingProvider : IBillingProvider
             if (result != ConnectionResult.Success)
                 throw GoogleBillingErrors.PlayUnavailable();
 
-            var billingResult = await _billingClient.Value.StartConnectionAsync().Vhc();
+            Task<BillingResult> connectionTask;
+            lock (_connectionLock) {
+                // a connection made since the look above
+                if (_billingClient.Value.IsReady)
+                    return _billingClient.Value;
+
+                if (_connectionTask is null or { IsCompleted: true })
+                    _connectionTask = _billingClient.Value.StartConnectionAsync();
+
+                connectionTask = _connectionTask;
+            }
+
+            var billingResult = await connectionTask.WaitAsync(cancellationToken).Vhc();
             if (billingResult.ResponseCode != BillingResponseCode.Ok)
                 throw GoogleBillingErrors.Create(billingResult);
 
             return _billingClient.Value;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+            throw;
         }
         catch (Exception ex) {
             VhLogger.Instance.LogError(ex, "Could not start connection to google play.");

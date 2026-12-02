@@ -38,7 +38,7 @@ public partial class ViewPremiumCodeDialog : DialogBase
 
     private async Task Copy(CancellationToken cancellationToken)
     {
-        if (!await this.CopyText(_code))
+        if (!await this.CopyText(_code, cancellationToken))
             return;
 
         CopyGlyph.Text = Mdi.Check;

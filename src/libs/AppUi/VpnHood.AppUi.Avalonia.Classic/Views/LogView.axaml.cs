@@ -81,7 +81,7 @@ public partial class LogView : UserControl, IPage
 
     private async Task Copy(CancellationToken cancellationToken)
     {
-        if (!await this.CopyText(LogText.Text ?? string.Empty))
+        if (!await this.CopyText(LogText.Text ?? string.Empty, cancellationToken))
             return;
 
         CopyGlyph.Text = Mdi.Check;

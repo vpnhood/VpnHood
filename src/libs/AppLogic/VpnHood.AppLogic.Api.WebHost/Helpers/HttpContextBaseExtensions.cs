@@ -87,34 +87,34 @@ internal static class HttpContextBaseExtensions
         public async Task SendNoContent()
         {
             ctx.Response.StatusCode = (int)HttpStatusCode.NoContent;
-            await ctx.Response.Send().Vhc();
+            await ctx.Response.Send(ctx.Token).Vhc();
         }
 
         public Task SendNotFound()
         {
             ctx.Response.StatusCode = (int)HttpStatusCode.NotFound;
-            return ctx.Response.Send();
+            return ctx.Response.Send(ctx.Token);
         }
 
         public async Task SendPlainText(string text, int statusCode = 200)
         {
             ctx.Response.StatusCode = statusCode;
             ctx.Response.ContentType = "text/plain";
-            await ctx.Response.Send(text).Vhc();
+            await ctx.Response.Send(text, ctx.Token).Vhc();
         }
 
         public async Task SendJson(object? data, int statusCode = 200)
         {
             if (data is null) {
                 ctx.Response.StatusCode = (int)HttpStatusCode.NoContent;
-                await ctx.Response.Send().Vhc();
+                await ctx.Response.Send(ctx.Token).Vhc();
                 return;
             }
 
             var json = JsonSerializer.Serialize(data, JsonOptions);
             ctx.Response.StatusCode = statusCode;
             ctx.Response.ContentType = "application/json";
-            await ctx.Response.Send(json).Vhc();
+            await ctx.Response.Send(json, ctx.Token).Vhc();
         }
 
         public T ReadJson<T>()

@@ -139,6 +139,38 @@ public static class OsUtils
             cancellationToken);
     }
 
+    /// <summary>
+    /// Runs a command line in bash, as <see cref="ExecuteShellCommand"/> does, and waits for it asynchronously at most a
+    /// timeout, after which it is killed, with the processes found under it, as
+    /// <see cref="ExecuteCommandAsync(string, string, TimeSpan, CancellationToken)"/> does.
+    /// </summary>
+    /// <param name="command">The command line.</param>
+    /// <param name="timeout">How long to wait, or <see cref="Timeout.InfiniteTimeSpan"/> for no limit.</param>
+    /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
+    /// <returns>A task whose result is the command's standard output.</returns>
+    /// <remarks>
+    /// A cancellation stops the wait, not the program. The timeout kills the program, and the task waits up to 5 seconds
+    /// more for its end, so that it is not still at work when the caller goes on.
+    /// </remarks>
+    /// <exception cref="TimeoutException">
+    /// The program was still running at the timeout, or its output had not ended, as a process it left behind holds it
+    /// open.
+    /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// The timeout is negative, other than infinite, or too long; the program is not started.
+    /// </exception>
+    /// <exception cref="System.Runtime.InteropServices.ExternalException">
+    /// The command ended with an exit code other than 0, which is the exception's error code; its error output, with the
+    /// command line, is the message.
+    /// </exception>
+    /// <exception cref="System.ComponentModel.Win32Exception">The program cannot be started.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    public static Task<string> ExecuteShellCommandAsync(string command, TimeSpan timeout,
+        CancellationToken cancellationToken)
+    {
+        return ExecuteAsync(CreateShellStartInfo(command), $"/bin/bash -c {command}", timeout, cancellationToken);
+    }
+
     private static ProcessStartInfo CreateStartInfo(string fileName, string arguments)
     {
         return new ProcessStartInfo {

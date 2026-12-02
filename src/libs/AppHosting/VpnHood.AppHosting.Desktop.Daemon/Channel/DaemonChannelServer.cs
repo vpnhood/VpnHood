@@ -198,22 +198,17 @@ internal sealed class DaemonChannelServer : IAsyncDisposable
     // then, so two quick changes cannot leave it on the older one.
     private sealed class Connected(DaemonChannelServer server, IDaemonChannelCaller caller)
     {
-        private readonly SemaphoreSlim _writing = new(1, 1);
+        private readonly AsyncLock _writing = new();
         private DaemonChannelAnswer? _sent;
 
         public async Task SendCurrent(CancellationToken cancellationToken)
         {
             try {
-                await _writing.WaitAsync(cancellationToken).Vhc();
-                try {
-                    var current = server.Current;
-                    if (!ReferenceEquals(current, _sent)) {
-                        await DaemonChannelLines.Write(caller.Stream, current, cancellationToken).Vhc();
-                        _sent = current;
-                    }
-                }
-                finally {
-                    _writing.Release();
+                using var lockResult = await _writing.LockAsync(cancellationToken).Vhc();
+                var current = server.Current;
+                if (!ReferenceEquals(current, _sent)) {
+                    await DaemonChannelLines.Write(caller.Stream, current, cancellationToken).Vhc();
+                    _sent = current;
                 }
             }
             catch (Exception ex) {

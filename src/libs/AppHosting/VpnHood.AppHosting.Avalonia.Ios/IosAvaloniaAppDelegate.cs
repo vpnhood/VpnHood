@@ -67,12 +67,12 @@ public abstract class IosAvaloniaAppDelegate<TUi> : AvaloniaAppDelegate<TUi>
 
         switch (e) {
             case FileActivatedEventArgs { Files: [IStorageFile file, ..] }:
-                _ = ui.ImportAccessKeyFile(file);
+                _ = ui.ImportAccessKeyFile(file, CancellationToken.None);
                 break;
 
             // the link as it came: Uri.ToString unescapes
             case ProtocolActivatedEventArgs { Uri: { Scheme: not ("http" or "https") } uri }:
-                _ = ui.ImportAccessKey(uri.OriginalString);
+                _ = ui.ImportAccessKey(uri.OriginalString, CancellationToken.None);
                 break;
         }
     }

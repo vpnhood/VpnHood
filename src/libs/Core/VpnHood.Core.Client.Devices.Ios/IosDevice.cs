@@ -198,7 +198,10 @@ public class IosDevice : IDevice
             VpnServiceConfigFolder);
 
         // ---- Pre-stop: detect stale tunnel ----
-        _vpnManager = await LoadVpnManager().Vhc();
+        _vpnManager = await LoadVpnManager(cancellationToken).Vhc();
+
+        // a removal of the migration runs to its end: a cancel during it is seen here, before any tunnel is touched
+        cancellationToken.ThrowIfCancellationRequested();
 
         NEVpnStatus initialStatus;
         try {
@@ -258,14 +261,18 @@ public class IosDevice : IDevice
         _vpnManager.LocalizedDescription = _localizedDescription;
         _vpnManager.Enabled = true;
 
-        // ---- Save ----
+        // ---- Save ---- iOS's calls take no token. A change runs to its end, the cancel before it: one left at work past a
+        // canceled wait could meet the next start's. A read's wait ends at the cancel.
+        cancellationToken.ThrowIfCancellationRequested();
         await _vpnManager.SaveToPreferencesAsync().Vhc();
 
         // ---- Load ----
-        await _vpnManager.LoadFromPreferencesAsync().Vhc();
+        await _vpnManager.LoadFromPreferencesAsync().WaitAsync(cancellationToken).Vhc();
 
         // ---- StartVpnTunnel (synchronous call into iOS) ----
-        // On failure, re-assert+save+reload the config and retry once; a second failure propagates.
+        // On failure, re-assert+save+reload the config and retry once; a second failure propagates. A start canceled
+        // during the save, which runs to its end, starts no tunnel.
+        cancellationToken.ThrowIfCancellationRequested();
         try {
             StartTunnel();
         }
@@ -273,9 +280,10 @@ public class IosDevice : IDevice
             VhLogger.Instance.LogWarning(ex, "StartVpnTunnel failed. Re-saving config and retrying...");
 
             _vpnManager.Enabled = true;
+            cancellationToken.ThrowIfCancellationRequested();
             await _vpnManager.SaveToPreferencesAsync().Vhc();
-            await _vpnManager.LoadFromPreferencesAsync().Vhc();
-
+            await _vpnManager.LoadFromPreferencesAsync().WaitAsync(cancellationToken).Vhc();
+            cancellationToken.ThrowIfCancellationRequested();
             StartTunnel();
         }
 
@@ -291,10 +299,11 @@ public class IosDevice : IDevice
     }
 
     // The configuration saved before, the running one first, as iOS Settings may have started it; a new
-    // one only the first time. A new manager saved at each launch is another entry in iOS Settings.
-    private static async Task<NETunnelProviderManager> LoadVpnManager()
+    // one only the first time. A new manager saved at each launch is another entry in iOS Settings. iOS's calls take no
+    // token: a cancel ends a read's wait.
+    private static async Task<NETunnelProviderManager> LoadVpnManager(CancellationToken cancellationToken)
     {
-        var managers = (await NETunnelProviderManager.LoadAllFromPreferencesAsync().Vhc())
+        var managers = (await NETunnelProviderManager.LoadAllFromPreferencesAsync().WaitAsync(cancellationToken).Vhc())
             .ToArray<NETunnelProviderManager>()
             .OfType<NETunnelProviderManager>()
             .ToArray();
@@ -304,7 +313,7 @@ public class IosDevice : IDevice
             new NETunnelProviderManager();
 
 #pragma warning disable CS0618 // Type or member is obsolete
-        await MigrateExtraVpnManagers(managers, vpnManager).Vhc();
+        await MigrateExtraVpnManagers(managers, vpnManager, cancellationToken).Vhc();
 #pragma warning restore CS0618 // Type or member is obsolete
         return vpnManager;
     }
@@ -312,9 +321,11 @@ public class IosDevice : IDevice
     // Older apps saved a new manager at each launch, so iOS Settings lists one entry per launch.
     [Obsolete("Migration (2026-10): drop a few months after it ships, with its call in LoadVpnManager.")]
     private static async Task MigrateExtraVpnManagers(IEnumerable<NETunnelProviderManager> managers,
-        NETunnelProviderManager vpnManager)
+        NETunnelProviderManager vpnManager, CancellationToken cancellationToken)
     {
         foreach (var manager in managers.Where(x => !ReferenceEquals(x, vpnManager))) {
+            // a removal runs to its end, the cancel before it, as a save (StartVpnService)
+            cancellationToken.ThrowIfCancellationRequested();
             try {
                 await manager.RemoveFromPreferencesAsync().Vhc();
             }

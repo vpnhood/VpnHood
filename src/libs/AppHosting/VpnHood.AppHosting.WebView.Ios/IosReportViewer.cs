@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using Microsoft.Extensions.Logging;
 using VpnHood.AppLogic.App;
 using VpnHood.Net.Toolkit.Logging;
+using VpnHood.Net.Toolkit.Utils;
 using WebKit;
 
 namespace VpnHood.AppHosting.WebView.Ios;
@@ -36,14 +37,14 @@ internal sealed class IosReportViewer(UIViewController hostController, UIColor b
             return;
         }
 
-        _ = DownloadAndViewAsync(uri);
+        _ = DownloadAndViewAsync(uri, CancellationToken.None);
     }
 
-    private async Task DownloadAndViewAsync(Uri uri)
+    private async Task DownloadAndViewAsync(Uri uri, CancellationToken cancellationToken)
     {
         try {
             using var httpClient = CreateHttpClient();
-            var content = await httpClient.GetByteArrayAsync(uri);
+            var content = await httpClient.GetByteArrayAsync(uri, cancellationToken);
 
             // Keep the served resource's extension (e.g. log.txt) so the viewer renders it as text and the
             // exported copy is treated as a text file by Files/Mail.
@@ -52,7 +53,7 @@ internal sealed class IosReportViewer(UIViewController hostController, UIColor b
                 fileName = "report.txt";
             // after the app, so a shared copy says whose log it is
             var filePath = Path.Combine(Path.GetTempPath(), $"{VpnHoodApp.Instance.Descriptor.PackageTitle}-{fileName}");
-            await File.WriteAllBytesAsync(filePath, content);
+            await FileUtils.WriteAllBytesAtomicAsync(filePath, content, cancellationToken);
 
             hostController.BeginInvokeOnMainThread(() => PresentReportViewer(filePath, uri));
         }
@@ -103,7 +104,9 @@ internal sealed class IosReportViewer(UIViewController hostController, UIColor b
             try {
                 using var httpClient = CreateHttpClient();
                 var content = await httpClient.GetByteArrayAsync(sourceUri);
-                await File.WriteAllBytesAsync(filePath, content);
+
+                // replaced whole, as the viewer has the file open
+                await FileUtils.WriteAllBytesAtomicAsync(filePath, content, CancellationToken.None);
                 webView.LoadFileUrl(NSUrl.FromFilename(filePath),
                     NSUrl.FromFilename(Path.GetDirectoryName(filePath)!));
             }

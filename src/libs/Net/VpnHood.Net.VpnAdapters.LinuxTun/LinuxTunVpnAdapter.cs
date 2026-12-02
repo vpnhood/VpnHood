@@ -75,9 +75,8 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
 
     // The tun AdapterAdd made, held until AdapterRemove has deleted it: while a file holds a tun, no other can
     // take its name. The reader and the sender use a copy (_tunAdapterFd), which AdapterClose retires. The lock is
-    // held across the clearing's commands, so it and the two below are semaphores, never disposed: they have no wait
-    // handle to free.
-    private readonly SemaphoreSlim _ownTunAdapterFdLock = new(1, 1);
+    // held across the clearing's commands, so it and the two below are async locks.
+    private readonly AsyncLock _ownTunAdapterFdLock = new();
     private int _ownTunAdapterFd = InvalidFd;
     private int _tunAdapterFd = InvalidFd;
     private int _retiredTunAdapterFd = InvalidFd;
@@ -86,7 +85,7 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
 
     // The VPN's servers while forwarded DNS goes to them. Set before the rule, so a stop's cleanup finds the rule of a
     // start it overtook; a network change rewrites the rule only while they are set.
-    private readonly SemaphoreSlim _dnsRedirectLock = new(1, 1);
+    private readonly AsyncLock _dnsRedirectLock = new();
     private IPAddress[]? _dnsRedirectServers;
 
     // While the adapter's servers are the only ones the host may ask (VpnAdapterOptions.UseExclusiveDns), the other
@@ -94,7 +93,7 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
     // for that time the watcher tells when a link's settings change, as a network may give its link a domain at any
     // time. The run's keeper, which knows the links the system keeps a domain on. All under the lock, so a start
     // that a stop overtook takes none after the stop has given them back.
-    private readonly SemaphoreSlim _linkDomainsLock = new(1, 1);
+    private readonly AsyncLock _linkDomainsLock = new();
     private bool _isLinkDomainsTaken;
     private LinuxLinkDomainsKeeper? _linkDomainsKeeper;
     private LinuxLinkDomainsWatcher? _linkDomainsWatcher;
@@ -105,14 +104,19 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
     private bool _isNatAddedV4;
     private bool _isNatAddedV6;
 
+    // A command that runs to its end (ExecuteCommandToEndAsync) is killed past this, which ends only one that hangs:
+    // iptables waits 5 seconds for its lock (-w 5)
+    private static readonly TimeSpan CommandToEndTimeout = TimeSpan.FromSeconds(15);
+
     // The command of a start that runs, or the last that ran. A cancel ends the wait for a command, never the
-    // command, so a canceled start leaves one at work, and the interface's removal waits for it: at most its own
-    // run, with the xtables lock's wait (-w 5) before it for a NAT command. Under the lock a command starts only
-    // while its start is not canceled, and the removal reads the task: a stop cancels the start before it removes,
-    // so no command starts once the removal has looked.
+    // command, so a canceled start leaves one at work, and the interface's removal waits for it: past the command's own
+    // limit and the 5 seconds OsUtils waits for a killed command's end, with a margin, so none is at work once the
+    // removal goes on.
+    // Under the lock a command starts only while its start is not canceled, and the removal reads the task: a stop
+    // cancels the start before it removes, so no command starts once the removal has looked.
     private readonly Lock _startCommandLock = new();
     private Task _startCommandTask = Task.CompletedTask;
-    private static readonly TimeSpan StartCommandWaitTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan StartCommandWaitTimeout = CommandToEndTimeout + TimeSpan.FromSeconds(10);
     private StructPollfd[]? _pollFdReads;
     private StructPollfd[]? _pollFdWrites;
     private readonly byte[] _writeBuffer = new byte[MaxPacketLength];
@@ -170,16 +174,16 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
     // An event's handler, sync, which blocks once: the event's later subscribers run once DNS is kept, as before
     private void PrimaryNetwork_Changed(object? sender, EventArgs e)
     {
-        Task.Run(KeepDnsInside).VhWaitSync();
+        Task.Run(() => KeepDnsInside(CancellationToken.None)).VhWaitSync();
     }
 
     // What keeps DNS inside the VPN, as the host is now: the redirect, which names the networks and the servers the
     // host has, and the other links' domains. Never throws: the network's event and the watcher start it, and need no
     // answer.
-    private async Task KeepDnsInside()
+    private async Task KeepDnsInside(CancellationToken cancellationToken)
     {
-        await ApplyDnsRedirect().Vhc();
-        await KeepLinkDomainsOff().Vhc();
+        await ApplyDnsRedirect(cancellationToken).Vhc();
+        await KeepLinkDomainsOff(cancellationToken).Vhc();
     }
 
     // Before the base is made, which starts its send loop and its watch of the host's network: a constructor that
@@ -365,7 +369,7 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
             // a cancel before a command, never in one: a removal left running would reach the app's start
             cancellationToken.ThrowIfCancellationRequested();
             await VhInvoker.TryInvokeAsync($"remove the leftover tun {tun.Name}", LogLevel.Warning, () =>
-                ExecuteCommandAsync($"ip link delete {tun.Name}", CancellationToken.None)).Vhc();
+                ExecuteCommandToEndAsync($"ip link delete {tun.Name}", cancellationToken)).Vhc();
         }
     }
 
@@ -491,24 +495,15 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
         // its routes and its DNS with it, once the process ends, by a crash too, as WinTun does its adapter.
         // Until the adapter holds it, nothing keeps the name from the app a revoke hands it to, so the
         // clearing and the making run under the lock a stop takes the tun under, and none after a stop.
-        await _ownTunAdapterFdLock.WaitAsync(cancellationToken).Vhc();
-        try {
-            cancellationToken.ThrowIfCancellationRequested();
-            await ClearAdapterName().Vhc();
-            VhLogger.Instance.LogDebug("Creating tun adapter...");
-            _ownTunAdapterFd = OpenTunAdapter(AdapterName, false);
-        }
-        finally {
-            _ownTunAdapterFdLock.Release();
-        }
+        await MakeOwnTunAdapter(cancellationToken).Vhc();
 
         // The NAT an earlier run left, as one that ended in a crash, whose chains are still at work. Of both IP
         // versions, whatever this run's are: left to AddNat, the version this run does not translate stayed. Once
         // the name is this adapter's, never before: the chains are known by the name alone, and a start that is
         // refused the name must not take its owner's. Only with NAT: a start without it runs no iptables.
         if (UseNat) {
-            await TryRemoveNat(AddressFamily.InterNetwork).Vhc();
-            await TryRemoveNat(AddressFamily.InterNetworkV6).Vhc();
+            await TryRemoveNat(AddressFamily.InterNetwork, cancellationToken).Vhc();
+            await TryRemoveNat(AddressFamily.InterNetworkV6, cancellationToken).Vhc();
         }
 
         // The alias derived from the app id lets a later start tell this tun from another app's.
@@ -518,6 +513,16 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
         // Bring up the interface
         VhLogger.Instance.LogDebug("Bringing up the TUN...");
         await ExecuteStartCommandAsync($"ip link set {AdapterName} up", cancellationToken).Vhc();
+    }
+
+    private async Task MakeOwnTunAdapter(CancellationToken cancellationToken)
+    {
+        using var lockResult = await _ownTunAdapterFdLock.LockAsync(cancellationToken).Vhc();
+        cancellationToken.ThrowIfCancellationRequested();
+        await ClearAdapterName(cancellationToken).Vhc();
+        cancellationToken.ThrowIfCancellationRequested(); // no tun is made for a start canceled meanwhile
+        VhLogger.Instance.LogDebug("Creating tun adapter...");
+        _ownTunAdapterFd = OpenTunAdapter(AdapterName, false);
     }
 
     // NetworkManager adopts a new interface it does not manage as "connected (externally)", and a desktop's
@@ -566,9 +571,10 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
     /// cannot be given back stays recorded, for the next start to try. A failure is logged, not thrown.
     /// </para>
     /// <para>
-    /// First it waits, up to 10 seconds, for the command a canceled start left at work, as a start stops waiting for
+    /// First it waits, up to 25 seconds, for the command a canceled start left at work, as a start stops waiting for
     /// its command at a cancel and the command runs on: an address, a route or a NAT rule it added after the removal
-    /// came onto the interface or into the chains the next start had just made. Before the device's descriptor is
+    /// came onto the interface or into the chains the next start had just made. A command of the adapter's own is
+    /// killed past 15 seconds, so the wait outlasts it. Before the device's descriptor is
     /// freed, it waits up to a second for the reader to leave, which the device's removal wakes, and up to a second
     /// plus twice <see cref="VpnAdapterSettings.MaxPacketSendDelay"/> for a batch being sent, then 100 ms more for
     /// each that is late; a reader or sender that stops the adapter itself is not waited for. When one does not leave
@@ -580,7 +586,7 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
     protected override async Task AdapterRemove(CancellationToken cancellationToken)
     {
         // what a canceled start's last command does comes before the removal, so it goes with the rest
-        await WaitForStartCommand().Vhc();
+        await WaitForStartCommand(cancellationToken).Vhc();
 
         // close if open
         await AdapterClose(cancellationToken).Vhc();
@@ -588,27 +594,31 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
         // held until its delete, so the name is this adapter's tun's throughout: the DNS entry's removal and
         // the delete never meet another's
         var tunAdapterFd = await TakeOwnTunAdapterFd(cancellationToken).Vhc();
+        try {
+            // DNS comes off before the interface, and without it too: a start a stop overtook may set it after the
+            // stop removed the interface
+            if (tunAdapterFd != InvalidFd || _isResolvconfDnsSet)
+                await RemoveOwnResolvconfDns(cancellationToken).Vhc();
 
-        // DNS comes off before the interface, and without it too: a start a stop overtook may set it after the
-        // stop removed the interface
-        if (tunAdapterFd != InvalidFd || _isResolvconfDnsSet)
-            await RemoveOwnResolvconfDns(cancellationToken).Vhc();
+            await RemoveDnsRedirect(cancellationToken).Vhc();
 
-        await RemoveDnsRedirect(cancellationToken).Vhc();
+            // as the DNS entry: with the tun, and without it for a start a stop overtook
+            if (tunAdapterFd != InvalidFd || _isLinkDomainsTaken)
+                await GiveBackLinkDomains(cancellationToken).Vhc();
 
-        // as the DNS entry: with the tun, and without it for a start a stop overtook
-        if (tunAdapterFd != InvalidFd || _isLinkDomainsTaken)
-            await GiveBackLinkDomains(cancellationToken).Vhc();
-
-        // the tun goes with its last open file, which a reader's poll may still hold: the delete takes it
-        // now, and wakes that poll
-        if (tunAdapterFd != InvalidFd) {
-            VhLogger.Instance.LogDebug("Removing the {AdapterName} TUN adapter...", AdapterName);
-            cancellationToken.ThrowIfCancellationRequested(); // before the command, never in it
-            await VhInvoker.TryInvokeAsync($"remove the {AdapterName} TUN adapter", LogLevel.Warning, () =>
-                ExecuteCommandAsync($"ip link delete {AdapterName}", CancellationToken.None)).Vhc();
-
-            LinuxAPI.close(tunAdapterFd);
+            // the tun goes with its last open file, which a reader's poll may still hold: the delete takes it
+            // now, and wakes that poll
+            if (tunAdapterFd != InvalidFd) {
+                VhLogger.Instance.LogDebug("Removing the {AdapterName} TUN adapter...", AdapterName);
+                cancellationToken.ThrowIfCancellationRequested(); // before the command, never in it
+                await VhInvoker.TryInvokeAsync($"remove the {AdapterName} TUN adapter", LogLevel.Warning, () =>
+                    ExecuteCommandToEndAsync($"ip link delete {AdapterName}", cancellationToken)).Vhc();
+            }
+        }
+        finally {
+            // whatever came before: a step that threw must not keep the taken tun up, which goes with its last file
+            if (tunAdapterFd != InvalidFd)
+                LinuxAPI.close(tunAdapterFd);
         }
 
         // the device is gone, which wakes a reader in its poll
@@ -617,12 +627,12 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
         // the NAT this adapter added, and its record (see the fields)
         if (_isNatAddedV4) {
             _isNatAddedV4 = false;
-            await TryRemoveNat(AddressFamily.InterNetwork).Vhc();
+            await TryRemoveNat(AddressFamily.InterNetwork, cancellationToken).Vhc();
         }
 
         if (_isNatAddedV6) {
             _isNatAddedV6 = false;
-            await TryRemoveNat(AddressFamily.InterNetworkV6).Vhc();
+            await TryRemoveNat(AddressFamily.InterNetworkV6, cancellationToken).Vhc();
         }
     }
 
@@ -653,30 +663,20 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
     // AdapterRemove takes that one under, so its number is not closed under the copying.
     private async Task<int> CopyOwnTunAdapterFd(CancellationToken cancellationToken)
     {
-        await _ownTunAdapterFdLock.WaitAsync(cancellationToken).Vhc();
-        try {
-            if (_ownTunAdapterFd == InvalidFd)
-                throw new InvalidOperationException("The TUN adapter has not been added.");
+        using var lockResult = await _ownTunAdapterFdLock.LockAsync(cancellationToken).Vhc();
+        if (_ownTunAdapterFd == InvalidFd)
+            throw new InvalidOperationException("The TUN adapter has not been added.");
 
-            var fd = LinuxAPI.fcntl(_ownTunAdapterFd, OsConstants.FDupfdCloexec, 0);
-            return fd >= 0 ? fd : throw new PInvokeException("Could not open the TUN adapter.");
-        }
-        finally {
-            _ownTunAdapterFdLock.Release();
-        }
+        var fd = LinuxAPI.fcntl(_ownTunAdapterFd, OsConstants.FDupfdCloexec, 0);
+        return fd >= 0 ? fd : throw new PInvokeException("Could not open the TUN adapter.");
     }
 
     private async Task<int> TakeOwnTunAdapterFd(CancellationToken cancellationToken)
     {
-        await _ownTunAdapterFdLock.WaitAsync(cancellationToken).Vhc();
-        try {
-            var fd = _ownTunAdapterFd;
-            _ownTunAdapterFd = InvalidFd;
-            return fd;
-        }
-        finally {
-            _ownTunAdapterFdLock.Release();
-        }
+        using var lockResult = await _ownTunAdapterFdLock.LockAsync(cancellationToken).Vhc();
+        var fd = _ownTunAdapterFd;
+        _ownTunAdapterFd = InvalidFd;
+        return fd;
     }
 
     // The reader and the sender read the copy's number from the field, so one may still hold it after the
@@ -850,17 +850,17 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
     private static string GetNatChainName(string adapterName) => $"vpnhood_nat_{adapterName}";
 
     // The adapter's NAT of an IP version: the jumps to its chains, every copy, then the chains with what is in them,
-    // whatever network and interface they were made for. Each step alone, as most find nothing to remove.
-    // Never cut short, as the adapter's other cleanup (see AdapterAdd)
-    private async Task TryRemoveNat(AddressFamily addressFamily)
+    // whatever network and interface they were made for. Each step alone, as most find nothing to remove. Each command
+    // runs to its end (ExecuteCommandToEndAsync); a cancel comes between them
+    private async Task TryRemoveNat(AddressFamily addressFamily, CancellationToken cancellationToken)
     {
         VhLogger.Instance.LogDebug("Removing the NAT of the {AdapterName} TUN adapter...", AdapterName);
         var iptables = IpTables(addressFamily);
         var chain = GetNatChainName(AdapterName);
-        await TryDeleteRule(iptables, $"-t nat -D POSTROUTING -j {chain}").Vhc();
-        await TryRemoveChain(iptables, "-t nat", chain).Vhc();
-        await TryDeleteRule(iptables, $"-D FORWARD -j {chain}").Vhc();
-        await TryRemoveChain(iptables, "", chain).Vhc();
+        await TryDeleteRule(iptables, $"-t nat -D POSTROUTING -j {chain}", cancellationToken).Vhc();
+        await TryRemoveChain(iptables, "-t nat", chain, cancellationToken).Vhc();
+        await TryDeleteRule(iptables, $"-D FORWARD -j {chain}", cancellationToken).Vhc();
+        await TryRemoveChain(iptables, "", chain, cancellationToken).Vhc();
     }
 
     // -w 5: up to 5 s for the xtables lock another tool, such as a firewall or Docker, may hold, rather
@@ -869,22 +869,23 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
         addressFamily == AddressFamily.InterNetwork ? "iptables -w 5" : "ip6tables -w 5";
 
     // every copy: a delete prints nothing, and fails once none is left
-    private static async Task TryDeleteRule(string iptables, string rule)
+    private static async Task TryDeleteRule(string iptables, string rule, CancellationToken cancellationToken)
     {
         string? res = "";
         while (res != null)
             res = await VhInvoker.TryInvokeAsync("remove a NAT rule", LogLevel.Debug,
-                () => ExecuteCommandAsync($"{iptables} {rule}", CancellationToken.None)).Vhc();
+                () => ExecuteCommandToEndAsync($"{iptables} {rule}", cancellationToken)).Vhc();
     }
 
     // emptied first: a chain with a rule in it cannot be deleted
-    private static async Task TryRemoveChain(string iptables, string table, string chain)
+    private static async Task TryRemoveChain(string iptables, string table, string chain,
+        CancellationToken cancellationToken)
     {
         await VhInvoker.TryInvokeAsync("empty a NAT chain", LogLevel.Debug,
-            () => ExecuteCommandAsync($"{iptables} {table} -F {chain}", CancellationToken.None)).Vhc();
+            () => ExecuteCommandToEndAsync($"{iptables} {table} -F {chain}", cancellationToken)).Vhc();
 
         await VhInvoker.TryInvokeAsync("remove a NAT chain", LogLevel.Debug,
-            () => ExecuteCommandAsync($"{iptables} {table} -X {chain}", CancellationToken.None)).Vhc();
+            () => ExecuteCommandToEndAsync($"{iptables} {table} -X {chain}", cancellationToken)).Vhc();
     }
 
     /// <inheritdoc/>
@@ -970,15 +971,15 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
         await ExecuteStartCommandAsync($"resolvectl domain {AdapterName} \"~.\"", cancellationToken).Vhc();
     }
 
-    // Never cut off: an entry the command made after a stop's cleanup looked would stay, its flag unset, until
-    // the next connect clears it. -x first: openresolv uses the newest exclusive entry alone; Debian's
-    // resolvconf, which has no exclusive mode, refuses the command, so the start fails closed.
-    private async Task SetDnsServersByResolvconf(IEnumerable<IPAddress> dnsServers)
+    // A start's command, which the removal waits for, and marked before it runs: an entry the command made after a
+    // stop's cleanup looked would stay until the next connect clears it; a removal that finds no entry passes (-f).
+    // -x first: openresolv uses the newest exclusive entry alone; Debian's resolvconf, which has no exclusive mode,
+    // refuses the command, so the start fails closed.
+    private async Task SetDnsServersByResolvconf(IEnumerable<IPAddress> dnsServers, CancellationToken cancellationToken)
     {
         var allDns = string.Join(" ", dnsServers.Select(x => x.ToString()));
-        await ExecuteCommandAsync($"printf 'nameserver %s\\n' {allDns} | resolvconf -x -m 0 -a {AdapterName}",
-            CancellationToken.None).Vhc();
-        _isResolvconfDnsSet = true;
+        await ExecuteStartCommandAsync($"printf 'nameserver %s\\n' {allDns} | resolvconf -x -m 0 -a {AdapterName}",
+            onAdmitted: () => _isResolvconfDnsSet = true, cancellationToken).Vhc();
     }
 
     // The resolvconf fallback's entry outlives the interface, where resolvectl's per-link DNS goes
@@ -1000,7 +1001,7 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
 
         cancellationToken.ThrowIfCancellationRequested(); // before the command, never in it
         try {
-            await ExecuteCommandAsync(RemoveResolvconfDnsCommand(AdapterName), CancellationToken.None).Vhc();
+            await ExecuteCommandToEndAsync(RemoveResolvconfDnsCommand(AdapterName), cancellationToken).Vhc();
             _isResolvconfDnsSet = false;
         }
         catch (Exception ex) {
@@ -1016,22 +1017,22 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
     {
         cancellationToken.ThrowIfCancellationRequested(); // before the command, never in it
         return VhInvoker.TryInvokeAsync($"remove the resolvconf DNS entry of {adapterName}", LogLevel.Debug, () =>
-            ExecuteCommandAsync(RemoveResolvconfDnsCommand(adapterName), CancellationToken.None));
+            ExecuteCommandToEndAsync(RemoveResolvconfDnsCommand(adapterName), cancellationToken));
     }
 
     // Before the tun is created, nothing may hold its name but a leftover of this app, which is
     // cleared. Anything else - a tun in use, another app's, an interface that is not a tun -
     // refuses the start and says whose it is, instead of taking the name over.
-    // Never cut short, as the adapter's other cleanup (see AdapterAdd).
-    private async Task ClearAdapterName()
+    // Its commands run to their end (ExecuteCommandToEndAsync): the start's cancel comes between them, never in one.
+    private async Task ClearAdapterName(CancellationToken cancellationToken)
     {
         if (!LinuxTunInfo.InterfaceExists(AdapterName)) {
-            await TryRemoveResolvconfDns(AdapterName, CancellationToken.None).Vhc();
-            await TryGiveBackLinkDomains(AdapterName, CancellationToken.None).Vhc();
+            await TryRemoveResolvconfDns(AdapterName, cancellationToken).Vhc();
+            await TryGiveBackLinkDomains(AdapterName, cancellationToken).Vhc();
             return;
         }
 
-        var tun = await LinuxTunInfo.Find(AdapterName, CancellationToken.None).Vhc() ??
+        var tun = await LinuxTunInfo.Find(AdapterName, cancellationToken).Vhc() ??
                   throw new InvalidOperationException(
                       $"An interface named {AdapterName} exists and is not a tun, so the VPN cannot create its own.");
 
@@ -1040,9 +1041,9 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
                 $"The VPN cannot use its interface name: {DescribeUnusable(tun)}");
 
         VhLogger.Instance.LogInformation("Removing {AdapterName}, a tun a previous run left.", AdapterName);
-        await TryRemoveResolvconfDns(AdapterName, CancellationToken.None).Vhc();
-        await TryGiveBackLinkDomains(AdapterName, CancellationToken.None).Vhc();
-        await ExecuteCommandAsync($"ip link delete {AdapterName}", CancellationToken.None).Vhc();
+        await TryRemoveResolvconfDns(AdapterName, cancellationToken).Vhc();
+        await TryGiveBackLinkDomains(AdapterName, cancellationToken).Vhc();
+        await ExecuteCommandToEndAsync($"ip link delete {AdapterName}", cancellationToken).Vhc();
     }
 
     /// <inheritdoc/>
@@ -1105,7 +1106,7 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
             // --- Try systemd-resolved ---
             await SetDnsServersByResolvectl(dnsServers, cancellationToken).Vhc();
         }
-        // a cancelled start, whatever ended resolvectl: no fallback, which runs uncancelled
+        // a cancelled start, whatever ended resolvectl: no fallback, whose command runs to its end
         catch (Exception) when (cancellationToken.IsCancellationRequested) {
             throw;
         }
@@ -1113,7 +1114,10 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
             // --- Fallback: use resolvconf ---
             VhLogger.Instance.LogWarning(ex, "Failed to set DNS using resolvectl. Trying fallback to resolvconf...");
             try {
-                await SetDnsServersByResolvconf(dnsServers).Vhc();
+                await SetDnsServersByResolvconf(dnsServers, cancellationToken).Vhc();
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+                throw;
             }
             // Fail-closed: a VPN up without its DNS servers sends the device's DNS around it. A NetworkManager
             // box without systemd-resolved (Arch's default) gets here, as its resolvconf is systemd-resolved's
@@ -1140,15 +1144,14 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
         if (UseExclusiveDns && IsResolvConfOnResolved(resolvConf))
             await TakeLinkDomains(cancellationToken).Vhc();
 
-        await _dnsRedirectLock.WaitAsync(cancellationToken).Vhc();
-        try {
-            _dnsRedirectServers = dnsServers.ToArray();
-        }
-        finally {
-            _dnsRedirectLock.Release();
-        }
+        await SetDnsRedirectServers(dnsServers, cancellationToken).Vhc();
+        await ApplyDnsRedirect(cancellationToken).Vhc();
+    }
 
-        await ApplyDnsRedirect().Vhc();
+    private async Task SetDnsRedirectServers(IEnumerable<IPAddress> dnsServers, CancellationToken cancellationToken)
+    {
+        using var lockResult = await _dnsRedirectLock.LockAsync(cancellationToken).Vhc();
+        _dnsRedirectServers = dnsServers.ToArray();
     }
 
     // Not after a stop, whose giving back has run by then: its token is canceled before, and both are under the lock.
@@ -1156,17 +1159,12 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
     // before the taking, so a domain that comes after the taking's own look is seen too.
     private async Task TakeLinkDomains(CancellationToken cancellationToken)
     {
-        await _linkDomainsLock.WaitAsync(cancellationToken).Vhc();
-        try {
-            cancellationToken.ThrowIfCancellationRequested();
-            _isLinkDomainsTaken = true;
-            _linkDomainsKeeper ??= CreateLinkDomainsKeeper(AdapterName);
-            _linkDomainsWatcher ??= TryCreateLinkDomainsWatcher();
-            await TryTakeLinkDomains(_linkDomainsKeeper).Vhc();
-        }
-        finally {
-            _linkDomainsLock.Release();
-        }
+        using var lockResult = await _linkDomainsLock.LockAsync(cancellationToken).Vhc();
+        cancellationToken.ThrowIfCancellationRequested();
+        _isLinkDomainsTaken = true;
+        _linkDomainsKeeper ??= CreateLinkDomainsKeeper(AdapterName);
+        _linkDomainsWatcher ??= TryCreateLinkDomainsWatcher();
+        await TryTakeLinkDomains(_linkDomainsKeeper, cancellationToken).Vhc();
     }
 
     // The system may refuse the watch, as when its limit of watches is reached: by an exception here, or by the
@@ -1174,7 +1172,8 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
     private LinuxLinkDomainsWatcher? TryCreateLinkDomainsWatcher()
     {
         try {
-            return new LinuxLinkDomainsWatcher(LinkDomainsWatchFolders, LinkDomainsSettleTime, () => _ = KeepDnsInside());
+            return new LinuxLinkDomainsWatcher(LinkDomainsWatchFolders, LinkDomainsSettleTime,
+                () => _ = KeepDnsInside(CancellationToken.None));
         }
         catch (Exception ex) {
             VhLogger.Instance.LogWarning(ex,
@@ -1188,26 +1187,24 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
     // time, as by a DHCP renewal or a router advertisement, which the watcher tells of. Never throws: a network change
     // runs it on the OS's thread, and the watcher on a pool thread. The look may come before the link's own manager
     // has set the domain; the watcher then tells of that write too.
-    private async Task KeepLinkDomainsOff()
+    private async Task KeepLinkDomainsOff(CancellationToken cancellationToken)
     {
-        await _linkDomainsLock.WaitAsync(CancellationToken.None).Vhc();
-        try {
-            if (_isLinkDomainsTaken && _linkDomainsKeeper is { } keeper)
-                await TryTakeLinkDomains(keeper).Vhc();
-        }
-        finally {
-            _linkDomainsLock.Release();
-        }
+        using var lockResult = await _linkDomainsLock.LockAsync(cancellationToken).Vhc();
+        if (_isLinkDomainsTaken && _linkDomainsKeeper is { } keeper)
+            await TryTakeLinkDomains(keeper, cancellationToken).Vhc();
     }
 
     // Logged, and the run goes on (owner, 2026-11-17): a VPN that says what it could not keep inside serves the user
-    // better than one that will not connect, or drops. A domain a link keeps sends its names outside the tunnel. Never
-    // cut short, as the adapter's other commands: a taking left running past a stop's giving back would take them
-    // again.
-    private static async Task TryTakeLinkDomains(LinuxLinkDomainsKeeper keeper)
+    // better than one that will not connect, or drops. A domain a link keeps sends its names outside the tunnel. Its
+    // commands run to their end (CreateLinkDomainsKeeper): a taking left running past a stop's giving back would take
+    // them again; a cancel comes between them.
+    private static async Task TryTakeLinkDomains(LinuxLinkDomainsKeeper keeper, CancellationToken cancellationToken)
     {
         try {
-            await keeper.Take(CancellationToken.None).Vhc();
+            await keeper.Take(cancellationToken).Vhc();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+            throw;
         }
         catch (Exception ex) {
             VhLogger.Instance.LogWarning(ex, "Could not keep the DNS domains off the other interfaces.");
@@ -1216,33 +1213,29 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
 
     private async Task GiveBackLinkDomains(CancellationToken cancellationToken)
     {
-        await _linkDomainsLock.WaitAsync(cancellationToken).Vhc();
-        try {
-            _isLinkDomainsTaken = false;
-            _linkDomainsKeeper = null;
-            _linkDomainsWatcher?.Dispose();
-            _linkDomainsWatcher = null;
-            await TryGiveBackLinkDomains(AdapterName, cancellationToken).Vhc();
-        }
-        finally {
-            _linkDomainsLock.Release();
-        }
+        using var lockResult = await _linkDomainsLock.LockAsync(cancellationToken).Vhc();
+        _isLinkDomainsTaken = false;
+        _linkDomainsKeeper = null;
+        _linkDomainsWatcher?.Dispose();
+        _linkDomainsWatcher = null;
+        await TryGiveBackLinkDomains(AdapterName, cancellationToken).Vhc();
     }
 
     // A failure is logged, as the stop goes on: where the links cannot even be listed, the record stays for the next
     // start's try
     private static Task TryGiveBackLinkDomains(string adapterName, CancellationToken cancellationToken)
     {
-        cancellationToken.ThrowIfCancellationRequested(); // before the commands, never in them
+        cancellationToken.ThrowIfCancellationRequested(); // the commands run to their end
         return VhInvoker.TryInvokeAsync($"give back the DNS domains that {adapterName} took off the other interfaces",
-            LogLevel.Error, () => CreateLinkDomainsKeeper(adapterName).GiveBack(CancellationToken.None));
+            LogLevel.Error, () => CreateLinkDomainsKeeper(adapterName).GiveBack(cancellationToken));
     }
 
-    // It holds nothing but its record's path, so each use makes its own
+    // It holds nothing but its record's path, so each use makes its own. Its commands run to their end: a taking or a
+    // giving back left at work past a cancel would undo what came after it
     private static LinuxLinkDomainsKeeper CreateLinkDomainsKeeper(string adapterName)
     {
         var recordPath = Path.Combine(LinkDomainsRecordFolder, $"{adapterName}.link-domains");
-        return new LinuxLinkDomainsKeeper(adapterName, recordPath, ExecuteCommandAsync, IsManagedByNetworkd);
+        return new LinuxLinkDomainsKeeper(adapterName, recordPath, ExecuteCommandToEndAsync, IsManagedByNetworkd);
     }
 
     private static async Task<bool> IsManagedByNetworkd(int linkIndex, CancellationToken cancellationToken)
@@ -1297,33 +1290,32 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
     // prerouting is before the route, and nft's fib, which could look it up, is missing from some kernels.
     // nft, not iptables, as a client has it from the installer. Loaded whether the host forwards or not: it may begin
     // to at any time, with no event to tell of it, as Docker does when its daemon starts, and on one interface alone.
-    // A rule that cannot be loaded is logged, and the run goes on, as with a domain a link keeps. Never throws: a
-    // network change, and a change of the network's DNS servers, which the rule names, run it on the OS's thread and
-    // the watcher's.
-    // Never cut short, as the adapter's other commands: a rule loaded past a stop's removal would stay.
-    private async Task ApplyDnsRedirect()
+    // A rule that cannot be loaded is logged, and the run goes on, as with a domain a link keeps. Never throws but for
+    // a start's cancel: a network change, and a change of the network's DNS servers, which the rule names, run it on
+    // the OS's thread and the watcher's, with no token.
+    // Its command runs to its end (ExecuteCommandToEndAsync): a rule loaded past a stop's removal would stay.
+    private async Task ApplyDnsRedirect(CancellationToken cancellationToken)
     {
-        await _dnsRedirectLock.WaitAsync(CancellationToken.None).Vhc();
-        try {
-            if (_dnsRedirectServers == null)
-                return;
+        using var lockResult = await _dnsRedirectLock.LockAsync(cancellationToken).Vhc();
+        if (_dnsRedirectServers == null)
+            return;
 
-            try {
-                var ruleset = await CreateDnsRedirectRuleset(_dnsRedirectServers).Vhc();
-                await ExecuteCommandAsync(LoadNftCommand(ruleset), CancellationToken.None).Vhc();
-            }
-            catch (Exception ex) {
-                VhLogger.Instance.LogWarning(ex,
-                    "Could not keep forwarded DNS off the local network, so a container's lookups may reach it. " +
-                    "Is nftables installed?");
-            }
+        try {
+            var ruleset = await CreateDnsRedirectRuleset(_dnsRedirectServers, cancellationToken).Vhc();
+            await ExecuteCommandToEndAsync(LoadNftCommand(ruleset), cancellationToken).Vhc();
         }
-        finally {
-            _dnsRedirectLock.Release();
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+            throw;
+        }
+        catch (Exception ex) {
+            VhLogger.Instance.LogWarning(ex,
+                "Could not keep forwarded DNS off the local network, so a container's lookups may reach it. " +
+                "Is nftables installed?");
         }
     }
 
-    private async Task<string> CreateDnsRedirectRuleset(IReadOnlyCollection<IPAddress> vpnDnsServers)
+    private async Task<string> CreateDnsRedirectRuleset(IReadOnlyCollection<IPAddress> vpnDnsServers,
+        CancellationToken cancellationToken)
     {
         var primaryIps = new[] { PrimaryAdapterIpV4, PrimaryAdapterIpV6 }.OfType<IPAddress>().ToArray();
         var interfaces = NetworkInterface.GetAllNetworkInterfaces()
@@ -1339,7 +1331,7 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
             .ToArray();
 
         var servers = File.Exists(ResolvedServersPath)
-            ? GetNameservers(await File.ReadAllTextAsync(ResolvedServersPath, CancellationToken.None).Vhc())
+            ? GetNameservers(await File.ReadAllTextAsync(ResolvedServersPath, cancellationToken).Vhc())
             : [];
 
         return CreateDnsRedirectRuleset(AdapterName, interfaces.Select(x => x.Name), networks, servers, vpnDnsServers,
@@ -1413,17 +1405,12 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
 
     private async Task RemoveDnsRedirect(CancellationToken cancellationToken)
     {
-        await _dnsRedirectLock.WaitAsync(cancellationToken).Vhc();
-        try {
-            if (_dnsRedirectServers == null)
-                return;
+        using var lockResult = await _dnsRedirectLock.LockAsync(cancellationToken).Vhc();
+        if (_dnsRedirectServers == null)
+            return;
 
-            _dnsRedirectServers = null;
-            await TryRemoveDnsRedirect(AdapterName, LogLevel.Warning, cancellationToken).Vhc();
-        }
-        finally {
-            _dnsRedirectLock.Release();
-        }
+        _dnsRedirectServers = null;
+        await TryRemoveDnsRedirect(AdapterName, LogLevel.Warning, cancellationToken).Vhc();
     }
 
     private static Task TryRemoveDnsRedirect(string adapterName, LogLevel failureLevel,
@@ -1431,10 +1418,10 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
     {
         cancellationToken.ThrowIfCancellationRequested(); // before the command, never in it
         return VhInvoker.TryInvokeAsync($"remove the DNS redirect of {adapterName}", failureLevel, () =>
-            ExecuteCommandAsync(
+            ExecuteCommandToEndAsync(
                 $"if command -v nft >/dev/null; then " +
                 $"{LoadNftCommand(CreateDnsRedirectRemoval(adapterName, Socket.OSSupportsIPv6))}; fi",
-                CancellationToken.None));
+                cancellationToken));
     }
 
     /// <inheritdoc/>
@@ -1606,15 +1593,32 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
         return OsUtils.ExecuteShellCommandAsync(command, cancellationToken);
     }
 
+    // A command a cancel must not cut short: one left at work past a stop's removal would change what the stop or a
+    // later start leaves, as OsUtils' cancel ends the wait, not the command. The caller's cancel comes before it, never
+    // in it, and its own limit (CommandToEndTimeout), which ends only a command that hangs, kills it, so nothing of it
+    // outlasts its wait (rule 16)
+    private static Task<string> ExecuteCommandToEndAsync(string command, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return OsUtils.ExecuteShellCommandAsync(command, CommandToEndTimeout, CancellationToken.None);
+    }
+
     // A command of a start, which the adapter's removal waits for: a cancel ends the start's wait for it, never the
-    // command, and one left at work past the removal changed what the next start had just made, an address or a
-    // route on its interface of the same name, a NAT rule in its chain. A start runs its commands one at a time.
+    // command (ExecuteCommandToEndAsync), and one left at work past the removal changed what the next start had just
+    // made, an address or a route on its interface of the same name, a NAT rule in its chain. A start runs its commands
+    // one at a time.
     private Task<string> ExecuteStartCommandAsync(string command, CancellationToken cancellationToken)
+    {
+        return ExecuteStartCommandAsync(command, onAdmitted: null, cancellationToken);
+    }
+
+    // onAdmitted: what the command makes, marked under the lock as it is admitted, never for a start canceled before it
+    private Task<string> ExecuteStartCommandAsync(string command, Action? onAdmitted, CancellationToken cancellationToken)
     {
         Task<string> commandTask;
         lock (_startCommandLock) {
-            cancellationToken.ThrowIfCancellationRequested();
-            commandTask = ExecuteCommandAsync(command, CancellationToken.None);
+            commandTask = ExecuteCommandToEndAsync(command, cancellationToken);
+            onAdmitted?.Invoke();
             _startCommandTask = commandTask;
         }
 
@@ -1623,23 +1627,28 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
 
     // The command a canceled start left at work is over before the removal looks, however it ended: one that failed
     // has told its start, unless the start had stopped listening by then.
-    private async Task WaitForStartCommand()
+    private async Task WaitForStartCommand(CancellationToken cancellationToken)
     {
         Task commandTask;
         lock (_startCommandLock)
             commandTask = _startCommandTask;
 
-        // no token: its own limit ends the wait
+        // the wait's own deadline, apart from the command's, whose kill ends it with a TimeoutException of its own
+        using var waitCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        waitCts.CancelAfter(StartCommandWaitTimeout);
         try {
-            await commandTask.WaitAsync(StartCommandWaitTimeout, CancellationToken.None).Vhc();
+            await commandTask.WaitAsync(waitCts.Token).Vhc();
         }
-        catch (TimeoutException) {
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+            throw;
+        }
+        catch (OperationCanceledException) when (waitCts.IsCancellationRequested) {
             VhLogger.Instance.LogError(
                 "A command of the {AdapterName} TUN adapter's start has not ended in {Timeout} seconds; what it " +
                 "does may come after the adapter's removal.", AdapterName, StartCommandWaitTimeout.TotalSeconds);
         }
         catch (Exception ex) {
-            VhLogger.Instance.LogDebug(ex, "A command of a canceled start has failed.");
+            VhLogger.Instance.LogDebug(ex, "A command of a canceled start has failed, or was killed at its limit.");
         }
     }
 
@@ -1651,11 +1660,15 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
     /// </remarks>
     protected override void DisposeUnmanaged()
     {
-        // sync by the dispose pattern, the finalizer's too: its one block. The removal logs its failures
-        if (_tunAdapterFd != InvalidFd || _ownTunAdapterFd != InvalidFd)
-            Task.Run(() => AdapterRemove(CancellationToken.None)).VhWaitSync();
-
-        base.DisposeUnmanaged();
+        // sync by the dispose pattern, the finalizer's too: its one block. The removal logs its failures, and the base's
+        // release comes whatever it does
+        try {
+            if (_tunAdapterFd != InvalidFd || _ownTunAdapterFd != InvalidFd)
+                Task.Run(() => AdapterRemove(CancellationToken.None)).VhWaitSync();
+        }
+        finally {
+            base.DisposeUnmanaged();
+        }
     }
 
     /// <summary>Removes the TUN device of an adapter that was not disposed, as <see cref="DisposeUnmanaged"/> does.</summary>

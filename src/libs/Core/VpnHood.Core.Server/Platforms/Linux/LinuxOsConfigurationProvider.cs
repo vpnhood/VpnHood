@@ -20,6 +20,9 @@ public class LinuxOsConfigurationProvider : IOsConfigurationProvider
         "/proc/sys/net/netfilter/nf_conntrack_tcp_timeout_established";
     private const string SwapFilePath = "/vpnhood.swap";
 
+    // an address's change is killed past this, which ends only one that hangs (ExecuteCommandToEndAsync)
+    private static readonly TimeSpan AddressCommandTimeout = TimeSpan.FromSeconds(15);
+
     /// <inheritdoc/>
     public async Task<IReadOnlyList<string>> GetInterfaceNames(CancellationToken cancellationToken)
     {
@@ -43,7 +46,7 @@ public class LinuxOsConfigurationProvider : IOsConfigurationProvider
     {
         ValidateInterfaceName(interfaceName);
         var subnet = ipAddress.IsV4 ? 32 : 128;
-        return ExecuteCommandAsync($"ip addr add {ipAddress}/{subnet} dev {interfaceName}", cancellationToken);
+        return ExecuteCommandToEndAsync($"ip addr add {ipAddress}/{subnet} dev {interfaceName}", cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -51,7 +54,7 @@ public class LinuxOsConfigurationProvider : IOsConfigurationProvider
     {
         ValidateInterfaceName(interfaceName);
         var subnet = ipAddress.IsV4 ? 32 : 128;
-        return ExecuteCommandAsync($"ip addr del {ipAddress}/{subnet} dev {interfaceName}", cancellationToken);
+        return ExecuteCommandToEndAsync($"ip addr del {ipAddress}/{subnet} dev {interfaceName}", cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -236,5 +239,14 @@ public class LinuxOsConfigurationProvider : IOsConfigurationProvider
     private static Task<string> ExecuteCommandAsync(string command, CancellationToken cancellationToken)
     {
         return OsUtils.ExecuteShellCommandAsync(command, cancellationToken);
+    }
+
+    // An address's change, which a cancel must not cut: one left at work past its caller, as OsUtils' cancel ends the
+    // wait and not the command, would add an address no one tracks, or remove one put back as kept. The cancel comes
+    // before the command, never in it, and the command's own limit kills one that hangs (rule 16)
+    private static Task<string> ExecuteCommandToEndAsync(string command, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return OsUtils.ExecuteShellCommandAsync(command, AddressCommandTimeout, CancellationToken.None);
     }
 }

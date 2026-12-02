@@ -88,7 +88,7 @@ internal sealed class AndroidReportViewer
         refreshBtn.Click += (_, _) => _webView.LoadUrl(_reportUri.ToString(), _headers);
 
         var shareBtn = IconButton(global::Android.Resource.Drawable.IcMenuShare);
-        shareBtn.Click += (_, _) => _ = ShareAsync();
+        shareBtn.Click += (_, _) => _ = ShareAsync(CancellationToken.None);
 
         bar.AddView(closeBtn);
         bar.AddView(title);
@@ -153,7 +153,7 @@ internal sealed class AndroidReportViewer
     // the whole log as Intent.ExtraText makes text-first apps (e.g. Telegram) paste the entire huge log and can
     // exceed the intent transaction limit. The loopback address is shared with nobody, a browser included: it
     // asks for the token, which no browser can send.
-    private async Task ShareAsync()
+    private async Task ShareAsync(CancellationToken cancellationToken)
     {
         try {
             // ReSharper disable once ShortLivedHttpClient
@@ -161,9 +161,9 @@ internal sealed class AndroidReportViewer
             using var httpClient = new HttpClient();
             foreach (var header in _headers)
                 httpClient.DefaultRequestHeaders.Add(header.Key, header.Value);
-            var content = await httpClient.GetByteArrayAsync(_reportUri);
+            var content = await httpClient.GetByteArrayAsync(_reportUri, cancellationToken);
             var contentUri = await ReportFileProvider.SaveAndGetUri(_activity, ReportFileName(), content,
-                CancellationToken.None);
+                cancellationToken);
 
             var intent = new Intent(Intent.ActionSend);
             intent.SetType("text/plain");

@@ -30,7 +30,10 @@ public interface IOsConfigurationProvider
     /// <summary>Adds an IP address to a network interface.</summary>
     /// <param name="ipAddress">The address.</param>
     /// <param name="interfaceName">The interface's name.</param>
-    /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
+    /// <param name="cancellationToken">
+    /// The token to monitor for cancellation requests, before the change only: once begun, the change runs to its end, so
+    /// a cancel never leaves it at work past the caller.
+    /// </param>
     /// <returns>A task that completes once the address is added.</returns>
     /// <exception cref="ArgumentException"><paramref name="interfaceName"/> is no interface name.</exception>
     /// <exception cref="NotSupportedException">The machine takes no address from the server.</exception>
@@ -40,7 +43,9 @@ public interface IOsConfigurationProvider
     /// <summary>Removes an IP address from a network interface.</summary>
     /// <param name="ipAddress">The address.</param>
     /// <param name="interfaceName">The interface's name.</param>
-    /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
+    /// <param name="cancellationToken">
+    /// The token to monitor for cancellation requests, before the change only, as for <see cref="AddIpAddress"/>.
+    /// </param>
     /// <returns>A task that represents the asynchronous operation.</returns>
     /// <exception cref="ArgumentException"><paramref name="interfaceName"/> is no interface name.</exception>
     /// <exception cref="NotSupportedException">The machine takes no change from the server.</exception>

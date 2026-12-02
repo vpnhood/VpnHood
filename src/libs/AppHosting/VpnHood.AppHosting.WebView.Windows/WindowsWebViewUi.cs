@@ -135,7 +135,8 @@ public class WindowsWebViewUi(DesktopWindowFitOptions windowFit) : IDesktopUi
         _messageThreadId = threadId;
         _shownMessageNumber = messageNumber;
         try {
-            using var registration = cancellationToken.Register(() => _ = CloseMessage(threadId, messageNumber));
+            using var registration =
+                cancellationToken.Register(() => _ = CloseMessage(threadId, messageNumber, CancellationToken.None));
             Win32MessageBox.Show(messageParams.AppName, messageParams.Text, messageParams.Kind);
         }
         finally {
@@ -146,11 +147,11 @@ public class WindowsWebViewUi(DesktopWindowFitOptions windowFit) : IDesktopUi
 
     // A cancel may come before Windows has made the box, which a close then finds nowhere: the close is asked again until
     // this message's run has ended
-    private async Task CloseMessage(uint threadId, int messageNumber)
+    private async Task CloseMessage(uint threadId, int messageNumber, CancellationToken cancellationToken)
     {
         while (_shownMessageNumber == messageNumber) {
             Win32MessageBox.Close(threadId);
-            await Task.Delay(MessageCloseInterval).ConfigureAwait(false);
+            await Task.Delay(MessageCloseInterval, cancellationToken).ConfigureAwait(false);
         }
     }
 

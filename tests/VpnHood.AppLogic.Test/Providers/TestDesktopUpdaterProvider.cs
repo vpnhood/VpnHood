@@ -56,7 +56,7 @@ internal sealed class TestDesktopUpdaterProvider(string folderPath)
         return RunError is null ? Task.CompletedTask : Task.FromException(RunError);
     }
 
-    protected override Task<string?> RunInstaller(string packagePath)
+    protected override Task<string?> RunInstaller(string packagePath, CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref _installerRuns);
         return InstallerEnd.Task;

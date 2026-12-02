@@ -107,19 +107,19 @@ public class ClassicAvaloniaApp : VpnHoodAvaloniaAppBase, IAvaloniaUi
         return _mainView;
     }
 
-    public override Task ImportAccessKey(string accessKey)
+    public override Task ImportAccessKey(string accessKey, CancellationToken cancellationToken)
     {
-        return MainViewModel.ImportAccessKey(accessKey, CancellationToken.None);
+        return MainViewModel.ImportAccessKey(accessKey, cancellationToken);
     }
 
-    public override Task ImportAccessKeyFile(IStorageFile file)
+    public override Task ImportAccessKeyFile(IStorageFile file, CancellationToken cancellationToken)
     {
-        return MainViewModel.ImportAccessKeyFile(file, CancellationToken.None);
+        return MainViewModel.ImportAccessKeyFile(file, cancellationToken);
     }
 
-    public override Task QuickLaunch()
+    public override Task QuickLaunch(CancellationToken cancellationToken)
     {
-        return MainViewModel.QuickLaunch(CancellationToken.None);
+        return MainViewModel.QuickLaunch(cancellationToken);
     }
 
     private MainViewModel MainViewModel => _mainView?.ViewModel ??

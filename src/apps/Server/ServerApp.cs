@@ -404,7 +404,8 @@ public class ServerApp : IDisposable
         }
         finally {
             // nothing else removes the tun and its NAT and forwarding rules, and no finalizer runs at exit
-            _vpnAdapter?.Dispose();
+            if (_vpnAdapter is { } vpnAdapter)
+                await VhInvoker.TryInvokeAsync("close the VPN adapter", LogLevel.Error, vpnAdapter.DisposeAsync).Vhc();
         }
     }
 
@@ -468,7 +469,8 @@ public class ServerApp : IDisposable
             }
             catch {
                 // a half-made adapter would stay subscribed to address changes and restart itself
-                vpnAdapter.Dispose();
+                await VhInvoker.TryInvokeAsync("close the VPN adapter of a failed start", LogLevel.Error,
+                    vpnAdapter.DisposeAsync).Vhc();
                 throw;
             }
         }

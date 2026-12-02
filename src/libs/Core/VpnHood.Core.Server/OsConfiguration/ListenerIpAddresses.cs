@@ -28,7 +28,8 @@ internal class ListenerIpAddresses(IOsConfigurationProvider osConfigurationProvi
                             throw new Exception("Could not find the default network interface name.");
         }
 
-        // remove already added ip address if it belongs to different interface
+        // remove already added ip address if it belongs to different interface; nothing moved for a canceled add
+        cancellationToken.ThrowIfCancellationRequested();
         if (_ipAddresses.TryGetValue(ipAddress, out var oldInterfaceName)) {
             if (oldInterfaceName == interfaceName)
                 return;
@@ -43,9 +44,9 @@ internal class ListenerIpAddresses(IOsConfigurationProvider osConfigurationProvi
         VhLogger.Instance.LogInformation("Adding IP address to system. IP: {IP}, InterfaceName: {interfaceName}",
             ipAddress, interfaceName);
 
-        // not under the token: a cancel ends only the wait for the command, which still adds the address, and an
-        // address added but not tracked would stay on the system
-        await osConfigurationProvider.AddIpAddress(ipAddress, interfaceName, CancellationToken.None).Vhc();
+        // once begun, the add runs to its end (IOsConfigurationProvider), so a cancel never leaves an address added and
+        // not tracked
+        await osConfigurationProvider.AddIpAddress(ipAddress, interfaceName, cancellationToken).Vhc();
 
         // removed at once if a close came meanwhile: it removed only what it found
         if (!Track(ipAddress, interfaceName))
@@ -61,8 +62,8 @@ internal class ListenerIpAddresses(IOsConfigurationProvider osConfigurationProvi
         }
     }
 
-    // Not under a token, as an add: a cancel would end only the wait for the command, which still removes the address,
-    // and one put back as kept would be gone. Never throws.
+    // A close's, with no token: the removal runs to its end on the provider's own limit, as one cut would leave an address
+    // put back as kept but gone. Never throws.
     private async Task Remove(IPAddress ipAddress)
     {
         // taken out first, as both of the server's closes may run at once; put back if it stays on the system

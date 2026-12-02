@@ -35,6 +35,9 @@ internal class AppProxyEndPointService(
     // the shared endpoint db, opened once, when proxy data is first used
     private readonly Lock _storeLock = new();
     private Task<IProxyEndPointStore>? _storeTask;
+
+    // the open serves every caller, so no caller's cancel ends it: a limit of its own ends only a restore that hangs
+    private static readonly TimeSpan StoreOpenTimeout = TimeSpan.FromMinutes(2);
     private readonly HostCountryResolver? _hostCountryResolver = ipLocationProvider != null ? new HostCountryResolver(ipLocationProvider) : null;
     private bool _pendingResetStates;
     private AppProxySettings ProxySettings => settingsService.UserSettings.ProxySettings;
@@ -252,13 +255,15 @@ internal class AppProxyEndPointService(
         return storeTask.WaitAsync(cancellationToken);
     }
 
-    // one open for every caller, so no caller's token ends it
+    // one open for every caller, so no caller's token ends it, but its own limit (StoreOpenTimeout)
     private async Task<IProxyEndPointStore> OpenStore()
     {
         var store = new ProxyEndPointStore(dbPath);
         try {
-            if (endPointCopy != null)
-                await RestoreCopy(store, endPointCopy, CancellationToken.None).Vhc();
+            if (endPointCopy != null) {
+                using var timeoutCts = new CancellationTokenSource(StoreOpenTimeout);
+                await RestoreCopy(store, endPointCopy, timeoutCts.Token).Vhc();
+            }
 
             return store;
         }

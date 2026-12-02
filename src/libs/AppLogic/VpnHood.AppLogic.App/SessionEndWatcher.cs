@@ -55,7 +55,7 @@ internal sealed class SessionEndWatcher(
                 SessionId = connectionInfo.SessionInfo?.SessionId
             };
             _pendingEnd = pendingEnd;
-            _ = LookAfterTimeout(pendingEnd);
+            _ = LookAfterTimeout(pendingEnd, CancellationToken.None);
             return;
         }
 
@@ -91,9 +91,9 @@ internal sealed class SessionEndWatcher(
 
     // No change of the state comes where the service died in its teardown, so the app looks again once the wait is
     // over; under its lock, which that look takes, an end settled meanwhile is gone
-    private async Task LookAfterTimeout(PendingEnd pendingEnd)
+    private async Task LookAfterTimeout(PendingEnd pendingEnd, CancellationToken cancellationToken)
     {
-        await Task.Delay(EndTimeout).Vhc();
+        await Task.Delay(EndTimeout, cancellationToken).Vhc();
         pendingEnd.IsTimedOut = true;
         lookAgain();
     }

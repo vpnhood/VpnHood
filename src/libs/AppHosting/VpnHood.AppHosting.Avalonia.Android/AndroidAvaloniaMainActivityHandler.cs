@@ -18,6 +18,6 @@ internal class AndroidAvaloniaMainActivityHandler(
     {
         var ui = AvaloniaApplication.Current as VpnHoodAvaloniaAppBase ??
                  throw new InvalidOperationException("The Avalonia UI is not the app's.");
-        _ = ui.ImportAccessKey(accessKey);
+        _ = ui.ImportAccessKey(accessKey, CancellationToken.None);
     }
 }

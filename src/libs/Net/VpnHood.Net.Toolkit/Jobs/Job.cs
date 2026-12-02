@@ -18,7 +18,7 @@ namespace VpnHood.Net.Toolkit.Jobs;
 public class Job : IDisposable
 {
     private readonly CancellationTokenSource _cancellationTokenSource = new();
-    private readonly SemaphoreSlim _jobSemaphore = new(1, 1);
+    private readonly AsyncLock _jobLock = new();
     private readonly Func<CancellationToken, ValueTask> _jobFunc;
     private readonly TimeSpan _dueTime;
     private readonly int? _maxRetry;
@@ -155,8 +155,8 @@ public class Job : IDisposable
             if (StartedTime is null)
                 return false;
 
-            // Someone else is currently running the job (semaphore is taken)
-            if (_jobSemaphore.CurrentCount == 0)
+            // Someone else is currently running the job (its lock is taken)
+            if (_jobLock.IsLocked)
                 return false;
 
             var now = FastDateTime.UtcNow;
@@ -211,8 +211,7 @@ public class Job : IDisposable
             throw new ObjectDisposedException(nameof(Job));
 
         // wait until we can run the job
-        await _jobSemaphore.WaitAsync(cancellationToken).Vhc();
-
+        using var lockResult = await _jobLock.LockAsync(cancellationToken).Vhc();
         try {
             await _jobFunc(cancellationToken).Vhc();
             _currentFailedCount = 0;
@@ -241,8 +240,8 @@ public class Job : IDisposable
             throw;
         }
         finally {
+            // before the lock is released, at the method's end
             LastExecutedTime = FastDateTime.UtcNow;
-            VhInvoker.TryInvoke("release the job's semaphore", LogLevel.Debug, () => _jobSemaphore.Release()); // may be disposed
         }
     }
 
@@ -256,7 +255,6 @@ public class Job : IDisposable
 
         _cancellationTokenSource.TryCancel();
         _cancellationTokenSource.Dispose();
-        _jobSemaphore.Dispose();
         StartedTime = null;
         _jobRunner.Remove(this);
     }

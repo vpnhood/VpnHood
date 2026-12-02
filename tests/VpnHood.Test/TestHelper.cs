@@ -100,7 +100,7 @@ public class TestHelper : IDisposable
 
     public async Task<bool> IsIpV6Supported()
     {
-        _isIpV6Supported ??= await IPAddressUtil.IsIpv6Supported();
+        _isIpV6Supported ??= await IPAddressUtil.IsIpv6Supported(TestCt);
         return _isIpV6Supported.Value;
     }
 

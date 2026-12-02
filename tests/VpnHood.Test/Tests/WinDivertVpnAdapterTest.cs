@@ -156,7 +156,7 @@ public class WinDivertVpnAdapterTest : TestBase
 
         // The next run has captured nothing yet, so it has no header to write with, and the write fails: it is a
         // drop. With the last run's header kept, the packet went out on that run's interface.
-        adapter.Stop();
+        await adapter.Stop();
         await adapter.Start(options, TestCt);
         var answer = PacketBuilder.BuildUdp(remoteEndPoint, new IPEndPoint(IPAddress.Parse("10.255.0.2"), 5001), new byte[16]);
         answer.UpdateAllChecksums();

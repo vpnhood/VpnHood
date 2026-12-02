@@ -34,14 +34,14 @@ internal static class ControlExtensions
     // The text put on the person's clipboard, by the first way the host has: the OS's where Avalonia's
     // is refused (a sandboxed app's), a browser page's on plain http, then Avalonia's own. False when
     // it has none. A browser page's must be reached with no wait since the person's tap.
-    public static async Task<bool> CopyText(this Control control, string text)
+    public static async Task<bool> CopyText(this Control control, string text, CancellationToken cancellationToken)
     {
         if (AvaloniaUiHosting.Shell is { } shell)
             shell.CopyText(text);
         else if (AvaloniaUiHosting.CopyText is { } copyText)
             copyText(text);
         else if (TopLevel.GetTopLevel(control)?.Clipboard is { } clipboard)
-            await clipboard.SetTextAsync(text);
+            await clipboard.SetTextAsync(text).WaitAsync(cancellationToken);
         else
             return false;
 

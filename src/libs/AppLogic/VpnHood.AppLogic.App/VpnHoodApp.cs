@@ -101,6 +101,10 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
     private string? _osCultureCode; // as last read from the OS: a setting that differs was changed in the app
     private Task<IReadOnlyList<Core.Client.Devices.Abstractions.DeviceAppInfo>>? _installedApps;
     private readonly Lock _installedAppsLock = new();
+
+    // The installed apps' build serves every caller, so no caller's cancel ends it: a limit of its own ends only one that
+    // hangs, as the first build of a device with many apps loads every icon
+    private static readonly TimeSpan InstalledAppsBuildTimeout = TimeSpan.FromMinutes(5);
     private bool _isConnecting;
     private int _connectNumber; // the latest connect's: an older one, which it cancelled, leaves the app to it
     private int _runningConnectCount; // the connects begun and not yet ended
@@ -199,9 +203,15 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
         lock (_installedAppsLock) {
             // the build outlives its first caller: it serves every caller after it
             if (_installedApps is not { IsFaulted: false, IsCanceled: false })
-                _installedApps = _device.GetInstalledApps(CancellationToken.None);
+                _installedApps = BuildInstalledApps();
             return _installedApps;
         }
+    }
+
+    private async Task<IReadOnlyList<Core.Client.Devices.Abstractions.DeviceAppInfo>> BuildInstalledApps()
+    {
+        using var timeoutCts = new CancellationTokenSource(InstalledAppsBuildTimeout);
+        return await _device.GetInstalledApps(timeoutCts.Token).Vhc();
     }
 
     internal AppAdManager AdManager { get; }
@@ -516,24 +526,24 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
         AppUiContext.OnResumed += ActiveUiContext_OnResumed;
 
         // launch startup task
-        Task.Run(OnStartup);
+        Task.Run(() => OnStartup(CancellationToken.None));
     }
 
-    private async Task OnStartup()
+    private async Task OnStartup(CancellationToken cancellationToken)
     {
         // before the rest, none of which it needs, so a failure there cannot keep the VPN down
         _alwaysOnService.Start();
 
         if (_killSwitchService != null)
-            await _killSwitchService.Start().Vhc();
+            await _killSwitchService.Start(cancellationToken).Vhc();
 
 #pragma warning disable CS0618 // Type or member is obsolete
         MigrateLegacyTempFolder();
 #pragma warning restore CS0618 // Type or member is obsolete
 
-        await AppServices.TrackerService.TrackFirstLaunch(CancellationToken.None).Vhc();
+        await AppServices.TrackerService.TrackFirstLaunch(cancellationToken).Vhc();
 
-        await _webHostManager.StartAlwaysOn(CancellationToken.None).Vhc();
+        await _webHostManager.StartAlwaysOn(cancellationToken).Vhc();
 
         // Deliberately NO account refresh here. Launching the app is not a reason to call the portal:
         // a credential that still works needs no permission to go on working, and the people with no
@@ -2021,48 +2031,51 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
         }
     }
 
-    internal async Task CopyLogToStream(Stream destination)
+    internal async Task CopyLogToStream(Stream destination, CancellationToken cancellationToken)
     {
         await using var write = new StreamWriter(destination, Encoding.UTF8, bufferSize: -1, leaveOpen: true);
 
         // write app log
         try {
             if (File.Exists(_logService.LogFilePath)) {
-                await write.WriteLineAsync("-----------------------").Vhc();
-                await write.WriteLineAsync(LogAppHeader).Vhc();
-                await write.WriteLineAsync("-----------------------").Vhc();
-                await write.FlushAsync().Vhc();
+                await WriteLine("-----------------------").Vhc();
+                await WriteLine(LogAppHeader).Vhc();
+                await WriteLine("-----------------------").Vhc();
+                await write.FlushAsync(cancellationToken).Vhc();
 
                 await using var appLogStream = new FileStream(_logService.LogFilePath,
                     FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-                await appLogStream.CopyToAsync(destination).Vhc();
-                await destination.FlushAsync().Vhc();
+                await appLogStream.CopyToAsync(destination, cancellationToken).Vhc();
+                await destination.FlushAsync(cancellationToken).Vhc();
             }
         }
-        catch (Exception ex) {
-            await write.WriteLineAsync($"Error: Could not read application log. {ex.Message}").Vhc();
-            await write.FlushAsync().Vhc();
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested) {
+            await WriteLine($"Error: Could not read application log. {ex.Message}").Vhc();
+            await write.FlushAsync(cancellationToken).Vhc();
         }
 
         // write vpn service log
         try {
             if (File.Exists(_vpnServiceManager.LogFilePath)) {
-                await write.WriteLineAsync("").Vhc();
-                await write.WriteLineAsync("-----------------------").Vhc();
-                await write.WriteLineAsync(LogVpnServiceHeader).Vhc();
-                await write.WriteLineAsync("-----------------------").Vhc();
-                await write.FlushAsync().Vhc();
+                await WriteLine("").Vhc();
+                await WriteLine("-----------------------").Vhc();
+                await WriteLine(LogVpnServiceHeader).Vhc();
+                await WriteLine("-----------------------").Vhc();
+                await write.FlushAsync(cancellationToken).Vhc();
 
                 await using var serviceLogStream = new FileStream(_vpnServiceManager.LogFilePath,
                     FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-                await serviceLogStream.CopyToAsync(destination).Vhc();
-                await destination.FlushAsync().Vhc();
+                await serviceLogStream.CopyToAsync(destination, cancellationToken).Vhc();
+                await destination.FlushAsync(cancellationToken).Vhc();
             }
         }
-        catch (Exception ex) {
-            await write.WriteLineAsync($"Error: Could not read vpn service log. {ex.Message}").Vhc();
-            await write.FlushAsync().Vhc();
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested) {
+            await WriteLine($"Error: Could not read vpn service log. {ex.Message}").Vhc();
+            await write.FlushAsync(cancellationToken).Vhc();
         }
+
+        // StreamWriter's string form takes no token
+        Task WriteLine(string line) => write.WriteLineAsync(line.AsMemory(), cancellationToken);
     }
 
     internal async Task<AppPurchaseOptions> GetPurchaseOptions(Guid vpnProfileId, CancellationToken cancellationToken)

@@ -60,9 +60,16 @@ public class TestUdpServerVpnAdapter : PacketTransport, IVpnAdapter, IPacketForw
         return Task.CompletedTask;
     }
 
-    public void Stop()
+    public Task Stop()
     {
         IsStarted = false;
+        return Task.CompletedTask;
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        Dispose();
+        return default;
     }
 
     protected override ValueTask SendPacketsAsync(IReadOnlyList<IpPacket> ipPackets)

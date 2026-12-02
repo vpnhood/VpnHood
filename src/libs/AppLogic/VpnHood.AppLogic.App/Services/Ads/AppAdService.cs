@@ -106,7 +106,7 @@ internal class AppAdService
                 route, isLastRoute, cancellationToken).Vhc();
 
             // enforce active UI context
-            await AppAdUtils.VerifyActiveUi(uiContext, immediately: false).Vhc();
+            await AppAdUtils.VerifyActiveUi(uiContext, immediately: false, cancellationToken).Vhc();
 
             // track ad show success
             await _tracker.TryTrack(
@@ -128,7 +128,8 @@ internal class AppAdService
                 isPreload: appCompositeAdService.IsPreload), cancellationToken).Vhc();
 
             // convert it to ShowAdNoUiException
-            if (ex is not ShowAdNoUiException && !await AppAdUtils.IsActiveUi(uiContext).Vhc()) {
+            if (ex is not ShowAdNoUiException &&
+                !await AppAdUtils.IsActiveUi(uiContext, cancellationToken: cancellationToken).Vhc()) {
                 var noUiException = new ShowAdNoUiException();
                 await _tracker.TryTrack(AppTrackerBuilder.BuildShowAdFailed(
                     errorMessage: noUiException.Message, countryCode: countryCode,

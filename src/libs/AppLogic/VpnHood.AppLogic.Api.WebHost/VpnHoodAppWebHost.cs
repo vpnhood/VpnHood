@@ -160,7 +160,7 @@ internal class VpnHoodAppWebHost : IAppWebHost
                 if (IsStartPending())
                     await RetryStart().Vhc();
                 else
-                    await RestartIfUnreachable().Vhc();
+                    await RestartIfUnreachable(CancellationToken.None).Vhc();
             }
             catch (Exception ex) {
                 VhLogger.Instance.LogError(ex, "The web host's resume check failed.");
@@ -235,7 +235,7 @@ internal class VpnHoodAppWebHost : IAppWebHost
         }
 
         if (wasBound)
-            await RestartIfUnreachable().Vhc();
+            await RestartIfUnreachable(cancellationToken).Vhc();
 
         // none where the check let a listener go and bound nothing, or a Stop came: the first of none threw
         // IndexOutOfRangeException
@@ -506,12 +506,12 @@ internal class VpnHoodAppWebHost : IAppWebHost
 
     // Only on concrete signals (a resume, a page that failed to connect), never periodically. The
     // probes await, so they run outside the lock and the listeners they judged are matched under it:
-    // two overlapping signals rebind once, not twice.
-    private async Task RestartIfUnreachable()
+    // two overlapping signals rebind once, not twice. A cancel ends the check, rebinding nothing.
+    private async Task RestartIfUnreachable(CancellationToken cancellationToken)
     {
         var unreachable = new List<WebServerListener>();
         foreach (var listener in GetListeners())
-            if (!await listener.IsReachable().Vhc())
+            if (!await listener.IsReachable(cancellationToken).Vhc())
                 unreachable.Add(listener);
 
         if (unreachable.Count == 0)
@@ -519,8 +519,11 @@ internal class VpnHoodAppWebHost : IAppWebHost
 
         var present = await GetAddresses().Vhc();
         bool restarted;
-        lock (_lock)
+        lock (_lock) {
+            // nothing rebound once the caller has gone
+            cancellationToken.ThrowIfCancellationRequested();
             restarted = RebindListeners(unreachable, present);
+        }
 
         if (restarted)
             Restarted?.Invoke(this, EventArgs.Empty);
@@ -639,7 +642,7 @@ internal class VpnHoodAppWebHost : IAppWebHost
                 ctx.Response.StatusCode = (int)HttpStatusCode.Found;
                 ctx.Response.Headers.Add("Set-Cookie", $"{PairCookieName}={pairToken}; Path=/; HttpOnly; SameSite=Lax");
                 ctx.Response.Headers.Add("Location", "/");
-                await ctx.Response.Send().Vhc();
+                await ctx.Response.Send(ctx.Token).Vhc();
                 return true;
             }
 
@@ -746,7 +749,7 @@ internal class VpnHoodAppWebHost : IAppWebHost
 
         if (context.Request.Url.RawWithoutQuery.StartsWith("/api/", StringComparison.OrdinalIgnoreCase)) {
             context.Response.StatusCode = (int)HttpStatusCode.NotFound;
-            await context.Response.Send().Vhc();
+            await context.Response.Send(context.Token).Vhc();
             return;
         }
 
@@ -763,7 +766,7 @@ internal class VpnHoodAppWebHost : IAppWebHost
                 : null;
             if (asset == null) {
                 context.Response.StatusCode = (int)HttpStatusCode.NotFound;
-                await context.Response.Send().Vhc();
+                await context.Response.Send(context.Token).Vhc();
                 return;
             }
 
@@ -802,7 +805,7 @@ internal class VpnHoodAppWebHost : IAppWebHost
         context.Response.ContentType = "text/html; charset=utf-8";
         // kept once read: a host bound after its start's unpacking failed reads the page here
         _indexHtml ??= await ReadIndexHtml(context.Token).Vhc();
-        await context.Response.Send(_indexHtml).Vhc();
+        await context.Response.Send(_indexHtml, context.Token).Vhc();
     }
 
     private static async Task Send(HttpContextBase context, string name, Stream stream, bool isFingerprinted)
@@ -814,8 +817,8 @@ internal class VpnHoodAppWebHost : IAppWebHost
             ? "public, max-age=31536000, immutable"
             : "no-cache";
         var memoryStream = new MemoryStream();
-        await stream.CopyToAsync(memoryStream).Vhc();
-        await context.Response.Send(memoryStream.ToArray()).Vhc();
+        await stream.CopyToAsync(memoryStream, context.Token).Vhc();
+        await context.Response.Send(memoryStream.ToArray(), context.Token).Vhc();
     }
 
     // Sent as it lies, with Content-Encoding, to a browser that takes gzip - every one does, where

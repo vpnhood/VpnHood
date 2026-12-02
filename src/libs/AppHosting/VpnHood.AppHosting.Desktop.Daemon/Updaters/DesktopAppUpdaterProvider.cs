@@ -33,6 +33,9 @@ public abstract class DesktopAppUpdaterProvider(string updatesPath, string misse
     /// <summary>The name of the file the updater leaves while its last run could not reach the server.</summary>
     protected const string MissedFileName = "update.missed";
 
+    // a download's read that brings nothing for this long has stalled (WritePart)
+    private static readonly TimeSpan ReadStallTimeout = TimeSpan.FromMinutes(2);
+
     private static readonly HttpClient HttpClient = new();
     private readonly Lock _stateLock = new();
 
@@ -61,12 +64,15 @@ public abstract class DesktopAppUpdaterProvider(string updatesPath, string misse
 
     /// <summary>Runs the platform's installer on a package.</summary>
     /// <param name="packagePath">The package.</param>
+    /// <param name="cancellationToken">The token to monitor for cancellation requests: a cancel ends the wait, never the
+    /// installer.</param>
     /// <returns>
     /// A task whose result is <see langword="null"/> once its install is stopping this service, which the install goes on
     /// without; else why it installed nothing.
     /// </returns>
     /// <exception cref="InvalidOperationException">The installer could not be started.</exception>
-    protected abstract Task<string?> RunInstaller(string packagePath);
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    protected abstract Task<string?> RunInstaller(string packagePath, CancellationToken cancellationToken);
 
     /// <inheritdoc/>
     /// <remarks>It is <see langword="true"/>: the platform's updater is the automatic update.</remarks>
@@ -154,9 +160,11 @@ public abstract class DesktopAppUpdaterProvider(string updatesPath, string misse
 
             VhLogger.Instance.LogInformation("Installing the downloaded update. Package: {Package}",
                 Path.GetFileName(packagePath));
+            // The installer runs to its end, and so does the wait for it, whose end the state follows: a cancel that ended
+            // the wait alone would let a second install start beside it
             var isStopping = false;
             try {
-                if (await RunInstaller(packagePath).Vhc() is { } message)
+                if (await RunInstaller(packagePath, CancellationToken.None).Vhc() is { } message)
                     VhLogger.Instance.LogWarning("The downloaded update was not installed. Message: {Message}", message);
                 else
                     isStopping = true;
@@ -303,7 +311,8 @@ public abstract class DesktopAppUpdaterProvider(string updatesPath, string misse
     /// <exception cref="InvalidOperationException">
     /// There is no newer release, or its package is neither on https nor on this machine.
     /// </exception>
-    /// <remarks>The token is not read.</remarks>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    /// <remarks>The token is read before the download is accepted, which no cancel ends once begun.</remarks>
     public Task StartUpdate(AppRelease? feedRelease, IUiContext? uiContext, CancellationToken cancellationToken)
     {
         if (feedRelease is null)
@@ -318,12 +327,14 @@ public abstract class DesktopAppUpdaterProvider(string updatesPath, string misse
             if (_isInstalling || _downloadTask is { IsCompleted: false })
                 return Task.CompletedTask;
 
+            // the cancel's last look, just before the download is accepted
+            cancellationToken.ThrowIfCancellationRequested();
             _version = feedRelease.Version;
             _errorMessage = null;
             _downloadedBytes = 0;
             _totalBytes = null;
             // never cut by the caller, whose request ends at once
-            _downloadTask = Task.Run(() => Download(feedRelease), CancellationToken.None);
+            _downloadTask = Task.Run(() => Download(feedRelease, CancellationToken.None), CancellationToken.None);
         }
 
         return Task.CompletedTask;
@@ -331,7 +342,8 @@ public abstract class DesktopAppUpdaterProvider(string updatesPath, string misse
 
     /// <inheritdoc/>
     /// <exception cref="InvalidOperationException">There is no newer release, or it has not been downloaded.</exception>
-    /// <remarks>The token is not read.</remarks>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    /// <remarks>The token is read before the install is accepted, which no cancel ends once begun.</remarks>
     public Task CompleteUpdate(AppRelease? feedRelease, IUiContext? uiContext, CancellationToken cancellationToken)
     {
         if (feedRelease is null)
@@ -345,11 +357,13 @@ public abstract class DesktopAppUpdaterProvider(string updatesPath, string misse
             if (_isInstalling || _downloadTask is { IsCompleted: false })
                 return Task.CompletedTask;
 
+            // the cancel's last look, just before the install is accepted
+            cancellationToken.ThrowIfCancellationRequested();
             _version = feedRelease.Version;
             _errorMessage = null;
             _isInstalling = true;
             // never cut by the caller: the install it starts must finish
-            _ = Task.Run(() => Install(packagePath), CancellationToken.None);
+            _ = Task.Run(() => Install(packagePath, CancellationToken.None), CancellationToken.None);
         }
 
         return Task.CompletedTask;
@@ -373,7 +387,7 @@ public abstract class DesktopAppUpdaterProvider(string updatesPath, string misse
     // still the same: the package's address names its version, so only an upload replaced under the same version
     // could splice two files, and a spliced package fails its own check - NSIS's CRC, gzip's - before its install
     // stops anything, and goes.
-    private async Task Download(AppRelease release)
+    private async Task Download(AppRelease release, CancellationToken cancellationToken)
     {
         var packagePath = GetPackagePath(release);
         var partPath = packagePath + ".part";
@@ -383,7 +397,7 @@ public abstract class DesktopAppUpdaterProvider(string updatesPath, string misse
             RemoveDownloads(release.Version, isVersionIncluded: false);
 
             var partBytes = File.Exists(partPath) ? new FileInfo(partPath).Length : 0;
-            using var response = await RequestPackage(release.PackageUrl, partBytes).Vhc();
+            using var response = await RequestPackage(release.PackageUrl, partBytes, cancellationToken).Vhc();
             response.EnsureSuccessStatusCode();
 
             var isContinued = response.StatusCode == HttpStatusCode.PartialContent;
@@ -403,7 +417,7 @@ public abstract class DesktopAppUpdaterProvider(string updatesPath, string misse
             lock (_stateLock)
                 _totalBytes = totalBytes;
 
-            await WritePart(response, partPath, isContinued).Vhc();
+            await WritePart(response, partPath, isContinued, cancellationToken).Vhc();
 
             // a cut connection may end the stream early: only the whole file becomes the package
             var downloadedBytes = Interlocked.Read(ref _downloadedBytes);
@@ -422,39 +436,55 @@ public abstract class DesktopAppUpdaterProvider(string updatesPath, string misse
 
     // The package from the byte given on; a part the server's file ends at or before, as an upload replaced by a
     // shorter one, is asked for again whole.
-    private static async Task<HttpResponseMessage> RequestPackage(Uri packageUrl, long fromBytes)
+    private static async Task<HttpResponseMessage> RequestPackage(Uri packageUrl, long fromBytes,
+        CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, packageUrl);
         if (fromBytes > 0)
             request.Headers.Range = new RangeHeaderValue(fromBytes, null);
 
-        var response = await HttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead).Vhc();
+        var response = await HttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+            .Vhc();
         if (fromBytes == 0 || response.StatusCode != HttpStatusCode.RequestedRangeNotSatisfiable)
             return response;
 
         response.Dispose();
-        return await RequestPackage(packageUrl, 0).Vhc();
+        return await RequestPackage(packageUrl, 0, cancellationToken).Vhc();
     }
 
-    // the response's body into the part: after its bytes when it continues it, else in their place
-    private async Task WritePart(HttpResponseMessage response, string partPath, bool isContinued)
+    // The response's body into the part: after its bytes when it continues it, else in their place. A read that brings
+    // nothing for ReadStallTimeout ends the download, whose part the next one continues: no other limit reaches a body
+    // that stalls, and the download runs on no caller's token
+    private async Task WritePart(HttpResponseMessage response, string partPath, bool isContinued,
+        CancellationToken cancellationToken)
     {
-        await using var source = await response.Content.ReadAsStreamAsync().Vhc();
+        await using var source = await response.Content.ReadAsStreamAsync(cancellationToken).Vhc();
         await using var target = new FileStream(partPath, isContinued ? FileMode.Append : FileMode.Create,
             FileAccess.Write);
         var buffer = new byte[81920];
-        int read;
-        while ((read = await source.ReadAsync(buffer).Vhc()) > 0) {
-            await target.WriteAsync(buffer.AsMemory(0, read)).Vhc();
+        while (await ReadPart(source, buffer, cancellationToken).Vhc() is var read and > 0) {
+            await target.WriteAsync(buffer.AsMemory(0, read), cancellationToken).Vhc();
             Interlocked.Add(ref _downloadedBytes, read);
         }
     }
 
-    private async Task Install(string packagePath)
+    private static async Task<int> ReadPart(Stream source, byte[] buffer, CancellationToken cancellationToken)
+    {
+        using var stallCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        stallCts.CancelAfter(ReadStallTimeout);
+        try {
+            return await source.ReadAsync(buffer, stallCts.Token).Vhc();
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) {
+            throw new TimeoutException($"The download brought nothing for {ReadStallTimeout.TotalMinutes} minutes.");
+        }
+    }
+
+    private async Task Install(string packagePath, CancellationToken cancellationToken)
     {
         string? message;
         try {
-            message = await RunInstaller(packagePath).Vhc();
+            message = await RunInstaller(packagePath, cancellationToken).Vhc();
             if (message is null)
                 return;
 

@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using VpnHood.Core.Client.Abstractions;
 using VpnHood.Core.Client.Abstractions.Exceptions;
 using VpnHood.Net.Packets;
+using VpnHood.Net.Toolkit.Extensions;
 using VpnHood.Net.Toolkit.Net;
 using VpnHood.Net.VpnAdapters.Abstractions;
 using VpnHood.Test.Device;
@@ -85,7 +86,7 @@ public class VpnAdapterRecoveryTest : TestBase
 
         adapter.FailStart = true;
         await Assert.ThrowsExactlyAsync<IOException>(() => adapter.Restart(TestCt));
-        adapter.Stop();
+        await adapter.Stop();
         adapter.FailStart = false;
 
         // no retry after the owner's stop, and no restart either
@@ -108,7 +109,7 @@ public class VpnAdapterRecoveryTest : TestBase
         // the owner is not told of a stop it asked for (a client's disconnect during a network change)
         var restartTask = adapter.Restart(TestCt);
         await AssertEqualsWait(false, () => adapter.IsStarted);
-        adapter.Stop();
+        await adapter.Stop();
         await Assert.ThrowsExactlyAsync<TaskCanceledException>(() => restartTask);
         await Task.Delay(1000, TestCt);
         Assert.IsFalse(adapter.IsStarted);
@@ -203,7 +204,7 @@ public class VpnAdapterRecoveryTest : TestBase
 
         // a look that began in the first run comes to its failure after the owner has stopped it and started it
         // again: the failure was the first run's, whose host the new start has looked at anew
-        adapter.Stop();
+        await adapter.Stop();
         await adapter.Start(CreateAdapterOptions(), TestCt);
         Assert.AreNotEqual(firstRunId, adapter.CurrentRunId);
         await adapter.FailRun(new InvalidOperationException("Test: a failure of the first run."), firstRunId);
@@ -260,7 +261,7 @@ public class VpnAdapterRecoveryTest : TestBase
         // the reader is held past its stop's wait, and the next run starts beside it
         adapter.HoldReader = true;
         await AssertEqualsWait(true, () => adapter.IsReaderHeld);
-        adapter.Stop();
+        await adapter.Stop();
         Assert.IsFalse(adapter.ReaderEndedAtClose);
         await adapter.Start(CreateAdapterOptions(), TestCt);
         await AssertEqualsWait(2, () => adapter.ReadingCount);
@@ -288,7 +289,7 @@ public class VpnAdapterRecoveryTest : TestBase
         // the reader is held in a read, past its stop's wait, and the next run starts beside it
         adapter.HoldRead = true;
         await AssertEqualsWait(true, () => adapter.IsReadHeld);
-        adapter.Stop();
+        await adapter.Stop();
         Assert.IsFalse(adapter.ReaderEndedAtClose);
         await adapter.Start(CreateAdapterOptions(), TestCt);
         await AssertEqualsWait(2, () => adapter.ReadingCount);
@@ -361,12 +362,32 @@ public class VpnAdapterRecoveryTest : TestBase
         if (dispose)
             adapter.Dispose();
         else
-            adapter.Stop();
+            await adapter.Stop();
 
         await Assert.ThrowsAsync<OperationCanceledException>(() =>
             startTask.WaitAsync(TimeSpan.FromSeconds(10), TestCt));
         Assert.IsFalse(adapter.IsAdded);
         Assert.AreEqual(0, adapter.OpenCount);
+    }
+
+    [TestMethod]
+    public async Task A_stopped_start_leaves_the_next_run_alone()
+    {
+        using var adapter = new TestFaultyVpnAdapter(autoRestart: false) { HoldBeforeAdd = true, HoldToItsEnd = true };
+
+        // the start holds in a step its cancel never cuts, as a command that runs to its end, past the owner's stop
+        // and the owner's next start: its cleanup, once the step ends, must leave the run of that start alone
+        var startTask = adapter.Start(CreateAdapterOptions(), TestCt);
+        await AssertEqualsWait(true, () => adapter.IsStartHeld);
+        await adapter.Stop();
+        adapter.HoldBeforeAdd = false;
+        await adapter.Start(CreateAdapterOptions(), TestCt);
+
+        adapter.ReleaseStart();
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            startTask.WaitAsync(TimeSpan.FromSeconds(10), TestCt));
+        Assert.IsTrue(adapter.IsStarted);
+        Assert.IsTrue(adapter.IsAdded);
     }
 
     [TestMethod]
@@ -548,7 +569,7 @@ public class VpnAdapterRecoveryTest : TestBase
             if (dispose)
                 adapter.Dispose();
             else
-                adapter.Stop();
+                adapter.Stop().VhWaitSync();
         };
 
         // the restart ends, and the handler's stop with it
@@ -592,7 +613,7 @@ public class VpnAdapterRecoveryTest : TestBase
             if (!ReferenceEquals(options, firstOptions))
                 return;
 
-            adapter.Stop();
+            adapter.Stop().VhWaitSync();
             secondStart = adapter.Start(secondOptions, TestCt);
         };
         adapter.Started += (_, options) => heardOptions.Add(options);
@@ -635,7 +656,7 @@ public class VpnAdapterRecoveryTest : TestBase
         if (dispose)
             adapter.Dispose();
         else
-            Assert.ThrowsExactly<IOException>(adapter.Stop);
+            await Assert.ThrowsExactlyAsync<IOException>(adapter.Stop);
 
         Assert.IsFalse(adapter.IsAdded);
         Assert.IsFalse(adapter.IsStarted);
@@ -785,7 +806,7 @@ public class VpnAdapterRecoveryTest : TestBase
 
             // the stop lands in the start's wait, and waits for the lock behind it; on a thread of its own, whose
             // state tells that it waits
-            var stopThread = new Thread(adapter.Stop) { IsBackground = true };
+            var stopThread = new Thread(() => adapter.Stop().VhWaitSync()) { IsBackground = true };
             stopThread.Start();
             await AssertEqualsWait(true,
                 () => (stopThread.ThreadState & System.Threading.ThreadState.WaitSleepJoin) != 0);
@@ -819,7 +840,7 @@ public class VpnAdapterRecoveryTest : TestBase
         await AssertEqualsWait(1400, () => adapter.ReadBufferSize);
 
         // the next run sets no MTU, so its interface has the system's: the reader's buffer holds any packet again
-        adapter.Stop();
+        await adapter.Stop();
         await adapter.Start(CreateAdapterOptions(), TestCt);
         await AssertEqualsWait(0xFFFF, () => adapter.ReadBufferSize);
     }
@@ -841,7 +862,8 @@ public class VpnAdapterRecoveryTest : TestBase
         for (var i = 0; i < 2048; i++)
             ThreadPool.UnsafeQueueUserWorkItem(release => release.Wait(), poolRelease, preferLocal: false);
 
-        var stopThread = new Thread(dispose ? adapter.Dispose : adapter.Stop);
+        ThreadStart ownersStop = dispose ? adapter.Dispose : () => adapter.Stop().VhWaitSync();
+        var stopThread = new Thread(ownersStop);
         try {
             // ten read errors: the reader, on its own thread, stops the adapter and queues Failed. It queues it
             // before it ends, so its end tells that the task waits
@@ -849,10 +871,11 @@ public class VpnAdapterRecoveryTest : TestBase
             Assert.IsTrue(SpinWait.SpinUntil(() => !adapter.IsStarted && Volatile.Read(ref adapter.ReadingCount) == 0,
                 TimeSpan.FromSeconds(5)));
 
-            // the owner's stop has begun once it waits, as it needs the pool too
+            // the owner's stop has begun once it waits, as the disposal needs the pool too, or once it has ended, as a
+            // stop that finds the adapter stopped awaits nothing
             stopThread.Start();
             Assert.IsTrue(SpinWait.SpinUntil(
-                () => stopThread.ThreadState.HasFlag(System.Threading.ThreadState.WaitSleepJoin),
+                () => stopThread.ThreadState.HasFlag(System.Threading.ThreadState.WaitSleepJoin) || !stopThread.IsAlive,
                 TimeSpan.FromSeconds(5)));
         }
         finally {
@@ -945,7 +968,7 @@ public class VpnAdapterRecoveryTest : TestBase
         Assert.AreEqual(1, adapter.ReaderCount);
 
         // the reader waits for a packet that never comes: the stop releases it, where it stayed until disposal
-        adapter.Stop();
+        await adapter.Stop();
         await AssertEqualsWait(0, () => adapter.ReaderCount);
 
         // the next run's reader waits again, rather than spinning on a wait already released
@@ -1097,7 +1120,7 @@ public class VpnAdapterRecoveryTest : TestBase
 
         // a stop that does not wait the batch out, as the sender's own on its errors, and the next run is up
         // before the batch goes on
-        adapter.Stop();
+        await adapter.Stop();
         Assert.IsFalse(adapter.SenderEndedAtClose);
         await adapter.Start(CreateAdapterOptions(), TestCt);
 

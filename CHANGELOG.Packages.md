@@ -1,6 +1,14 @@
 # Latest
 
-* Breaking: TunVpnAdapter's AdapterClose and AdapterRemove (VpnHood.Net.VpnAdapters.Abstractions, protected) return a Task and take a token, which the stop passes as none, as a teardown cut short would leave the interface behind; WaitForReader, IsAdapterInterfaceEnabled and StopOnFailure return a task too. A platform's adapter awaits its OS commands there, where it blocked a thread, and the stop holds its lock across them; the owner's Stop and the disposal block once, at their sync contracts
+* Breaking: IVpnAdapter.Stop (VpnHood.Net.VpnAdapters.Abstractions) returns a Task, and IVpnAdapter is IAsyncDisposable: TunVpnAdapter's Stop no longer blocks its caller for the length of the OS commands, and its DisposeAsync awaits the stop, on which Dispose blocks for a caller that cannot await. A stop takes no token, as a close
+* Breaking: VpnHoodAvaloniaAppBase.ImportAccessKey, ImportAccessKeyFile and QuickLaunch (VpnHood.AppHosting.Avalonia) take a token, which the system's callbacks pass as none
+* Breaking: IPAddressUtil.IsIpv6Supported (VpnHood.Net.Toolkit) takes a token, and throws for its cancel alone, where it threw never
+* Breaking: DesktopAppUpdaterProvider.RunInstaller (VpnHood.AppHosting.Desktop.Daemon, protected) takes a token, whose cancel ends the wait, never the installer
+* Breaking: AppAssets.LoadBitmapAsync (VpnHood.AppUi.Avalonia.Classic) takes a token, which ends the caller's wait alone, as the image is loaded once for every caller
+* Feature: OsUtils.ExecuteShellCommandAsync (VpnHood.Net.Toolkit) with a timeout, past which the command is killed, as ExecuteCommandAsync's with one
+* Fix: TunVpnAdapter (VpnHood.Net.VpnAdapters.Abstractions) no longer lets a start the owner's Stop overtook stop the run of the owner's next start, where a step that runs to its end, as WinTun's NAT command, held it past that start
+* Update: LinuxTunVpnAdapter (VpnHood.Net.VpnAdapters.LinuxTun) runs its cleanup commands, and its start's, to their end, which a cancel no longer leaves at work past a stop, and kills one past 15 seconds, which could hold a stop for good
+* Breaking: TunVpnAdapter's AdapterClose and AdapterRemove (VpnHood.Net.VpnAdapters.Abstractions, protected) return a Task and take a token, which the stop passes as none, as a teardown cut short would leave the interface behind; WaitForReader, IsAdapterInterfaceEnabled and StopOnFailure return a task too. A platform's adapter awaits its OS commands there, where it blocked a thread, and the stop holds its lock across them; the quick disposal blocks once, at its sync contract
 * Breaking: LinuxTunVpnAdapter.RemoveLeftovers (VpnHood.Net.VpnAdapters.LinuxTun) returns a Task and takes a token
 * Breaking: IOsConfigurationProvider.RemoveIpAddress (VpnHood.Core.Server) returns a Task and takes a token; the server's graceful close awaits the removal of the addresses it added
 * Breaking: CommandListener.SendCommand and CommandListener.TrySendCommand (VpnHood.Core.Common) return a Task and take a token

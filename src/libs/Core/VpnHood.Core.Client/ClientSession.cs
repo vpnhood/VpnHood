@@ -280,7 +280,7 @@ internal class ClientSession : IClientSession, IDisposable, IAsyncDisposable
         // its client
         if (IsClosing) {
             if (_vpnAdapter.IsStarted)
-                VhInvoker.TryInvoke("stop the VPN adapter", LogLevel.Warning, () => _vpnAdapter.Stop());
+                await VhInvoker.TryInvokeAsync("stop the VPN adapter", LogLevel.Warning, _vpnAdapter.Stop).Vhc();
 
             ThrowIfClosing();
         }
@@ -925,7 +925,7 @@ internal class ClientSession : IClientSession, IDisposable, IAsyncDisposable
         // stop adapter and events before sending bye request to free client from VPN as fast as possible and
         // Do not dispose VpnAdapter. It must be at the end of the disposal process so channels can be disposed properly
         // network change events can cause problems too. Always: one down for a restart would come back otherwise
-        VhInvoker.TryInvoke("stop the VPN adapter", LogLevel.Warning, () => _vpnAdapter.Stop());
+        await VhInvoker.TryInvokeAsync("stop the VPN adapter", LogLevel.Warning, _vpnAdapter.Stop).Vhc();
 
         // dispose async resources
 
@@ -960,7 +960,7 @@ internal class ClientSession : IClientSession, IDisposable, IAsyncDisposable
         if (Interlocked.Exchange(ref _disposed, true))
             return;
 
-        DisposeSyncMembers();
+        DisposeSyncMembers(isAdapterStopped: true);
         VhLogger.Instance.LogDebug("Disposing ConnectorService...");
         await _requestSender.DisposeAsync().Vhc();
 
@@ -973,7 +973,7 @@ internal class ClientSession : IClientSession, IDisposable, IAsyncDisposable
         if (Interlocked.Exchange(ref _disposed, true))
             return;
 
-        DisposeSyncMembers();
+        DisposeSyncMembers(isAdapterStopped: false);
         VhLogger.Instance.LogDebug("Disposing ConnectorService...");
 
         // not waited for: its connections' closes may wait for their peers
@@ -983,8 +983,9 @@ internal class ClientSession : IClientSession, IDisposable, IAsyncDisposable
         State = ClientState.Disposed;
     }
 
-    // what both closes share; the request sender's close, async only, is each one's own, before the disposed state
-    private void DisposeSyncMembers()
+    // what both closes share; the request sender's close, async only, is each one's own, before the disposed state.
+    // isAdapterStopped: the graceful close's, which has awaited the adapter's stop
+    private void DisposeSyncMembers(bool isAdapterStopped)
     {
         State = ClientState.Disconnecting;
         _adapterStartCts.TryCancel();
@@ -995,8 +996,13 @@ internal class ClientSession : IClientSession, IDisposable, IAsyncDisposable
 
         // stop adapter and events before sending bye request
         // Do not dispose VpnAdapter. It must be at the end of the disposal process so channels can be disposed properly
-        // network change events can cause problems too. Always: one down for a restart would come back otherwise
-        VhInvoker.TryInvoke("stop the VPN adapter", LogLevel.Warning, () => _vpnAdapter.Stop());
+        // network change events can cause problems too. Always: one down for a restart would come back otherwise.
+        // The quick close's one block, as the adapter's own Dispose (the owner's exception to rule 13, 2026-11-30): the
+        // session's end tells its host that the adapter is down. Called on this thread, which the stop reads before any
+        // await, so a close on the adapter's reader does not wait for itself; its awaits leave any synchronization
+        // context
+        if (!isAdapterStopped)
+            VhInvoker.TryInvoke("stop the VPN adapter", LogLevel.Warning, () => _vpnAdapter.Stop().VhWaitSync());
 
         // stop processing tunnel & adapter packets
         _vpnAdapter.PacketReceived -= VpnAdapter_PacketReceived;

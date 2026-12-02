@@ -47,7 +47,7 @@ public partial class SplitAppsView : UserControl, IPage, ILeaveGuard
             items.Add(new FilterItem {
                 Id = FutureAppsId,
                 Name = Strings.Current.AllFutureApps,
-                Icon = await FutureAppsIcon(),
+                Icon = await FutureAppsIcon(cancellationToken),
                 IsSelected = mode is SplitAppMode.All or SplitAppMode.Exclude
             });
 
@@ -85,9 +85,10 @@ public partial class SplitAppsView : UserControl, IPage, ILeaveGuard
     }
 
     // one per theme
-    private static Task<Bitmap?> FutureAppsIcon()
+    private static Task<Bitmap?> FutureAppsIcon(CancellationToken cancellationToken)
     {
-        return AppAssets.LoadBitmapAsync(AppAssets.ImagePath($"future-apps-{VhApp.Descriptor.UiTheme}.png"));
+        return AppAssets.LoadBitmapAsync(AppAssets.ImagePath($"future-apps-{VhApp.Descriptor.UiTheme}.png"),
+            cancellationToken);
     }
 
     // Include with nothing in it is the one state that cannot be saved: the app would tunnel

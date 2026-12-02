@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using VpnHood.Net.Packets;
 using VpnHood.Net.PacketTransports;
+using VpnHood.Net.Toolkit.Extensions;
 using VpnHood.Net.Toolkit.Net;
 using VpnHood.Net.VpnAdapters.Abstractions;
 
@@ -91,7 +92,7 @@ public sealed class GatedVpnAdapter : IVpnAdapter
     public bool ProtectSocket(Socket socket) => _vpnAdapter.ProtectSocket(socket);
     public bool ProtectSocket(Socket socket, IPAddress ipAddress) => _vpnAdapter.ProtectSocket(socket, ipAddress);
     public IReadOnlyList<IPAddress> GetPrimaryAdapterDnsServers() => _vpnAdapter.GetPrimaryAdapterDnsServers();
-    public void Stop() => _vpnAdapter.Stop();
+    public Task Stop() => _vpnAdapter.Stop();
     public IPAddress? GetPrimaryAdapterAddress(IpVersion ipVersion) => _vpnAdapter.GetPrimaryAdapterAddress(ipVersion);
     public bool IsIpVersionSupported(IpVersion ipVersion) => _vpnAdapter.IsIpVersionSupported(ipVersion);
     public void RefreshPrimaryAdapterIps() => _vpnAdapter.RefreshPrimaryAdapterIps();
@@ -105,5 +106,16 @@ public sealed class GatedVpnAdapter : IVpnAdapter
         }
 
         _vpnAdapter.Dispose();
+    }
+
+    // the graceful close, held at the gate as the quick one
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Increment(ref _disposeCallCount) == 1 && DisposeGate is { } disposeGate) {
+            _disposeWaiting.TrySetResult();
+            await disposeGate.Vhc();
+        }
+
+        await _vpnAdapter.DisposeAsync().Vhc();
     }
 }

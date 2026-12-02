@@ -213,7 +213,7 @@ public sealed class TcpStackIntegrationTest
         }
         finally {
             Console.WriteLine("[CLEANUP] Stopping adapter...");
-            adapter.Stop();
+            await adapter.Stop();
         }
     }
 
@@ -331,7 +331,7 @@ public sealed class TcpStackIntegrationTest
         finally {
             try {
                 Console.WriteLine("[TEST] Stopping adapter...");
-                adapter.Stop();
+                await adapter.Stop();
             }
             catch (Exception ex) {
                 Console.WriteLine($"[TEST] Error stopping adapter: {ex.Message}");

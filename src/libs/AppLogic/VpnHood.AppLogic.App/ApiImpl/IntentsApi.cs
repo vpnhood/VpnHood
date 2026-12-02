@@ -38,7 +38,7 @@ internal sealed class IntentsApi(VpnHoodApp app) : IIntentsApi
     public async Task ShareLog(CancellationToken cancellationToken)
     {
         await using var stream = new MemoryStream();
-        await app.CopyLogToStream(stream).Vhc();
+        await app.CopyLogToStream(stream, cancellationToken).Vhc();
         await app.AppServices.DeviceUiProvider.ShareFile(AppUiContext.RequiredContext, "report.txt", stream.ToArray(),
             cancellationToken).Vhc();
     }

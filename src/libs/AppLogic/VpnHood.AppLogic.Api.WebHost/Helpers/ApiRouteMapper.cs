@@ -21,7 +21,7 @@ internal class ApiRouteMapper(WebserverLite server, bool allowAnyOrigin, Func<Ht
     {
         CorsMiddleware.AddCors(ctx, allowAnyOrigin);
         ctx.Response.StatusCode = (int)HttpStatusCode.OK;
-        return ctx.Response.Send();
+        return ctx.Response.Send(ctx.Token);
     }
 
     public void AddStatic(HttpMethod method, string path, Func<HttpContextBase, Task> handler)
@@ -33,6 +33,9 @@ internal class ApiRouteMapper(WebserverLite server, bool allowAnyOrigin, Func<Ht
                 DrainBody(ctx);
                 if (guard == null || !await guard(ctx).Vhc())
                     await handler(ctx).Vhc();
+            }
+            catch (Exception) when (ctx.Token.IsCancellationRequested) {
+                // the request is gone: no answer to send, an error's neither
             }
             catch (Exception ex) {
                 await HandleException(ctx, ex).Vhc();
@@ -52,6 +55,9 @@ internal class ApiRouteMapper(WebserverLite server, bool allowAnyOrigin, Func<Ht
                 DrainBody(ctx);
                 if (guard == null || !await guard(ctx).Vhc())
                     await handler(ctx).Vhc();
+            }
+            catch (Exception) when (ctx.Token.IsCancellationRequested) {
+                // the request is gone: no answer to send, an error's neither
             }
             catch (Exception ex) {
                 await HandleException(ctx, ex).Vhc();
@@ -88,7 +94,12 @@ internal class ApiRouteMapper(WebserverLite server, bool allowAnyOrigin, Func<Ht
         // Default to 500 for other exceptions
         var apiError = ex.ToApiError();
         apiError.Data.TryAdd("HttpStatusCode", statusCode.ToString());
-        await context.SendJson(apiError, (int)statusCode).Vhc();
+        try {
+            await context.SendJson(apiError, (int)statusCode).Vhc();
+        }
+        catch (Exception) when (context.Token.IsCancellationRequested) {
+            // the request went during the error's own reply
+        }
     }
 
     public ApiRouteMapper AddController(ControllerBase controller)

@@ -67,15 +67,20 @@ internal class WebServerListener(string name, IPAddress address, int port, Func<
     // One real connect, for concrete signals only (a resume, a page that failed to connect), never
     // periodically: a probe that times out on a busy system would condemn a healthy listener. iOS can
     // close a socket during a suspension while the accept loop still believes it is listening, so
-    // IsListening alone is not enough there.
-    public async Task<bool> IsReachable()
+    // IsListening alone is not enough there. The caller's cancel is no answer: it throws, where a probe that failed, or ran
+    // out of its own time, says the listener is gone.
+    public async Task<bool> IsReachable(CancellationToken cancellationToken)
     {
         try {
             using var client = new TcpClient();
-            using var cts = new CancellationTokenSource(ProbeTimeout);
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            cts.CancelAfter(ProbeTimeout);
             var probeAddress = address.Equals(IPAddress.Any) ? IPAddress.Loopback : address;
             await client.ConnectAsync(probeAddress, port, cts.Token).Vhc();
             return client.Connected;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+            throw;
         }
         catch {
             return false;

@@ -485,7 +485,7 @@ public class VpnProfileService
                 VhLogger.FormatHostName(url));
 
             var encryptedServerToken = await VhUtils
-                .RunTask(httpClient.GetStringAsync(url), TimeSpan.FromSeconds(20), cts.Token)
+                .RunTask(httpClient.GetStringAsync(url, cts.Token), TimeSpan.FromSeconds(20), cts.Token)
                 .Vhc();
 
             // update token

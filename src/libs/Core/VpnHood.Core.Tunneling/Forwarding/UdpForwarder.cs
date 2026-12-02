@@ -50,7 +50,7 @@ internal class UdpForwarder : SinglePacketTransport, ITimeoutItem
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
             socket.IOControl(-1744830452, [0], [0]);
 
-        _ = StartReceivingAsync();
+        _ = StartReceivingAsync(CancellationToken.None);
     }
 
     protected override async ValueTask SendPacketAsync(IpPacket ipPacket)
@@ -91,7 +91,7 @@ internal class UdpForwarder : SinglePacketTransport, ITimeoutItem
         }
     }
 
-    private async Task StartReceivingAsync()
+    private async Task StartReceivingAsync(CancellationToken cancellationToken)
     {
         var anyEndPoint = new IPEndPoint(AddressFamily.IsV4 ? IPAddress.Any : IPAddress.IPv6Any, 0);
         var consecutiveErrors = 0;
@@ -100,7 +100,8 @@ internal class UdpForwarder : SinglePacketTransport, ITimeoutItem
                 // recvmsg rather than recvfrom: only its MSG_TRUNC flag reveals that a datagram was
                 // larger than the receive buffer (possible for small-buffer DNS workers); the measured
                 // cost difference between the two calls is noise
-                var udpResult = await _socket.ReceiveMessageFromAsync(_receiveBuffer, SocketFlags.None, anyEndPoint).Vhc();
+                var udpResult = await _socket.ReceiveMessageFromAsync(_receiveBuffer, SocketFlags.None, anyEndPoint,
+                    cancellationToken).Vhc();
                 var remoteEndPoint = (IPEndPoint)udpResult.RemoteEndPoint;
                 var receivedBytes = udpResult.ReceivedBytes;
                 consecutiveErrors = 0;
@@ -145,7 +146,7 @@ internal class UdpForwarder : SinglePacketTransport, ITimeoutItem
 
                 // a persistent synchronous error must not hot-spin the shared the receive loop
                 if (++consecutiveErrors >= 10)
-                    await Task.Delay(1000).Vhc();
+                    await Task.Delay(1000, cancellationToken).Vhc();
             }
         }
     }

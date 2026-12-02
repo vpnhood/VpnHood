@@ -174,7 +174,7 @@ public static class AvaloniaDesktopHost
             PendingAccessKeys.Clear();
             _isQuickLaunchPending = false;
             if (accessKeys.Length > 0 || isQuickLaunch)
-                Dispatcher.UIThread.Post(() => _ = RunLaunch(ui, accessKeys, isQuickLaunch));
+                Dispatcher.UIThread.Post(() => _ = RunLaunch(ui, accessKeys, isQuickLaunch, CancellationToken.None));
         }
 
         // a stop that came while the UI was made, when Shutdown had no lifetime to end yet
@@ -184,14 +184,16 @@ public static class AvaloniaDesktopHost
 
     // A launch's keys, each imported before the next, and its Quick Launch once the last one is in: the UI makes a key's
     // server the chosen one as it imports it, and says it failed itself. A step that throws is logged, and the rest go on
-    private static async Task RunLaunch(VpnHoodAvaloniaAppBase ui, IReadOnlyList<string> accessKeys, bool isQuickLaunch)
+    private static async Task RunLaunch(VpnHoodAvaloniaAppBase ui, IReadOnlyList<string> accessKeys, bool isQuickLaunch,
+        CancellationToken cancellationToken)
     {
         foreach (var accessKey in accessKeys)
             await VhInvoker.TryInvokeAsync("import a launch's access key", LogLevel.Error,
-                () => ui.ImportAccessKey(accessKey));
+                () => ui.ImportAccessKey(accessKey, cancellationToken));
 
         if (isQuickLaunch)
-            await VhInvoker.TryInvokeAsync("connect for a Quick Launch", LogLevel.Error, ui.QuickLaunch);
+            await VhInvoker.TryInvokeAsync("connect for a Quick Launch", LogLevel.Error,
+                () => ui.QuickLaunch(cancellationToken));
     }
 
     // A window hidden while the app's VPN is up: the run ends once the VPN is down - at once, if it was down
@@ -262,8 +264,10 @@ public static class AvaloniaDesktopHost
         };
         BuildAvaloniaApp<TUi>().SetupWithLifetime(lifetime);
 
+        // the message is the last word a person gets, and must not fail with what it reports, so nothing cancels its
+        // words' load
         var strings = messageParams.UiAssetProvider is { } assets
-            ? TryLoadStrings<TUi>(assets).VhWaitSync()
+            ? TryLoadStrings<TUi>(assets, CancellationToken.None).VhWaitSync()
             : null;
 
         var text = strings != null && messageParams.Kind == DesktopUiMessageKind.AdministratorsOnly
@@ -289,16 +293,16 @@ public static class AvaloniaDesktopHost
 
     // The UI's words in the device's language: loading them leaves English. Null where the content cannot
     // be loaded - a broken store, fonts that cannot be read, a cache that cannot be written - and the
-    // message is the host's English: it is the last word a person gets, and must not fail with what
-    // it reports, so nothing cancels it.
-    private static async Task<IDesktopStrings?> TryLoadStrings<TUi>(IAssetProvider assets)
+    // message is the host's English.
+    private static async Task<IDesktopStrings?> TryLoadStrings<TUi>(IAssetProvider assets,
+        CancellationToken cancellationToken)
         where TUi : IAvaloniaUi
     {
         try {
-            await TUi.PrepareContentAsync(assets, CancellationToken.None).ConfigureAwait(false);
+            await TUi.PrepareContentAsync(assets, cancellationToken).ConfigureAwait(false);
             var strings = (Application.Current as VpnHoodAvaloniaAppBase)?.DesktopStrings ??
                           throw new InvalidOperationException($"The UI is no {nameof(VpnHoodAvaloniaAppBase)}, so it has no words for the host.");
-            await strings.SetCultureAsync(CultureInfo.CurrentUICulture, CancellationToken.None).ConfigureAwait(false);
+            await strings.SetCultureAsync(CultureInfo.CurrentUICulture, cancellationToken).ConfigureAwait(false);
             return strings;
         }
         catch (Exception ex) {
@@ -334,7 +338,7 @@ public static class AvaloniaDesktopHost
     {
         lock (RunLock) {
             if (_ui is { } ui)
-                Dispatcher.UIThread.Post(() => _ = ui.ImportAccessKey(accessKey));
+                Dispatcher.UIThread.Post(() => _ = ui.ImportAccessKey(accessKey, CancellationToken.None));
             else
                 PendingAccessKeys.Add(accessKey);
         }
@@ -346,7 +350,7 @@ public static class AvaloniaDesktopHost
     {
         lock (RunLock) {
             if (_ui is { } ui)
-                Dispatcher.UIThread.Post(() => _ = ui.QuickLaunch());
+                Dispatcher.UIThread.Post(() => _ = ui.QuickLaunch(CancellationToken.None));
             else
                 _isQuickLaunchPending = true;
         }

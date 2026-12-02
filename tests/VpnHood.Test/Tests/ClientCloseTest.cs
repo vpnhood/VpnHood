@@ -142,11 +142,11 @@ public class ClientCloseTest : TestBase
         oldRecord.Retire();
         await newRecord.Write(newEndPoint, TestCt);
         await oldRecord.Write(new VpnEndPoint(IPEndPoint.Parse("192.0.2.1:443"), "server.example", [1], null), TestCt);
-        await oldRecord.Close();
+        await oldRecord.Close(TestCt);
 
         var record = await newRecord.Read(TestCt);
         Assert.AreEqual(newEndPoint.TcpEndPoint, record?.TcpEndPoint);
-        await newRecord.Close();
+        await newRecord.Close(TestCt);
     }
 
     // On Windows, whose paths are the same in any case, the close of a client that named its folder in another case than
@@ -169,11 +169,11 @@ public class ClientCloseTest : TestBase
 
         await oldRecord.Write(new VpnEndPoint(IPEndPoint.Parse("192.0.2.1:443"), "server.example", [1], null), TestCt);
         await newRecord.Write(newEndPoint, TestCt);
-        await oldRecord.Close();
+        await oldRecord.Close(TestCt);
 
         var record = await newRecord.Read(TestCt);
         Assert.AreEqual(newEndPoint.TcpEndPoint, record?.TcpEndPoint);
-        await newRecord.Close();
+        await newRecord.Close(TestCt);
     }
 
     // A forced reconnect closes the old client in the background, and that close deleted the record of the server each

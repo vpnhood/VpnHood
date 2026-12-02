@@ -149,19 +149,22 @@ Skip if your app sells nothing.
 
 The Store edition sells through the Microsoft Store, as the Google Play head sells through Play: its
 subscriptions are add-ons of the product, paid with the Store's own payment, and your billing
-portal's IAP module turns each purchase into an order. Microsoft gives the app no receipt: after the
-purchase the app asks your portal for a service ticket and makes a Store ID key with it, which the
-portal reads the buyer's subscriptions with. The portal's side is the IAP module's
+portal's IAP module turns each purchase into an order. Microsoft gives the app no receipt: before the
+purchase the app asks your portal for a service ticket, and after it the app makes a Store ID key with
+that ticket and the signed-in account's id, which the portal reads the buyer's subscriptions with. The
+first account a subscription is redeemed into keeps it. The portal's side is the IAP module's
 [Microsoft Store setup](https://github.com/vpnhood/VpnHood.WHMCS.Iap/blob/main/docs/IAP-MICROSOFT-STORE.md).
 
 - **The add-ons:** **Add-ons** › **Create a new add-on** › **Subscription**, one per plan, with its
   period, price, markets and listing; they go through certification as the app does. Map each one's
-  Store ID on the IAP module's Catalog tab.
+  Store ID on the IAP module's Catalog tab. Have them published, and the portal ready, before the
+  first package that sells through them goes live: until then that package sells nothing.
 - **The app that reads purchases:** an Entra app in your tenant, its client ID under the product's
   **Services** › **Product collections and purchases**, its secret in the IAP module.
 - **Microsoft's fee:** these purchases carry the Store Fee, 15% for an app (App Developer Agreement
   6(b)), and Microsoft pays you the rest monthly once **Account settings** › **Payout and tax** is
-  set up (6(c)). Microsoft would also let a non-game app on PCs sell through its own payment system
+  set up (6(c)). Set it up first: until then Partner Center refuses to submit a paid add-on ("You
+  need to update your tax and payout information before you can charge money"). Microsoft would also let a non-game app on PCs sell through its own payment system
   with no Store Fee (Store Policies 10.8.1 and 10.8.6, App Developer Agreement 5(e)); the Store
   edition uses the Store's, as the other stores' editions use theirs.
 - **A premium code** your portal issued still works: **I have a Premium Code**. It is also what the
@@ -232,7 +235,8 @@ for you:
 2. **Hand them to your app's repository:** the secrets `MSSTORE_TENANT_ID`, `MSSTORE_SELLER_ID`,
    `MSSTORE_CLIENT_ID` and `MSSTORE_CLIENT_SECRET`, and the variable `MSSTORE_PRODUCT_ID`, the app's
    Store ID (**Product identity**). The variable turns the Store's part of the pipeline on; remove it to
-   turn it off.
+   turn it off. For an app that sells, set it only once its add-ons are published and your portal is
+   ready (step 6): from then on, each stable release goes to certification.
 
 Then each publish builds the Store package, and each stable release sends it to certification: a new
 submission made from the last published one, with the new package in place of the old. A prerelease

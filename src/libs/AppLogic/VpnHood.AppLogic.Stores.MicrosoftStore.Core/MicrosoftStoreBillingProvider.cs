@@ -98,7 +98,9 @@ public class MicrosoftStoreBillingProvider : IBillingProvider
                         $"The Microsoft Store refused the purchase. Status: {result.Status}", result.ExtendedError);
             }
 
-            return await MakeProof(storeContext, serviceTicket, attribution.UserId, cancellationToken).Vhc();
+            // the key names the buyer, not the purchase: the product says which of their subscriptions it is
+            return await MakeProof(storeContext, serviceTicket, attribution.UserId, purchaseParams.PlanToken,
+                cancellationToken).Vhc();
         }
         finally {
             PurchaseState = PurchaseState.None;
@@ -107,21 +109,26 @@ public class MicrosoftStoreBillingProvider : IBillingProvider
 
     /// <inheritdoc/>
     /// <remarks>
-    /// Needs the window, as every Store call does: without one there is nothing to restore here. A Store account
-    /// with a live add-on gets a key for the account restoring; the account backend finds the subscription with it.
+    /// Needs the window, as every Store call does. A Store account with a live add-on gets a key for the account
+    /// restoring; the account backend finds the subscription with it.
     /// </remarks>
+    /// <exception cref="InvalidOperationException">The attribution carries no service ticket.</exception>
     public async Task<PurchaseProof?> RestorePurchase(IUiContext? uiContext, PurchaseAttribution attribution,
         CancellationToken cancellationToken)
     {
-        if (uiContext is null || attribution.ServiceTicket is null)
-            return null;
+        // without the window or the ticket the Store account cannot even be asked: never "nothing to restore"
+        if (uiContext is null)
+            throw new UiContextNotAvailableException();
+
+        var serviceTicket = attribution.ServiceTicket
+            ?? throw new InvalidOperationException("The Microsoft Store needs the account backend's service ticket.");
 
         var storeContext = await MicrosoftStoreContext.Create(uiContext).Vhc();
         var license = await storeContext.GetAppLicense(cancellationToken).Vhc();
         if (!license.AddOnLicenses.Values.Any(addOn => addOn.IsActive))
             return null;
 
-        return await MakeProof(storeContext, attribution.ServiceTicket, attribution.UserId, cancellationToken).Vhc();
+        return await MakeProof(storeContext, serviceTicket, attribution.UserId, productId: null, cancellationToken).Vhc();
     }
 
     /// <inheritdoc/>
@@ -132,14 +139,14 @@ public class MicrosoftStoreBillingProvider : IBillingProvider
     }
 
     private static async Task<PurchaseProof> MakeProof(MicrosoftStoreContext storeContext, string serviceTicket,
-        string userId, CancellationToken cancellationToken)
+        string userId, string? productId, CancellationToken cancellationToken)
     {
         var key = await storeContext.GetCustomerPurchaseId(serviceTicket, userId, cancellationToken).Vhc();
         if (string.IsNullOrEmpty(key))
             throw new BillingException(BillingErrorCode.Unavailable,
                 "The Microsoft Store made no Store ID key for the purchase.");
 
-        return new PurchaseProof { Value = key };
+        return new PurchaseProof { Value = key, ProductId = productId };
     }
 
     private static SubscriptionPlan? BuildSubscriptionPlan(StoreProduct product)
@@ -165,14 +172,14 @@ public class MicrosoftStoreBillingProvider : IBillingProvider
         };
     }
 
-    // The Store's unformatted price is a plain number, as "7.99"; a culture's own decimal mark is read too.
+    // The Store's unformatted price has no grouping, so its one mark, "7.99" or "7,99", is the decimal one. Read
+    // with grouping allowed, "7,99" would be 799.
     private static double? ParsePrice(string? unformatted)
     {
-        if (double.TryParse(unformatted, NumberStyles.Number, CultureInfo.InvariantCulture, out var price) ||
-            double.TryParse(unformatted, NumberStyles.Number, CultureInfo.CurrentCulture, out price))
-            return price;
-
-        return null;
+        return double.TryParse(unformatted?.Replace(',', '.'), NumberStyles.AllowDecimalPoint,
+            CultureInfo.InvariantCulture, out var price)
+            ? price
+            : null;
     }
 
     // What the formatted price shows besides the figure, as "$" in "$7.99" or "€" in "7,99 €".

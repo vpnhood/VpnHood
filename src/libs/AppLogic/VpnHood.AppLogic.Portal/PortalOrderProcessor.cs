@@ -42,7 +42,7 @@ internal class PortalOrderProcessor(
         var apiClient = new PortalApiClient(httpClient, authenticationProvider);
         for (var counter = 0; ; counter++) {
             var state = await apiClient
-                .CreatePurchase(storeId, packageName, purchaseProof.Value, cancellationToken).Vhc();
+                .CreatePurchase(storeId, packageName, purchaseProof, cancellationToken).Vhc();
 
             if (state == PortalPurchaseState.Provisioned)
                 return;

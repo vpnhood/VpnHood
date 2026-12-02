@@ -245,14 +245,15 @@ internal class PortalApiClient : ApiClientBase
     /// lives here so callers pass the raw purchase data and nothing else. The proof is only a
     /// pointer: the portal re-fetches the purchase from the store.
     /// </summary>
-    public Task<PortalPurchaseState> CreatePurchase(string storeId, string packageName, string purchaseProof,
+    public Task<PortalPurchaseState> CreatePurchase(string storeId, string packageName, PurchaseProof purchaseProof,
         CancellationToken cancellationToken)
     {
         object proof = storeId switch {
-            StoreIds.AppStore => new { jws = purchaseProof },
-            StoreIds.GalaxyStore => new { purchaseId = purchaseProof },
-            StoreIds.Microsoft => new { storeIdKey = purchaseProof },
-            _ => new { purchaseToken = purchaseProof }
+            StoreIds.AppStore => new { jws = purchaseProof.Value },
+            StoreIds.GalaxyStore => new { purchaseId = purchaseProof.Value },
+            // the key names the buyer: the product bought says which subscription, none on a restore
+            StoreIds.Microsoft => new { storeIdKey = purchaseProof.Value, productId = purchaseProof.ProductId },
+            _ => new { purchaseToken = purchaseProof.Value }
         };
 
         return HttpPostAsync<PortalPurchaseState>("billing/purchases", null,

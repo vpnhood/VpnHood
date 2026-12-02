@@ -17,4 +17,11 @@ public class PurchaseProof
     /// backend parses it, and which wire field carries it is the account backend's business.
     /// </summary>
     public required string Value { get; init; }
+
+    /// <summary>
+    /// The store product bought, for a store whose evidence names the buyer rather than the purchase, as the
+    /// Microsoft Store's key does: the backend then reads that product's subscription. Null on a restore, and where
+    /// the evidence names the purchase itself.
+    /// </summary>
+    public string? ProductId { get; init; }
 }

@@ -272,9 +272,12 @@ public class PortalTest
         Assert.AreEqual(StoreIds.Microsoft, ticketRequest.Body.GetProperty("storeId").GetString());
         Assert.AreEqual(PackageName, ticketRequest.Body.GetProperty("packageName").GetString());
 
-        await orderProcessor.CompleteOrder(new PurchaseProof { Value = "store-id-key" }, TestCt);
+        // the key names the buyer: the product bought says which of their subscriptions it is
+        await orderProcessor.CompleteOrder(new PurchaseProof { Value = "store-id-key", ProductId = "9NMONTHLY" }, TestCt);
         var purchase = _portal.Requests.Single(x => x.Route == "POST /billing/purchases");
-        Assert.AreEqual("store-id-key", purchase.Body.GetProperty("proof").GetProperty("storeIdKey").GetString());
+        var proof = purchase.Body.GetProperty("proof");
+        Assert.AreEqual("store-id-key", proof.GetProperty("storeIdKey").GetString());
+        Assert.AreEqual("9NMONTHLY", proof.GetProperty("productId").GetString());
     }
 
     [TestMethod]

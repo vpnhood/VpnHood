@@ -49,6 +49,16 @@ public class LogAnonymousTest : TestAppBase
     }
 
     // the options as a head makes them, with only what it must set
+    [TestMethod]
+    public async Task A_release_build_redacts_the_values_without_the_debug_command()
+    {
+        // its options' default, which the first test pins; the helper's own turn it off for every test's log
+        var appOptions = TestAppHelper.CreateAppOptions(isDebugMode: false);
+        appOptions.LogServiceOptions.LogAnonymous = true;
+
+        Assert.IsTrue(await ConnectAndReadLogAnonymous(appOptions));
+    }
+
     private AppOptions CreateHeadOptions(bool isDebugMode)
     {
         return new AppOptions(TestAppHelper.CreateAppOptionsContext(), isDebugMode) {

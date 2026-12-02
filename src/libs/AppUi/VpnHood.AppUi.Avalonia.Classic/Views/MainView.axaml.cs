@@ -48,7 +48,7 @@ public partial class MainView : UserControl
     private readonly TranslateTransform _drawerOffset = new();
     private CancellationTokenSource _drawerSlideCancel = new();
     private bool _isDrawerOpen;
-    private bool _isLeaving; // a guarded page's leave asks its guard
+    private readonly HashSet<ILeaveGuard> _askedGuards = []; // the guards a Back is asking, each until it answers
     private DateTime _snackbarUntil;
     private TimeSpan? _snackbarHeldLeft;
     private bool _isSnackbarPassing;
@@ -177,9 +177,10 @@ public partial class MainView : UserControl
         if (_pages.Count <= 1 || _pages.Peek() is IRootPage)
             return false;
 
-        // one guarded leave at a time: a second Back during its ask would pop the page under the guard's
+        // A guard is asked once until it answers: a second Back during its ask would pop the page under the guard's.
+        // Each guard by itself: one still answering, gone home or under a page opened since, holds no other's Back
         if (_pages.Peek() is ILeaveGuard guard) {
-            if (!_isLeaving)
+            if (_askedGuards.Add(guard))
                 _ = LeaveGuarded(guard, CancellationToken.None);
             return true;
         }
@@ -191,13 +192,12 @@ public partial class MainView : UserControl
     // the guard's page goes only while it is still on top: it may have gone by itself meanwhile, home say
     private async Task LeaveGuarded(ILeaveGuard guard, CancellationToken cancellationToken)
     {
-        _isLeaving = true;
         try {
             if (await guard.CanLeave(cancellationToken) && _pages.Count > 1 && ReferenceEquals(_pages.Peek(), guard))
                 PopPage();
         }
         finally {
-            _isLeaving = false;
+            _askedGuards.Remove(guard);
         }
     }
 

@@ -48,4 +48,81 @@ public class MainViewTest : UiTestBase
             Assert.IsInstanceOfType<HomeView>(host.CurrentPage);
         });
     }
+
+    // the answer of a page that went home, after another page was opened, took that page
+    [TestMethod]
+    public Task A_page_that_went_home_while_it_answered_leaves_the_page_opened_since()
+    {
+        return RunUi(async () => {
+            CreateApp();
+            var host = await StartUi();
+            var guarded = new GuardedTestPage();
+            var opened = new TestPage();
+            host.Navigate(guarded);
+
+            host.GoBack();
+            host.GoHome();
+            host.Navigate(opened);
+            guarded.Answer(true);
+            Settle();
+
+            Assert.AreSame(opened, host.CurrentPage);
+        });
+    }
+
+    // a page that went home while it answered held the Back of a guarded page opened since, which was not asked
+    [TestMethod]
+    public Task A_page_opened_since_another_went_home_while_it_answered_is_asked_for_its_own_Back()
+    {
+        return RunUi(async () => {
+            CreateApp();
+            var host = await StartUi();
+            var gone = new GuardedTestPage();
+            var opened = new GuardedTestPage();
+            host.Navigate(gone);
+
+            host.GoBack();
+            host.GoHome();
+            host.Navigate(opened);
+            host.GoBack();
+            Assert.AreEqual(1, opened.AskCount, "The Back of the page opened since was not asked.");
+
+            // the gone page's answer ends its ask alone: a Back now still waits for the opened page's answer
+            gone.Answer(true);
+            Settle();
+            host.GoBack();
+            Assert.AreEqual(1, opened.AskCount, "The opened page was asked again before it answered.");
+
+            opened.Answer(true);
+            Settle();
+            Assert.IsInstanceOfType<HomeView>(host.CurrentPage);
+        });
+    }
+
+    // a page still answering under a guarded page opened above it was asked again, once that page had gone
+    [TestMethod]
+    public Task A_page_still_answering_under_another_is_not_asked_again()
+    {
+        return RunUi(async () => {
+            CreateApp();
+            var host = await StartUi();
+            var below = new GuardedTestPage();
+            var above = new GuardedTestPage();
+            host.Navigate(below);
+
+            host.GoBack();
+            host.Navigate(above);
+            host.GoBack();
+            above.Answer(true);
+            Settle();
+            Assert.AreSame(below, host.CurrentPage);
+
+            host.GoBack();
+            Assert.AreEqual(1, below.AskCount, "The page still answering was asked again.");
+
+            below.Answer(true);
+            Settle();
+            Assert.IsInstanceOfType<HomeView>(host.CurrentPage);
+        });
+    }
 }

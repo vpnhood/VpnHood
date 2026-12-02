@@ -1,6 +1,5 @@
 ﻿using System.Diagnostics;
 using System.Globalization;
-using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using VpnHood.AppLogic.Abstractions.Ads;
@@ -14,6 +13,7 @@ using VpnHood.AppLogic.Api.VpnProfiles;
 using VpnHood.AppLogic.Api.Premium;
 using VpnHood.AppLogic.Api.Settings;
 using VpnHood.AppLogic.App.Diagnosing;
+using VpnHood.AppLogic.App.Logging;
 using VpnHood.AppLogic.App.DtoConverters;
 using VpnHood.AppLogic.Api.Exceptions;
 using VpnHood.AppLogic.App.Premium;
@@ -71,12 +71,6 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
     /// (<see cref="AppOptions.NoBackupStorageFolderPath"/>), for a reader that holds no app.
     /// </summary>
     public const string FileNameLog = "app.log";
-
-    /// <summary>The header above the app's own log in the log the API sends, before the VPN service's.</summary>
-    public const string LogAppHeader = "VPN App Log";
-
-    /// <summary>The header above the VPN service's log in the log the API sends.</summary>
-    public const string LogVpnServiceHeader = "VPN Service Log";
     internal const string FolderNameProfiles = "profiles";
     internal const string FolderNameAccount = "account";
     internal const string FolderNameTemp = "Temp";
@@ -173,6 +167,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
     /// <summary>Gets the VPN profiles.</summary>
     public VpnProfileService VpnProfileService { get; }
     internal Diagnoser Diagnoser { get; } = new();
+    internal AppLogReport LogReport { get; } // the app's and the VPN service's logs, as the API answers them
 
     /// <summary>Gets the app's own words.</summary>
     public AppResources Resources { get; }
@@ -418,6 +413,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
         // initialize client manager
         _vpnServiceManager = new VpnServiceManager(device, options.EventWatcherInterval);
         _vpnServiceManager.StateChanged += VpnService_StateChanged;
+        LogReport = new AppLogReport(_logService.LogFilePath, _vpnServiceManager.LogFilePath);
 
         _errorReporter = new AppErrorReporter(trackerService.Tracker);
 
@@ -2029,53 +2025,6 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             _isDisconnecting = false;
             FireConnectionStateChanged();
         }
-    }
-
-    internal async Task CopyLogToStream(Stream destination, CancellationToken cancellationToken)
-    {
-        await using var write = new StreamWriter(destination, Encoding.UTF8, bufferSize: -1, leaveOpen: true);
-
-        // write app log
-        try {
-            if (File.Exists(_logService.LogFilePath)) {
-                await WriteLine("-----------------------").Vhc();
-                await WriteLine(LogAppHeader).Vhc();
-                await WriteLine("-----------------------").Vhc();
-                await write.FlushAsync(cancellationToken).Vhc();
-
-                await using var appLogStream = new FileStream(_logService.LogFilePath,
-                    FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-                await appLogStream.CopyToAsync(destination, cancellationToken).Vhc();
-                await destination.FlushAsync(cancellationToken).Vhc();
-            }
-        }
-        catch (Exception ex) when (!cancellationToken.IsCancellationRequested) {
-            await WriteLine($"Error: Could not read application log. {ex.Message}").Vhc();
-            await write.FlushAsync(cancellationToken).Vhc();
-        }
-
-        // write vpn service log
-        try {
-            if (File.Exists(_vpnServiceManager.LogFilePath)) {
-                await WriteLine("").Vhc();
-                await WriteLine("-----------------------").Vhc();
-                await WriteLine(LogVpnServiceHeader).Vhc();
-                await WriteLine("-----------------------").Vhc();
-                await write.FlushAsync(cancellationToken).Vhc();
-
-                await using var serviceLogStream = new FileStream(_vpnServiceManager.LogFilePath,
-                    FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-                await serviceLogStream.CopyToAsync(destination, cancellationToken).Vhc();
-                await destination.FlushAsync(cancellationToken).Vhc();
-            }
-        }
-        catch (Exception ex) when (!cancellationToken.IsCancellationRequested) {
-            await WriteLine($"Error: Could not read vpn service log. {ex.Message}").Vhc();
-            await write.FlushAsync(cancellationToken).Vhc();
-        }
-
-        // StreamWriter's string form takes no token
-        Task WriteLine(string line) => write.WriteLineAsync(line.AsMemory(), cancellationToken);
     }
 
     internal async Task<AppPurchaseOptions> GetPurchaseOptions(Guid vpnProfileId, CancellationToken cancellationToken)

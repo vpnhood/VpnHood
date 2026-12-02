@@ -1,10 +1,10 @@
 using System.Text;
-using VpnHood.AppLogic.App;
+using VpnHood.AppLogic.App.Logging;
 
 namespace VpnHood.AppHosting.Desktop.Daemon.Commands;
 
 // The service's log as the API answers it: the app's part, then the VPN service's, each under a
-// header of its own (VpnHoodApp.CopyLogToStream). Both grow, so an answer never begins with the one
+// header of its own (AppLogReport). Both grow, so an answer never begins with the one
 // before: each part is followed apart. A part that no longer begins with what was printed of it has
 // started again, as both do at a connect, and is printed again from the top; new lines of the part
 // not printed last come under its header, so the reader knows whose they are.
@@ -73,7 +73,7 @@ internal sealed class ServiceLogFollower
     // other part first came.
     private static string[] Split(string answer)
     {
-        var name = answer.IndexOf("\n" + VpnHoodApp.LogVpnServiceHeader, StringComparison.Ordinal);
+        var name = answer.IndexOf("\n" + AppLogReport.VpnServiceHeader, StringComparison.Ordinal);
         if (name < 0)
             return [answer, ""];
 

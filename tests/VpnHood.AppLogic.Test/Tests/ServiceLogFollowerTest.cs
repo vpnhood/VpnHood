@@ -1,4 +1,4 @@
-using VpnHood.AppLogic.App;
+using VpnHood.AppLogic.App.Logging;
 using VpnHood.AppHosting.Desktop.Daemon.Commands;
 
 namespace VpnHood.AppLogic.Test.Tests;
@@ -8,15 +8,15 @@ namespace VpnHood.AppLogic.Test.Tests;
 [TestClass]
 public class ServiceLogFollowerTest
 {
-    private static readonly string AppHeader = Header(VpnHoodApp.LogAppHeader);
-    private static readonly string ServiceHeader = Header(VpnHoodApp.LogVpnServiceHeader);
+    private static readonly string AppHeader = Header(AppLogReport.AppHeader);
+    private static readonly string ServiceHeader = Header(AppLogReport.VpnServiceHeader);
 
     private static string Header(string name, string newLine = "\n")
     {
         return $"-----------------------{newLine}{name}{newLine}-----------------------{newLine}";
     }
 
-    // As VpnHoodApp.CopyLogToStream writes it: an empty line between the parts.
+    // As AppLogReport writes it: an empty line between the parts.
     private static string Answer(string app, string? vpnService = null)
     {
         return AppHeader + app + (vpnService == null ? "" : "\n" + ServiceHeader + vpnService);
@@ -77,8 +77,8 @@ public class ServiceLogFollowerTest
     public void Windows_line_breaks_split_the_same_way()
     {
         var follower = new ServiceLogFollower();
-        var appHeader = Header(VpnHoodApp.LogAppHeader, "\r\n");
-        var serviceHeader = Header(VpnHoodApp.LogVpnServiceHeader, "\r\n");
+        var appHeader = Header(AppLogReport.AppHeader, "\r\n");
+        var serviceHeader = Header(AppLogReport.VpnServiceHeader, "\r\n");
 
         var text = follower.First(appHeader + "a1\r\n\r\n" + serviceHeader + "s1\r\n", lines: 10);
 

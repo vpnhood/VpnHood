@@ -1,5 +1,6 @@
 # Latest
 
+* Breaking: VpnHoodApp.LogAppHeader and LogVpnServiceHeader (VpnHood.AppLogic.App) are AppLogReport.AppHeader and VpnServiceHeader, the headers of AppLogReport, the class that writes the app's and the VPN service's logs as the API answers them
 * Breaking: IVpnAdapter.Stop (VpnHood.Net.VpnAdapters.Abstractions) returns a Task, and IVpnAdapter is IAsyncDisposable: TunVpnAdapter's Stop no longer blocks its caller for the length of the OS commands, and its DisposeAsync awaits the stop, on which Dispose blocks for a caller that cannot await. A stop takes no token, as a close
 * Breaking: VpnHoodAvaloniaAppBase.ImportAccessKey, ImportAccessKeyFile and QuickLaunch (VpnHood.AppHosting.Avalonia) take a token, which the system's callbacks pass as none
 * Breaking: IPAddressUtil.IsIpv6Supported (VpnHood.Net.Toolkit) takes a token, and throws for its cancel alone, where it threw never

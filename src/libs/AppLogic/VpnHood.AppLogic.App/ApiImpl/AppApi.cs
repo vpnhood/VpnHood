@@ -193,7 +193,7 @@ internal sealed class AppApi(VpnHoodApp app) : IAppApi
     public async Task<string> Log(CancellationToken cancellationToken)
     {
         await using var ms = new MemoryStream();
-        await app.CopyLogToStream(ms, cancellationToken).Vhc();
+        await app.LogReport.CopyTo(ms, cancellationToken).Vhc();
         ms.Seek(0, SeekOrigin.Begin);
         using var reader = new StreamReader(ms);
         return await reader.ReadToEndAsync(cancellationToken).Vhc();

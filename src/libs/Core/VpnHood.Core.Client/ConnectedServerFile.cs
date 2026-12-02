@@ -28,6 +28,8 @@ internal class ConnectedServerFile(string folderPath, string tokenId)
         Path.GetFullPath(Path.Combine(folderPath, FileUtils.ReplaceInvalidFileNameChars(tokenId) + ".json"));
 
     private volatile bool _isClosed;
+    private readonly Lock _closeLock = new();
+    private Task? _closeTask;
 
     // a close's wait, for a write under way at most, which ends only one that would hang
     private static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(10);
@@ -67,9 +69,17 @@ internal class ConnectedServerFile(string folderPath, string tokenId)
     }
 
     // In the client's close: the graceful close awaits it, the quick close starts it (rule 13), each with no token, as a
-    // close. Its one wait, for a write under way, ends at its own limit or the caller's cancel. Never throws, as a
-    // close's step (rule 15): the wait's end too is logged, which would skip the client's release after it
-    public async Task Close(CancellationToken cancellationToken)
+    // close. It runs once, and a second call gets the first one's task: a second run, late under the process-wide lock,
+    // deleted a crash's record written after the client's close as one more crash's. Its one wait, for a write under
+    // way, ends at its own limit or the first caller's cancel. Never throws, as a close's step (rule 15): the wait's end
+    // too is logged, which would skip the client's release after it
+    public Task Close(CancellationToken cancellationToken)
+    {
+        lock (_closeLock)
+            return _closeTask ??= CloseOnce(cancellationToken);
+    }
+
+    private async Task CloseOnce(CancellationToken cancellationToken)
     {
         try {
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

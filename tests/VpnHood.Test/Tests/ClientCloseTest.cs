@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using Ga4.Trackers;
 using VpnHood.Core.Client;
 using VpnHood.Core.Client.Abstractions;
@@ -174,6 +175,28 @@ public class ClientCloseTest : TestBase
         var record = await newRecord.Read(TestCt);
         Assert.AreEqual(newEndPoint.TcpEndPoint, record?.TcpEndPoint);
         await newRecord.Close(TestCt);
+    }
+
+    // A client's close ran twice, the graceful close's and then the quick close's, and the second, late under the
+    // process-wide lock, deleted a crash's record written after the client's close (ServerFinderTest's
+    // Name_that_resolves_to_nothing_connects_through_the_kept_server failed so now and then). The close runs once
+    [TestMethod]
+    public async Task A_second_close_leaves_a_record_written_after_the_first()
+    {
+        var folderPath = Path.Combine(TestHelper.WorkingPath, $"ConnectedServers_{Guid.NewGuid()}");
+        var record = new ConnectedServerFile(folderPath, "key");
+        await record.Close(TestCt);
+
+        // what a crash of another process leaves
+        var crashRecord = new ConnectedServerFile(folderPath, "crash");
+        var crashEndPoint = new VpnEndPoint(IPEndPoint.Parse("192.0.2.3:443"), "server.example", [1], null);
+        Directory.CreateDirectory(folderPath);
+        await File.WriteAllTextAsync(Path.Combine(folderPath, "crash.json"), JsonSerializer.Serialize(crashEndPoint),
+            TestCt);
+
+        await record.Close(TestCt);
+
+        Assert.AreEqual(crashEndPoint.TcpEndPoint, (await crashRecord.Read(TestCt))?.TcpEndPoint);
     }
 
     // A forced reconnect closes the old client in the background, and that close deleted the record of the server each

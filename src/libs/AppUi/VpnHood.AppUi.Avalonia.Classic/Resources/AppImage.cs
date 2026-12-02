@@ -2,8 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
-using Microsoft.Extensions.Logging;
-using VpnHood.Net.Toolkit.Logging;
+using VpnHood.AppUi.Avalonia.Classic.Helpers;
 
 namespace VpnHood.AppUi.Avalonia.Classic.Resources;
 
@@ -21,7 +20,9 @@ public static class AppImage
 
     static AppImage()
     {
-        SourceProperty.Changed.AddClassHandler<AvaloniaObject>(OnSourceChanged);
+        // the handler is a void Action: the load runs as a task, whose failure the log gets
+        SourceProperty.Changed.AddClassHandler<AvaloniaObject>((target, e) =>
+            ShowSource(target, e.NewValue as string).Forget($"Could not load the image. Path: {e.NewValue}"));
     }
 
     public static string? GetSource(AvaloniaObject target)
@@ -34,21 +35,15 @@ public static class AppImage
         target.SetValue(SourceProperty, value);
     }
 
-    private static async void OnSourceChanged(AvaloniaObject target, AvaloniaPropertyChangedEventArgs e)
+    private static async Task ShowSource(AvaloniaObject target, string? path)
     {
-        try {
-            var path = e.NewValue as string;
-            Apply(target, null);
-            if (path == null)
-                return;
+        Apply(target, null);
+        if (path == null)
+            return;
 
-            var bitmap = await AppAssets.LoadBitmapAsync(path, CancellationToken.None);
-            if (GetSource(target) == path)
-                Apply(target, bitmap);
-        }
-        catch (Exception ex) {
-            VhLogger.Instance.LogError(ex, "Could not load the image. Path: {Path}", e.NewValue);
-        }
+        var bitmap = await AppAssets.LoadBitmapAsync(path, CancellationToken.None);
+        if (GetSource(target) == path)
+            Apply(target, bitmap);
     }
 
     private static void Apply(AvaloniaObject target, Bitmap? bitmap)

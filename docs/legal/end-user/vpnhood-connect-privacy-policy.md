@@ -1,6 +1,6 @@
 # VpnHood! CONNECT - Privacy Policy
 
-*Effective: 2026-11-29.*
+*Effective: 2026-12-02.*
 
 **OmegaHood LLC** ("we", "us", or "our") is the controller of the data described in this policy. This policy applies to the official **VpnHood! CONNECT** app and to the VPN servers we operate. Unlike VpnHood! CLIENT, CONNECT comes with its own built-in access and does not let you add another provider's server, so the servers you use are ours and this policy covers them.
 
@@ -10,14 +10,14 @@ We never sell your data on any platform. In the App Store build, none of it reac
 
 ## What VpnHood! CONNECT Collects
 
-Except on Apple devices, the app can collect **pseudonymous usage and diagnostic data** and send it to Google Analytics, through Firebase on the Google Play build. It is linked to the Client ID described below and, on the Google Play build, to your device's advertising ID, not to your name or contact details. Examples are how often the app is launched, which screens are used, the operating system version, connection results, and the technical text of error messages. While analytics is on, our VPN servers also report the usage of your connections to Google Analytics, linked to the same Client ID. The App Store build, for iPhone, iPad and Apple TV, does not load Google Analytics or Firebase, and its connections are not reported.
+Except on Apple devices, the app can collect **pseudonymous usage and diagnostic data** and send it to Google Analytics, through Firebase on the Google Play and Galaxy Store builds. It is linked to the Client ID described below and, on the Google Play build, to your device's advertising ID, not to your name or contact details. Examples are how often the app is launched, which screens are used, the operating system version, connection results, and the technical text of error messages. While analytics is on, our VPN servers also report the usage of your connections to Google Analytics, linked to the same Client ID. The App Store build, for iPhone, iPad and Apple TV, does not load Google Analytics or Firebase, and its connections are not reported.
 
 Some data depends on **where you installed the app from**, because those builds contain different components:
 
 | | App&nbsp;Store (iPhone, iPad, Apple&nbsp;TV) | Windows, Linux | Google&nbsp;Play (Android) | Galaxy&nbsp;Store (Android) | Our&nbsp;website (Android) |
 | --- | --- | --- | --- | --- | --- |
 | Pseudonymous analytics | no | yes | yes | yes | yes |
-| Crash reports | no | no | yes | no | no |
+| Crash reports | no | no | yes | yes | no |
 | Advertisements | no | no | yes | yes | no |
 | Optional sign-in and purchases | yes | yes | yes | yes | yes |
 
@@ -56,9 +56,9 @@ On builds with analytics, when analytics is on, the following is collected:
 - A rating you give in the app, with any text you add
 - Error messages shown by the app (their English technical text)
 
-### Crash reports (Google Play build)
+### Crash reports (Google Play and Galaxy Store builds)
 
-The Google Play build sends automatic crash reports through Google Firebase Crashlytics. A crash report contains the technical details of the failure and device information; it never includes your browsing activity or the content of your traffic.
+The Google Play and Galaxy Store builds send automatic crash reports through Google Firebase Crashlytics. A crash report contains the technical details of the failure and device information; it never includes your browsing activity or the content of your traffic.
 
 Crash reports follow the same switch as analytics, though turning it off takes effect for them the next time the app starts. Your choice is remembered from one launch to the next.
 
@@ -72,11 +72,12 @@ On the Galaxy Store build, ads are personalised only if you say yes in that form
 
 ### Optional sign-in and purchases
 
-You can use the app without an account. Signing in is only ever needed to buy or restore a subscription. Every build can sign in with an email address and a password on our account website, and the App Store and Google Play builds also offer their platform's own sign-in:
+You can use the app without an account. Signing in is only ever needed to buy or restore a subscription. Every build can sign in with an email address and a password on our account website, and the App Store, Google Play and Galaxy Store builds also offer Sign in with Apple or Google:
 
 - **App Store build (iPhone, iPad and Apple TV)** — **Sign in with Apple**. We receive your **email address**, which may be a private relay address that Apple generates for you (`…@privaterelay.appleid.com`) if you choose to hide your real one; a relay address works exactly as well for us. Payments are processed by **Apple**; we never see your card details.
 - **Google Play build (Android)** — **Sign in with Google**. We receive your **email address and basic public profile information** from Google. Payments are processed by **Google Play**; we never see your card details.
-- **Windows, Linux, the Galaxy Store build, and our website's Android build** — the email address and password of your account on our website. The app lists the plans and you buy on our website, where payments are processed by our payment providers; we never see your card details.
+- **Galaxy Store build (Android)** — **Sign in with Google**. We receive your **email address and basic public profile information** from Google. Payments are processed by **Samsung**, through Galaxy Store; we never see your card details.
+- **Windows, Linux, and our website's Android build** — the email address and password of your account on our website. The app lists the plans and you buy on our website, where payments are processed by our payment providers; we never see your card details.
 
 In every case we store that email address with your account so your subscription follows you across your devices, and you can delete it at any time — see [Delete Your Account](#delete-your-account).
 
@@ -169,8 +170,9 @@ record with us.
 
 These companies process data on our behalf or in their own right, and only for the purposes described above:
 
-- **Google LLC** — Google Analytics, through Firebase on the Google Play build (pseudonymous analytics and ratings, builds other than the App Store's, and the advertising ID, Google Play build), Firebase Crashlytics (crash reports, Google Play build), Google Forms (feedback you choose to send), AdMob (advertising, Google Play and Galaxy Store builds), and Google Sign-In and Google Play billing (optional accounts and purchases, Google Play build)
+- **Google LLC** — Google Analytics, through Firebase on the Google Play and Galaxy Store builds (pseudonymous analytics and ratings, builds other than the App Store's, and the advertising ID, Google Play build), Firebase Crashlytics (crash reports, Google Play and Galaxy Store builds), Google Forms (feedback you choose to send), AdMob (advertising, Google Play and Galaxy Store builds), Google Sign-In (optional accounts, Google Play and Galaxy Store builds), and Google Play billing (purchases, Google Play build)
 - **Apple Inc.** — Sign in with Apple and App Store billing (optional accounts and purchases, App Store build)
+- **Samsung Electronics Co., Ltd.** — Galaxy Store billing (purchases, Galaxy Store build)
 - **Hosting and payment providers** — infrastructure needed to run the VPN and account services, and payment processing for website purchases
 
 They are obliged not to use the data for any purpose other than the one we assign them, except where they act as independent controllers under their own published policies (advertising and payments).

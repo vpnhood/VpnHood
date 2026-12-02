@@ -1,7 +1,7 @@
 using AndroidX.Credentials;
 using VpnHood.Net.Toolkit.ApiClients;
 
-namespace VpnHood.AppLogic.Stores.GooglePlay;
+namespace VpnHood.AppLogic.Accounts.Google.Android;
 
 // Clear-credential completes with a Java Void result, so unlike
 // CredentialManagerCallback any OnResult means success.

@@ -41,7 +41,15 @@ internal class BillingService(
     public async Task<StoreInfo> GetStoreInfo(CancellationToken cancellationToken)
     {
         try {
-            var subscriptionPlans = await GetSubscriptionPlans(cancellationToken).Vhc();
+            var productIds = await accountService.GetProductIds(cancellationToken).Vhc();
+            var subscriptionPlans = await _billingProvider.GetSubscriptionPlans(productIds, cancellationToken).Vhc();
+
+            // the backend sells products the store offers none of (not on sale there yet, or not in this region): the
+            // person is told the store cannot sell, with a retry, not shown a page without a word on it
+            if (productIds.Count > 0 && subscriptionPlans.Count == 0)
+                throw new BillingException(BillingErrorCode.ProductUnavailable,
+                    $"The store offers none of the products. ProductIds: {string.Join(", ", productIds)}");
+
             return new StoreInfo {
                 SubscriptionPlans = subscriptionPlans,
                 StoreError = null

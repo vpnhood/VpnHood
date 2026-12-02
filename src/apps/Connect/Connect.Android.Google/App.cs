@@ -1,13 +1,14 @@
 ﻿using VpnHood.AppLogic.App.Utils;
 using Android.Runtime;
 using Microsoft.Extensions.Logging;
-using VpnHood.App.Connect.Android.Google.FirebaseUtils;
+using VpnHood.App.Connect.Android.Firebase;
 using VpnHood.AppUi.Avalonia.Classic;
 using VpnHood.AppLogic.Api.Accounts;
 using VpnHood.AppLogic.App;
 using VpnHood.AppLogic.Abstractions.Accounts;
 using VpnHood.AppLogic.Abstractions.Billing;
 using VpnHood.AppHosting.Avalonia.Android;
+using VpnHood.AppLogic.Accounts.Google.Android;
 using VpnHood.AppLogic.Ads.AdMob.Android;
 using VpnHood.AppLogic.App.Android;
 using VpnHood.AppLogic.App.Android.Constants;
@@ -180,7 +181,7 @@ public class App(IntPtr javaReference, JniHandleOwnership transfer)
 
             var googleSignInClientId = appConfigs.GoogleSignInClientId ??
                                        throw new InvalidOperationException("GoogleSignInClientId is not configured.");
-            var authenticationExternalProvider = new GooglePlayAuthenticationProvider(googleSignInClientId);
+            var authenticationExternalProvider = new GoogleAuthenticationProvider(googleSignInClientId);
             var googlePlayBillingProvider = TryCreateBillingClient();
 
             // a Debug build may reach a development portal's certificate

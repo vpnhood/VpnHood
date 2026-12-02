@@ -2,7 +2,8 @@
 
 Google sign-in only works in a **debug** build after that build's signing certificate is registered
 with Firebase. Without these steps, signing in fails on a developer machine while working fine in
-release builds. Applies to `src/apps/Connect/Connect.Android.Google`.
+release builds. Applies to `src/apps/Connect/Connect.Android.Google` and `src/apps/Connect/Connect.Android.Samsung`.
+Each is an app of its own in Firebase, by its package, so step 2 adds the fingerprint to the app of the head you build.
 
 Background: [Authenticating your client](https://developers.google.com/android/guides/client-auth#windows).
 

@@ -1,7 +1,7 @@
 using AndroidX.Credentials;
 using VpnHood.Net.Toolkit.ApiClients;
 
-namespace VpnHood.AppLogic.Stores.GooglePlay;
+namespace VpnHood.AppLogic.Accounts.Google.Android;
 
 /// <summary>
 /// The create-credential side of <see cref="CredentialManagerCallback" />: resolves to the

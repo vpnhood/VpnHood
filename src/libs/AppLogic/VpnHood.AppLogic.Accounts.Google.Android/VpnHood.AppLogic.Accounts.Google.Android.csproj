@@ -1,0 +1,26 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<Description>Sign-in with Google for VpnHood apps on Android, through Android's Credential Manager, and the restore credential that signs a person back in on a new phone. It holds no store's billing, so an app on any Android store can use it.</Description>
+		<TargetFramework>net11.0-android37.0</TargetFramework>
+		<VhApiDocsComplete>true</VhApiDocsComplete>
+		<SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
+	</PropertyGroup>
+
+	<PropertyGroup>
+		<BaseIntermediateOutputPath />
+	</PropertyGroup>
+
+	<ItemGroup>
+		<PackageReference Include="Xamarin.AndroidX.Credentials.PlayServicesAuth" Version="1.6.0.2" />
+		<PackageReference Include="Xamarin.GoogleAndroid.Libraries.Identity.GoogleId" Version="1.1.0.13" />
+		<!-- Play Services takes AndroidX Lifecycle to 2.11, and the Lifecycle.Process 2.10 that Avalonia.Android's
+		     AppCompat brings allows only 2.10 beside it (NU1608), in a head with no Play package to hold it at 2.11
+		     (VpnHood.AppLogic.Stores.GooglePlay.Core), as Galaxy Store's. -->
+		<PackageReference Include="Xamarin.AndroidX.Lifecycle.Process" Version="2.11.0.1" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\VpnHood.AppLogic.Abstractions\VpnHood.AppLogic.Abstractions.csproj" />
+		<ProjectReference Include="..\..\Core\VpnHood.Core.Client.Devices.Android\VpnHood.Core.Client.Devices.Android.csproj" />
+	</ItemGroup>
+</Project>

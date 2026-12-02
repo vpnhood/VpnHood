@@ -8,7 +8,7 @@ using VpnHood.Net.Toolkit.ApiClients;
 using VpnHood.Net.Toolkit.Logging;
 using GetCredentialResponse = AndroidX.Credentials.GetCredentialResponse;
 
-namespace VpnHood.AppLogic.Stores.GooglePlay;
+namespace VpnHood.AppLogic.Accounts.Google.Android;
 
 internal partial class CredentialManagerCallback : Java.Lang.Object, ICredentialManagerCallback
 {

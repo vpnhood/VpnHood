@@ -1,9 +1,9 @@
 ﻿using Android.OS;
 
-namespace VpnHood.AppLogic.Stores.GooglePlay;
+namespace VpnHood.AppLogic.Accounts.Google.Android;
 
 /// <summary>Provides the conversion of a cancellation token to Android's cancellation signal.</summary>
-public static class CancellationTokenExtensions
+internal static class CancellationTokenExtensions
 {
     /// <summary>Creates an Android cancellation signal that is canceled with the token.</summary>
     /// <param name="cancellationToken">The token.</param>

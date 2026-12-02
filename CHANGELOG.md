@@ -4,6 +4,9 @@
 * Feature: On Windows, while you are connected, the home page tells you when Windows has a proxy set, as apps that use it may connect through it instead of the VPN #windows
 * Update: Where the app's icon is too small for its name to be read, as in the tray, the taskbar or a small menu, it shows without the ribbon that carries the name #windows #linux
 * Fix: While you are not connected, a change that makes the app prepare your split tunneling again no longer shows the app as starting, which hid why the last connection failed
+* Feature: In the Galaxy Store app, Premium is bought through Galaxy Store's own checkout, with the payment methods of your Samsung account, and managed in Galaxy Store #android
+* Feature: In the Galaxy Store app, you can sign in with your Google account, as in the Google Play app, and a new phone that takes your apps from the old one signs you back in by itself #android
+* Fix: When the store offers none of the Premium plans, the Go Premium page now says online purchase is not available, with Try again, instead of showing no plans and no word
 * Feature: In the Microsoft Store app on Windows, Premium is bought through the Microsoft Store, with the payment methods of your Microsoft account, and managed in your Microsoft account #windows #store
 
 # v9.1.882

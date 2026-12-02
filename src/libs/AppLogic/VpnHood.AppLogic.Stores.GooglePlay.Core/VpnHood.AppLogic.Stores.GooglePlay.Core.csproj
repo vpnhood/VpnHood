@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
-		<Description>Google Play updates and in-app reviews for VpnHood apps, which any Google Play app can use. Billing and sign-in with Google are in VpnHood.AppLogic.Stores.GooglePlay.</Description>
+		<Description>Google Play updates and in-app reviews for VpnHood apps, which any Google Play app can use. Billing is in VpnHood.AppLogic.Stores.GooglePlay, and sign-in with Google in VpnHood.AppLogic.Accounts.Google.Android.</Description>
 		<TargetFramework>net11.0-android37.0</TargetFramework>
 		<VhApiDocsComplete>true</VhApiDocsComplete>
 		<SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>

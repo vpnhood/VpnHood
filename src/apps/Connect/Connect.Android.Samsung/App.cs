@@ -1,8 +1,11 @@
 ﻿using Android.Runtime;
 using Microsoft.Extensions.Logging;
+using VpnHood.App.Connect.Android.Firebase;
 using VpnHood.AppLogic.Abstractions.Accounts;
+using VpnHood.AppLogic.Accounts.Google.Android;
 using VpnHood.AppLogic.Ads.AdMob.Android;
 using VpnHood.AppLogic.App;
+using VpnHood.AppLogic.App.Android;
 using VpnHood.AppLogic.App.Android.Constants;
 using VpnHood.AppLogic.App.Services.Ads;
 using VpnHood.AppLogic.App.Services.Updaters;
@@ -10,6 +13,7 @@ using VpnHood.AppLogic.Stores.GalaxyStore;
 using VpnHood.AppLogic.Portal;
 using VpnHood.AppHosting.Avalonia.Android;
 using VpnHood.AppUi.Avalonia.Classic;
+using VpnHood.Core.Client.Devices.Android;
 using VpnHood.Core.Client.Devices.Android.Utils;
 using VpnHood.Net.Toolkit.Logging;
 
@@ -44,9 +48,9 @@ public class App(IntPtr javaReference, JniHandleOwnership transfer)
     }
 
     // The product's options, and Galaxy Store's lines on top: Play's ads, through an AdMob app of this
-    // store's own (AdMob serves Galaxy Store apps), and the website edition's sale - a typed code and the
-    // portal's checkout in the browser. Samsung recommends its own in-app purchase and requires none
-    // (distribution guide 1.1.10). The licence agreement keeps its default, on (AppOptions): Galaxy
+    // store's own (AdMob serves Galaxy Store apps), and Play's sale - the store's own checkout, Samsung IAP
+    // here, beside a typed code (owner, 2026-12-01: "same as the Google Play"; Samsung recommends its in-app
+    // purchase, distribution guide 1.1.10). The licence agreement keeps its default, on (AppOptions): Galaxy
     // Store's install takes no acceptance of ours, and its guide (3.1.2) wants the privacy policy shown
     // in the app. Galaxy Store's review, and its update: the check reads the version the store has for sale
     // and opens the app's store page, as its guide allows no update from outside the store (1.1.8) and no
@@ -56,7 +60,7 @@ public class App(IntPtr javaReference, JniHandleOwnership transfer)
         var options = ConnectAppOptions.Create(context, appConfigs);
         // AdMob has no ads for a TV, as on Play: a TV shows the internal ad alone.
         var useAdMob = !AndroidUtils.IsTv();
-        options.Premium = ConnectAppOptions.CreatePremium(allowImportAccessCode: true, isPurchaseUrlSupported: true);
+        options.Premium = ConnectAppOptions.CreatePremium(allowImportAccessCode: true, isPurchaseUrlSupported: false);
         options.AccountProvider = CreateAppAccountProvider(appConfigs, context);
         options.UserReviewProvider = new GalaxyStoreInAppUserReviewProvider();
         options.UpdaterOptions = new AppUpdaterOptions {
@@ -72,7 +76,31 @@ public class App(IntPtr javaReference, JniHandleOwnership transfer)
             AllowedPrivateDnsProviders = ConnectAppOptions.AllowedPrivateDnsProviders,
             ConsentProvider = useAdMob ? new AdMobConsentProvider() : null
         };
+        // usage data and crash reports to Firebase, as on Play, while the person shares usage data
+        options.TrackerFactories = [new FirebaseAnalyticsTrackerFactory()];
         return options;
+    }
+
+    public override void OnCreate()
+    {
+        // Firebase as the Play head starts it: as soon as possible, but not in the tile process, where it
+        // reports nothing and its start-up would fall inside the tile's executing-service window; the VPN
+        // service process keeps it, as this call is what gives Crashlytics crash reporting there.
+        if (!FirebaseAnalyticsTracker.IsInit && !QuickLaunchTileService.IsTileProcess) {
+            FirebaseAnalyticsTracker.Init();
+
+            // a Debug build runs Firebase as Release does but sends nothing (the manifest's flags cover a
+            // fresh install: Connect.Android.Firebase)
+            if (AppConstants.IsDebugMode)
+                FirebaseAnalyticsTracker.Instance.IsEnabled = false;
+        }
+
+        // the app, then the UI
+        base.OnCreate();
+
+        // the native crashes since the last start, which Crashlytics cannot catch itself
+        if (AndroidDevice.IsMainProcess)
+            _ = Task.Run(NativeCrashReporter.Report);
     }
 
     // AdMob's units are settings; where they name none, the head loads Google's test units and warns,
@@ -125,17 +153,26 @@ public class App(IntPtr javaReference, JniHandleOwnership transfer)
                 return null;
             }
 
-            // No Google sign-in on this head: an Android OAuth client is bound to a package name and a
-            // signing certificate, and this build shares neither with the Play build. The portal's own
-            // password sign-in serves.
+            // Sign-in with Google, as on Play: Google knows this package by an Android OAuth client of its own, for
+            // its package and signing key, beside Play's, so the token is for the same web client the portal checks
+            var googleSignInClientId = appConfigs.GoogleSignInClientId ??
+                                       throw new InvalidOperationException("GoogleSignInClientId is not configured.");
+
+            // a Debug build may reach a development portal's certificate
             var portalAuthenticationProvider = new PortalAuthenticationProvider(context.NoBackupStorage,
-                appConfigs.PortalBaseUri, context.AppId, []);
+                appConfigs.PortalBaseUri, context.AppId, [new GoogleAuthenticationProvider(googleSignInClientId)],
+                restoreCredentialProvider: new GoogleRestoreCredentialProvider(),
+                ignoreSslVerification: AppConstants.IsDebugMode);
 
-            // the web-distribution store: plans priced by the portal, checkout in the browser
-            var webBillingProvider = new PortalWebBillingProvider(appConfigs.PortalBaseUri, context.AppId);
+            // Galaxy Store's own checkout, Samsung IAP: its test payments in a Debug build alone, which Samsung
+            // allows only while the app is Registering or Updating in Seller Portal
+            var billingProvider = new GalaxyStoreBillingProvider(isTestMode: AppConstants.IsDebugMode);
 
-            return new PortalAccountProvider(portalAuthenticationProvider, billingProvider: webBillingProvider,
-                portalBaseUrl: appConfigs.PortalBaseUri, packageName: context.AppId);
+            // The portal owns the catalog: it maps each store product to the plan that redeems it, so a
+            // product it does not map cannot become an entitlement — and cannot be sold here either.
+            return new PortalAccountProvider(portalAuthenticationProvider, billingProvider,
+                portalBaseUrl: appConfigs.PortalBaseUri, packageName: context.AppId,
+                ignoreSslVerification: AppConstants.IsDebugMode);
         }
         catch (Exception ex) {
             VhLogger.Instance.LogError(ex, "Could not create AccountService.");

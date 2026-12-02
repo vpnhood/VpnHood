@@ -5,7 +5,7 @@ using VpnHood.Core.Client.Devices.Android;
 using VpnHood.Core.Client.Devices.Abstractions.UiContexts;
 using VpnHood.Core.Common.Exceptions;
 
-namespace VpnHood.AppLogic.Stores.GooglePlay;
+namespace VpnHood.AppLogic.Accounts.Google.Android;
 
 /// <summary>
 /// Android Restore Credentials (zero-tap sign-in restoration, a Play requirement for sign-in apps

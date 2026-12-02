@@ -697,6 +697,40 @@ public class VpnProfileTest : TestAppBase
     }
 
     [TestMethod]
+    public async Task A_store_that_offers_none_of_the_products_is_reported_unavailable()
+    {
+        using var accessManager = await TestHelper.CreateAccessManager();
+
+        var appOptions = TestAppHelper.CreateAppOptions();
+        var accountProvider = new TestAccountProvider();
+        appOptions.AccountProvider = accountProvider;
+        var billing = accountProvider.Billing ?? throw new InvalidOperationException("TestAccountProvider has no billing.");
+        var billingProvider = (TestBillingProvider)billing.Provider;
+
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        var token = CreateToken();
+        token.IsPublic = true;
+        token.ClientPolicies = [new ClientPolicy { ClientCountries = ["*"], Normal = 10 }];
+        var vpnProfile = app.VpnProfileService.ImportAccessKey(token.ToAccessKey());
+        app.UserSettings.VpnProfileId = vpnProfile.VpnProfileId;
+
+        // the backend sells products the store answers for without error but offers none of (Galaxy Store with
+        // its items not on sale yet): the page gets the store's failure to show, not an empty page
+        billingProvider.OffersNone = true;
+        var purchaseOptions = await app.GetPurchaseOptions(vpnProfile.VpnProfileId, TestCt);
+        Assert.IsNotNull(billingProvider.LastRequestedProductIds);
+        Assert.IsTrue(billingProvider.LastRequestedProductIds.Count > 0, "the backend named products to sell");
+        Assert.IsFalse(purchaseOptions.IsStoreAvailable);
+        Assert.IsNotNull(purchaseOptions.StoreError, "the store's empty answer is reported as unavailable");
+
+        // once the store offers them, the plans are back
+        billingProvider.OffersNone = false;
+        purchaseOptions = await app.GetPurchaseOptions(vpnProfile.VpnProfileId, TestCt);
+        Assert.IsTrue(purchaseOptions.IsStoreAvailable);
+        Assert.IsNull(purchaseOptions.StoreError);
+    }
+
+    [TestMethod]
     [DoNotParallelize] // mutates the process-global AppRegionInfo
     public async Task ClientPolicy_PurchaseUrl_is_never_shown_by_a_store_build()
     {

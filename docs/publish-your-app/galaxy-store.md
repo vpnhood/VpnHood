@@ -116,8 +116,9 @@ break cross-store updates. *Add Binary* takes the APK from a publish run
 old phones; it leaves out x64, since every Samsung phone and tablet is ARM. It targets a recent Android,
 well above Samsung's minimum (target API 34 for every country but mainland China). Samsung then asks
 whether the app uses *Google MobileService*: answer from what your build carries. A Client-shaped build has
-no Firebase and no Google Play services, so *No*. A Connect-shaped one shows AdMob's ads, a Google service, so
-*Yes*. That answer only keeps the app out of countries that ban Google services, mainland China among them,
+no Firebase and no Google Play services, so *No*. A Connect-shaped one shows AdMob's ads and sends its crash
+reports and usage data through Firebase, Google services both, so *Yes*: its Firebase app is one of its own, for
+the Galaxy Store package, with its `google-services.json` in the head. That answer only keeps the app out of countries that ban Google services, mainland China among them,
 and the app still runs on phones without them: AdMob's library works without Google Play services, and
 where it shows no ad, the app shows its own ([ads](../ads.md#the-apps-own-ad)). Once read, the binary shows
 its version, package, signing certificate and the number of Samsung devices it supports.
@@ -132,7 +133,7 @@ fingerprint (`apksigner verify --print-certs`). Where that key already signs one
 the upload key does, Google registers it in about a minute with no proof APK; a new key asks for one
 ([Google Play, §8](google-play.md#8-register-the-website-build)). Samsung's row then reads *Install available*.
 
-A Connect-shaped app, which shows ads and sells, needs two more things before that first upload:
+A Connect-shaped app, which shows ads and sells, needs three more things before that first upload:
 
 - **Its consent message in AdMob.** *Privacy & messaging* → *European regulations*: open your message,
   *edit* beside *Your apps*, tick the Galaxy Store AdMob app, give it your privacy policy's URL (*Add
@@ -140,6 +141,12 @@ A Connect-shaped app, which shows ads and sells, needs two more things before th
   Galaxy Store build shows no consent form in Europe.
 - **Its package in the portal**, under `web`, as the website build's is: the portal refuses sign-in,
   plans and purchase to a package it does not know (`unknown_app`), and Samsung's reviewer tries them.
+- **Its own Android OAuth client, for Google sign-in.** Google knows an Android app by its package and
+  signing key, so Play's clients do not serve this build. In Firebase, the Galaxy Store app → *Add
+  fingerprint* → the SHA-1 of the key that signs this APK (Play's upload key, `keytool -list -v`): that makes
+  the client, in the project of the web client your app asks its tokens for. The portal's row for this
+  package takes that same web client in *OAuth client ids*, as the Play row does. Without both, Google's
+  sheet fails, and only the portal's password signs in.
 
 ---
 
@@ -243,8 +250,35 @@ Galaxy Store allows no update from outside the store (1.1.8) and no download of 
   AdMob links to the Galaxy Store listing by its package: its id in the head's project
   (`VhAdMobApplicationId`), its units in the settings (`AdMobSamsung…`). Its ads are not personalized
   unless the person has answered Google's consent form (`personalizationRequiresConsent`), as Galaxy Store
-  allows no ads based on user data without the person's yes (3.1.7). It **sells as its website
-  build does**: a typed code, and the portal's checkout in the browser, which signs in with the portal's
-  password, not Google's (an Android Google sign-in client is bound to Play's package and key). Samsung
-  recommends its own in-app purchase (1.1.10) and requires none; the listing says that the app shows
-  ads and how it sells (1.3.4).
+  allows no ads based on user data without the person's yes (3.1.7). It **sells as its Play build
+  does**: the store's own checkout, Samsung In-App Purchase (`VpnHood.AppLogic.Stores.GalaxyStore`),
+  beside a typed code, and its account signs in with Google as on Play
+  (`VpnHood.AppLogic.Accounts.Google.Android`), or with the portal's password. Samsung recommends its
+  in-app purchase (1.1.10); the listing says that the app shows ads and how it sells (1.3.4). Section 7
+  sets it up.
+
+---
+
+## 7. Sell with Samsung In-App Purchase
+
+Your portal checks each purchase with Samsung, as it checks Play's with Google. What only you can do,
+once Samsung has made you a commercial seller (section 1):
+
+1. **Seller Portal → Assistance → API Service:** accept the API terms, **Create Service Account** with
+   *Publishing & ITEM* (Samsung shows its private key once: download it), and **Create an IAP Key** (its
+   public key verifies Samsung's notifications; making another voids it). The portal needs all three:
+   the account's ID, its private key and the IAP public key. Your WHMCS's `vpnhoodiap` addon takes them
+   as a `galaxystore` app; its guide, `docs/IAP-GALAXY-STORE.md` in
+   [VpnHood.WHMCS.Iap](https://github.com/vpnhood/VpnHood.WHMCS.Iap), has every field.
+2. **A binary with Samsung IAP in it, first:** Seller Portal takes in-app products only for an app whose
+   binary has Samsung IAP. Upload your next release's APK as an update (*Updating*) before you add them.
+3. **The subscriptions:** the app's *In App Purchase* tab, one item per plan, with the product IDs your
+   Google Play subscriptions have, so your portal maps both stores' purchases to the same plans. For
+   each item, its more menu → *Instant Server Notification Url (ISN)* → your portal's webhook URL for
+   the `galaxystore` app. Samsung posts only to ports 443 and 80.
+4. **License testers:** *Profile → License Test*. While the app is *Registering* or *Updating*, a Debug
+   build buys in Samsung's test mode, which charges them nothing; a release build never does.
+
+Samsung IAP needs Galaxy Store on the phone and a Samsung account signed in to it, which every Galaxy
+phone has. The person manages the subscription in Galaxy Store (*Menu → Subscriptions*); the app's
+*Manage* opens its page there.

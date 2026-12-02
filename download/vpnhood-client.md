@@ -7,6 +7,7 @@ VpnHood! CLIENT has no servers of its own. It connects with an access key, also 
 the server: you, or someone you trust. [How to get an access key](https://www.vpnhood.com/vpnhood-client/docs/first-key/).
 
 <a href="https://play.google.com/store/apps/details?id=com.vpnhood.client.android"><img src="../docs/images/stores/google-play.webp" width="200" alt="Get it on Google Play"></a>
+<a href="https://galaxystore.samsung.com/detail/com.vpnhood.client.android"><img src="../docs/images/stores/galaxy-store.webp" width="200" alt="Available on Galaxy Store"></a>
 <a href="https://github.com/vpnhood/VpnHood/releases/latest/download/VpnHoodClient-android-web-arm64.apk"><img src="../docs/images/stores/github-apk.webp" width="200" alt="Get the APK from GitHub"></a>
 <a href="https://apt.izzysoft.de/packages/com.vpnhood.client.android.web"><img src="../docs/images/stores/izzyondroid.webp" width="200" alt="Get it at IzzyOnDroid"></a>
 <a href="https://apps.apple.com/app/id6788176050"><img src="../docs/images/stores/app-store.webp" width="200" alt="Download on the App Store"></a>
@@ -17,8 +18,8 @@ the server: you, or someone you trust. [How to get an access key](https://www.vp
 
 Android 7.0 or later, on phones, tablets and Android TV. [Set it up on your TV](https://www.vpnhood.com/vpnhood-client/docs/tv/).
 
-Get it from Google Play when you can. The APK from GitHub does not use Google Play. It is the ARM64 version, for most
-phones; for old phones and many Android TVs, download the
+Get it from Google Play or Galaxy Store when you can. The APK from GitHub uses neither store. It is the ARM64 version,
+for most phones; for old phones and many Android TVs, download the
 [universal version](https://github.com/vpnhood/VpnHood/releases/latest/download/VpnHoodClient-android-web.apk).
 
 ### IzzyOnDroid

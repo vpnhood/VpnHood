@@ -18,6 +18,7 @@ inspection: it looks like ordinary browsing, for more privacy.
 ## Get VpnHood! CLIENT
 
 <a href="https://play.google.com/store/apps/details?id=com.vpnhood.client.android"><img src="docs/images/stores/google-play.webp" width="160" alt="Get it on Google Play"></a>
+<a href="https://galaxystore.samsung.com/detail/com.vpnhood.client.android"><img src="docs/images/stores/galaxy-store.webp" width="160" alt="Available on Galaxy Store"></a>
 <a href="https://apps.apple.com/app/id6788176050"><img src="docs/images/stores/app-store.webp" width="160" alt="Download on the App Store"></a>
 <a href="https://github.com/vpnhood/VpnHood/releases/latest/download/VpnHoodClient-win-x64.exe"><img src="docs/images/stores/windows.webp" width="160" alt="Download for Windows"></a>
 <a href="download/vpnhood-client.md#linux"><img src="docs/images/stores/linux.webp" width="160" alt="Get it on Linux"></a>

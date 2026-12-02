@@ -1,6 +1,6 @@
 ﻿using AndroidX.Credentials;
 
-namespace VpnHood.AppLogic.Stores.GooglePlay;
+namespace VpnHood.AppLogic.Accounts.Google.Android;
 
 // The callback objects handed to Credential Manager are deliberately NOT disposed here. Android
 // keeps calling them on the main executor for as long as it holds them, and disposing the managed

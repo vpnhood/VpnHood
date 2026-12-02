@@ -9,6 +9,9 @@
 		     nor take its update (docs/publish-your-app/galaxy-store.md, 2). Its id says so
 		     (../Directory.Build.props), and Samsung recommends a package of its own too. -->
 		<VhAppIdChannel>samsung</VhAppIdChannel>
+		<!-- The Galaxy Store id in Debug too, not the rule's .debug one, as Play's head does: google-services.json and
+		     Samsung IAP, whose test mode a Debug build runs, know no other package. -->
+		<ApplicationId>$(VhAppIdBase).android.$(VhAppIdChannel)</ApplicationId>
 		<!-- Its own AdMob app, not Play's (../Directory.Build.props): AdMob links an app to one store's listing,
 		     by its package, and serves Galaxy Store apps. "VpnHood! CONNECT (Galaxy Store)" in AdMob; its units
 		     are the settings AdMobSamsung… (ConnectAppConfigs). -->
@@ -53,8 +56,9 @@
 		     root of the website the store listing names: a network added here without them loses the buyers who check. -->
 		<ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.Ads.AdMob.Android\VpnHood.AppLogic.Ads.AdMob.Android.csproj" />
 		<ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.App.Android\VpnHood.AppLogic.App.Android.csproj" />
-		<!-- Galaxy Store's own update check and in-app review -->
+		<!-- Galaxy Store's own update check and in-app review, and its billing, Samsung IAP -->
 		<ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.Stores.GalaxyStore.Core\VpnHood.AppLogic.Stores.GalaxyStore.Core.csproj" />
+		<ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.Stores.GalaxyStore\VpnHood.AppLogic.Stores.GalaxyStore.csproj" />
 		<!-- the VPN service, which the APK carries beside the app -->
 		<ProjectReference Include="..\..\..\libs\Core\VpnHood.Core.Client.VpnServices.Host.Android\VpnHood.Core.Client.VpnServices.Host.Android.csproj" />
 		<!-- The UI this head runs, which MainActivity is the activity of. -->
@@ -62,7 +66,18 @@
 		<!-- The UI itself: the pages, the controls, the themes. -->
 		<ProjectReference Include="..\..\..\libs\AppUi\VpnHood.AppUi.Avalonia.Classic\VpnHood.AppUi.Avalonia.Classic.csproj" />
 		<ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.Portal\VpnHood.AppLogic.Portal.csproj" />
+		<!-- Sign-in with Google, as on Play: an Android OAuth client of its own (this package and its signing key, in
+		     the Firebase app below) for the web client the portal checks -->
+		<ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.Accounts.Google.Android\VpnHood.AppLogic.Accounts.Google.Android.csproj" />
 		<ProjectReference Include="..\Connect\VpnHood.App.Connect.csproj" />
+		<!-- Firebase Analytics and Crashlytics, as on Play, with this package's own Firebase app below -->
+		<ProjectReference Include="..\Connect.Android.Firebase\VpnHood.App.Connect.Android.Firebase.csproj" />
+	</ItemGroup>
+
+	<!-- Firebase's app for this package (com.vpnhood.connect.android.samsung, "VpnHood! CONNECT (Galaxy Store)" in the
+	     vpnhood-connect project): Firebase knows each package as an app of its own -->
+	<ItemGroup>
+		<GoogleServicesJson Include="Properties\google-services.json" />
 	</ItemGroup>
 
 	<!-- The assets folder - the images, flags, fonts, documents and words every UI draws from - placed the way

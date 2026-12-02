@@ -4,7 +4,7 @@ using Firebase.Crashlytics;
 using Microsoft.Extensions.Logging;
 using VpnHood.Net.Toolkit.Logging;
 
-namespace VpnHood.App.Connect.Android.Google.FirebaseUtils;
+namespace VpnHood.App.Connect.Android.Firebase;
 
 // Reports the native crashes Android recorded for the app's processes since the last report: to the
 // log, and to Crashlytics while the person shares usage data. Crashlytics catches only Java and managed

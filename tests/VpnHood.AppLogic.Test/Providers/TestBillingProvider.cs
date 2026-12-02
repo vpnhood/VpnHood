@@ -25,6 +25,9 @@ internal class TestBillingProvider : IBillingProvider
     /// <summary>The product ids the catalog asked to be priced, as the store received them.</summary>
     public IReadOnlyList<string>? LastRequestedProductIds { get; private set; }
 
+    /// <summary>The store answers without error but prices none of the products, as one whose items are not on sale.</summary>
+    public bool OffersNone { get; set; }
+
     public async Task<IReadOnlyList<SubscriptionPlan>> GetSubscriptionPlans(IReadOnlyList<string> productIds,
         CancellationToken cancellationToken)
     {
@@ -33,6 +36,9 @@ internal class TestBillingProvider : IBillingProvider
             throw SubscriptionPlanException;
 
         await Task.CompletedTask;
+        if (OffersNone)
+            return [];
+
         return [
             new SubscriptionPlan {
                 BasePrice = 12,

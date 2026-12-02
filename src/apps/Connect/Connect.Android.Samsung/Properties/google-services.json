@@ -1,0 +1,55 @@
+{
+  "project_info": {
+    "project_number": "866504584967",
+    "project_id": "vpnhood-connect",
+    "storage_bucket": "vpnhood-connect.appspot.com"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:866504584967:android:9ad40ef29653be33ad5fa2",
+        "android_client_info": {
+          "package_name": "com.vpnhood.connect.android.samsung"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "866504584967-4fb0jhaib04dkn3p30692v0fobq3kavh.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.vpnhood.connect.android.samsung",
+            "certificate_hash": "11f9af16bf6eee9467d5137950a1eb9a27fb7d61"
+          }
+        },
+        {
+          "client_id": "866504584967-bajcm7jukk0ednpv3do5m877eqvgm8e4.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.vpnhood.connect.android.samsung",
+            "certificate_hash": "545a64d0835080a610c8b1c2d0fa19a0929f08aa"
+          }
+        },
+        {
+          "client_id": "866504584967-mqa61vv13fg70n2gvkojp9vr00bhgagk.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBFZ_IP7peUZ2G8HAhP3RwXPKB_MfRa4yw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "866504584967-mqa61vv13fg70n2gvkojp9vr00bhgagk.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

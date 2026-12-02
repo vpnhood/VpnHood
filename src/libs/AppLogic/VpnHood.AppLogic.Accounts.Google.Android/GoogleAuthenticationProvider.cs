@@ -8,11 +8,11 @@ using VpnHood.Core.Common.Exceptions;
 using Xamarin.GoogleAndroid.Libraries.Identity.GoogleId;
 using VpnHood.AppLogic.Abstractions.UiContexts;
 
-namespace VpnHood.AppLogic.Stores.GooglePlay;
+namespace VpnHood.AppLogic.Accounts.Google.Android;
 
 /// <summary>Provides the sign-in with Google, through Android's Credential Manager, which gives Google's ID token.</summary>
 /// <param name="googleSignInClientId">The server's OAuth client ID, which Google issues the ID token for.</param>
-public class GooglePlayAuthenticationProvider(string googleSignInClientId) : IAuthenticationExternalProvider
+public class GoogleAuthenticationProvider(string googleSignInClientId) : IAuthenticationExternalProvider
 {
     /// <inheritdoc/>
     /// <remarks>It is <see cref="AuthProviders.Google"/>.</remarks>

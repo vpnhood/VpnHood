@@ -207,6 +207,9 @@ forced run (`-f force=true`) must yield all jobs green with the App Store leg ~1
   listing publish syncs the delta.
 - **Change store texts**: edit `store-i18n/en-US/store.json` in the store repo only; CI
   translates, compiles, commits; the gate picks up the change on the next listing publish.
+  The translator's model does not count characters, whatever its prompt says: leave a limited text room in
+  English. `ios.keywords` over 100 in German stopped CLIENT's runs twice (2026-12-03) until its English list
+  was 62 characters; leave out the words the App Store name and subtitle already give, as Apple asks.
 - **Update release notes for a release**: edit the monorepo CHANGELOG's `# Latest` section
   (tags: `#client`/`#connect`, `#android #ios #windows #linux`, `#store` for Play's 500-char
   note, `#nostore` for a line the stores leave out when the section is past iOS's 4000 characters

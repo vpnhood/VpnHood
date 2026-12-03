@@ -43,6 +43,12 @@ Binaries are a separate, parallel path: `publish_client.yml` / `connect_publish.
 `publish_app.yml` → build modules → TestFlight / Play / GitHub release. A release uploads the
 binary and its changelog and **never** the listing (see the `playstore` lane comments).
 
+**Galaxy Store is the exception**: Samsung reviews any change, text or binary, as one update, so its listing
+rides with the release. `publish_app.yml`'s `publish-galaxystore` job (`pub/lib/publish-galaxystore.mjs`) takes
+each language's title, description, What's new and phone screenshots from the Play tree this pipeline compiles,
+drops the emoji Samsung refuses, and stops on a text naming another store (Samsung's rule 1.3.7). So the
+Android phone screenshots name no store either (`installedApps` in `store/screenshots.json`).
+
 **Release notes** ("What's New") have their own source — the monorepo's hand-maintained
 CHANGELOG.md — and their own refresh workflow, but ride the same translation and shipping rails:
 

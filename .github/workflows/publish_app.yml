@@ -69,6 +69,12 @@ on:
         type: boolean
         required: false
         default: true
+      # Galaxy Store: on a stable release, the Galaxy Store APK goes to Seller Portal as the app's update when the
+      # caller's repo names its app in the GALAXYSTORE_CONTENT_ID variable.
+      publish_galaxystore:
+        type: boolean
+        required: false
+        default: true
       # The channel the CALLER intends to ship on. The channel that actually gets used is derived from
       # pub/PubVersion.json (Play track, TestFlight-vs-App-Store lane, and the GitHub release flag all
       # read it) — this input does not set it, it ASSERTS it, so a dispatch that disagrees with the
@@ -487,6 +493,51 @@ jobs:
           msstore publish $package[0].FullName -id $env:MSSTORE_PRODUCT_ID
           if ($LASTEXITCODE -ne 0) { throw "msstore could not submit $($package[0].Name) to product $env:MSSTORE_PRODUCT_ID (exit $LASTEXITCODE)." }
           msstore submission status $env:MSSTORE_PRODUCT_ID
+
+  # Galaxy Store: the release's Galaxy Store APK, with the listing as Play has it in the caller's fastlane tree (each
+  # language's title, description, What's new and phone screenshots), as the app's update, submitted for Samsung's
+  # review (pub/lib/publish-galaxystore.mjs). A stable release only. It leaves Galaxy
+  # Store alone while a submission there is in review, or when the live app already has this version. The release
+  # does not wait for it: a failure here leaves the other stores and the GitHub release as they are.
+  publish-galaxystore:
+    needs: [verify-release-type, build-android]
+    if: needs.build-android.result == 'success' && inputs.publish_galaxystore != false && needs.verify-release-type.outputs.prerelease == 'false' && vars.GALAXYSTORE_CONTENT_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GALAXYSTORE_SERVICE_ACCOUNT_ID: ${{ secrets.GALAXYSTORE_SERVICE_ACCOUNT_ID }}
+      GALAXYSTORE_PRIVATE_KEY: ${{ secrets.GALAXYSTORE_PRIVATE_KEY }}
+    steps:
+      - name: Warn if the Seller Portal credentials are missing
+        if: env.GALAXYSTORE_PRIVATE_KEY == ''
+        run: echo "::warning title=Galaxy Store publish skipped::GALAXYSTORE_PRIVATE_KEY is not set; the Galaxy Store APK was built but NOT sent to Seller Portal."
+      - name: Checkout caller repo (its listing, at root)
+        if: env.GALAXYSTORE_PRIVATE_KEY != ''
+        uses: actions/checkout@v7
+      - name: Checkout code (${{ env.CODE_REPO }})
+        if: env.GALAXYSTORE_PRIVATE_KEY != ''
+        uses: actions/checkout@v7
+        with: { repository: "${{ env.CODE_REPO }}", ref: "${{ inputs.code_ref }}", path: code }
+      - name: Download the Galaxy Store APK
+        if: env.GALAXYSTORE_PRIVATE_KEY != ''
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.app }}-android-samsung-apk
+          path: galaxystore
+      - name: Send it to Seller Portal
+        if: env.GALAXYSTORE_PRIVATE_KEY != ''
+        shell: bash
+        env:
+          GALAXYSTORE_CONTENT_ID: ${{ vars.GALAXYSTORE_CONTENT_ID }}
+          # Google Mobile Services in the binary (AdMob, Firebase): Y or N, as the app's Seller Portal binary says
+          GALAXYSTORE_GMS: ${{ vars.GALAXYSTORE_GMS || 'Y' }}
+        run: |
+          set -e
+          APK=$(find galaxystore -name '*.apk' | head -n1)
+          [ -n "$APK" ] || { echo "No APK in the ${{ inputs.app }}-android-samsung-apk artifact"; exit 1; }
+          VERSION=$(jq -r .Version code/pub/PubVersion.json)
+          node code/pub/lib/publish-galaxystore.mjs --apk "$APK" --content-id "$GALAXYSTORE_CONTENT_ID" \
+            --version-code "${VERSION##*.}" --gms "$GALAXYSTORE_GMS" --metadata fastlane/metadata/android
 
   # Goes out when Linux, which every release has, succeeded and nothing else failed or was cancelled; a
   # skipped job only leaves its platform off. Cancelled counts because GitHub can cancel one job and run

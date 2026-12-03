@@ -52,6 +52,7 @@ Or in the GitHub UI: **Settings → Secrets and variables → Actions → New re
 | `AZURE_SIGNING_CREDENTIAL` | `publish_client.yml` (in `Vpnhood.App.Client`) | Optional (Windows signing) | The single Azure service-principal JSON you download from Azure (contains `AZURE_TENANT_ID`/`AZURE_CLIENT_ID`/`AZURE_CLIENT_SECRET`; other fields ignored). Paste the whole file. Absent **together with** `AZURE_SIGNING_TARGET` → the setup builds unsigned with a warning; present without it → the build **fails** (see the pair rule below). |
 | `AZURE_SIGNING_TARGET` | `publish_client.yml` (in `Vpnhood.App.Client`) | Optional (Windows signing) | Single JSON in Azure Trusted Signing's `metadata.json` schema: `Endpoint`, `CodeSigningAccountName`, `CertificateProfileName`. Not secret and not part of the Azure credential file; required alongside it for signing to run. Store it as an org/repository **Variable**. These two are an all-or-nothing **pair**: both set → signed, neither set → unsigned + warning, exactly one set → the build **fails**, because a half-configured signer ships an unsigned installer from a green run. |
 | `MSSTORE_TENANT_ID` / `MSSTORE_SELLER_ID` / `MSSTORE_CLIENT_ID` / `MSSTORE_CLIENT_SECRET` (+ `MSSTORE_PRODUCT_ID` **Variable**) | `publish_app.yml` (`build-winstore`, `publish-msstore`) | Optional (Microsoft Store) | An Entra app with the Manager role in your Partner Center account: its tenant, client ID and client secret, and your Seller ID. The variable, the app's Store ID, turns the Store edition's build on; with it and the secrets, a stable release submits the package to certification. Without the secrets the package is built and not submitted, with a warning. See [Microsoft Store](#microsoft-store--publish_appyml-via-the-apps-repo). |
+| `GALAXYSTORE_SERVICE_ACCOUNT_ID` / `GALAXYSTORE_PRIVATE_KEY` (+ `GALAXYSTORE_CONTENT_ID`, `GALAXYSTORE_GMS` **Variables**) | `publish_app.yml` (`publish-galaxystore`) | Optional (Galaxy Store) | A Seller Portal service account with the *Publishing* scope (*Assistance* → *API Service*): its ID and private key (the whole PEM). The variables are the app's Content ID, which turns the job on, and `Y`/`N` for Google services in the binary. Without the key the job warns and sends nothing. |
 | `ANDROID_KEYSTORE_GOOGLE_BASE64` / `_PASSWORD` (+ optional `_ALIAS`) | `publish_client.yml` (in `Vpnhood.App.Client`), `connect_publish.yml` (in `Vpnhood.App.Connect`) | Optional (Android signing) | Base64 of the keystore that signs the Google AAB, plus its store password. Same secret NAME on either app's repo — the workflow routes it per app. The key alias is auto-detected; set `_ALIAS` only for a multi-entry keystore. |
 | `ANDROID_KEYSTORE_WEB_BASE64` / `_PASSWORD` (+ optional `_ALIAS`) | `publish_client.yml` (in `Vpnhood.App.Client`), `connect_publish.yml` (in `Vpnhood.App.Connect`) | Optional (Android signing) | Base64 of the keystore that signs the Web + Web-arm64 APKs, plus its store password. Alias auto-detected; set `_ALIAS` only for a multi-entry keystore. |
 | `APPLE_DISTRIBUTION_CERT_BASE64` / `_PASSWORD` | `publish_client.yml` (in `Vpnhood.App.Client`), `connect_publish.yml` (in `Vpnhood.App.Connect`) | Optional (iOS signing) | Base64 of the Apple **Distribution** certificate `.p12` (with private key) that signs the iOS `.ipa`, plus its export password. ONE cert signs every app of the team — set it as an **organization** secret visible to both app repos (or repeat it per repo). Absent → the iOS build is UNSIGNED (no `.ipa`, a warning); there is no ephemeral fallback (App Store builds can't self-sign). |
@@ -276,6 +277,19 @@ it warns and submits nothing. The first submission is made by hand, and the Stor
 works only after it is published ([the Store guide](../publish-your-app/microsoft-store.md), step 9). Neither
 job holds the GitHub release back. Set `build_winstore` or `publish_msstore` to false in a caller of
 `publish_app.yml` to leave either out.
+
+### Galaxy Store — `publish_app.yml` (via the app's repo)
+The Galaxy Store APK (`<Prefix>.Android.Samsung`) is built in the Google AAB leg of `_build_app_android.yml`, signed
+with the Play build's key, and kept as the artifact `<app>-android-samsung-apk`, never on the GitHub release. On a
+stable release, when the app's repository has the variable `GALAXYSTORE_CONTENT_ID`, `publish-galaxystore` runs
+`pub/lib/publish-galaxystore.mjs`: it reads the app's state through Seller Portal's Content Publish API and does
+nothing while a submission is in review or when the live app already has the version; otherwise it uploads the APK,
+writes the listing from the caller's `fastlane/metadata/android/<locale>/` (each language's title, description,
+What's new and phone screenshots, the screenshots only where their files differ from the live ones), adds the binary
+on the old one's devices, removes the old one and submits the update for review. Samsung reviews a text change as an
+update too, so the Galaxy listing rides with the release, not with `publish_listing.yml`. `--check` reads and reports
+what would change. It does not hold the GitHub release back. Set `publish_galaxystore` to false in a caller of
+`publish_app.yml` to leave it out ([the Galaxy Store guide](../publish-your-app/galaxy-store.md), section 5).
 
 ### iOS (Client and Connect)
 `publish_client.yml` (in `Vpnhood.App.Client`) and `connect_publish.yml` (in `Vpnhood.App.Connect`) each drive a

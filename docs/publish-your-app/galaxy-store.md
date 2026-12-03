@@ -1,8 +1,8 @@
 # Galaxy Store — the steps only you can do
 
-Samsung's Galaxy Store is the store preinstalled on Samsung phones and tablets. Everything on this
-page happens in a browser, by hand, in **your** Samsung account. The pipeline builds the Galaxy Store
-APK and keeps it with the publish run, not on your GitHub release; uploading it to the store is yours.
+Samsung's Galaxy Store is the store preinstalled on Samsung phones and tablets. The steps on this page
+happen in a browser, by hand, in **your** Samsung account, once. After that, each stable release sends
+its Galaxy Store APK to Seller Portal by itself (section 5); it is never on your GitHub release.
 
 The Galaxy Store build is its own head, `<Product>.Android.Samsung`: CLIENT's
 `src/apps/Client/Client.Android.Samsung` and CONNECT's `src/apps/Connect/Connect.Android.Samsung`. A
@@ -163,8 +163,9 @@ is what the review checks. The rules a VPN app meets most often:
   credentials in the review notes. Give the reviewer an access key to a server of yours.
 - **English** (1.3.2): the default language when the app is offered in more than one country.
 - **No other stores** (1.3.7): the description and screenshots name no other app store. That includes
-  the app's own lists: a split-tunnel screenshot whose list of apps shows *Play Store* is one to leave
-  out of your Galaxy Store set.
+  the app's own lists: the release sends your Play phone screenshots (section 5), so no app in a
+  split-tunnel screenshot's list is a store; ours shows a *Bank* (`installedApps` in
+  `store/screenshots.json`).
 - **Local law** (3.4.1): Samsung removes an app from a country whose law forbids it; VPN apps have
   been removed this way.
 
@@ -180,8 +181,8 @@ The form's other pages, and what each asks:
     as the website shows it, in the brand repo's `store/galaxy-store/icon.png`.
   - **The description** takes no emoji beyond Unicode's basic plane: *Save* answers "The statement
     contains the invalid text" for 🛡 or 📧, while ★ and ✔ pass. Take them out of the Play text.
-  - **Each listing language** has its own title, description and short description, but takes the
-    default's icon and screenshots.
+  - **Each listing language** has its own title, description and short description in the form; the
+    release (section 5) gives each its own screenshots too, Play's for that language.
 - **Country/Region & Price**: free or paid, and the countries, all ticked at first. Untick any your app
   must not be offered in; mainland China's Galaxy Store has its own licensing.
 - **Data Safety**: a five-step questionnaire, Play's in all but its form: the data collected and its
@@ -217,16 +218,37 @@ To change an app that is waiting for review, *Cancel* beside it on the *Apps* li
 
 ## 5. Every release
 
-The Galaxy Store APK goes to Galaxy Store alone, so your GitHub release does not carry it. The publish
-run keeps it: open the run on your app repository's **Actions** page, download the artifact
-`<app>-android-samsung-apk` (`client-` or `connect-`) from its *Artifacts* list, unzip it, and upload
-`<title>-android-samsung.apk` to Seller Portal as the app's new binary. Samsung reviews it, which takes
-days, and Galaxy Store then updates the app itself.
+The Galaxy Store APK goes to Galaxy Store alone, so your GitHub release does not carry it. On a stable
+release, the publish run's *publish-galaxystore* job sends it to Seller Portal as the app's update, with
+the listing your Play listing has, from your app repository's `fastlane/metadata/android/<locale>/`: each
+language's title, description, What's new (`changelogs/default.txt`) and phone screenshots, with the
+English short description. It adds a language Play has and your Galaxy listing lacks, and leaves a
+language Play doesn't have as it is. Then it submits the update for Samsung's review, which takes from
+hours to days. It leaves Galaxy Store alone while a submission there is still in review, and when the live
+app already has that version. A prerelease never goes to Galaxy Store.
 
-The run keeps that artifact only as long as your repository keeps artifacts (*Settings* → *Actions* →
-*General* → *Artifact and log retention*). Once it has gone, run the publish workflow again on the same
-commit, with *Only build the Android AAB* on and *Publish the built AAB to Google Play* off: that run
-builds it again and publishes nothing.
+Samsung reviews every change to an app, text or APK, as one update, so your Galaxy listing follows Play's
+with each release, not with a listing publish. Two things differ from Play's listing:
+
+- Samsung refuses emoji outside the basic set (🛡️, 🌍, 📧), so the job leaves them out.
+- Samsung refuses a listing that names another store (1.3.7). The job stops when a text does, before it
+  sends anything; keep store names out of your texts, changelogs and screenshots.
+
+Once, in your app repository's *Settings* → *Secrets and variables* → *Actions*:
+
+| Name | Kind | Value |
+| --- | --- | --- |
+| `GALAXYSTORE_SERVICE_ACCOUNT_ID` | Secret | the Service Account ID from *Assistance* → *API Service* (section 7) |
+| `GALAXYSTORE_PRIVATE_KEY` | Secret | that account's private key, the whole PEM file |
+| `GALAXYSTORE_CONTENT_ID` | Variable | your app's Content ID, the 12 digits Seller Portal shows beside its name |
+| `GALAXYSTORE_GMS` | Variable | `Y` when the APK uses Google services (AdMob, Firebase, Google sign-in), else `N`, as your binary's *Google Mobile Service* answer |
+
+Without the variable the job doesn't run; without the key it only warns. The run also keeps the APK as
+the artifact `<app>-android-samsung-apk`, for as long as your repository keeps artifacts: to upload one
+by hand, download it from the run's *Artifacts* list and add it in Seller Portal as the app's new binary.
+
+Opening the app's **Update** in Seller Portal starts an update draft, even when you save nothing; the app
+stays on sale, and the next release's job takes that draft over.
 
 ---
 

@@ -534,6 +534,6 @@ License URL     : https://github.com/NLog/NLog/blob/dev/LICENSE.txt
 
 Component name  : IP2Location
 Used in         : VpnHood.Client.App
-License type    : Open Source
-Copyright       : This product includes IP2Location LITE data available from http://www.ip2location.com
-License URL     : https://lite.ip2location.com/terms-of-use
+License type    : CC BY-SA 4.0, attribution required
+Copyright       : This product includes IP2Location LITE data available from https://www.ip2location.com
+License URL     : https://creativecommons.org/licenses/by-sa/4.0/

@@ -146,4 +146,10 @@ public class AppState
     /// (<see cref="VpnHood.AppLogic.Api.Settings.KillSwitchMode.Lockdown"/>), only another level does.
     /// </remarks>
     public required bool IsKillSwitchBlocking { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether the page of a box with no screen asks for a password
+    /// (<see cref="AppDescriptor.IsRemoteAccessKept"/>); until one is set, anyone on the local network can open it.
+    /// </summary>
+    public required bool IsRemoteAccessPasswordSet { get; init; }
 }

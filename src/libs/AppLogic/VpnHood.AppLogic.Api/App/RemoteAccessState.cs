@@ -21,14 +21,16 @@ public class RemoteAccessState
     public required bool IsLocalNetworkAllowed { get; init; }
 
     /// <summary>
-    /// Gets a value indicating whether the listener is on for the whole run, as in a debug build or with the
-    /// <c>/remote-access</c> command, so no screen holds it and closing one changes nothing.
+    /// Gets a value indicating whether the listener is on for the whole run, as in a debug build, with the
+    /// <c>/remote-access</c> command, or on a box with no screen, such as a router, so no screen holds it and closing one
+    /// changes nothing.
     /// </summary>
     public required bool IsAlwaysOn { get; init; }
 
     /// <summary>
     /// Gets where a phone can reach the app, best first, each with the pairing token the listener asks for at the first
-    /// request (none where it is always on); those of the last start or refresh, none before a start.
+    /// request (none on a debug build's or the <c>/remote-access</c> command's open door); those of the last start or
+    /// refresh, none before a start.
     /// </summary>
     public required IReadOnlyList<Uri> Urls { get; init; }
 

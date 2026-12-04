@@ -42,6 +42,12 @@ internal sealed class WindowsDesktopPlatform : IDesktopPlatform
 
     public ILoggerProvider CreateSystemLogLoggerProvider() => new WinEventLogLoggerProvider(_paths.InstanceName);
 
+    // Windows' firewall keeps the network from a service's port until a rule lets it in: this one lets in the local
+    // subnet alone, where remote access's devices are
+    public string GetFirewallCommand(int port) =>
+        $"netsh advfirewall firewall add rule name=\"{_paths.InstanceName} remote access\" dir=in action=allow " +
+        $"protocol=TCP localport={port} remoteip=localsubnet";
+
     public Task<int> HostDaemon(DaemonRun run, CancellationToken cancellationToken) =>
         WindowsDaemonService.Host(_paths.InstanceName, run, cancellationToken);
 

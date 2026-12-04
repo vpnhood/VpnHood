@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
@@ -588,6 +589,135 @@ public class WebServerTest : TestAppBase
         using var fresh = LocalCall(HttpMethod.Get, reboundUrl, "api/app/state");
         using var freshResponse = await http.SendAsync(fresh);
         Assert.AreEqual(HttpStatusCode.OK, freshResponse.StatusCode);
+    }
+
+    [TestMethod]
+    public async Task A_box_with_no_screen_asks_for_its_password_once_one_is_set()
+    {
+        // A router's release build: remote access is its UI, on from the start, and no stop closes it. It asks for no
+        // pairing, which no screen could show: it is open until a password is set from its page, then a browser signs
+        // in once and keeps its session, across the app's runs too; a new password signs every browser out
+        var appOptions = CreateWebHostOptions(isDebugMode: false);
+        appOptions.IsRemoteAccessKept = true;
+        using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+
+        string session;
+        await using (var app = TestAppHelper.CreateClientApp(appOptions)) {
+            var remote = RequireHost(app.RemoteWebHost, "remote");
+            Assert.IsTrue(remote.IsAlwaysOn);
+            var url = await remote.EnsureStarted(TestCt);
+            Assert.AreEqual(string.Empty, url.Query, "A box with no screen asked for a pairing.");
+            Assert.IsTrue(app.Descriptor.IsRemoteAccessKept);
+            Assert.IsFalse((await app.Api.App.GetState(TestCt)).IsRemoteAccessPasswordSet);
+
+            // open before a password is set: the page, and the API that sets the first one
+            using (var page = await http.GetAsync(url))
+                Assert.AreEqual(HttpStatusCode.OK, page.StatusCode);
+            using (var set = await SetRemoteAccessPassword(http, url, null, "first-password", null))
+                Assert.AreEqual(HttpStatusCode.NoContent, set.StatusCode);
+            Assert.IsTrue((await app.Api.App.GetState(TestCt)).IsRemoteAccessPasswordSet);
+
+            // then a navigation gets the sign-in page and an API call is refused, but the UI's files stay open
+            using (var page = await http.GetAsync(url)) {
+                Assert.AreEqual(HttpStatusCode.Unauthorized, page.StatusCode);
+                StringAssert.Contains(await page.Content.ReadAsStringAsync(TestCt), "name=\"password\"");
+            }
+            using (var api = await http.GetAsync(new Uri(url, "api/app/state")))
+                Assert.AreEqual(HttpStatusCode.Unauthorized, api.StatusCode);
+            using (var logo = await http.GetAsync(new Uri(url, "assets/" + app.Descriptor.LogoAssetPath.TrimStart('/'))))
+                Assert.AreNotEqual(HttpStatusCode.Unauthorized, logo.StatusCode);
+
+            // a wrong password signs nobody in; the right one gives the session, which opens the page
+            using (var wrong = await SignIn(http, url, "wrong-password"))
+                Assert.AreEqual(HttpStatusCode.Unauthorized, wrong.StatusCode);
+            using (var right = await SignIn(http, url, "first-password")) {
+                Assert.AreEqual(HttpStatusCode.SeeOther, right.StatusCode);
+                session = ReadSessionCookie(right);
+            }
+            using (var page = await GetWithSession(http, url, session))
+                Assert.AreEqual(HttpStatusCode.OK, page.StatusCode);
+
+            // nothing closes it while the app runs
+            await remote.Stop(TestCt);
+            Assert.IsTrue(remote.IsActive);
+        }
+
+        // the next run asks for the same password, and the session holds
+        await using (var app = TestAppHelper.CreateClientApp(appOptions)) {
+            var remote = RequireHost(app.RemoteWebHost, "remote");
+            var url = await remote.EnsureStarted(TestCt);
+            using (var page = await GetWithSession(http, url, session))
+                Assert.AreEqual(HttpStatusCode.OK, page.StatusCode);
+
+            // a change asks for the current password, and signs every browser out
+            using (var noCurrent = await SetRemoteAccessPassword(http, url, session, "second-password", null))
+                Assert.AreEqual(HttpStatusCode.Forbidden, noCurrent.StatusCode);
+            using (var change = await SetRemoteAccessPassword(http, url, session, "second-password", "first-password"))
+                Assert.AreEqual(HttpStatusCode.NoContent, change.StatusCode);
+            using (var old = await GetWithSession(http, url, session))
+                Assert.AreEqual(HttpStatusCode.Unauthorized, old.StatusCode);
+            using (var right = await SignIn(http, url, "second-password"))
+                Assert.AreEqual(HttpStatusCode.SeeOther, right.StatusCode);
+        }
+
+        // the password's file deleted, as its reset does, the page is open again for a new one
+        File.Delete(Path.Combine(appOptions.StorageFolderPath, "remote-access-password"));
+        await using (var app = TestAppHelper.CreateClientApp(appOptions)) {
+            var url = await RequireHost(app.RemoteWebHost, "remote").EnsureStarted(TestCt);
+            using var page = await http.GetAsync(url);
+            Assert.AreEqual(HttpStatusCode.OK, page.StatusCode);
+        }
+    }
+
+    // A box with no screen's page is open until its password is set, so a public address, as a server's or a router's
+    // internet side, never carries it, while its network's addresses do. No machine here has a public address to bind,
+    // so the addresses it would bind are checked.
+    [TestMethod]
+    public void A_box_with_no_screen_listens_on_no_public_address()
+    {
+        IReadOnlyList<IPAddress> lanAddresses = [
+            IPAddress.Parse("8.8.8.8"), IPAddress.Parse("192.168.1.1"), IPAddress.Parse("10.0.0.5"),
+            IPAddress.Parse("203.0.114.7"), IPAddress.Parse("100.64.0.9"), IPAddress.Parse("172.16.4.2")
+        ];
+
+        var listened = VpnHoodAppWebHost.NonPublicAddresses(lanAddresses).Select(x => x.ToString()).ToArray();
+
+        CollectionAssert.AreEqual(new[] { "192.168.1.1", "10.0.0.5", "100.64.0.9", "172.16.4.2" }, listened);
+    }
+
+    private Task<HttpResponseMessage> SignIn(HttpClient http, Uri url, string password)
+    {
+        return http.PostAsync(new Uri(url, "sign-in"),
+            new FormUrlEncodedContent([new KeyValuePair<string, string>("password", password)]), TestCt);
+    }
+
+    private async Task<HttpResponseMessage> GetWithSession(HttpClient http, Uri url, string session)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.Add("Cookie", $"vh-session={session}");
+        return await http.SendAsync(request, TestCt);
+    }
+
+    private async Task<HttpResponseMessage> SetRemoteAccessPassword(HttpClient http, Uri url, string? session,
+        string newPassword, string? currentPassword)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(url, "api/app/remote-access/password")) {
+            Content = JsonContent.Create(new RemoteAccessPasswordRequest {
+                NewPassword = newPassword,
+                CurrentPassword = currentPassword
+            })
+        };
+        if (session != null)
+            request.Headers.Add("Cookie", $"vh-session={session}");
+        return await http.SendAsync(request, TestCt);
+    }
+
+    // the session the sign-in gave, as the cookie that carries it names it
+    private static string ReadSessionCookie(HttpResponseMessage response)
+    {
+        var cookie = response.Headers.GetValues("Set-Cookie").Single(x => x.StartsWith("vh-session=", StringComparison.Ordinal));
+        StringAssert.Contains(cookie, "HttpOnly");
+        return cookie["vh-session=".Length..cookie.IndexOf(';')];
     }
 
     [TestMethod]

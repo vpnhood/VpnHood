@@ -26,4 +26,11 @@ public class VpnHoodWindowsAppPaths
     // run as the person's alike; null where the head hands the app a device of its own (VpnHoodWindowsApp.Init).
     /// <summary>Gets the VPN host the daemon starts at each connect, or <see langword="null"/> where the head gives the app a device of its own.</summary>
     public string? VpnHostPath { get; init; }
+
+    // The daemon's --remote-access: the page is the app's UI from its start, on a box with no screen.
+    /// <summary>
+    /// Gets a value indicating whether remote access is the app's own UI from its start, as on a box with no screen
+    /// (<see cref="AppOptions.IsRemoteAccessKept"/>); <see langword="false"/> by default, which leaves the head's choice.
+    /// </summary>
+    public bool IsRemoteAccessKept { get; init; }
 }

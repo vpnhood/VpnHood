@@ -300,6 +300,16 @@ internal sealed class AppApi(VpnHoodApp app) : IAppApi
             : Task.CompletedTask;
     }
 
+    public Task SetRemoteAccessPassword(RemoteAccessPasswordRequest request, CancellationToken cancellationToken)
+    {
+        var password = app.RemoteAccessPassword ??
+                       throw new NotSupportedException("Remote access is not this app's own UI, so it asks for no password.");
+
+        // JSON can carry a null the type does not allow
+        ArgumentNullException.ThrowIfNull(request.NewPassword);
+        return password.Set(request.NewPassword, request.CurrentPassword, cancellationToken);
+    }
+
     private RemoteAccessState BuildRemoteAccessState(IAppWebHost host)
     {
         return new RemoteAccessState {

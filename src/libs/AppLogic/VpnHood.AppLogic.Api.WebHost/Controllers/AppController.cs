@@ -226,6 +226,14 @@ internal class AppController(IAppApi api) : ControllerBase
             await api.StopRemoteAccess(ctx.Token).Vhc();
             await ctx.SendNoContent().Vhc();
         });
+
+        // A box with no screen's password is set from its own page, which a browser on the network is: the web host has
+        // let in only one that signed in, or any while none is set.
+        mapper.AddStatic(HttpMethod.POST, baseUrl + "remote-access/password", async ctx => {
+            var body = ctx.ReadJson<RemoteAccessPasswordRequest>();
+            await api.SetRemoteAccessPassword(body, ctx.Token).Vhc();
+            await ctx.SendNoContent().Vhc();
+        });
     }
 
     // an empty field and none are the same: a UI that sends "" for an empty one was refused at every save

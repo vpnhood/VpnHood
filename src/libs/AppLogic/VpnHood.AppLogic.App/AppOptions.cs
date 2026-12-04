@@ -375,4 +375,11 @@ public class AppOptions(AppOptionsContext context, bool isDebugMode)
     /// 9091 in a Debug build, so it runs beside the installed app.
     /// </summary>
     public int? WebHostPort { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether remote access is the app's own UI, as on a box with no screen, such as a
+    /// router: it is on from the start, no screen holds it, and its pairing outlives a restart, kept in the app's
+    /// storage, so the link a browser paired with still works after one. The default is <see langword="false"/>.
+    /// </summary>
+    public bool IsRemoteAccessKept { get; set; }
 }

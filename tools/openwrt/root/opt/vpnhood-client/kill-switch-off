@@ -1,0 +1,42 @@
+#!/bin/sh
+# The kill switch's way out on OpenWrt (LinuxVpnKillSwitch): lifts its block with neither the service nor the app, so
+# the LAN is never stuck behind it while the app cannot run. The block is an nftables table, its boot copy and the boot
+# script that loads it, under names every app built on VpnHood shares; the script is written again at the next block.
+# "vhclient kill-switch off" runs it while the service does not run, and "vhopenwrt disable" after it stops the service.
+table=vpnhood_kill_switch
+boot_file=/etc/vpnhood-kill-switch/block.nft
+boot_script=/etc/init.d/vpnhood-kill-switch
+
+if [ "$(id -u)" != 0 ]; then
+	echo "Only root can lift the kill switch's block." >&2
+	exit 1
+fi
+
+was_blocking=
+if [ -f "$boot_file" ] || nft list table inet "$table" >/dev/null 2>&1; then
+	was_blocking=y
+fi
+
+# one transaction, whose first line makes a missing table so the delete never fails
+if ! printf 'table inet %s\ndelete table inet %s\n' "$table" "$table" | nft -f -; then
+	echo "The kill switch could not be turned off." >&2
+	exit 1
+fi
+
+# the boot copy and its script, so a reboot does not put it back; one that stays is said
+rm -f "$boot_file"
+rmdir "$(dirname "$boot_file")" 2>/dev/null || :
+if [ -f "$boot_script" ]; then
+	"$boot_script" disable
+	rm -f "$boot_script"
+fi
+if [ -e "$boot_file" ] || [ -e "$boot_script" ]; then
+	echo "The kill switch is off, but a reboot would put it back: remove $boot_file and $boot_script." >&2
+	exit 1
+fi
+
+if [ -n "$was_blocking" ]; then
+	echo "The kill switch is off: the LAN is no longer blocked."
+else
+	echo "The kill switch was not blocking the LAN."
+fi

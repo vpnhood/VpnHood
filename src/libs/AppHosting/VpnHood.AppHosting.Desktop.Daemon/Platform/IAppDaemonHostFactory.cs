@@ -9,11 +9,15 @@ namespace VpnHood.AppHosting.Desktop.Daemon.Platform;
 public interface IAppDaemonHostFactory
 {
     /// <summary>Creates the service's app, in its own storage.</summary>
+    /// <param name="options">How it runs, as the <c>daemon</c> command's options ask.</param>
     /// <returns>The app.</returns>
     /// <exception cref="OverflowException">A duration in a built-in access key is out of range.</exception>
     /// <exception cref="InvalidDataException">A built-in access key decodes to JSON <c>null</c>.</exception>
     /// <exception cref="System.Text.Json.JsonException">A built-in access key holds no valid access key.</exception>
-    /// <exception cref="NotSupportedException">A built-in access key's version is not one the app reads.</exception>
+    /// <exception cref="NotSupportedException">
+    /// A built-in access key's version is not one the app reads, or <paramref name="options"/> asks for a gateway,
+    /// which Windows refuses.
+    /// </exception>
     /// <exception cref="FormatException">
     /// A built-in access key is no valid Base64, or an endpoint or a duration in it is not valid.
     /// </exception>
@@ -31,7 +35,7 @@ public interface IAppDaemonHostFactory
     /// It throws what the app's start throws, as below; an ad provider that names countries both to include and to exclude
     /// fails it with an <see cref="Exception"/>.
     /// </remarks>
-    IAppDaemonHost CreateService();
+    IAppDaemonHost CreateService(DaemonServiceOptions options);
 
     /// <summary>Creates a debugger's app, in the storage it is handed, as whoever runs it.</summary>
     /// <param name="storagePath">The app's storage.</param>

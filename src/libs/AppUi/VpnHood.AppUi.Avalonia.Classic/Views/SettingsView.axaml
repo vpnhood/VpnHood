@@ -24,6 +24,7 @@
 
         <controls:SettingsSectionTitle x:Name="PrivacySection" />
         <controls:SettingsItem x:Name="PrivacyItem" Clicked="OnPrivacyClick" />
+        <controls:SettingsItem x:Name="PasswordItem" Clicked="OnPasswordClick" />
         <controls:SettingsItem x:Name="KillSwitchItem" Clicked="OnKillSwitchClick" />
         <controls:SettingsItem x:Name="AlwaysOnItem" Clicked="OnAlwaysOnClick" />
       </StackPanel>

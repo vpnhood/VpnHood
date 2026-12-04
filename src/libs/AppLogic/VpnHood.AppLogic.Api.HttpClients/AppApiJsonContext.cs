@@ -29,6 +29,7 @@ namespace VpnHood.AppLogic.Api.HttpClients;
 [JsonSerializable(typeof(AppUserReview))]
 [JsonSerializable(typeof(string[]))]
 [JsonSerializable(typeof(RemoteAccessState))]
+[JsonSerializable(typeof(RemoteAccessPasswordRequest))]
 [JsonSerializable(typeof(StarlinkSettings))]
 [JsonSerializable(typeof(StarlinkFindResult))]
 [JsonSerializable(typeof(VersionCheckResult))]

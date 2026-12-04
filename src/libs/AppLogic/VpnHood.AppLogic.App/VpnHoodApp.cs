@@ -239,6 +239,12 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
     /// </exception>
     public IAppWebHost? RemoteWebHost => _webHostManager.Remote;
 
+    /// <summary>
+    /// Gets the password remote access asks a browser for on a box with no screen (<see cref="AppOptions.IsRemoteAccessKept"/>),
+    /// or <see langword="null"/> where remote access is not kept, or the head has no web host.
+    /// </summary>
+    public RemoteAccessPassword? RemoteAccessPassword => _webHostManager.Password;
+
     private VpnHoodApp(IDevice device, AppSettingsService settingsService, LogService logService, AppOptions options,
         string installId)
         : base(register: false)
@@ -258,7 +264,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
         UiAssetProvider = AppUtils.CreateZipAssetProvider(options.UiZipAssets, NoBackupStorageFolderPath, "ui");
         _webHostManager = new AppWebHostManager(this, options.WebHostFactory,
             AppUtils.CreateZipAssetProvider(options.WebRootZipAsset, NoBackupStorageFolderPath, "web-root"),
-            options.WebHostPort);
+            options.WebHostPort, options.IsRemoteAccessKept);
 
         _device = device;
         _vpnEngineInfo = options.VpnEngineInfo;
@@ -383,6 +389,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             IsRewardedAdSupported = adProviderItems.Any(x => x.AdProvider.AdType == AdType.RewardedAd),
             IsProxySupported = _vpnEngineInfo.Features.Proxies,
             IsRemoteAccessSupported = options.WebHostFactory != null,
+            IsRemoteAccessKept = _webHostManager.Password != null,
             ChannelProtocols = protocols.Select(x => x.ToAppDto()).ToArray()
         };
 
@@ -833,6 +840,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             SplitTunnelingState = StateHelper.GetSplitTunnelingState(UserSettings, connectionInfo?.SessionInfo, this),
             AlwaysOnState = _alwaysOnService.State,
             IsKillSwitchBlocking = _killSwitchService?.IsBlocking ?? false,
+            IsRemoteAccessPasswordSet = _webHostManager.Password?.IsSet == true,
             SystemBarsInfo = systemBarsInfo
         };
 

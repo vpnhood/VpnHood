@@ -128,6 +128,9 @@ public class VpnHoodWindowsApp : Singleton<VpnHoodWindowsApp>, IAsyncDisposable
         // the service control manager stops the daemon, and the tunnel must end with it
         appOptions.DisconnectOnDispose = true;
 
+        // the daemon's --remote-access, on a box with no screen; a head that keeps it itself keeps it
+        appOptions.IsRemoteAccessKept |= paths.IsRemoteAccessKept;
+
         // a start that fails leaves the device to its maker: the head's to the head, and the one made here is closed
         if (device != null)
             return VpnHoodApp.Init(device, appOptions);

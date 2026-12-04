@@ -15,9 +15,13 @@ namespace VpnHood.Core.Client.Devices.Linux;
 /// <param name="vpnHostPath">
 /// The VPN host the daemon starts at each connect (<c>LinuxVpnHost</c>), the service's and a dev run's alike.
 /// </param>
-public class LinuxDevice(string storageFolder, string vpnHostPath) : IDevice
+/// <param name="isGateway">
+/// <see langword="true"/> where the machine is its local network's gateway, as a router, whose kill switch holds what it
+/// forwards (<see cref="LinuxVpnKillSwitch.IsGateway"/>); its VPN host is told so too.
+/// </param>
+public class LinuxDevice(string storageFolder, string vpnHostPath, bool isGateway = false) : IDevice
 {
-    private readonly LinuxVpnHostProcess _vpnHostProcess = new(vpnHostPath, storageFolder);
+    private readonly LinuxVpnHostProcess _vpnHostProcess = new(vpnHostPath, storageFolder, isGateway);
 
     /// <inheritdoc/>
     public bool IsBindProcessToVpnSupported => false;
@@ -52,7 +56,7 @@ public class LinuxDevice(string storageFolder, string vpnHostPath) : IDevice
     public bool IsAlwaysOnSupported => true;
 
     /// <inheritdoc/>
-    public IVpnKillSwitch KillSwitch { get; } = new LinuxVpnKillSwitch(owner: storageFolder);
+    public IVpnKillSwitch KillSwitch { get; } = new LinuxVpnKillSwitch(owner: storageFolder) { IsGateway = isGateway };
 
     /// <inheritdoc/>
     public bool IsTv => false;

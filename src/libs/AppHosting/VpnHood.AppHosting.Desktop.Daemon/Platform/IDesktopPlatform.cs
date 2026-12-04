@@ -84,6 +84,17 @@ public interface IDesktopPlatform
     Task<int> RunKillSwitchOffScript(string scriptPath, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Gets the command that lets the local network's devices through the system's firewall to remote access's port,
+    /// where the firewall keeps them out until a rule lets them in, as Windows' does.
+    /// </summary>
+    /// <param name="port">The port remote access listens on.</param>
+    /// <returns>
+    /// A command for an administrator to run, or <see langword="null"/> where no firewall of the system's own keeps the
+    /// network out.
+    /// </returns>
+    string? GetFirewallCommand(int port);
+
+    /// <summary>
     /// Runs the service as the platform's service manager hosts it, with the time the stop leaves the app's graceful close,
     /// so the adapter is released before the manager ends the process.
     /// </summary>

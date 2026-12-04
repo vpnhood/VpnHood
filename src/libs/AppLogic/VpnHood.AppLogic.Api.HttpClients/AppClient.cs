@@ -179,6 +179,11 @@ internal sealed class AppClient(HttpClient httpClient) : AppApiClientBase(httpCl
         return HttpPostAsync(BaseUrl + "internal-ad/error", new Dictionary<string, object?> { ["errorMessage"] = errorMessage }, null, cancellationToken);
     }
 
+    public Task SetRemoteAccessPassword(RemoteAccessPasswordRequest request, CancellationToken cancellationToken)
+    {
+        return HttpPostAsync(BaseUrl + "remote-access/password", null, request, cancellationToken);
+    }
+
     public Task<RemoteAccessState> GetRemoteAccess(CancellationToken cancellationToken)
     {
         return HttpGetAsync<RemoteAccessState>(BaseUrl + "remote-access", null, cancellationToken);

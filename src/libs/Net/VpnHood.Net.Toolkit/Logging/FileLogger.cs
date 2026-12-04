@@ -5,14 +5,20 @@ namespace VpnHood.Net.Toolkit.Logging;
 
 /// <summary>
 /// Provides the process's log file: opened at each start request, in place of what it had or after it, and closed at
-/// stop; closed, it takes nothing.
+/// stop; closed, it takes nothing. A file that grows past 10 MB starts afresh.
 /// </summary>
 /// <param name="filePath">The file's path.</param>
 public sealed class FileLogger(string filePath) : ILogger
 {
     private const int DefaultBufferSize = 1024;
+
+    // A run of months, as a router's, would otherwise fill its storage, or its memory where the log lives there; a
+    // test names a smaller one
+    internal long MaxFileSize { get; init; } = 10 * 1024 * 1024;
+
     private readonly Lock _lock = new();
     private StreamWriter? _writer;
+    private long _fileSize; // what the file holds and the writer has taken, in UTF-8 bytes
 
     /// <summary>Gets the file's path.</summary>
     public string FilePath { get; } = filePath;
@@ -30,7 +36,7 @@ public sealed class FileLogger(string filePath) : ILogger
     /// Opens the file, closing it first when it is open, as <see cref="Close"/> does; others may read it meanwhile.
     /// </summary>
     /// <param name="deleteOld"><see langword="true"/> to start the file afresh; <see langword="false"/> to append.</param>
-    /// <exception cref="IOException">The file cannot be opened or deleted.</exception>
+    /// <exception cref="IOException">The file cannot be opened.</exception>
     /// <exception cref="UnauthorizedAccessException">The process may not write the file.</exception>
     /// <exception cref="ArgumentException">The file's path is empty or not valid.</exception>
     public void Open(bool deleteOld)
@@ -38,13 +44,18 @@ public sealed class FileLogger(string filePath) : ILogger
         lock (_lock) {
             // the old writer is gone whatever its close does: kept after a failed one, every later line would go to it
             Close();
-            if (deleteOld && File.Exists(FilePath))
-                File.Delete(FilePath);
-
-            _writer = new StreamWriter(
-                new FileStream(FilePath, FileMode.Append, FileAccess.Write, FileShare.Read),
-                Encoding.UTF8, DefaultBufferSize);
+            OpenWriter(deleteOld);
         }
+    }
+
+    // Afresh by emptying the file, not deleting it: a router links its log into memory to spare its flash, and a
+    // delete put a file on the flash in the link's place. Under the lock.
+    private void OpenWriter(bool afresh)
+    {
+        var stream = new FileStream(FilePath, afresh ? FileMode.Create : FileMode.Append, FileAccess.Write,
+            FileShare.Read);
+        _fileSize = stream.Length;
+        _writer = new StreamWriter(stream, Encoding.UTF8, DefaultBufferSize);
     }
 
     /// <summary>
@@ -79,6 +90,16 @@ public sealed class FileLogger(string filePath) : ILogger
         }
     }
 
+    // The newest lines are the ones a report needs. Under the lock, with a writer open.
+    private void StartAfresh()
+    {
+        Close();
+        OpenWriter(afresh: true);
+        var note = $"The log reached {MaxFileSize / 1024} KB, so it started afresh.";
+        _writer?.WriteLine(note);
+        _fileSize += Encoding.UTF8.GetByteCount(note) + Environment.NewLine.Length;
+    }
+
     /// <inheritdoc/>
     /// <remarks>It keeps no scopes: it returns <see langword="null"/>.</remarks>
     public IDisposable? BeginScope<TState>(TState state) where TState : notnull
@@ -103,7 +124,13 @@ public sealed class FileLogger(string filePath) : ILogger
                 return;
 
             try {
-                _writer.WriteLine(formatter(state, exception));
+                var line = formatter(state, exception);
+                var lineSize = Encoding.UTF8.GetByteCount(line) + Environment.NewLine.Length;
+                if (_fileSize + lineSize > MaxFileSize)
+                    StartAfresh();
+
+                _writer.WriteLine(line);
+                _fileSize += lineSize;
                 if (AutoFlush || logLevel >= LogLevel.Error)
                     _writer.Flush();
             }

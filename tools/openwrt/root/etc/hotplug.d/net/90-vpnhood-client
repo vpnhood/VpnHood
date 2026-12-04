@@ -1,0 +1,5 @@
+# A tunnel's adapter that went without the VPN host's down, as at its crash: the resolvers go back to the WAN's.
+# Sourced by hotplug-call.
+if [ "$ACTION" = remove ] && [ "$INTERFACE" = "$(cat /var/run/vpnhood-client/dns/adapter 2>/dev/null)" ]; then
+	/usr/lib/vpnhood-client/resolvconf refresh
+fi

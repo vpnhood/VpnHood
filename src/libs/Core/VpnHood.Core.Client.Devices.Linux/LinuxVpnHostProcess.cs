@@ -10,7 +10,7 @@ namespace VpnHood.Core.Client.Devices.Linux;
 // unit's cgroup ends it with the daemon: a stop's SIGTERM reaches both, and a crash's restart stops what is left.
 // Per connect rather than for the daemon's life, as on the phones: nothing of the tunnel runs while disconnected, one
 // that dies takes only its session, and a long-lived one would need a connect request the API has on no platform.
-internal sealed class LinuxVpnHostProcess(string executablePath, string storageFolder) : IDisposable
+internal sealed class LinuxVpnHostProcess(string executablePath, string storageFolder, bool isGateway) : IDisposable
 {
     private readonly AsyncLock _startLock = new();
     private Process? _process;
@@ -36,7 +36,7 @@ internal sealed class LinuxVpnHostProcess(string executablePath, string storageF
             _process = null;
         }
 
-        var hostArgs = new LinuxVpnHostArgs { StorageFolder = storageFolder };
+        var hostArgs = new LinuxVpnHostArgs { StorageFolder = storageFolder, IsGateway = isGateway };
         var startInfo = new ProcessStartInfo(executablePath, hostArgs.ToArgs()) {
             UseShellExecute = false
         };

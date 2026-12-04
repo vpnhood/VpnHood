@@ -77,4 +77,7 @@ internal sealed class FakeAppApi(StoreFixture fixture) : IAppApi
     public Task<RemoteAccessState> GetRemoteAccess(CancellationToken cancellationToken) => Task.FromResult(RemoteAccess);
     public Task<RemoteAccessState> StartRemoteAccess(CancellationToken cancellationToken) => Task.FromResult(RemoteAccess);
     public Task StopRemoteAccess(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task SetRemoteAccessPassword(RemoteAccessPasswordRequest request, CancellationToken cancellationToken) =>
+        Task.CompletedTask;
 }

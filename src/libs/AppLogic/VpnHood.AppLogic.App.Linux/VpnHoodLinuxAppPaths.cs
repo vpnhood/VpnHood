@@ -1,10 +1,11 @@
 namespace VpnHood.AppLogic.App.Linux;
 
-// Where VpnHoodLinuxApp keeps things, which its host decides by how it runs the app - the service, or a debugger's
-// run - rather than the head. Named, as paths of one type are easily passed in each other's place.
+// Where VpnHoodLinuxApp keeps things, and what the daemon's options ask of it, which its host decides by how it runs
+// the app - the service, or a debugger's run - rather than the head. Named, as paths of one type are easily passed in
+// each other's place.
 /// <summary>
-/// Represents where <see cref="VpnHoodLinuxApp"/> keeps things, which its host decides by how it runs the app: the
-/// service, or a debugger's run.
+/// Represents where <see cref="VpnHoodLinuxApp"/> keeps things, and what the daemon's options ask of it, which its host
+/// decides by how it runs the app: the service, or a debugger's run.
 /// </summary>
 public class VpnHoodLinuxAppPaths
 {
@@ -27,4 +28,19 @@ public class VpnHoodLinuxAppPaths
     // debugger's run's alike.
     /// <summary>Gets the VPN host the daemon starts at each connect: the VPN service's process.</summary>
     public required string VpnHostPath { get; init; }
+
+    // The daemon's --remote-access: the page is the app's UI from its start, on a box with no screen.
+    /// <summary>
+    /// Gets a value indicating whether remote access is the app's own UI from its start, as on a router with no screen
+    /// (<see cref="AppOptions.IsRemoteAccessKept"/>); <see langword="false"/> by default, which leaves the head's choice.
+    /// </summary>
+    public bool IsRemoteAccessKept { get; init; }
+
+    // The daemon's --gateway: the kill switch holds what the machine forwards, not its own traffic.
+    /// <summary>
+    /// Gets a value indicating whether the machine is its local network's gateway, as a router, whose kill switch holds
+    /// the traffic it forwards (<see cref="VpnHood.Core.Client.Devices.Linux.LinuxVpnKillSwitch.IsGateway"/>);
+    /// <see langword="false"/> by default.
+    /// </summary>
+    public bool IsGateway { get; init; }
 }

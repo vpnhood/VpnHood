@@ -89,6 +89,7 @@ public static class DesktopHost
             rootCommand.Subcommands.Add(PremiumCodeCommand.Create(platform));
         }
 
+        rootCommand.Subcommands.Add(RemoteAccessCommand.Create(platform));
         rootCommand.Subcommands.Add(UpdateCommand.Create(platform));
         rootCommand.Subcommands.Add(ServiceCommand.Create(platform));
         rootCommand.Subcommands.Add(UiCommand.Create(platform, initParams, mainThread));

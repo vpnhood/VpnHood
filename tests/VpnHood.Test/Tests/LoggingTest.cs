@@ -100,6 +100,64 @@ public class LoggingTest : TestBase
         }
     }
 
+    // A router links its log into memory to spare its flash: a start afresh deleted the link, and the log went to the
+    // flash in its place
+    [TestMethod]
+    [DoNotParallelize] // sets the process's log level
+    public void A_log_started_afresh_keeps_the_link_to_its_file()
+    {
+        var minLogLevel = VhLogger.MinLogLevel;
+        var isAnonymousMode = VhLogger.IsAnonymousMode;
+        var folderPath = Path.Combine(TestHelper.WorkingPath, Guid.NewGuid().ToString());
+        Directory.CreateDirectory(folderPath);
+        var targetPath = Path.Combine(folderPath, "in-memory.log");
+        var linkPath = Path.Combine(folderPath, "app.log");
+        File.WriteAllText(targetPath, "a line of the last run\n");
+        try {
+            File.CreateSymbolicLink(linkPath, targetPath);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) {
+            Assert.Inconclusive($"This system makes no symbolic link for this user: {ex.Message}");
+        }
+
+        var logService = new LogService(linkPath);
+        try {
+            logService.Start(new LogServiceOptions { MinLogLevel = LogLevel.Debug }, deleteOldReport: true);
+            logService.Stop();
+
+            Assert.IsNotNull(new FileInfo(linkPath).LinkTarget, "The link was replaced by a file of its own.");
+            Assert.DoesNotContain("a line of the last run", File.ReadAllText(targetPath),
+                "The log was not started afresh.");
+        }
+        finally {
+            logService.Dispose();
+            VhLogger.MinLogLevel = minLogLevel;
+            VhLogger.IsAnonymousMode = isAnonymousMode;
+        }
+    }
+
+    // A run of months, as a router's, filled the storage, or the memory where the log lives there
+    [TestMethod]
+    public void A_log_past_its_limit_starts_afresh()
+    {
+        var filePath = Path.Combine(TestHelper.WorkingPath, $"{Guid.NewGuid()}.log");
+        Directory.CreateDirectory(TestHelper.WorkingPath);
+        var logger = new FileLogger(filePath) { MaxFileSize = 4096 };
+        logger.Open(deleteOld: true);
+        try {
+            for (var i = 0; i < 200; i++)
+                logger.LogInformation("Line {Number} of a long run, padded to fill the file sooner.", i);
+        }
+        finally {
+            logger.Close();
+        }
+
+        var text = File.ReadAllText(filePath);
+        Assert.IsLessThanOrEqualTo(4096 + 256, new FileInfo(filePath).Length);
+        StringAssert.StartsWith(text, "The log reached 4 KB, so it started afresh.");
+        StringAssert.Contains(text, "Line 199 of a long run");
+    }
+
     // keeps each line as it is handed over
     private sealed class ListLogger : ILogger
     {

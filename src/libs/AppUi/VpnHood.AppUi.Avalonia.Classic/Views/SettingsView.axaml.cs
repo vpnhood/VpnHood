@@ -5,6 +5,7 @@ using VpnHood.AppHosting.Avalonia;
 using VpnHood.AppUi.Avalonia.Classic.Helpers;
 using VpnHood.AppLogic.Api.Settings;
 using Avalonia;
+using VpnHood.AppUi.Avalonia.Classic.Views.Dialogs;
 
 namespace VpnHood.AppUi.Avalonia.Classic.Views;
 
@@ -77,6 +78,11 @@ public partial class SettingsView : UserControl, IPage
         // any to control: a build that collects nothing has one link behind this row, and claiming
         // otherwise sends people looking for a switch that was never built.
         PrivacyItem.Subtitle = VhApp.IsAnonymousTrackerSupported ? s.PrivacyDesc : "";
+        // a box with no screen's page, which anyone on its network opens until a password is set
+        PasswordItem.Title = s.Password;
+        PasswordItem.Subtitle = s.RemoteAccessPasswordDesc;
+        PasswordItem.IsVisible = VhApp.Descriptor.IsRemoteAccessKept;
+        PasswordItem.SetStatus(state.IsRemoteAccessPasswordSet, s.PasswordIsSet, s.PasswordNotSet);
         KillSwitchItem.Title = s.KillSwitch;
         KillSwitchItem.Subtitle = s.KillSwitchDesc;
         // the app's own switch (a desktop's), or the device's setting (Android's), whose state the app cannot read
@@ -112,6 +118,21 @@ public partial class SettingsView : UserControl, IPage
     private void OnDnsClick(object? sender, EventArgs e) => _host.Navigate(DnsView.Create(_host));
     private void OnPrivacyClick(object? sender, EventArgs e) => _host.Navigate(new PrivacyView(_host));
     private void OnKillSwitchClick(object? sender, EventArgs e) => _host.Navigate(FeaturePages.KillSwitch(_host));
+
+    // a browser page that set it has loaded itself again by now; the device's own reads the state again for the row
+    private async void OnPasswordClick(object? sender, EventArgs e)
+    {
+        try {
+            if (!await _host.ShowDialog(new RemoteAccessPasswordDialog(VhApp.State.IsRemoteAccessPasswordSet)))
+                return;
+
+            await _host.ViewModel.ReloadInfo(CancellationToken.None);
+            Fill();
+        }
+        catch (Exception ex) {
+            await this.ReportError(ex);
+        }
+    }
     private void OnAlwaysOnClick(object? sender, EventArgs e) => _host.Navigate(FeaturePages.AlwaysOn(_host));
 
     // The platform's switch, a desktop's timer or task, read at every arrival: its installer and its own tools

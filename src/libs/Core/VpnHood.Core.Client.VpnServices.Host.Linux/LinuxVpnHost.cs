@@ -45,7 +45,7 @@ public static class LinuxVpnHost
         VhLogger.AddProvider(LinuxJournalLogger.IsConsole ? new LinuxJournalLoggerProvider() : new ConsoleLoggerProvider());
         try {
             using var vpnService = new LinuxVpnService(LinuxDevice.GetVpnServiceConfigFolder(hostArgs.StorageFolder),
-                new LinuxVpnKillSwitch(owner: hostArgs.StorageFolder), withLogger: true);
+                new LinuxVpnKillSwitch(owner: hostArgs.StorageFolder) { IsGateway = hostArgs.IsGateway }, withLogger: true);
 
             // A signal - the unit's stop, Ctrl+C, a terminal's hang-up - ends the session as a disconnect does, and
             // the process with it; the signals are held for the run, as a collected one unregisters.

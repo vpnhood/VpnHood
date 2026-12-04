@@ -11,7 +11,7 @@ internal sealed class LinuxDaemonHostFactory(AppInitParams initParams, LinuxDesk
     // Only root can be the service: the tun device, the routes and resolvectl belong to root, which is
     // said here rather than by the tun device failing ten layers down. Its lock is in its folder
     // under /run, where the channel's socket is.
-    public IAppDaemonHost CreateService()
+    public IAppDaemonHost CreateService(DaemonServiceOptions options)
     {
         if (!LinuxUser.IsRoot)
             throw new InvalidOperationException(
@@ -22,7 +22,9 @@ internal sealed class LinuxDaemonHostFactory(AppInitParams initParams, LinuxDesk
             StoragePath = paths.StoragePath,
             LockFolderPath = paths.RuntimePath,
             KillSwitchOffScriptPath = paths.KillSwitchOffScriptPath,
-            VpnHostPath = paths.VpnHostPath
+            VpnHostPath = paths.VpnHostPath,
+            IsRemoteAccessKept = options.IsRemoteAccessKept,
+            IsGateway = options.IsGateway
         };
         return new LinuxDaemonHost(initParams, appPaths, isService: true);
     }

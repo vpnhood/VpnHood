@@ -147,6 +147,13 @@ public class AppDescriptor
     /// </summary>
     public required bool IsRemoteAccessSupported { get; init; }
 
+    /// <summary>
+    /// Gets a value indicating whether remote access is the app's own UI, on for the whole run, as on a box with no screen
+    /// such as a router: its page asks for a password the person sets (<see cref="AppState.IsRemoteAccessPasswordSet"/>,
+    /// <see cref="IAppApi.SetRemoteAccessPassword"/>) in place of a pairing.
+    /// </summary>
+    public required bool IsRemoteAccessKept { get; init; }
+
     /// <summary>Gets a value indicating whether the settings may choose how a server's addresses are ordered (<see cref="VpnHood.AppLogic.Api.Settings.EndPointStrategy"/>).</summary>
     public required bool AllowEndPointStrategy { get; init; }
 

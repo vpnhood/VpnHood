@@ -58,9 +58,20 @@ public class WebHostCreateParams
 
     /// <summary>
     /// Gets a value indicating whether the host stays up for the life of the process, whether or not anything asked,
-    /// and refuses to stop: <see langword="true"/> only for the remote host a developer opened.
+    /// and refuses to stop: <see langword="true"/> only for the remote host a developer opened, and for a box's with no
+    /// screen (<see cref="AppOptions.IsRemoteAccessKept"/>).
     /// </summary>
     public required bool IsAlwaysOn { get; init; }
+
+    /// <summary>
+    /// Gets the password the remote host asks a browser for in place of a pairing, as on a box with no screen
+    /// (<see cref="AppOptions.IsRemoteAccessKept"/>), or <see langword="null"/> for the pairing a screen shows.
+    /// </summary>
+    /// <remarks>
+    /// None is asked while it is not set (<see cref="RemoteAccessPassword.IsSet"/>), and none on the developer's open door
+    /// (<see cref="IsTokenRequired"/>).
+    /// </remarks>
+    public RemoteAccessPassword? Password { get; init; }
 
     /// <summary>
     /// Gets a value indicating whether the host asks a caller for its token: the remote host's pairing, or on the local

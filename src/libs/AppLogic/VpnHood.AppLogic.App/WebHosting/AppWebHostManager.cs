@@ -16,13 +16,24 @@ namespace VpnHood.AppLogic.App.WebHosting;
 // asks from its own thread while the API answers on another, one host built twice would leave the
 // loser bound and unreachable, and Dispose reads the fields - building a host in order to dispose it
 // would be absurd on a head that never opened one.
+//
+// A box with no screen, as a router, keeps its remote host on (isRemoteAccessKept, AppOptions.IsRemoteAccessKept):
+// always on as the developer's door is, but behind a password the person sets, kept in the app's storage, in place of
+// a pairing nobody could scan.
 internal class AppWebHostManager(VpnHoodApp app, IAppWebHostFactory? factory, IAssetProvider? webRoot,
-    int? webHostPort) : IDisposable
+    int? webHostPort, bool isRemoteAccessKept) : IDisposable
 {
+    private const string PasswordFileName = "remote-access-password";
+
     private readonly Lock _lock = new();
     private IAppWebHost? _local;
     private IAppWebHost? _remote;
     private bool _remoteIsDeveloperAccess;
+
+    // A box with no screen's, made with the app, as its state says whether one is set; none on a head with no web host
+    public RemoteAccessPassword? Password { get; } = isRemoteAccessKept && factory != null
+        ? new RemoteAccessPassword(Path.Combine(app.StorageFolderPath, PasswordFileName))
+        : null;
 
     // What each host is told differs, so each says it here rather than the host inferring it. The local
     // one is never up by itself: whatever loads from it starts it - the desktop window, a web view - and
@@ -60,8 +71,9 @@ internal class AppWebHostManager(VpnHoodApp app, IAppWebHostFactory? factory, IA
                     LogoAssetPath = app.Descriptor.LogoAssetPath,
                     UiTheme = app.Descriptor.UiTheme,
                     WebHostPort = WebHostPort,
-                    IsAlwaysOn = _remoteIsDeveloperAccess, // otherwise a pairing screen holds it
-                    IsTokenRequired = !_remoteIsDeveloperAccess
+                    IsAlwaysOn = _remoteIsDeveloperAccess || isRemoteAccessKept, // otherwise a pairing screen holds it
+                    IsTokenRequired = !_remoteIsDeveloperAccess,
+                    Password = Password
                 });
             }
         }
@@ -78,15 +90,16 @@ internal class AppWebHostManager(VpnHoodApp app, IAppWebHostFactory? factory, IA
 
     // The developer's open door: remote access comes up without a screen and asks for no pairing, so a
     // UI developer can reach a device from their own machine. A host keeps what it was told when it was
-    // built, so ApplySettings replaces it when this answer changes under a running app.
+    // built, so ApplySettings replaces it when this answer changes under a running app. Never on a box with
+    // no screen: its password stays, as the page says a password is set.
     private bool IsDeveloperRemoteAccess =>
-        app.Descriptor.IsDebugMode || app.HasDebugCommand(DebugCommands.RemoteAccess);
+        !isRemoteAccessKept && (app.Descriptor.IsDebugMode || app.HasDebugCommand(DebugCommands.RemoteAccess));
 
     // The developer's open door is meant to be up without anyone asking for it, and on a head that shows
-    // a native UI nobody ever will. Only it: any other host waits for whatever needs it.
+    // a native UI nobody ever will; so is a box's with no screen. Only those: any other host waits for whatever needs it.
     public async Task StartAlwaysOn(CancellationToken cancellationToken)
     {
-        if (IsDeveloperRemoteAccess && Remote?.IsAlwaysOn == true)
+        if ((IsDeveloperRemoteAccess || isRemoteAccessKept) && Remote?.IsAlwaysOn == true)
             await VhInvoker.TryInvokeAsync("open the remote access listeners for always-on", LogLevel.Warning,
                 () => Remote.EnsureStarted(cancellationToken)).Vhc();
     }

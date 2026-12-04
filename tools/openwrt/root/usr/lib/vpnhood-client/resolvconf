@@ -1,0 +1,100 @@
+#!/bin/sh
+set -eu
+
+# The resolvconf the VPN host calls, for OpenWrt, which has none, and the gateway's DNS: two resolvers follow the
+# tunnel. The router's own, /tmp/resolv.conf, and the LAN's, dnsmasq, whose resolv-file "vhopenwrt enable" points at
+# lan_resolvers. Up, both ask the VPN's DNS through the tunnel. Down, the router asks the WAN's resolvers itself, so the
+# VPN host finds its server and the clock is set while the kill switch holds dnsmasq; dnsmasq gets a copy of them,
+# not a link: it reads its file again only when the file's second is later than the last it saw, which netifd's older
+# file's is not. The VPN host's down never comes after a crash, so the tunnel's adapter is what says it is up.
+work=/var/run/vpnhood-client/dns
+vpn_resolvers="$work/resolv.vpn"
+adapter_file="$work/adapter"
+system_resolver=/tmp/resolv.conf
+wan_resolvers=/tmp/resolv.conf.d/resolv.conf.auto
+lan_resolvers=/tmp/resolv.conf.d/resolv.conf.vpnhood
+
+# A file replaced whole, so no reader sees half of it, and readable by dnsmasq's own user. Stamped with the second
+# given, where one is.
+replace() {
+	local temporary
+	temporary=$(mktemp "$2.XXXXXX")
+	if cp -- "$1" "$temporary" && chmod 0644 "$temporary" && { [ -z "${3:-}" ] || touch -d "@$3" "$temporary"; } &&
+		mv -f -- "$temporary" "$2"; then
+		return 0
+	fi
+	rm -f -- "$temporary"
+	return 1
+}
+
+# dnsmasq's file, a second later than the one it replaces, also within one second or after the clock went back, or
+# dnsmasq keeps the servers it has
+replace_lan_resolvers() {
+	local stamp old
+	stamp=$(date +%s)
+	if [ -e "$lan_resolvers" ]; then
+		old=$(date -r "$lan_resolvers" +%s)
+		[ "$stamp" -gt "$old" ] || stamp=$((old + 1))
+	fi
+	replace "$1" "$lan_resolvers" "$stamp"
+}
+
+is_armed() {
+	[ "$(uci -q get dhcp.@dnsmasq[0].resolvfile || :)" = "$lan_resolvers" ]
+}
+
+is_up() {
+	[ -s "$vpn_resolvers" ] && [ -s "$adapter_file" ] && [ -d "/sys/class/net/$(cat "$adapter_file")" ]
+}
+
+up() {
+	cat > "$vpn_resolvers.new"
+	grep -q '^nameserver ' "$vpn_resolvers.new"
+	printf '%s\n' "$1" > "$adapter_file"
+	mv -f -- "$vpn_resolvers.new" "$vpn_resolvers"
+	replace "$vpn_resolvers" "$system_resolver"
+	replace_lan_resolvers "$vpn_resolvers"
+}
+
+republish() {
+	cmp -s "$vpn_resolvers" "$system_resolver" || replace "$vpn_resolvers" "$system_resolver"
+	cmp -s "$vpn_resolvers" "$lan_resolvers" || replace_lan_resolvers "$vpn_resolvers"
+}
+
+# netifd's file may not be there yet at a boot: the link then waits for it, and dnsmasq has no servers until the WAN's
+# hotplug refreshes it
+down() {
+	local link="$system_resolver.vpnhood.$$" empty="$work/resolv.empty"
+	mkdir -p "$(dirname "$lan_resolvers")"
+	rm -f -- "$vpn_resolvers" "$adapter_file"
+	ln -sfn "$wan_resolvers" "$link"
+	mv -f -- "$link" "$system_resolver"
+	if [ -e "$wan_resolvers" ]; then
+		replace_lan_resolvers "$wan_resolvers"
+	else
+		: > "$empty"
+		replace_lan_resolvers "$empty"
+	fi
+}
+
+# root's alone, under /var/run, which only root writes; the hotplug scripts and the VPN host may call at once
+mkdir -p "$work"
+chmod 0700 "$work"
+exec 9>"$work/lock"
+flock -x 9
+
+case "$*" in
+	is-armed) is_armed ;;
+	# The WAN's resolvers again where the tunnel is down: at the service's start, at a WAN change, at the tunnel's end.
+	# Where it is up, the tunnel's, in a file an up cut short did not reach
+	refresh)
+		if is_armed; then
+			if is_up; then republish; else down; fi
+		fi
+		;;
+	# the gateway's end: OpenWrt's own resolver files come back with dnsmasq's restart
+	reset) rm -f -- "$vpn_resolvers" "$adapter_file" "$work/resolv.empty" "$lan_resolvers" ;;
+	'-x -m 0 -a '*) up "${*#-x -m 0 -a }" ;;
+	'-d '*' -f') down ;;
+	*) exit 2 ;;
+esac

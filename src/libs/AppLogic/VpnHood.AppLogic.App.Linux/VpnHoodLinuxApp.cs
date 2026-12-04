@@ -39,7 +39,7 @@ public class VpnHoodLinuxApp : Singleton<VpnHoodLinuxApp>, IAsyncDisposable
     /// gives the app started already.
     /// </summary>
     /// <param name="initParams">The init params.</param>
-    /// <param name="paths">Where the app keeps things, as its host decides.</param>
+    /// <param name="paths">Where the app keeps things, and what the daemon's options ask of it, as its host decides.</param>
     /// <returns>The app.</returns>
     /// <exception cref="OverflowException">A duration in a built-in access key is out of range.</exception>
     /// <exception cref="InvalidDataException">A built-in access key decodes to JSON <c>null</c>.</exception>
@@ -107,6 +107,9 @@ public class VpnHoodLinuxApp : Singleton<VpnHoodLinuxApp>, IAsyncDisposable
         appOptions.DisconnectOnDispose = true;
         appOptions.KillSwitchOffScriptPath ??= paths.KillSwitchOffScriptPath;
 
+        // the daemon's --remote-access, on a box with no screen; a head that keeps it itself keeps it
+        appOptions.IsRemoteAccessKept |= paths.IsRemoteAccessKept;
+
         // after the lock, so a tun of this app id is never one another of its instances is using, and before
         // the app, whose always on connects as it starts; the adapter's name as LinuxVpnService gives it
         // The app's start, sync as every head's (rule 17): its one block. Its commands end by themselves
@@ -115,7 +118,9 @@ public class VpnHoodLinuxApp : Singleton<VpnHoodLinuxApp>, IAsyncDisposable
             .VhWaitSync();
 
         // a start that fails leaves the device to its maker
-        var device = new LinuxDevice(appOptions.StorageFolderPath, vpnHostPath: paths.VpnHostPath);
+        var device = new LinuxDevice(appOptions.StorageFolderPath, vpnHostPath: paths.VpnHostPath,
+            isGateway: paths.IsGateway);
+
         try {
             return VpnHoodApp.Init(device, appOptions);
         }

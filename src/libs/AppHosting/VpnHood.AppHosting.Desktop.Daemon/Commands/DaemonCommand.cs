@@ -23,18 +23,35 @@ internal static class DaemonCommand
 {
     public static Command Create(IDesktopPlatform platform)
     {
-        var command = new Command("daemon",
-            "Run the VPN service in the foreground. This is what the system's service manager starts.");
+        var remoteAccessOption = new Option<bool>("--remote-access") {
+            Description = "Keep remote access on, as the app's own UI on a box with no screen, such as a router."
+        };
 
-        command.SetAction((_, cancellationToken) =>
-            platform.HostDaemon((stopToken, quickCloseToken) => Run(platform, stopToken, quickCloseToken),
-                cancellationToken));
+        var gatewayOption = new Option<bool>("--gateway") {
+            Description = "Run as the local network's gateway, such as a router: the kill switch holds the traffic " +
+                          "it forwards, not its own. Linux only."
+        };
+
+        var command = new Command("daemon",
+            "Run the VPN service in the foreground. This is what the system's service manager starts.") {
+            remoteAccessOption,
+            gatewayOption
+        };
+
+        command.SetAction((parseResult, cancellationToken) => {
+            var options = new DaemonServiceOptions {
+                IsRemoteAccessKept = parseResult.GetValue(remoteAccessOption),
+                IsGateway = parseResult.GetValue(gatewayOption)
+            };
+            return platform.HostDaemon((stopToken, quickCloseToken) =>
+                Run(platform, options, stopToken, quickCloseToken), cancellationToken);
+        });
 
         return command;
     }
 
-    private static async Task<int> Run(IDesktopPlatform platform, CancellationToken cancellationToken,
-        CancellationToken quickCloseToken)
+    private static async Task<int> Run(IDesktopPlatform platform, DaemonServiceOptions options,
+        CancellationToken cancellationToken, CancellationToken quickCloseToken)
     {
         // The platform's console from the first line: a terminal, or the journal. Under the service
         // control manager there is none, and its host has added the Event Log.
@@ -43,7 +60,7 @@ internal static class DaemonCommand
         IAppDaemonHost daemonHost;
         try {
             // Building it is starting it; a platform that cannot says why, and that is the answer.
-            daemonHost = platform.DaemonHostFactory.CreateService();
+            daemonHost = platform.DaemonHostFactory.CreateService(options);
         }
         catch (Exception ex) {
             VhLogger.Instance.LogError("{Message}", ex.Message);

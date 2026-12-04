@@ -1,0 +1,58 @@
+#!/bin/sh /etc/rc.common
+
+START=95
+STOP=15
+USE_PROCD=1
+
+# The app's service, as the systemd unit runs it elsewhere: as the LAN's gateway, whose kill switch holds the LAN's
+# traffic and not the router's own, and with remote access on, since a router has no screen: a browser on its LAN is
+# where the admin adds a key and connects. procd restarts it after a crash. A step that fails starts nothing.
+start_service() {
+	local support=/usr/lib/vpnhood-client
+	local app=/opt/vpnhood-client/bin/app/VpnHoodClient
+	local storage=/opt/vpnhood-client/storage
+	local memory=/var/run/vpnhood-client # root's alone, as /var/run is
+	local setting
+
+	[ -x "$app" ] || return 1
+	[ -c /dev/net/tun ] || return 1
+
+	# unarmed, the LAN reaches no tunnel and dnsmasq does not follow it
+	if ! "$support/resolvconf" is-armed; then
+		echo 'The gateway is not set up. Run: vhopenwrt enable' >&2
+		return 1
+	fi
+	"$support/resolvconf" refresh || return 1
+
+	# an offloaded flow goes around the kill switch's forward chain
+	for setting in flow_offloading flow_offloading_hw; do
+		case "$(uci -q get "firewall.@defaults[0].$setting" || :)" in
+			1|true|yes|on|enabled)
+				echo 'Firewall flow offloading is on, which the kill switch cannot hold. Turn it off.' >&2
+				return 1
+				;;
+		esac
+	done
+
+	# What changes all the time lives in memory, sparing the flash: the VPN service's folder, whose state is written
+	# every second, and the app's log
+	mkdir -p "$storage" "$memory/vpn-service" &&
+		chmod 0700 "$storage" "$memory" "$memory/vpn-service" &&
+		link_to_memory "$storage/vpn-service" "$memory/vpn-service" &&
+		link_to_memory "$storage/app.log" "$memory/app.log" || return 1
+
+	procd_open_instance
+	procd_set_param command "$app" daemon --remote-access --gateway
+	procd_set_param env PATH="$support:/usr/sbin:/usr/bin:/sbin:/bin"
+	procd_set_param respawn 3600 5 5
+	procd_set_param term_timeout 12
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	procd_close_instance
+}
+
+# A file or folder of the storage that lives in memory: what a run before left there goes, as does a link elsewhere.
+link_to_memory() {
+	[ -L "$1" ] && [ "$(readlink "$1")" = "$2" ] && return 0
+	rm -rf -- "$1" && ln -s "$2" "$1"
+}

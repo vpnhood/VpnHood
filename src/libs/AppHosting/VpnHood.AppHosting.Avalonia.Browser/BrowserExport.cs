@@ -3,7 +3,7 @@ using System.Runtime.InteropServices.JavaScript;
 namespace VpnHood.AppHosting.Avalonia.Browser;
 
 // BrowserExport.js: how the page hands the person something (AvaloniaUiHosting.DownloadText and
-// CopyText). Avalonia's own copy stays where the browser gives the page a clipboard: https, or the
+// CopyText), and loads itself again (ReloadPage). Avalonia's own copy stays where the browser gives the page a clipboard: https, or the
 // device's own page on loopback.
 internal static partial class BrowserExport
 {
@@ -13,6 +13,7 @@ internal static partial class BrowserExport
     {
         await BrowserScript.ImportAsync(ModuleName, cancellationToken);
         AvaloniaUiHosting.DownloadText = Download;
+        AvaloniaUiHosting.ReloadPage = Reload;
         if (!HasClipboard())
             AvaloniaUiHosting.CopyText = CopyOrThrow;
     }
@@ -35,4 +36,7 @@ internal static partial class BrowserExport
 
     [JSImport("copy", ModuleName)]
     private static partial bool Copy(string text);
+
+    [JSImport("reload", ModuleName)]
+    private static partial void Reload();
 }

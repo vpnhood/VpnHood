@@ -29,3 +29,8 @@ export function copy(text) {
     box.remove();
     return isCopied;
 }
+
+// The page again from its address, as when the sign-in it ran under has ended: the host answers with its sign-in page.
+export function reload() {
+    globalThis.location.reload();
+}

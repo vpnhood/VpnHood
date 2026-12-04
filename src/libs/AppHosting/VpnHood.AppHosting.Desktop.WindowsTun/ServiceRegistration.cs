@@ -14,6 +14,7 @@ internal static class ServiceRegistration
 {
     private const uint ScManagerConnect = 0x0001;
     private const uint ScManagerCreateService = 0x0002;
+    private const uint ServiceQueryConfig = 0x0001;
     private const uint ServiceAllAccess = 0xF01FF;
     private const uint Delete = 0x10000;
     private const uint ServiceWin32OwnProcess = 0x10;
@@ -26,6 +27,8 @@ internal static class ServiceRegistration
     private const uint ServiceSidTypeUnrestricted = 1;
     private const int ScActionRestart = 1;
     private const int ErrorServiceExists = 1073;
+    private const int ErrorServiceDoesNotExist = 1060;
+    private const int ErrorInsufficientBuffer = 122;
     private const int DaclSecurityInformation = 4;
 
     // SYSTEM and Administrators as the default service DACL has them; interactive users may query it
@@ -88,6 +91,49 @@ internal static class ServiceRegistration
         }
         finally {
             CloseServiceHandle(scm);
+        }
+    }
+
+    // The command line a registered service runs, or null for one not registered.
+    public static string? GetCommandLine(string serviceName)
+    {
+        var scm = OpenSCManager(null, null, ScManagerConnect);
+        if (scm == IntPtr.Zero)
+            throw new Win32Exception();
+
+        try {
+            var service = OpenService(scm, serviceName, ServiceQueryConfig);
+            if (service == IntPtr.Zero)
+                return Marshal.GetLastWin32Error() == ErrorServiceDoesNotExist ? null : throw new Win32Exception();
+
+            try {
+                return QueryBinaryPathName(service);
+            }
+            finally {
+                CloseServiceHandle(service);
+            }
+        }
+        finally {
+            CloseServiceHandle(scm);
+        }
+    }
+
+    // asked for its size first, then for the configuration itself
+    private static string? QueryBinaryPathName(IntPtr service)
+    {
+        if (!QueryServiceConfig(service, IntPtr.Zero, 0, out var size) &&
+            Marshal.GetLastWin32Error() != ErrorInsufficientBuffer)
+            throw new Win32Exception();
+
+        var buffer = Marshal.AllocHGlobal((int)size);
+        try {
+            if (!QueryServiceConfig(service, buffer, size, out _))
+                throw new Win32Exception();
+
+            return Marshal.PtrToStructure<QueryServiceConfigInfo>(buffer).lpBinaryPathName;
+        }
+        finally {
+            Marshal.FreeHGlobal(buffer);
         }
     }
 
@@ -174,6 +220,20 @@ internal static class ServiceRegistration
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct QueryServiceConfigInfo
+    {
+        public uint dwServiceType;
+        public uint dwStartType;
+        public uint dwErrorControl;
+        public string? lpBinaryPathName;
+        public string? lpLoadOrderGroup;
+        public uint dwTagId;
+        public string? lpDependencies;
+        public string? lpServiceStartName;
+        public string? lpDisplayName;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct ServiceFailureActions
     {
         public int dwResetPeriod;
@@ -213,6 +273,11 @@ internal static class ServiceRegistration
 
     [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     private static extern IntPtr OpenService(IntPtr scManager, string serviceName, uint desiredAccess);
+
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool QueryServiceConfig(IntPtr service, IntPtr serviceConfig, uint bufferSize,
+        out uint bytesNeeded);
 
     [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     [return: MarshalAs(UnmanagedType.Bool)]

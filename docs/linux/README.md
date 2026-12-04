@@ -129,6 +129,7 @@ vhclient status
 | `vhconnect sign-in [email]` *(CONNECT only)* | Signs in to the account, so a machine with no window can use its plan. It asks for the password with nothing shown, or reads it from standard input, then a second factor's code the same way. Signed in already, it says as whom. |
 | `vhconnect sign-out` *(CONNECT only)* | Signs out. |
 | `vhconnect premium-code [code\|remove]` *(CONNECT only)* | Sets the premium code the app connects with, as the window's dialog does; `remove` takes it off. Bare, it says whether one is set. |
+| `vhclient remote-access [on\|off]` | Lets a phone or computer on the same network open the app in its browser and drive it, as a phone drives the app on a TV: `on` prints the link to open, which pairs that browser; `off` closes it, and every paired browser with it. Bare, it says which, with the link while it is on. |
 | `vhclient update` | Installs the newer version now, downloading it first, even with updates off; the VPN disconnects while it installs. Exit 0 once the install has started, or when there is none; `status` says when the service is back. |
 | `vhclient service start\|stop\|restart` | Drives the systemd unit. Asks for your password. |
 | `vhclient service status` | What systemd says. No password needed. |
@@ -243,6 +244,20 @@ WantedBy=multi-user.target
 
 `connect` waits for a real answer and exits non-zero if the connection failed, so `Type=oneshot`
 reports honestly.
+
+To drive the machine from a phone instead, `vhclient remote-access on` prints a link; open it in a browser on
+the same network, and the app's own screens are there: add a key, sign in, pick a location, connect.
+
+A box with no screen at all, such as a router, runs its service as `daemon --remote-access`: remote access is on
+from the start, at the address `vhclient remote-access` prints, and asks for no pairing. It listens on the machine's
+private addresses only, never on a public one. Until a password is set
+the page is open to the network, and it asks for one; once set, a browser signs in once and stays signed in, until
+the password changes again (Settings, Password), which signs every browser out. To forget a lost password, delete
+`remote-access-password` in the app's storage and restart the service. A router adds `--gateway`: its kill switch
+then holds the traffic it forwards for its network, and not its own, which serves the network and keeps its
+clock. On a machine with systemd, give the options in a drop-in, which an update keeps while it rewrites the unit:
+`sudo systemctl edit VpnHoodClient.service`, then, under `[Service]`, an empty `ExecStart=` and the unit's own
+`ExecStart` line (`systemctl cat VpnHoodClient.service` shows it) with the options at its end.
 
 ---
 

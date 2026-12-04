@@ -82,7 +82,8 @@ internal class LinuxInstanceController(IAppDesktopPaths paths) : IAppInstanceCon
         ];
     }
 
-    private static async Task<int> Run(IReadOnlyList<string> arguments, CancellationToken cancellationToken,
+    // also ProcdInstanceController's, which drives procd the same way
+    internal static async Task<int> Run(IReadOnlyList<string> arguments, CancellationToken cancellationToken,
         bool elevate = true)
     {
         var useSudo = elevate && !LinuxUser.IsRoot;

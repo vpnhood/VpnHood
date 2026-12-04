@@ -627,4 +627,31 @@ public interface IAppApi
     /// <paramref name="cancellationToken"/> was canceled: over HTTP always, in process where the call honours it.
     /// </exception>
     Task StopRemoteAccess(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Sets the password the page of a box with no screen asks a browser for (<see cref="AppDescriptor.IsRemoteAccessKept"/>),
+    /// which signs every browser out, the one that set it too.
+    /// </summary>
+    /// <param name="request">The new password, and the current one where one is set.</param>
+    /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
+    /// <returns>A task that represents the asynchronous operation.</returns>
+    /// <exception cref="NotSupportedException">Remote access is not this app's own UI, so it asks for no password.</exception>
+    /// <exception cref="ArgumentException">The new password has fewer than 8 or more than 128 characters.</exception>
+    /// <exception cref="UnauthorizedAccessException">
+    /// A password is set, and the request's current password is not it.
+    /// </exception>
+    /// <exception cref="IOException">In process, the password could not be written to the app's storage.</exception>
+    /// <exception cref="VpnHood.Net.Toolkit.ApiClients.ApiException">
+    /// Over HTTP, the app failed with an exception of a type the transport does not rebuild, which
+    /// <see cref="VpnHood.Net.Toolkit.ApiClients.ApiException.ExceptionTypeName"/> names, or answered with an error
+    /// it does not name.
+    /// </exception>
+    /// <exception cref="OperationCanceledException">
+    /// <paramref name="cancellationToken"/> was canceled: over HTTP always, in process where the call honours it.
+    /// </exception>
+    /// <remarks>
+    /// Unlike the pairing's calls, a browser on the local network may make it: it is that box's own UI. While no password
+    /// is set, any of them may set the first.
+    /// </remarks>
+    Task SetRemoteAccessPassword(RemoteAccessPasswordRequest request, CancellationToken cancellationToken);
 }

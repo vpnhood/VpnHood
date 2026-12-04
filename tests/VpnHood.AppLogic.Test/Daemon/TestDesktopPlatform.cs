@@ -35,4 +35,6 @@ internal sealed class TestDesktopPlatform : IDesktopPlatform
 
     public Task<int> RunKillSwitchOffScript(string scriptPath, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
+
+    public string? GetFirewallCommand(int port) => null;
 }

@@ -2152,6 +2152,54 @@ public sealed partial class Strings
     /// <summary>On your phone, open the menu and sign in.</summary>
     public string RemoteAccessHintSignIn => Get("REMOTE_ACCESS_HINT_SIGN_IN");
 
+    /// <summary>Asked of anyone on your network who opens this app.</summary>
+    public string RemoteAccessPasswordDesc => Get("REMOTE_ACCESS_PASSWORD_DESC");
+
+    /// <summary>Set a password</summary>
+    public string RemoteAccessSetPasswordTitle => Get("REMOTE_ACCESS_SET_PASSWORD_TITLE");
+
+    /// <summary>Anyone on this network can open this app and change its VPN. Set a password to keep them out.</summary>
+    public string RemoteAccessSetPasswordDesc => Get("REMOTE_ACCESS_SET_PASSWORD_DESC");
+
+    /// <summary>At least 8 characters. Every browser signs in again with the new password.</summary>
+    public string RemoteAccessPasswordHint => Get("REMOTE_ACCESS_PASSWORD_HINT");
+
+    /// <summary>Enter the password to open the app on this device.</summary>
+    public string RemoteAccessSignInDesc => Get("REMOTE_ACCESS_SIGN_IN_DESC");
+
+    /// <summary>Forgot the password? It can be removed from this device's command line.</summary>
+    public string RemoteAccessForgotPassword => Get("REMOTE_ACCESS_FORGOT_PASSWORD");
+
+    /// <summary>Change password</summary>
+    public string ChangePassword => Get("CHANGE_PASSWORD");
+
+    /// <summary>Current password</summary>
+    public string CurrentPassword => Get("CURRENT_PASSWORD");
+
+    /// <summary>New password</summary>
+    public string NewPassword => Get("NEW_PASSWORD");
+
+    /// <summary>Confirm new password</summary>
+    public string ConfirmNewPassword => Get("CONFIRM_NEW_PASSWORD");
+
+    /// <summary>Set</summary>
+    public string PasswordIsSet => Get("PASSWORD_IS_SET");
+
+    /// <summary>Not set</summary>
+    public string PasswordNotSet => Get("PASSWORD_NOT_SET");
+
+    /// <summary>Use at least 8 characters.</summary>
+    public string PasswordTooShort => Get("PASSWORD_TOO_SHORT");
+
+    /// <summary>The new passwords do not match.</summary>
+    public string PasswordsDoNotMatch => Get("PASSWORDS_DO_NOT_MATCH");
+
+    /// <summary>Wrong password. Try again.</summary>
+    public string WrongPassword => Get("WRONG_PASSWORD");
+
+    /// <summary>The current password is wrong.</summary>
+    public string WrongCurrentPassword => Get("WRONG_CURRENT_PASSWORD");
+
     /// <summary>On your phone</summary>
     public string ManageFromYourPhone => Get("MANAGE_FROM_YOUR_PHONE");
 

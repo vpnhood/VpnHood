@@ -1,0 +1,4 @@
+#!/bin/sh
+# The app's command line, under the name it has on every Linux install; it drives the running service.
+export VH_LAUNCHER_NAME=vhclient
+exec /opt/vpnhood-client/bin/app/VpnHoodClient "$@"

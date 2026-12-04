@@ -10,8 +10,11 @@ internal sealed class WindowsDaemonHostFactory(AppInitParams initParams, Windows
 {
     // Only an administrator can be the service: the adapter, the routes and the storage's own ACL all
     // need one, which is said here rather than by the adapter failing ten layers down.
-    public IAppDaemonHost CreateService()
+    public IAppDaemonHost CreateService(DaemonServiceOptions options)
     {
+        if (options.IsGateway)
+            throw new NotSupportedException("Windows cannot be a gateway: its kill switch holds its own traffic only.");
+
         if (!WindowsElevation.IsElevated)
             throw new InvalidOperationException(
                 "The VPN service must run as a service or as an administrator: it creates the network adapter and edits the routes. " +
@@ -20,7 +23,8 @@ internal sealed class WindowsDaemonHostFactory(AppInitParams initParams, Windows
         var appPaths = new VpnHoodWindowsAppPaths {
             StoragePath = WindowsServiceStorage.Prepare(paths),
             ServiceName = paths.InstanceName,
-            VpnHostPath = paths.VpnHostPath
+            VpnHostPath = paths.VpnHostPath,
+            IsRemoteAccessKept = options.IsRemoteAccessKept
         };
         var daemonHost = new WindowsDaemonHost(initParams, appPaths, isService: true);
 

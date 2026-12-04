@@ -1,0 +1,5 @@
+# The LAN resolver's servers follow the WAN's while the tunnel is down: netifd rewrites the WAN's resolvers as an
+# interface comes up, changes or goes, at a boot too. Sourced by hotplug-call.
+case "$ACTION" in
+	ifup|ifupdate|ifdown) [ -x /usr/lib/vpnhood-client/resolvconf ] && /usr/lib/vpnhood-client/resolvconf refresh ;;
+esac

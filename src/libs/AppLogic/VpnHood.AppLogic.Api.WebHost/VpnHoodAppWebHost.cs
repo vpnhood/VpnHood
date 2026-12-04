@@ -1,4 +1,5 @@
 ﻿using System.Collections.Concurrent;
+using System.Globalization;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
@@ -49,6 +50,14 @@ internal class VpnHoodAppWebHost : IAppWebHost
     // API call sends back as a bearer header; long, since nobody types it.
     private const int LocalTokenBytes = 32;
 
+    // A box with no screen's sign-in (WebHostCreateParams.Password): a form posted here, and the session it gives as an
+    // HttpOnly cookie, kept 400 days, the most a browser keeps one: a router's page is opened now and then, and a sign-in
+    // each time would be a chore. The password's next change ends it, which the person can make at any time.
+    private const string SignInPath = "/sign-in";
+    private const string SessionCookieName = "vh-session";
+    private const int SessionCookieMaxAge = 400 * 24 * 60 * 60;
+    private const int SignInFormMaxLength = 4096; // a password of 128 characters, form-encoded, with room to spare
+
     // Where the UI's files are served, by name, out of the same provider the app's own UI reads.
     private const string AssetsPrefix = "assets/";
 
@@ -82,6 +91,10 @@ internal class VpnHoodAppWebHost : IAppWebHost
 
     private IReadOnlyList<WebServerListener> _listeners = []; // replaced whole, never mutated
 
+    // The sign-in page as made, by its language and whether it says the password was wrong: made again only for a
+    // language not seen yet, so a flood of requests reads no files.
+    private readonly ConcurrentDictionary<string, string> _signInPages = new();
+
     // What the last EnsureStarted asked for, which is not what _listeners holds: a listener can die or
     // fail to bind. Recovery aims at this, so a listener that is gone is missed even when nothing is
     // left to notice it. Empty until the first EnsureStarted and again after a Stop.
@@ -111,6 +124,10 @@ internal class VpnHoodAppWebHost : IAppWebHost
     // Whether a caller must carry this host's token: the pairing, or the local token on an API call.
     // The app's rule, not this host's: false is the developer's open door.
     private bool IsTokenRequired => _createParams.IsTokenRequired;
+
+    // A box with no screen asks for its password in place of a pairing; the developer's open door asks for neither.
+    private RemoteAccessPassword? Password => _isRemote && IsTokenRequired ? _createParams.Password : null;
+    private bool IsPairingRequired => _isRemote && IsTokenRequired && _createParams.Password == null;
 
     // Only where a page may legitimately come from somewhere else: a developer's dev server talking to
     // a device. A screen-held pairing keeps the Origin check, since the phone is served that page by
@@ -246,12 +263,20 @@ internal class VpnHoodAppWebHost : IAppWebHost
     // The local host's address never moves, so it is read once. The remote one re-reads every time: a
     // network can change under an open screen. Never 0.0.0.0 - the printed address is the contract, and
     // no VPN's tunnel, the app's own included, may carry a control page: GetLanAddresses knows a tunnel
-    // by its type, whatever the app named its adapter.
+    // by its type, whatever the app named its adapter. A box with no screen's page, open until its password is
+    // set, is never on a public address, as a server's or a router's internet side: it is its network's.
     private async Task<IReadOnlyList<IPAddress>> GetAddresses()
     {
-        return _isRemote
-            ? await GetLanAddresses().Vhc()
-            : [IPAddress.Loopback];
+        if (!_isRemote)
+            return [IPAddress.Loopback];
+
+        var addresses = await GetLanAddresses().Vhc();
+        return Password != null ? NonPublicAddresses(addresses) : addresses;
+    }
+
+    internal static IReadOnlyList<IPAddress> NonPublicAddresses(IReadOnlyList<IPAddress> addresses)
+    {
+        return addresses.Where(x => IpNetwork.NonPublicNetworks.Any(y => y.Contains(x))).ToArray();
     }
 
     // the device's LAN addresses, which a test gives instead
@@ -265,7 +290,7 @@ internal class VpnHoodAppWebHost : IAppWebHost
     {
         _port = ResolvePort();
         _token = _isRemote
-            ? IsTokenRequired ? _token ?? CreatePairToken() : null
+            ? IsPairingRequired ? _token ?? CreatePairToken() : null
             : CreateLocalToken();
 
         var kept = _listeners.Where(x => addresses.Contains(x.Address)).ToList();
@@ -345,7 +370,7 @@ internal class VpnHoodAppWebHost : IAppWebHost
     {
         var endPoint = new IPEndPoint(address, _port);
         var query = _isRemote
-            ? IsTokenRequired ? $"?{PairQueryName}={_token}" : ""
+            ? IsPairingRequired ? $"?{PairQueryName}={_token}" : ""
             : $"?nocache={_nocache}{LocalApiToken.Fragment(_token ?? throw new InvalidOperationException("The local listener has no token."))}";
 
         return new Uri($"http://{endPoint}/{query}");
@@ -636,7 +661,11 @@ internal class VpnHoodAppWebHost : IAppWebHost
         if (!ctx.IsRemote())
             return false;
 
-        if (IsTokenRequired) {
+        if (Password is { } password) {
+            if (await RefuseWithoutPassword(ctx, password).Vhc())
+                return true;
+        }
+        else if (IsTokenRequired) {
             var pairToken = _token;
             if (ctx.Request.QuerystringExists(PairQueryName) && TokenEquals(ctx.Request.RetrieveQueryValue(PairQueryName), pairToken)) {
                 ctx.Response.StatusCode = (int)HttpStatusCode.Found;
@@ -656,6 +685,129 @@ internal class VpnHoodAppWebHost : IAppWebHost
             _clients[ipAddress] = DateTime.UtcNow;
 
         return false;
+    }
+
+    // A box with no screen (WebHostCreateParams.Password): open until a password is set, then a browser signs in once and
+    // keeps its session. The UI's files stay open, as the sign-in page draws the app's logo from them, and they hold
+    // nothing of the person's. A call of the page's own is refused, never answered with the sign-in page, which only a
+    // navigation shows. True when it answered.
+    private async Task<bool> RefuseWithoutPassword(HttpContextBase ctx, RemoteAccessPassword password)
+    {
+        if (!password.IsSet || password.IsSession(ctx.GetCookie(SessionCookieName)))
+            return false;
+
+        // the UI's files, read only, by the path as routing serves them
+        var method = ctx.Request.Method;
+        if (method is WatsonWebserver.Core.HttpMethod.GET or WatsonWebserver.Core.HttpMethod.HEAD &&
+            ctx.Request.Url.Uri.LocalPath.StartsWith("/" + AssetsPrefix, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var path = ctx.Request.Url.RawWithoutQuery;
+
+        if (method == WatsonWebserver.Core.HttpMethod.POST &&
+            path.Equals(SignInPath, StringComparison.OrdinalIgnoreCase)) {
+            await SignIn(ctx, password).Vhc();
+            return true;
+        }
+
+        if (path.StartsWith("/api/", StringComparison.OrdinalIgnoreCase)) {
+            await ctx.SendPlainText("Sign in to this page first.", (int)HttpStatusCode.Unauthorized).Vhc();
+            return true;
+        }
+
+        await SendSignInPage(ctx, isWrongPassword: false).Vhc();
+        return true;
+    }
+
+    // The sign-in form's post: a right password gets the session and a 303 to the page, which the browser follows with a
+    // GET, so a reload never posts the password again; a wrong one gets the page again, saying so.
+    private async Task SignIn(HttpContextBase ctx, RemoteAccessPassword password)
+    {
+        var form = ctx.Request.ContentLength is > 0 and <= SignInFormMaxLength ? ctx.Request.DataAsString : "";
+        var session = await password.SignIn(ReadFormValue(form, "password") ?? "", ctx.Token).Vhc();
+        if (session == null) {
+            await SendSignInPage(ctx, isWrongPassword: true).Vhc();
+            return;
+        }
+
+        ctx.Response.StatusCode = (int)HttpStatusCode.SeeOther;
+        ctx.Response.Headers.Add("Set-Cookie",
+            $"{SessionCookieName}={session}; Path=/; Max-Age={SessionCookieMaxAge}; HttpOnly; SameSite=Lax");
+        ctx.Response.Headers.Add("Location", "/");
+        await ctx.Response.Send(ctx.Token).Vhc();
+    }
+
+    // A field of the form a browser posted, application/x-www-form-urlencoded, or null where it has none
+    private static string? ReadFormValue(string form, string name)
+    {
+        foreach (var pair in form.Split('&')) {
+            var separator = pair.IndexOf('=');
+            var key = separator < 0 ? pair : pair[..separator];
+            if (Uri.UnescapeDataString(key.Replace('+', ' ')) == name)
+                return separator < 0 ? "" : Uri.UnescapeDataString(pair[(separator + 1)..].Replace('+', ' '));
+        }
+
+        return null;
+    }
+
+    // The page a browser that has not signed in gets, in the app's language and look, as index.html is given its name,
+    // logo and colours; 401, as it answers a request that lacked the session
+    private async Task SendSignInPage(HttpContextBase ctx, bool isWrongPassword)
+    {
+        var culture = CultureInfo.GetCultureInfo((await Api.App.GetState(ctx.Token).Vhc()).CurrentUiCultureInfo.Code);
+        var key = $"{culture.Name}|{isWrongPassword}";
+        var html = _signInPages.TryGetValue(key, out var made)
+            ? made
+            : _signInPages.GetOrAdd(key, await CreateSignInPage(culture, isWrongPassword, ctx.Token).Vhc());
+
+        ctx.Response.StatusCode = (int)HttpStatusCode.Unauthorized;
+        ctx.Response.ContentType = "text/html; charset=utf-8";
+        ctx.Response.Headers["Cache-Control"] = "no-store";
+        await ctx.Response.Send(html, ctx.Token).Vhc();
+    }
+
+    private async Task<string> CreateSignInPage(CultureInfo culture, bool isWrongPassword,
+        CancellationToken cancellationToken)
+    {
+        using var english = await ReadWords("en", cancellationToken).Vhc();
+        using var local = await ReadWords(culture.Name, cancellationToken).Vhc() ??
+                          await ReadWords(culture.TwoLetterISOLanguageName, cancellationToken).Vhc();
+        var (backgroundColor, accentColor) = await ReadThemeColors(cancellationToken).Vhc();
+        return SignInPage.Create(new SignInPageWords {
+                Description = Word(local, english, "REMOTE_ACCESS_SIGN_IN_DESC"),
+                Password = Word(local, english, "PASSWORD"),
+                SignIn = Word(local, english, "SIGN_IN"),
+                WrongPassword = Word(local, english, "WRONG_PASSWORD"),
+                ForgotPassword = Word(local, english, "REMOTE_ACCESS_FORGOT_PASSWORD")
+            },
+            appName: _createParams.AppName, logoUrl: LogoUrl, backgroundColor: backgroundColor, accentColor: accentColor,
+            language: local != null ? culture.Name : "en",
+            isRightToLeft: local != null && culture.TextInfo.IsRightToLeft, isWrongPassword: isWrongPassword);
+    }
+
+    // A culture's words, as the UI reads them from its files (locales/<culture>.json), or null where it has none
+    private async Task<JsonDocument?> ReadWords(string cultureName, CancellationToken cancellationToken)
+    {
+        await using var stream = _uiAssetProvider != null
+            ? await _uiAssetProvider.TryOpenReadAsync($"locales/{cultureName}.json", cancellationToken).Vhc()
+            : null;
+        return stream != null
+            ? await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).Vhc()
+            : null;
+    }
+
+    // the culture's word, else English's, as the UI falls back; the key where neither has it
+    private static string Word(JsonDocument? local, JsonDocument? english, string key)
+    {
+        return ReadWord(local, key) ?? ReadWord(english, key) ?? key;
+    }
+
+    private static string? ReadWord(JsonDocument? words, string key)
+    {
+        return words != null && words.RootElement.TryGetProperty(key, out var value) &&
+               value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
     }
 
     // The API routes' guard (ApiRouteMapper): a loopback call carries the local token as a bearer
@@ -869,15 +1021,17 @@ internal class VpnHoodAppWebHost : IAppWebHost
         await using var stream = await _webRoot.OpenReadAsync("index.html", cancellationToken).Vhc();
         using var reader = new StreamReader(stream);
         var html = await reader.ReadToEndAsync(cancellationToken).Vhc();
-        var logoUrl = "/" + AssetsPrefix + string.Join('/',
-            _createParams.LogoAssetPath.TrimStart('/').Split('/').Select(Uri.EscapeDataString));
         var (backgroundColor, barColor) = await ReadThemeColors(cancellationToken).Vhc();
         return html
             .Replace("{appName}", WebUtility.HtmlEncode(_createParams.AppName))
-            .Replace("{logoUrl}", WebUtility.HtmlEncode(logoUrl))
+            .Replace("{logoUrl}", WebUtility.HtmlEncode(LogoUrl))
             .Replace("{backgroundColor}", backgroundColor)
             .Replace("{barColor}", barColor);
     }
+
+    // the app's logo, served from the UI's files
+    private string LogoUrl => "/" + AssetsPrefix + string.Join('/',
+        _createParams.LogoAssetPath.TrimStart('/').Split('/').Select(Uri.EscapeDataString));
 
     // The loading screen's colours: the theme's window background and progress bar, from
     // themes/<theme>/manifest.json in the UI's files, which ThemeColors reads for the native chrome.

@@ -1,5 +1,8 @@
 using System.Diagnostics;
+using System.Text.RegularExpressions;
 using VpnHood.Core.Client.Devices.Linux;
+using VpnHood.Core.Client.VpnServices.Abstractions;
+using VpnHood.Net.Toolkit.Net;
 
 namespace VpnHood.AppLogic.Test.Tests;
 
@@ -8,6 +11,62 @@ namespace VpnHood.AppLogic.Test.Tests;
 public class LinuxVpnKillSwitchTest
 {
     public required TestContext TestContext { get; set; }
+
+    // A router's block holds its network, not itself: the device's blocked the router's own traffic, which cut its LAN's
+    // DHCP, its DNS answers and its pages, and its clock. Nor what the LAN sends the router: a router its LAN cannot
+    // reach while the block holds it, to turn the switch off, is reset to its factory settings. The network resolver's
+    // lookups stay held, which it makes for the devices behind it; what it forwards is held as on a desktop.
+    [TestMethod]
+    public void A_gateway_holds_its_network_not_itself()
+    {
+        var rules = VpnKillSwitchRules.CreateBySettings("VpnHoodClient", IpNetwork.All.ToIpRanges(),
+            splitLocalNetwork: true);
+        var device = new LinuxVpnKillSwitch("linux-kill-switch-test") { LanResolverUser = "dnsmasq" };
+        var gateway = new LinuxVpnKillSwitch("linux-kill-switch-test") { LanResolverUser = "dnsmasq", IsGateway = true };
+
+        var deviceOutput = ReadChain(device.CreateRuleset(rules, "vhtun", "system.slice/vh.service"), "output");
+        var gatewayRuleset = gateway.CreateRuleset(rules, "vhtun", cgroupPath: null);
+        var gatewayOutput = ReadChain(gatewayRuleset, "output");
+        var gatewayForward = ReadChain(gatewayRuleset, "forward");
+
+        // no chain on what comes in: an input or prerouting one would hold the LAN's way to the router's pages, SSH,
+        // DHCP and DNS
+        var hooks = Regex.Matches(gatewayRuleset, @"\bhook (\w+)").Select(x => x.Groups[1].Value).ToArray();
+        CollectionAssert.AreEqual(new[] { "output", "forward" }, hooks, "The block holds what the router takes in.");
+
+        // the device's own block ends in a drop, which a gateway's must not have: of its own traffic, only the
+        // resolver's lookups are held, never its answers to the LAN
+        Assert.AreEqual("drop", deviceOutput[^1]);
+        Assert.AreEqual("type filter hook output priority filter; policy accept;", gatewayOutput[0]);
+        CollectionAssert.AreEqual(Array.Empty<string>(), gatewayOutput.Skip(1)
+                .Where(x => !x.EndsWith(" accept", StringComparison.Ordinal) &&
+                            !(x.StartsWith("meta skuid \"dnsmasq\" ", StringComparison.Ordinal) &&
+                              x.Contains(" dport 53 ", StringComparison.Ordinal)))
+                .ToArray(),
+            "The gateway holds more of its own traffic than its resolver's lookups.");
+        CollectionAssert.Contains(gatewayOutput, "meta skuid \"dnsmasq\" udp dport 53 drop");
+        CollectionAssert.Contains(gatewayOutput, "meta skuid \"dnsmasq\" tcp dport 53 reject with tcp reset");
+        Assert.AreEqual("oifname \"vhtun\" accept", gatewayOutput[1], "The tunnel was not let out first.");
+
+        // what it forwards, its network's traffic, is held as a desktop's forward chain holds it; what comes back
+        // from the split's ranges goes, though the LAN's own address is in none of them
+        Assert.AreEqual("drop", gatewayForward[^1]);
+        CollectionAssert.Contains(gatewayForward, "udp dport 53 drop");
+        CollectionAssert.Contains(gatewayForward, "ct direction reply ct status ! dnat ct original ip daddr @pass_v4 accept",
+            "A reply from the split's ranges was held, or a port forward's went.");
+        Assert.IsFalse(gatewayForward.Any(x => x.Contains("saddr", StringComparison.Ordinal)),
+            "A device behind the gateway went out by its own local address, or a port forward's answer did.");
+    }
+
+    // A chain's rules, each trimmed, its hook line first
+    private static string[] ReadChain(string ruleset, string name)
+    {
+        var start = ruleset.IndexOf($"  chain {name} {{\n", StringComparison.Ordinal);
+        Assert.IsGreaterThanOrEqualTo(0, start, $"The ruleset has no {name} chain.");
+        var end = ruleset.IndexOf("  }\n", start, StringComparison.Ordinal);
+        return ruleset[start..end].Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Skip(1).ToArray();
+    }
 
     // A block whose table the kernel no longer ran, as after a reboot before its boot unit loaded it, or with no
     // systemd to load it, read as up from its boot copy, though nothing filtered. Only the kernel's table says so now.

@@ -23,7 +23,9 @@ internal sealed class LinuxDesktopPlatform : IDesktopPlatform
     public LinuxDesktopPlatform(DesktopInitParams initParams)
     {
         _paths = new LinuxDesktopPaths(initParams.AppId);
-        Instance = new LinuxInstanceController(_paths);
+        Instance = ProcdInstanceController.IsProcdSystem
+            ? new ProcdInstanceController(_paths)
+            : new LinuxInstanceController(_paths);
         Channel = new LinuxDaemonChannel(_paths);
         DaemonHostFactory = new LinuxDaemonHostFactory(initParams, _paths);
     }
@@ -43,6 +45,9 @@ internal sealed class LinuxDesktopPlatform : IDesktopPlatform
         : new ConsoleLoggerProvider();
 
     public ILoggerProvider CreateSystemLogLoggerProvider() => new LinuxJournalSocketLoggerProvider(_paths.InstanceName);
+
+    // most distributions start with no firewall that keeps the network from a port, and a router lets its LAN in
+    public string? GetFirewallCommand(int port) => null;
 
     public Task<int> HostDaemon(DaemonRun run, CancellationToken cancellationToken) =>
         DesktopHost.HostDaemonStoppedBySignal(run, cancellationToken);

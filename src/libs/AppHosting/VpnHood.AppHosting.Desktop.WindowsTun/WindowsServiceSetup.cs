@@ -47,9 +47,12 @@ internal class WindowsServiceSetup(
         if (!WindowsElevation.IsElevated)
             return await WindowsElevation.Run(paths.ExecutablePath, ["service", "install"], cancellationToken).Vhc();
 
+        // an update's setup registers the service again at its new version, keeping the daemon's options an
+        // administrator gave it, as --remote-access on a box with no screen
+        var options = GetDaemonOptions(ServiceRegistration.GetCommandLine(paths.InstanceName));
         ServiceRegistration.Register(paths.InstanceName, appName,
             description: $"Keeps the {appName} VPN. Its window, its tray and the {paths.CommandName} commands drive it.",
-            commandLine: $"\"{paths.ExecutablePath}\" daemon");
+            commandLine: $"\"{paths.ExecutablePath}\" daemon{options}");
 
         // The window writes under the service's name too, as the person, who may write to a source but
         // not create one; the service's own first entry would, but a window that could not start it
@@ -103,6 +106,22 @@ internal class WindowsServiceSetup(
             ? $"{paths.InstanceName} runs as SYSTEM, so it is not registered from a folder others can change: {problem}. " +
               "Copy it under Program Files, or into a folder only administrators can change."
             : null;
+    }
+
+    // The daemon's options in a command line "service install" wrote, "<quoted path> daemon <options>", with the space
+    // before them; empty for none, and for a line it did not write.
+    internal static string GetDaemonOptions(string? commandLine)
+    {
+        const string verb = " daemon";
+        if (commandLine is null || !commandLine.StartsWith('"'))
+            return "";
+
+        var pathEnd = commandLine.IndexOf('"', 1);
+        if (pathEnd < 0 || !commandLine.AsSpan(pathEnd + 1).StartsWith(verb, StringComparison.Ordinal))
+            return "";
+
+        var options = commandLine[(pathEnd + 1 + verb.Length)..].TrimEnd();
+        return options.StartsWith(' ') ? options : "";
     }
 
     public async Task<int> Uninstall(CancellationToken cancellationToken)

@@ -51,6 +51,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     private bool _isReviewShown;
     private bool _isQuickLaunchPrompted;
     private bool _isAnonymousTrackerPromptShown;
+    private bool _isRemoteAccessPasswordPrompted;
     private bool _isInternalAdShown;
     private readonly List<string> _consentPendingAccessKeys = [];
 
@@ -528,6 +529,14 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         if (state.UserReviewRecommended != 0 && !_isReviewShown) {
             _isReviewShown = true;
             _ = host.ShowDialog(new UserReviewDialog(host, state.UserReviewRecommended));
+        }
+
+        // A box with no screen's page, open to its network until a password is set: asked once a load of the page, and
+        // held while the consent page holds the app
+        if (VhApp.Descriptor.IsRemoteAccessKept && !state.IsRemoteAccessPasswordSet && !isConsentPending &&
+            !_isRemoteAccessPasswordPrompted) {
+            _isRemoteAccessPasswordPrompted = true;
+            _ = host.ShowDialog(new RemoteAccessPasswordDialog(isSet: false));
         }
 
         // the usage-data question falling due while the app runs, once a server tells a country where

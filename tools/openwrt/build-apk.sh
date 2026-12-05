@@ -1,0 +1,87 @@
+#!/bin/sh
+set -eu
+
+fail() {
+	printf '%s\n' "$*" >&2
+	exit 1
+}
+
+[ "$#" = 5 ] || fail 'Usage: build-apk.sh client|connect|server arch version publish-dir output-dir'
+product=$1
+arch=$2
+version=$3
+publish=$4
+output=$5
+here=$(dirname "$(readlink -f "$0")")
+
+depends='bash ip-full kmod-tun libstdcpp6 libopenssl3 icu78 icu-full-data78'
+case "$product" in
+	client) assembly=VpnHoodClient; conflict=vpnhood-connect ;;
+	connect) assembly=VpnHoodConnect; conflict=vpnhood-client ;;
+	server) assembly=VpnHoodServer ;;
+	*) fail "Unsupported product: $product" ;;
+esac
+package=vpnhood-$product
+case "$arch" in
+	x86_64) machine=62; musl_arch=x86_64 ;;
+	aarch64_generic|aarch64_cortex-a53|aarch64_cortex-a72|aarch64_cortex-a76) machine=183; musl_arch=aarch64 ;;
+	*) fail "Unsupported OpenWrt architecture: $arch" ;;
+esac
+
+check_executable() {
+	if [ ! -f "$1" ] ||
+		[ "$(od -An -t x1 -N 6 "$1" | tr -d ' \n')" != 7f454c460201 ] ||
+		[ "$(od -An -t u1 -j 18 -N 2 "$1" | xargs)" != "$machine 0" ] ||
+		! grep -aqF "/lib/ld-musl-$musl_arch.so.1" "$1"; then
+		fail "Expected a $musl_arch musl executable: $1"
+	fi
+}
+
+check_executable "$publish/$assembly"
+if [ "$product" != server ]; then
+	check_executable "$publish/${assembly}VpnHost"
+	[ -s "$publish/assets/web-root.zip" ] || fail 'The publish has no browser UI (assets/web-root.zip).'
+	depends="$depends firewall4 !$conflict"
+fi
+
+stage=$(mktemp -d)
+trap 'rm -rf -- "$stage"' EXIT
+root=$stage/root
+app=$root/opt/$package/bin/app
+mkdir -p "$app" "$output"
+cp -R -- "$publish/." "$app/"
+chmod 0755 "$app/$assembly"
+if [ "$product" = server ]; then
+	cp -R -- "$here/server-root/." "$root/"
+else
+	cp -R -- "$here/root/." "$root/"
+	chmod 0755 "$app/${assembly}VpnHost"
+	if [ "$product" = connect ]; then
+		mv "$root/etc/init.d/VpnHoodClient" "$root/etc/init.d/$assembly"
+		mv "$root/usr/sbin/vhclient" "$root/usr/sbin/vhconnect"
+		mv "$root/usr/lib/vpnhood-client" "$root/usr/lib/$package"
+		mv "$root/opt/vpnhood-client/kill-switch-off" "$root/opt/$package/"
+		rmdir "$root/opt/vpnhood-client"
+		for event in iface net; do
+			mv "$root/etc/hotplug.d/$event/90-vpnhood-client" "$root/etc/hotplug.d/$event/90-$package"
+		done
+		find "$root/etc" "$root/usr" -type f -exec sed -i \
+			's/VpnHoodClient/VpnHoodConnect/g; s/vpnhood-client/vpnhood-connect/g; s/vhclient/vhconnect/g' {} +
+		sed -i 's/vhclient/vhconnect/g' "$root/opt/$package/kill-switch-off"
+	fi
+	chmod 0755 "$root/opt/$package/kill-switch-off" "$root/usr/lib/$package/resolvconf"
+fi
+find "$root/etc" "$root/usr" -type f -exec chmod 0755 {} +
+
+for hook in before-replace after-replace before-remove; do
+	sed -e "s/@ASSEMBLY@/$assembly/g" -e "s/@PACKAGE@/$package/g" \
+		"$here/apk-hooks/$hook" > "$stage/$hook"
+done
+
+# OpenWrt 25.12 uses apk-tools 3.0.5. Its package format differs from Alpine's older APK v2.
+apk mkpkg --compat 3.0.5 --files "$root" --output "$output/$assembly-openwrt-$arch.apk" \
+	--info "name:$package" --info "version:$version" --info "arch:$arch" \
+	--info "description:VpnHood $product for OpenWrt" --info "depends:$depends" \
+	--script "pre-install:$stage/before-replace" --script "post-install:$stage/after-replace" \
+	--script "pre-upgrade:$stage/before-replace" --script "post-upgrade:$stage/after-replace" \
+	--script "pre-deinstall:$stage/before-remove"

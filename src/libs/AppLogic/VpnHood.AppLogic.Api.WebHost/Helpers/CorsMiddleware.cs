@@ -5,7 +5,7 @@ namespace VpnHood.AppLogic.Api.WebHost.Helpers;
 internal static class CorsMiddleware
 {
     // The UI's own dev servers. Any other origin needs a debug build or the developer's
-    // /remote-access command, both read once at launch (VpnHoodAppWebHost).
+    // /remote-access command, both read once at launch.
     private static readonly string[] AllowedOrigins = [
         "https://localhost:8080",
         "http://localhost:8080",

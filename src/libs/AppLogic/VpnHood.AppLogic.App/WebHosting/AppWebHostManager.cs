@@ -3,6 +3,7 @@ using VpnHood.AppLogic.App.Utils;
 using VpnHood.Net.Toolkit.Assets;
 using VpnHood.Net.Toolkit.Extensions;
 using VpnHood.Net.Toolkit.Utils;
+using System.Reflection;
 
 namespace VpnHood.AppLogic.App.WebHosting;
 
@@ -23,8 +24,6 @@ namespace VpnHood.AppLogic.App.WebHosting;
 internal class AppWebHostManager(VpnHoodApp app, IAppWebHostFactory? factory, IAssetProvider? webRoot,
     int? webHostPort, bool isRemoteAccessKept) : IDisposable
 {
-    private const string PasswordFileName = "remote-access-password";
-
     private readonly Lock _lock = new();
     private IAppWebHost? _local;
     private IAppWebHost? _remote;
@@ -32,7 +31,7 @@ internal class AppWebHostManager(VpnHoodApp app, IAppWebHostFactory? factory, IA
 
     // A box with no screen's, made with the app, as its state says whether one is set; none on a head with no web host
     public RemoteAccessPassword? Password { get; } = isRemoteAccessKept && factory != null
-        ? new RemoteAccessPassword(Path.Combine(app.StorageFolderPath, PasswordFileName))
+        ? new RemoteAccessPassword(RemoteAccessPassword.GetPath(app.StorageFolderPath))
         : null;
 
     // What each host is told differs, so each says it here rather than the host inferring it. The local
@@ -73,10 +72,18 @@ internal class AppWebHostManager(VpnHoodApp app, IAppWebHostFactory? factory, IA
                     WebHostPort = WebHostPort,
                     IsAlwaysOn = _remoteIsDeveloperAccess || isRemoteAccessKept, // otherwise a pairing screen holds it
                     IsTokenRequired = !_remoteIsDeveloperAccess,
-                    Password = Password
+                    Password = Password,
+                    PasswordResetCommand = Password == null ? null : GetPasswordResetCommand()
                 });
             }
         }
+    }
+
+    private static string? GetPasswordResetCommand()
+    {
+        var commandName = Assembly.GetEntryAssembly()?.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .FirstOrDefault(x => x.Key == "VhAppCommandName")?.Value;
+        return string.IsNullOrWhiteSpace(commandName) ? null : $"{commandName} remote-access reset-password";
     }
 
     // The page both hosts serve, which the head chose (AppOptions.WebRootZipAsset). A head that names a web

@@ -74,8 +74,9 @@ internal static class WindowsServiceStorage
     }
 
     // A plain folder whose owner a standard user cannot set: SYSTEM or Administrators. Anything the
-    // service cannot even read the owner of is not its own.
-    private static bool IsServices(string path)
+    // service cannot even read the owner of is not its own. A maintenance command checks it too, before it
+    // changes anything there as an administrator.
+    internal static bool IsServices(string path)
     {
         try {
             var attributes = File.GetAttributes(path);

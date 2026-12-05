@@ -1,0 +1,213 @@
+#!/bin/sh /etc/rc.common
+# VpnHood! SERVER under procd. Its first start writes settings on a port nothing else holds, and while it runs, fw4 lets
+# the WAN reach the ports it binds on addresses the WAN can reach: rules of the service's own (service_data), which go
+# when it stops, so the router's firewall settings stay as its administrator made them. A port another program listens
+# on is never opened: a server that cannot take its port must not open that program's to the WAN.
+
+START=95
+STOP=15
+USE_PROCD=1
+
+storage=/opt/vpnhood-server/storage
+settings=$storage/appsettings.json
+bundled=/opt/vpnhood-server/bin/app/appsettings.json
+
+start_service() {
+	write_first_settings || return 1
+	procd_open_instance
+	procd_set_param command /usr/sbin/vhserver start
+	procd_set_param respawn 3600 5 5
+	procd_set_param term_timeout 30
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	procd_close_instance
+}
+
+log() {
+	logger -t VpnHoodServer "$*"
+}
+
+# The programs listening on a port, TCP (t) or UDP (u), one "pid/name" a line, on every address and family; nothing where
+# none does. Fails where netstat cannot say, which is never taken for a free port.
+port_owners() {
+	local listing
+	listing=$(netstat -ln"$1"p 2>/dev/null) || return 1
+	printf '%s\n' "$listing" | awk -v port="$2" '
+		$1 ~ /^(tcp|udp)/ && $4 ~ ("[:.]" port "$") { print ($1 ~ /^tcp/ ? $7 : $6) }'
+}
+
+# Every endpoint of a kind in the new settings is on the port, and there is one
+names_only_port() {
+	local endpoints
+	endpoints=$(jsonfilter -i "$settings.new" -e "@.FileAccessManager.$1[*]" 2>/dev/null) || return 1
+	[ -n "$endpoints" ] && ! printf '%s\n' "$endpoints" | grep -q -v ":$2\$"
+}
+
+# VpnHood's port, 443, where nothing listens on it, TCP or UDP, else 8443 or 9443: LuCI's HTTPS takes 443 on most
+# routers, and the server cannot start on a port that is taken. UDP named on the same port rather than left to the
+# server's pick, so the firewall's rule has it from the first start. The package's own settings with that port in them,
+# so nothing else of them is lost; settings of the endpoints alone where they do not read as expected. A settings file
+# that is there is the administrator's and stays as it is.
+write_first_settings() {
+	local port tcp udp umask_before
+	[ -e "$settings" ] && return 0
+	for port in 443 8443 9443; do
+		if ! tcp=$(port_owners t "$port") || ! udp=$(port_owners u "$port"); then
+			log "netstat cannot list the ports in use: write $settings with a free port, then start the service."
+			return 1
+		fi
+		[ -z "$tcp$udp" ] && break
+		port=
+	done
+	if [ -z "$port" ]; then
+		log "Ports 443, 8443 and 9443 are all taken: write $settings with a free port, then start the service."
+		return 1
+	fi
+
+	umask_before=$(umask)
+	umask 077
+	write_settings "$port"
+	set -- $?
+	umask "$umask_before"
+	return "$1"
+}
+
+write_settings() {
+	local port="$1"
+	mkdir -p "$storage" || return 1
+	awk -v port="$port" '
+		/"TcpEndPoints"/ {
+			gsub(/:443"/, ":" port "\"")
+			print
+			print "    \"UdpEndPoints\": [ \"0.0.0.0:" port "\", \"[::]:" port "\" ],"
+			next
+		}
+		{ print }' "$bundled" > "$settings.new" 2>/dev/null
+	if ! names_only_port TcpEndPoints "$port" || ! names_only_port UdpEndPoints "$port"; then
+		log "$bundled did not read as expected: $settings holds the endpoints alone."
+		cat > "$settings.new" <<EOF || return 1
+{
+  "FileAccessManager": {
+    "TcpEndPoints": [ "0.0.0.0:$port", "[::]:$port" ],
+    "UdpEndPoints": [ "0.0.0.0:$port", "[::]:$port" ]
+  }
+}
+EOF
+	fi
+	mv -f "$settings.new" "$settings"
+}
+
+# Which part of the settings gives a list of endpoints, as the server reads them: its local override (ServerConfig)
+# first, then a standalone server's own (FileAccessManager), else the server's default; a null is no list. Nothing for
+# a managed server (HttpAccessManager) that names none: its MANAGER sets them, which this cannot read. "invalid" for a
+# value that is no list, which the server cannot start on either.
+endpoints_source() {
+	local type
+	type=$(jsonfilter -i "$settings" -t "@.ServerConfig.$1" 2>/dev/null)
+	case "$type" in
+		array) echo ServerConfig; return ;;
+		''|null) ;;
+		*) echo invalid; return ;;
+	esac
+	[ "$managed" = 1 ] && return
+	type=$(jsonfilter -i "$settings" -t "@.FileAccessManager.$1" 2>/dev/null)
+	case "$type" in
+		array) echo FileAccessManager ;;
+		''|null) echo default ;;
+		*) echo invalid ;;
+	esac
+}
+
+# "family port" for each endpoint of a kind bound on every address of its family (0.0.0.0, [::]), the only ones a rule
+# can open without also opening another program's listener on a specific address. Port 0, the server's own pick, is
+# the UDP port it keeps in its storage, there from its second start on; none for TCP, whose port is known only to it.
+wan_endpoints() {
+	local source endpoints endpoint port family kept=
+	source=$(endpoints_source "$1")
+	case "$source" in
+		'') return 0 ;;
+		invalid) log "$1 in $settings is no list: the firewall opens none of them."; return 0 ;;
+		default) endpoints="0.0.0.0:$2 [::]:$2" ;;
+		*) endpoints=$(jsonfilter -i "$settings" -e "@.$source.$1[*]" 2>/dev/null) ;;
+	esac
+
+	[ "$1" = UdpEndPoints ] && kept=$(grep -s -x -E '[1-9][0-9]{0,4}' "$storage/access/udp_port")
+	for endpoint in $endpoints; do
+		port=${endpoint##*:}
+		case "${endpoint%:*}" in
+			0.0.0.0) family=ipv4 ;;
+			'[::]') family=ipv6 ;;
+			*)
+				log "$endpoint is bound to one address: the firewall opens only a server's port bound on every address."
+				continue
+				;;
+		esac
+		[ "$port" = 0 ] && port=$kept
+		case "$port" in ''|*[!0-9]*) continue ;; esac
+		[ "$port" -ge 1 ] && [ "$port" -le 65535 ] && echo "$family $port"
+	done
+}
+
+add_wan_rule() {
+	json_add_object ""
+	json_add_string type rule
+	json_add_string src wan
+	json_add_string proto "$1"
+	json_add_string dest_port "$2"
+	[ "$3" = any ] || json_add_string family "$3"
+	json_add_string target ACCEPT
+	json_close_object
+}
+
+# Read by fw4 at each of its loads, the next one too: service_started and service_stopped reload it. One rule a port,
+# for the IP families it is bound in. Nothing where the settings are not there or do not read: the server cannot start
+# on them either.
+service_data() {
+	local proto rules rule port family owners owner
+	[ -f "$settings" ] || return 0
+	if ! jsonfilter -i "$settings" -e '@' >/dev/null 2>&1; then
+		log "$settings does not read as JSON: the firewall opens no port for the server."
+		return 0
+	fi
+
+	managed=0
+	[ "$(jsonfilter -i "$settings" -t '@.HttpAccessManager' 2>/dev/null)" = object ] && managed=1
+	json_add_array firewall
+	for proto in tcp udp; do
+		if [ "$proto" = tcp ]; then
+			rules=$(wan_endpoints TcpEndPoints 443)
+		else
+			rules=$(wan_endpoints UdpEndPoints 0)
+		fi
+		rules=$(printf '%s\n' "$rules" | awk 'NF == 2 { f[$2] = (f[$2] == "" || f[$2] == $1) ? $1 : "any" }
+			END { for (p in f) print f[p] ":" p }')
+		for rule in $rules; do
+			family=${rule%%:*}
+			port=${rule#*:}
+			if ! owners=$(port_owners "${proto%"${proto#?}"}" "$port"); then
+				log "netstat cannot say who listens on $proto port $port: the firewall does not open it for the server."
+				continue
+			fi
+			owner=$(printf '%s\n' "$owners" | grep -v -x -E '[0-9]+/VpnHoodServer' | head -n 1)
+			if [ -n "$owner" ]; then
+				log "$proto port $port is held by $owner: the firewall does not open it for the server."
+				continue
+			fi
+			add_wan_rule "$proto" "$port" "$family"
+		done
+	done
+	json_close_array
+}
+
+# fw4 reads the rules at its load; a router with no firewall4 has none to load
+reload_firewall() {
+	[ ! -x /etc/init.d/firewall ] || /etc/init.d/firewall reload
+}
+
+service_started() {
+	reload_firewall
+}
+
+service_stopped() {
+	reload_firewall
+}

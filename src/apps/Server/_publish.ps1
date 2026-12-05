@@ -19,6 +19,7 @@ $repoBaseUrl =
 	-repoBaseUrl $repoBaseUrl `
 	-publishDirName "VpnHoodServer" `
 	-os "linux" `
+	-openWrtProduct "server" `
 	-launcherName "vhserver";
 
 & "$SolutionDir/pub/lib/vh-installer/Publish-InstallerImpl.ps1" `

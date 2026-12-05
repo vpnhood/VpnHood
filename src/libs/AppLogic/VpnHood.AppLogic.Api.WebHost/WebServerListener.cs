@@ -13,7 +13,7 @@ namespace VpnHood.AppLogic.Api.WebHost;
 // stopping exist once, here. The factory makes a fresh instance for the address and port fixed per
 // listener, and the probe connects to that same address, so a listener bound to a LAN address is
 // judged there and not on loopback. It never recovers itself: a dead listener is replaced by a new one
-// through VpnHoodAppWebHost.BindListeners, which is the only thing that may pick a different port when
+// through WebHostListeners.BindListeners, which is the only thing that may pick a different port when
 // something took this one during the outage. Everything else about a listener - who creates them, when
 // they go, and who is told they came back - lives there too.
 internal class WebServerListener(string name, IPAddress address, int port, Func<WebserverLite> serverFactory) : IDisposable

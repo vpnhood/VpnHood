@@ -1,0 +1,65 @@
+#!/bin/sh
+set -eu
+
+service=/etc/init.d/@ASSEMBLY@
+package=@PACKAGE@
+instance_lock=/run/@ASSEMBLY@/instance.lock
+
+# The app's own lock, taken within 20 s: its process lets go of it only as it ends, and no change may be made under a
+# daemon that still runs, which would put back what the change took away. Held until the hook ends. Fails with 2 where
+# the lock cannot even be opened, and 1 where a process holds it.
+take_instance_lock() {
+	local waited=0
+	# a redirection exec cannot make would end the hook
+	mkdir -p "$(dirname "$instance_lock")" && touch "$instance_lock" 2>/dev/null || return 2
+	exec 8>>"$instance_lock"
+	until flock -n -x 8; do
+		[ "$waited" -lt 20 ] || return 1
+		sleep 1
+		waited=$((waited + 1))
+	done
+}
+
+if [ "$package" != vpnhood-server ]; then
+	if ! vhopenwrt disable; then
+		# APK removes the files even when this hook fails. What can be undone now is, with the package's own tools,
+		# which are still there; a copy of them is kept to finish after a pending UCI edit, or once a daemon that still
+		# runs has ended. Each step runs whatever the one before it did, a copy that fails too: storage may be full.
+		umask 077
+		recovery=/opt/$package/storage/openwrt-recovery
+		kept=1
+		{ mkdir -p "$recovery" &&
+			cp /usr/sbin/vhopenwrt "/usr/lib/$package/resolvconf" "/opt/$package/kill-switch-off" "$recovery/"; } || kept=0
+		"$service" stop || :
+		"$service" disable || :
+		lock=0
+		take_instance_lock || lock=$?
+		if [ "$lock" = 0 ]; then
+			"/opt/$package/kill-switch-off" || :
+			"/usr/lib/$package/resolvconf" -d @ASSEMBLY@ -f || :
+		fi
+
+		if [ "$kept" = 1 ] && [ "$lock" = 1 ]; then
+			printf '%s\n' "Gateway cleanup has to wait: the app still runs outside its service ($instance_lock)." \
+				"Stop it, apply or revert pending router settings, then run $recovery/vhopenwrt recover" >&2
+		elif [ "$kept" = 1 ] && [ "$lock" = 2 ]; then
+			printf '%s\n' "Gateway cleanup has to wait: the app's lock cannot be opened ($instance_lock)." \
+				"Apply or revert pending router settings, then run $recovery/vhopenwrt recover" >&2
+		elif [ "$kept" = 1 ]; then
+			printf '%s\n' "Gateway cleanup is incomplete. Apply or revert pending router settings, then run $recovery/vhopenwrt recover" >&2
+		else
+			printf '%s\n' "Gateway cleanup is incomplete, and its recovery tools could not be kept in $recovery." \
+				"Stop the app if it still runs, and apply or revert pending router settings. Then delete the firewall's" \
+				"vpnhood_tunnel and vpnhood_forwarding sections; set dnsmasq's resolvfile back to its vpnhood_resolvfile" \
+				"option, or delete the resolvfile option where that one is not set, then delete vpnhood_resolvfile; and" \
+				"commit both (uci commit firewall; uci commit dhcp). Delete the nftables tables vpnhood_kill_switch (inet)" \
+				"and vpnhood_dns_@ASSEMBLY@ (ip, ip6), and /etc/vpnhood-kill-switch and /etc/init.d/vpnhood-kill-switch." \
+				"Then reload the firewall and restart dnsmasq." >&2
+		fi
+		exit 1
+	fi
+else
+	"$service" stop
+	"$service" disable
+fi
+rm -f -- "/var/run/$package-apk-resume"

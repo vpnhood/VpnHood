@@ -47,6 +47,27 @@ public interface IDesktopPlatform
     bool IsAdministrator();
 
     /// <summary>
+    /// Gets the folder the service keeps its storage in, for a maintenance command run as root or an elevated
+    /// administrator while the service is stopped, as <c>remote-access reset-password</c>.
+    /// </summary>
+    /// <returns>
+    /// The folder's path, or <see langword="null"/> where the service has none yet, so it keeps nothing to change; it is
+    /// only read, never made or claimed here.
+    /// </returns>
+    /// <exception cref="UnauthorizedAccessException">
+    /// This process is not root or elevated, or the folder is not the service's own.
+    /// </exception>
+    /// <exception cref="NotSupportedException">The platform does not support offline maintenance.</exception>
+    string? GetServiceStoragePath() =>
+        throw new NotSupportedException("This platform does not support offline maintenance.");
+
+    /// <summary>Takes the same exclusive lock the service holds for its lifetime.</summary>
+    /// <returns>The lock to dispose before restarting the service.</returns>
+    /// <exception cref="VpnHood.Core.Common.Exceptions.AnotherInstanceIsRunningException">The service holds the lock.</exception>
+    /// <exception cref="NotSupportedException">The platform does not support offline maintenance.</exception>
+    IDisposable TakeServiceLock() => throw new NotSupportedException("This platform does not support offline maintenance.");
+
+    /// <summary>
     /// Creates the console's log as the platform has it, for the process that holds the app: the journal's where standard
     /// output is the journal, as on Linux under systemd, a terminal's otherwise.
     /// </summary>

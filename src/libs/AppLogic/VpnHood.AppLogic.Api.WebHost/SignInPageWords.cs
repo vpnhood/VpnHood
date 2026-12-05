@@ -5,7 +5,7 @@ internal sealed class SignInPageWords
 {
     public required string Description { get; init; }
     public required string Password { get; init; }
-    public required string SignIn { get; init; }
+    public required string Continue { get; init; }
     public required string WrongPassword { get; init; }
     public required string ForgotPassword { get; init; }
 }

@@ -1,8 +1,10 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using VpnHood.AppLogic.App;
 using VpnHood.AppHosting.Desktop;
 using VpnHood.AppHosting.Desktop.Daemon.Platform;
 using VpnHood.AppHosting.Desktop.Platform;
+using VpnHood.Core.Common.Exceptions;
 
 namespace VpnHood.AppLogic.Test.Daemon;
 
@@ -14,15 +16,31 @@ internal sealed class TestDesktopPlatform : IDesktopPlatform
     public bool IsUserAdministrator { get; init; } = true;
     public CancellationToken QuickCloseToken { get; init; }
 
-    public IAppDesktopPaths Paths { get; } = new TestDesktopPaths();
-    public IAppInstanceController Instance { get; } = new TestInstanceController();
+    public IAppDesktopPaths Paths { get; init; } = new TestDesktopPaths();
+    public IAppInstanceController Instance { get; init; } = new TestInstanceController();
     public IDaemonChannel Channel { get; init; } = new TestDaemonChannel();
     public ILoopbackPeerCheck PeerCheck { get; } = new TestLoopbackPeerCheck();
     public IDesktopSession DesktopSession { get; } = new TestDesktopSession();
     public IAppInstanceSetup? InstanceSetup => null;
     public IAppDaemonHostFactory DaemonHostFactory { get; init; } = new TestDaemonHostFactory();
 
+    // Set when a maintenance command found the service's lock held, which a test waits for before it lets go
+    public TaskCompletionSource ServiceLockRefused { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     public bool IsAdministrator() => IsUserAdministrator;
+    public string? GetServiceStoragePath() => Directory.Exists(Paths.StoragePath) ? Paths.StoragePath : null;
+
+    public IDisposable TakeServiceLock()
+    {
+        try {
+            return InstanceLockFile.Take(Paths.StoragePath, Paths.AppId);
+        }
+        catch (AnotherInstanceIsRunningException) {
+            ServiceLockRefused.TrySetResult();
+            throw;
+        }
+    }
+
     public ILoggerProvider CreateConsoleLoggerProvider() => NullLoggerProvider.Instance;
     public ILoggerProvider CreateSystemLogLoggerProvider() => throw new NotSupportedException();
 

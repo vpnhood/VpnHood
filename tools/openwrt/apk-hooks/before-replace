@@ -1,0 +1,43 @@
+#!/bin/sh
+set -eu
+
+service=/etc/init.d/@ASSEMBLY@
+package=@PACKAGE@
+resume=/var/run/@PACKAGE@-apk-resume
+
+# APK rejects the other package as a dependency conflict. The original CLIENT developer installer has no APK entry.
+prototype_service=/etc/init.d/VpnHoodClient
+if [ "$package" = vpnhood-connect ] && [ -x "$prototype_service" ] &&
+	{ "$prototype_service" enabled || "$prototype_service" running; }; then
+	echo 'Disable the existing CLIENT gateway before installing CONNECT: vhopenwrt disable' >&2
+	exit 1
+fi
+
+# A marker left by an earlier transaction that failed is no intent of this one: a service stopped since stays stopped.
+rm -f -- "$resume"
+
+# The storage and the kill switch's boot guard are outside the package's files. Only stop the app here.
+if [ -x "$service" ] && "$service" running; then
+	: > "$resume"
+	"$service" stop
+	waited=0
+	while "$service" running; do
+		[ "$waited" -lt 30 ] || { echo "The service did not stop: $service" >&2; exit 1; }
+		sleep 1
+		waited=$((waited + 1))
+	done
+fi
+
+# procd says stopped before the process has ended, which lets go of the app's own lock only as it ends, and a daemon
+# started by hand holds it too, which procd does not see: the files are replaced once neither runs
+instance_lock=/run/@ASSEMBLY@/instance.lock
+if [ -e "$instance_lock" ]; then
+	exec 8<"$instance_lock"
+	waited=0
+	until flock -n -x 8; do
+		[ "$waited" -lt 20 ] || { echo "The app still runs ($instance_lock): stop it, then upgrade." >&2; exit 1; }
+		sleep 1
+		waited=$((waited + 1))
+	done
+	exec 8<&-
+fi

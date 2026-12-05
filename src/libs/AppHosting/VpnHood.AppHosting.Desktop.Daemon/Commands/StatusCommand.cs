@@ -77,9 +77,7 @@ internal static class StatusCommand
             fields.Add(("Speed up", $"{CliPrinter.Bytes(sessionStatus.Speed.Sent)}/s"));
         }
 
-        // the code is this machine's own region, so RegionInfo knows it
-        if (state.ClientCountryCode != null)
-            fields.Add(("Country", new RegionInfo(state.ClientCountryCode).EnglishName));
+        fields.Add(("Country", state.ClientCountryCode is { } countryCode ? new RegionInfo(countryCode).EnglishName : "-"));
 
         if (state.LastError != null)
             fields.Add(("Last error", state.LastError.Message));

@@ -8,30 +8,41 @@ support=/usr/lib/vpnhood-client
 service=/etc/init.d/VpnHoodClient
 tunnel=VpnHoodClient # the app's VPN adapter, its package title
 lan_resolvers=/tmp/resolv.conf.d/resolv.conf.vpnhood # dnsmasq's while enabled (resolvconf)
-password_file=/opt/vpnhood-client/storage/remote-access-password
+kill_switch_off=/opt/vpnhood-client/kill-switch-off
+instance_lock=/run/VpnHoodClient/instance.lock # the app's own, held by its process for its whole run
+maintenance_lock=/opt/vpnhood-client/storage/service-maintenance.lock # the app's reset command takes it too
 
 fail() {
 	printf '%s\n' "$*" >&2
 	exit 1
 }
 
+# uci that cannot read a package is never taken for one with nothing pending
 check_pending_changes() {
-	[ -z "$(uci changes firewall)" ] || fail 'Apply or revert the pending firewall changes first.'
-	[ -z "$(uci changes dhcp)" ] || fail 'Apply or revert the pending DHCP and DNS changes first.'
+	local changes
+	changes=$(uci changes firewall) || fail 'uci cannot read the firewall settings.'
+	[ -z "$changes" ] || fail 'Apply or revert the pending firewall changes first.'
+	changes=$(uci changes dhcp) || fail 'uci cannot read the DHCP and DNS settings.'
+	[ -z "$changes" ] || fail 'Apply or revert the pending DHCP and DNS changes first.'
 }
 
-check_firewall_settings() {
+is_flow_offloading_enabled() {
 	local setting
 	for setting in flow_offloading flow_offloading_hw; do
 		case "$(uci -q get "firewall.@defaults[0].$setting" || :)" in
-			1|true|yes|on|enabled) fail 'Disable firewall flow offloading before enabling the gateway.' ;;
+			1|true|yes|on|enabled) return 0 ;;
 		esac
 	done
+	# The last loaded fw4 rules can still have a flowtable after the UCI setting changes.
+	nft list flowtable inet fw4 ft >/dev/null 2>&1
 }
 
 # dnsmasq must take its upstream servers from its resolv-file alone, or some of the LAN's DNS would not follow the tunnel
 check_dnsmasq_settings() {
 	local server
+	if [ ! -x /etc/init.d/dnsmasq ] || ! uci -q get dhcp.@dnsmasq[0] >/dev/null; then
+		fail 'The gateway requires a configured dnsmasq service.'
+	fi
 	case "$(uci -q get dhcp.@dnsmasq[0].noresolv || :)" in
 		1|true|yes|on|enabled) fail "dnsmasq ignores its resolv-file (noresolv): the LAN's DNS would not follow the tunnel." ;;
 	esac
@@ -55,14 +66,21 @@ apply_firewall() {
 	fi
 }
 
+# What enable needs, read before anything changes, so a router it does not fit is left as it was
+check_arm() {
+	[ -c /dev/net/tun ] || fail 'The TUN device is unavailable.'
+	check_pending_changes
+	if is_flow_offloading_enabled; then
+		fail 'Disable firewall flow offloading and reload the firewall before enabling the gateway.'
+	fi
+	check_dnsmasq_settings
+}
+
 # The LAN forwarded into the tunnel's adapter, its TCP segments sized to the tunnel's smaller MTU (mtu_fix: a LAN
 # device's 1460 lost the larger packets back, and HTTPS stalled at the certificate), and dnsmasq on the gateway's
 # resolv-file, which follows the tunnel; the file dnsmasq had is kept for "disable".
 arm() {
 	local original
-	check_pending_changes
-	check_firewall_settings
-	check_dnsmasq_settings
 	uci batch <<EOF
 set firewall.vpnhood_tunnel='zone'
 set firewall.vpnhood_tunnel.name='vpnhood'
@@ -126,11 +144,30 @@ disarm() {
 	done
 }
 
+# on: dnsmasq on the gateway's resolv-file, and the zone into the app's adapter with the LAN's forwarding into it, each
+# as enable made it; off: none of it; partly: any piece of it without the rest
 show_status() {
-	if "$support/resolvconf" is-armed && [ "$(uci -q get firewall.vpnhood_tunnel || :)" = zone ]; then
+	local dns=0 zone=0
+	if "$support/resolvconf" is-armed; then dns=1; fi
+	if [ "$(uci -q get firewall.vpnhood_tunnel || :)" = zone ] &&
+		[ "$(uci -q get firewall.vpnhood_tunnel.name || :)" = vpnhood ] &&
+		[ "$(uci -q get firewall.vpnhood_tunnel.device || :)" = "$tunnel" ] &&
+		[ "$(uci -q get firewall.vpnhood_forwarding || :)" = forwarding ] &&
+		[ "$(uci -q get firewall.vpnhood_forwarding.src || :)" = lan ] &&
+		[ "$(uci -q get firewall.vpnhood_forwarding.dest || :)" = vpnhood ]; then
+		zone=1
+	elif uci -q get firewall.vpnhood_tunnel >/dev/null || uci -q get firewall.vpnhood_forwarding >/dev/null; then
+		zone=2
+	fi
+	if [ "$dns$zone" = 11 ]; then
 		printf '%s\n' 'Gateway: on'
-	else
+		if is_flow_offloading_enabled; then
+			printf '%s\n' 'Firewall flow offloading is on. Turn it off for the gateway kill switch to cover all forwarded traffic.' >&2
+		fi
+	elif [ "$dns$zone" = 00 ]; then
 		printf '%s\n' 'Gateway: off'
+	else
+		printf '%s\n' 'Gateway: partly set up. vhopenwrt enable completes it; vhopenwrt disable undoes it.'
 	fi
 	if "$service" running; then
 		vhclient status || :
@@ -140,8 +177,33 @@ show_status() {
 	fi
 }
 
-# The service stopped before anything is changed under it; one that does not stop changes nothing. procd's stop returns
-# before the app's own, which disconnects first, within its term_timeout.
+# The app's own lock, held from here until the service starts again or the command ends, so no daemon runs under the
+# changes: procd says stopped before the process has ended, which lets go of the lock only as it ends. Made where it is
+# not, as the app's start would make it. One still held after the wait is a daemon started by hand, or one still
+# ending, under which nothing may change either.
+take_instance_lock() {
+	local waited=0 umask_before
+	# as the app makes it: root's, readable by all, as its channel's socket is there too
+	mkdir -p -m 0755 "$(dirname "$instance_lock")"
+	umask_before=$(umask)
+	umask 077
+	exec 8>>"$instance_lock"
+	umask "$umask_before"
+	until flock -n -x 8; do
+		[ "$waited" -lt 20 ] ||
+			fail "The app's lock is still held ($instance_lock): a daemon started by hand, or one still ending. Stop it, then try again."
+		sleep 1
+		waited=$((waited + 1))
+	done
+}
+
+# let go just before the service starts, which takes it itself
+release_instance_lock() {
+	exec 8>&-
+}
+
+# The service stopped before anything is changed under it, and its lock held; one that does not stop changes nothing.
+# procd's stop returns before the app's own, which disconnects first, within its term_timeout.
 stop_service() {
 	local waited=0
 	if "$service" running; then
@@ -152,48 +214,64 @@ stop_service() {
 		sleep 1
 		waited=$((waited + 1))
 	done
+	take_instance_lock
+}
+
+# procd takes a start before its process is up, and the app may end at once: a start is one that runs
+start_service() {
+	local waited=0
+	release_instance_lock
+	"$service" start
+	until "$service" running; do
+		[ "$waited" -lt 30 ] || fail "The service did not start: logread -e $tunnel says why."
+		sleep 1
+		waited=$((waited + 1))
+	done
 }
 
 [ "$(id -u)" = 0 ] || fail 'Run vhopenwrt as root.'
 case "${1:-}" in
 	status) show_status ;;
-	enable|disable|reset-password)
-		exec 9>/var/lock/vpnhood-client
+	# Compatibility (2026-12): keep the prototype's command while installations move to the app's CLI.
+	reset-password) exec vhclient remote-access reset-password ;;
+	enable|disable|recover)
+		command -v flock >/dev/null || fail 'The gateway requires flock.'
+		# The app's reset command takes the same flock before stopping or starting the service. Owner-only, as a lock
+		# another user could open is one they could hold.
+		(umask 077 && mkdir -p "$(dirname "$maintenance_lock")")
+		umask_before=$(umask)
+		umask 077
+		exec 9>"$maintenance_lock"
+		umask "$umask_before"
+		chmod 0600 "$maintenance_lock"
 		flock -x 9
 		case "$1" in
 			enable)
-				[ -c /dev/net/tun ] || fail 'The TUN device is unavailable.'
+				check_arm
+				# stopped first, so it starts with the gateway as it is now
+				stop_service
+				# from here a failure leaves part of the gateway set, and perhaps a change uci has not committed, which
+				# disable refuses to work over; before here, nothing has changed
+				trap 'if [ "$?" != 0 ]; then printf "%s\n" "The gateway is only partly set up. Revert what uci changes lists, if anything (uci revert firewall; uci revert dhcp), then vhopenwrt disable undoes it." >&2; fi' EXIT
 				arm
 				"$service" enable
-				# again where it runs, so it starts with the gateway as it is now
-				stop_service
-				"$service" start
+				start_service
+				trap - EXIT
 				;;
 			disable)
 				check_pending_changes
 				stop_service
 				"$service" disable
-				/opt/vpnhood-client/kill-switch-off
+				"$kill_switch_off"
 				disarm
 				;;
-			reset-password)
-				# checked before the service stops, so a path that cannot go never leaves the VPN down
-				if [ -e "$password_file" ] && [ ! -f "$password_file" ]; then
-					fail "$password_file is not a file: remove it by hand."
-				fi
-				was_running=0
-				if "$service" running; then was_running=1; fi
-				stop_service
-				rm -f -- "$password_file" "$password_file.new"
-				if [ "$was_running" = 1 ] || "$service" enabled; then
-					"$service" start
-					sleep 3
-				fi
-				if "$service" running; then
-					printf '%s\n' 'The page asks for no password until a new one is set there.'
-				else
-					fail 'The password is forgotten, but the service is not running: vhopenwrt enable starts it.'
-				fi
+			recover)
+				[ ! -x /usr/sbin/vhopenwrt ] || fail 'The gateway is installed. Use vhopenwrt disable.'
+				check_pending_changes
+				take_instance_lock
+				support=$(dirname "$(readlink -f "$0")")
+				"$support/kill-switch-off"
+				disarm
 				;;
 		esac
 		;;

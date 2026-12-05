@@ -11,7 +11,8 @@ param(
     # Release repo for Connect (VH_CONNECT_PUBLISH_REPO) vs client.
     [switch]$connect,
     # Passed through to both CPU builds; see Publish-InstallerImpl.ps1 for what it means.
-    [Parameter(Mandatory = $false)] [string]$installTemplate = "install"
+    [Parameter(Mandatory = $false)] [string]$installTemplate = "install",
+    [ValidateSet("client", "connect", "server")] [string]$openWrtProduct
 )
 
 # Per-app config + repo resolution. Publish-InstallerImpl.ps1 sources Common.ps1, but we need these before the
@@ -117,4 +118,8 @@ if ($installTemplate -eq "install") {
 if ($isLatest)
 {
     Copy-Item -path "$moduleDir/*" -Destination "$moduleDirLatest/" -Force -Recurse
+}
+
+if ($env:GITHUB_ACTIONS -eq "true" -and $openWrtProduct) {
+    & "$PSScriptRoot/Publish-OpenWrt.ps1" -ProjectDir $projectDir -Product $openWrtProduct -PackageTitle $publishDirName;
 }

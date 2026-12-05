@@ -4,3 +4,6 @@
 # These are consumed by the Linux server installers and Docker builds.
 *.sh    text eol=lf
 *.bash  text eol=lf
+tools/openwrt/root/** text eol=lf
+tools/openwrt/server-root/** text eol=lf
+tools/openwrt/apk-hooks/** text eol=lf

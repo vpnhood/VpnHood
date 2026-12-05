@@ -24,6 +24,7 @@ namespace VpnHood.AppLogic.App.WebHosting;
 /// </remarks>
 public sealed class RemoteAccessPassword
 {
+    private const string PasswordFileName = "remote-access-password";
     private const int MinLength = RemoteAccessPasswordRequest.MinPasswordLength;
     private const int MaxLength = RemoteAccessPasswordRequest.MaxPasswordLength;
     private const int Iterations = 600_000; // OWASP's for PBKDF2 with HMAC-SHA256
@@ -67,6 +68,20 @@ public sealed class RemoteAccessPassword
 
     /// <summary>Gets a value indicating whether a password is set; until one is, remote access asks for none.</summary>
     public bool IsSet => _file != null || _isUnreadable;
+
+    internal static string GetPath(string storagePath) => Path.Combine(storagePath, PasswordFileName);
+
+    /// <summary>Removes the remote access password and invalidates all browser sessions at the next service start.</summary>
+    /// <param name="storagePath">The app's storage folder.</param>
+    /// <remarks>Call only while the app is stopped, since a running app keeps the password in memory.</remarks>
+    /// <exception cref="IOException">A password file could not be deleted.</exception>
+    /// <exception cref="UnauthorizedAccessException">The caller cannot delete a password file.</exception>
+    public static void ClearFromStorage(string storagePath)
+    {
+        var passwordPath = GetPath(storagePath);
+        File.Delete(passwordPath + ".new");
+        File.Delete(passwordPath);
+    }
 
     /// <summary>Determines whether a browser carries the session a sign-in with the current password gave.</summary>
     /// <param name="session">The session the browser carries, or <see langword="null"/>.</param>

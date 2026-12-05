@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using Microsoft.Extensions.Logging;
+using VpnHood.AppLogic.App.WindowsTun;
 using VpnHood.AppHosting.Desktop.Daemon.Platform;
 using VpnHood.AppHosting.Desktop.Platform;
+using VpnHood.AppHosting.Desktop.WindowsTun.Utils;
 using VpnHood.Core.Client.Devices.WindowsTun;
 using VpnHood.Net.Toolkit.Extensions;
 using VpnHood.Net.Toolkit.Logging;
@@ -37,6 +39,34 @@ internal sealed class WindowsDesktopPlatform : IDesktopPlatform
     public IAppDaemonHostFactory DaemonHostFactory { get; }
 
     public bool IsAdministrator() => WindowsAdministrators.IsCurrentUser();
+
+    // Read, never claimed: WindowsServiceStorage.Prepare is the service's own step at its start, which may move a folder
+    // aside or point the service at a fresh one, and a maintenance command runs while the service may still hold it.
+    // A folder that is there but not the service's, as one a standard user made before the service's first start, or a
+    // link, is refused: an administrator's command would otherwise make and delete files wherever it points. None where
+    // the service never ran, so nothing is made in a place that is not the service's yet.
+    public string? GetServiceStoragePath()
+    {
+        if (!WindowsElevation.IsElevated)
+            throw new UnauthorizedAccessException("Run the reset command in a terminal opened as administrator.");
+
+        // only a missing path is none: one that cannot be read is said, never taken for a service with nothing kept
+        var path = _paths.StoragePath;
+        try {
+            _ = File.GetAttributes(path);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) {
+            return null;
+        }
+
+        if (!WindowsServiceStorage.IsServices(path))
+            throw new UnauthorizedAccessException(
+                $"{path} is not the service's own folder. Start the service once, which claims it, then try again.");
+
+        return path;
+    }
+
+    public IDisposable TakeServiceLock() => ServiceInstanceLock.Take(_paths.AppId);
 
     public ILoggerProvider CreateConsoleLoggerProvider() => new ConsoleLoggerProvider();
 

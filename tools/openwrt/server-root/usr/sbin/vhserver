@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+
+umask 077
+install=/opt/vpnhood-server
+mkdir -p "$install/storage"
+cd "$install"
+exec "$install/bin/app/VpnHoodServer" "$@"

@@ -154,6 +154,14 @@ else {
 	}
 }
 
+$assets += @(
+	"$packageDir/linux-x64/$packageFileTitle-openwrt-x86_64.apk",
+	"$packageDir/linux-arm64/$packageFileTitle-openwrt-aarch64_generic.apk",
+	"$packageDir/linux-arm64/$packageFileTitle-openwrt-aarch64_cortex-a53.apk",
+	"$packageDir/linux-arm64/$packageFileTitle-openwrt-aarch64_cortex-a72.apk",
+	"$packageDir/linux-arm64/$packageFileTitle-openwrt-aarch64_cortex-a76.apk"
+);
+
 $missingAssets = $assets | Where-Object { -not (Test-Path $_) };
 foreach ($missing in $missingAssets) {
 	Write-Warning "Release asset not found, skipping: $missing";

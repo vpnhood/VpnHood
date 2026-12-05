@@ -13,7 +13,7 @@ using HttpMethod = WatsonWebserver.Core.HttpMethod;
 namespace VpnHood.AppLogic.Api.WebHost.Helpers;
 
 // guard: run before every route but a preflight, and true when it answered the request itself (the
-// local token's check, VpnHoodAppWebHost). A preflight carries no credentials, and answers nothing.
+// local token's check, WebHostAccess). A preflight carries no credentials, and answers nothing.
 internal class ApiRouteMapper(WebserverLite server, bool allowAnyOrigin, Func<HttpContextBase, Task<bool>>? guard = null)
     : IRouteMapper
 {

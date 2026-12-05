@@ -1,5 +1,8 @@
 # Latest
 
+* Feature: The app runs on OpenWrt 25.12 routers, x86-64 and ARM64, as the VPN of every device on the router's network: install its package on the router, then set it up from a browser on a phone or computer on that network #linux #openwrt
+* Feature: On a router or another computer with no screen, `remote-access reset-password` clears a forgotten password at the device's own command line, and the sign-in page names the command #linux #windows #openwrt
+* Fix: On a computer with no region set, as a router, `status` shows no country, where it named an "Invariant Country" #linux #openwrt
 * Feature: The menu has a Credits page, which credits VpnHood! ENGINE, the open-source engine the app is built on, and IP2Location, for the country data the app uses
 * Feature: On Linux and Windows, the `remote-access on` command lets a phone or computer on the same network open the app in its browser and drive it, as a phone drives the app on a TV, so a computer with no screen can be set up without the command line; on Windows it also prints the command that lets them through the firewall #linux #windows
 * Fix: Back on a page that asks before it closes is no longer ignored after another such page was left for the home page while it asked

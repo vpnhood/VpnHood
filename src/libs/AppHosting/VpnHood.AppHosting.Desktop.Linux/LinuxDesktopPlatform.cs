@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using Microsoft.Extensions.Logging;
+using VpnHood.AppLogic.App;
 using VpnHood.AppLogic.App.Linux;
 using VpnHood.AppHosting.Desktop.Daemon;
 using VpnHood.AppHosting.Desktop.Daemon.Platform;
@@ -39,6 +40,28 @@ internal sealed class LinuxDesktopPlatform : IDesktopPlatform
     public IAppDaemonHostFactory DaemonHostFactory { get; }
 
     public bool IsAdministrator() => LinuxAdministrators.IsCurrentUser();
+
+    // root's alone, as the folder is (700); none where the service never ran. Only a missing path is none: one that
+    // cannot be read, or is no folder, is said, never taken for a service with nothing kept
+    public string? GetServiceStoragePath()
+    {
+        if (!LinuxUser.IsRoot)
+            throw new UnauthorizedAccessException($"Run as root: sudo {_paths.CommandName} remote-access reset-password");
+
+        FileAttributes attributes;
+        try {
+            attributes = File.GetAttributes(_paths.StoragePath);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) {
+            return null;
+        }
+
+        return attributes.HasFlag(FileAttributes.Directory)
+            ? _paths.StoragePath
+            : throw new IOException($"The service's storage, {_paths.StoragePath}, is not a folder.");
+    }
+
+    public IDisposable TakeServiceLock() => InstanceLockFile.Take(_paths.RuntimePath, _paths.AppId);
 
     public ILoggerProvider CreateConsoleLoggerProvider() => LinuxJournalLogger.IsConsole
         ? new LinuxJournalLoggerProvider()

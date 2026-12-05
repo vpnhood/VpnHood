@@ -12,7 +12,7 @@ namespace VpnHood.AppLogic.Api.WebHost.Controllers;
 
 internal class AppController(IAppApi api) : ControllerBase
 {
-    // Under the API, but loopback asks no token for it (VpnHoodAppWebHost): the app downloads it from
+    // Under the API, but loopback asks no token for it (WebHostAccess): the app downloads it from
     // its server, and it holds nothing secret.
     internal const string PromotionImagePath = "/api/app/promotion.jpg";
 

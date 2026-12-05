@@ -672,6 +672,33 @@ public class WebServerTest : TestAppBase
     // A box with no screen's page is open until its password is set, so a public address, as a server's or a router's
     // internet side, never carries it, while its network's addresses do. No machine here has a public address to bind,
     // so the addresses it would bind are checked.
+    // A forgotten password is cleared at the box's own command line, which the sign-in page names where the app has
+    // one, as a block of its own that reads left to right in every language; an app with no command keeps the words
+    [TestMethod]
+    [DataRow("vhclient remote-access reset-password")]
+    [DataRow(null)]
+    public void The_sign_in_page_names_the_password_reset(string? command)
+    {
+        var words = new SignInPageWords {
+            Description = "Enter the password.",
+            Password = "Password",
+            Continue = "Continue",
+            WrongPassword = "Wrong password.",
+            ForgotPassword = "Forgot the password?"
+        };
+
+        var page = SignInPage.Create(words, appName: "VpnHood", logoUrl: "/assets/logo.png", backgroundColor: "#000000",
+            accentColor: "#ffffff", language: "fa", isRightToLeft: true, isWrongPassword: false,
+            passwordResetCommand: command == null ? null : command + " <b>&");
+
+        StringAssert.Contains(page, "Forgot the password?");
+        if (command == null)
+            Assert.IsFalse(page.Contains("<code", StringComparison.Ordinal), "A command was named with none given.");
+        else
+            StringAssert.Contains(page, $"<code dir=\"ltr\">{command} &lt;b&gt;&amp;</code>",
+                "The command was not named, as one block left to right, with its markup encoded.");
+    }
+
     [TestMethod]
     public void A_box_with_no_screen_listens_on_no_public_address()
     {

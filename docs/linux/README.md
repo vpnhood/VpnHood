@@ -252,8 +252,9 @@ A box with no screen at all, such as a router, runs its service as `daemon --rem
 from the start, at the address `vhclient remote-access` prints, and asks for no pairing. It listens on the machine's
 private addresses only, never on a public one. Until a password is set
 the page is open to the network, and it asks for one; once set, a browser signs in once and stays signed in, until
-the password changes again (Settings, Password), which signs every browser out. To forget a lost password, delete
-`remote-access-password` in the app's storage and restart the service. A router adds `--gateway`: its kill switch
+the password changes again (Settings, Password), which signs every browser out. To clear a lost password, run
+`sudo vhclient remote-access reset-password` (use `vhconnect` on CONNECT and omit `sudo` on OpenWrt).
+A running service restarts to apply the reset. Open the page and set a new password. A router adds `--gateway`: its kill switch
 then holds the traffic it forwards for its network, and not its own, which serves the network and keeps its
 clock. On a machine with systemd, give the options in a drop-in, which an update keeps while it rewrites the unit:
 `sudo systemctl edit VpnHoodClient.service`, then, under `[Service]`, an empty `ExecStart=` and the unit's own
@@ -372,7 +373,7 @@ installed as a service from the build's own folder holds the build's files: unin
 Points that are easy to get wrong:
 
 1. **The port is not a constant.** The local listener takes 4700 when it is free and whatever the
-   OS gives when it is not (`VpnHoodAppWebHost.ResolvePort`), and the address carries a token made
+   OS gives when it is not (`WebHostListeners.ResolvePort`), and the address carries a token made
    at each bind. That is why the service hands the address over its channel - a Unix socket under
    `/run/<name>/`, a named pipe on Windows - to an administrator alone, and nothing dials a
    hard-coded port.

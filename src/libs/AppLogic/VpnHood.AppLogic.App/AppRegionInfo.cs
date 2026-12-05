@@ -27,7 +27,7 @@ public static class AppRegionInfo
     /// that is no country, such as 419, Latin America, which has no flag and no name to show.
     /// </summary>
     public static string? CurrentCountryCode =>
-        CurrentRegion.Name is { Length: 2 } name && name.All(char.IsAsciiLetter) ? name : null;
+        CurrentRegion.Name is { Length: 2 } name && name != "IV" && name.All(char.IsAsciiLetter) ? name : null;
 
     /// <summary>Makes <see cref="CurrentRegion"/> the device's again.</summary>
     internal static void Reset()

@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+
+resume=/var/run/@PACKAGE@-apk-resume
+
+# A fresh install and an upgrade of a stopped service leave it stopped.
+if [ -f "$resume" ]; then
+	service=/etc/init.d/@ASSEMBLY@
+	"$service" start
+	waited=0
+	until "$service" running; do
+		[ "$waited" -lt 15 ] || { echo "The upgraded service did not start: $service" >&2; exit 1; }
+		sleep 1
+		waited=$((waited + 1))
+	done
+	rm -f -- "$resume"
+fi

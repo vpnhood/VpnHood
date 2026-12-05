@@ -74,6 +74,11 @@ public class WebHostCreateParams
     public RemoteAccessPassword? Password { get; init; }
 
     /// <summary>
+    /// Gets the command the sign-in page shows for a forgotten password, if the app has a command-line launcher.
+    /// </summary>
+    public string? PasswordResetCommand { get; init; }
+
+    /// <summary>
     /// Gets a value indicating whether the host asks a caller for its token: the remote host's pairing, or on the local
     /// host the token its own address carries, which an API call sends as a bearer token.
     /// </summary>

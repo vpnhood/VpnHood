@@ -9,7 +9,7 @@ namespace VpnHood.AppLogic.Api.WebHost;
 internal static class SignInPage
 {
     public static string Create(SignInPageWords words, string appName, string logoUrl, string backgroundColor,
-        string accentColor, string language, bool isRightToLeft, bool isWrongPassword)
+        string accentColor, string language, bool isRightToLeft, bool isWrongPassword, string? passwordResetCommand)
     {
         var html = new StringBuilder();
         html.Append("<!DOCTYPE html>\n");
@@ -34,6 +34,7 @@ internal static class SignInPage
                     $"background:{accentColor};color:#0b1030;cursor:pointer}}\n");
         html.Append(".error{color:#ffb4b4;opacity:1}\n");
         html.Append(".hint{font-size:13px;opacity:.65}\n");
+        html.Append(".hint code{display:block;overflow-wrap:anywhere;margin-top:4px}\n");
         html.Append("</style>\n</head>\n<body>\n");
         html.Append("<form method=\"post\" action=\"/sign-in\">\n");
         html.Append($"<img src=\"{Encode(logoUrl)}\" alt=\"\">\n");
@@ -43,8 +44,11 @@ internal static class SignInPage
                     $"aria-label=\"{Encode(words.Password)}\" placeholder=\"{Encode(words.Password)}\">\n");
         if (isWrongPassword)
             html.Append($"<p class=\"error\" role=\"alert\">{Encode(words.WrongPassword)}</p>\n");
-        html.Append($"<button type=\"submit\">{Encode(words.SignIn)}</button>\n");
-        html.Append($"<p class=\"hint\">{Encode(words.ForgotPassword)}</p>\n");
+        html.Append($"<button type=\"submit\">{Encode(words.Continue)}</button>\n");
+        html.Append($"<p class=\"hint\">{Encode(words.ForgotPassword)}");
+        if (passwordResetCommand != null)
+            html.Append($"<code dir=\"ltr\">{Encode(passwordResetCommand)}</code>");
+        html.Append("</p>\n");
         html.Append("</form>\n</body>\n</html>\n");
         return html.ToString();
     }

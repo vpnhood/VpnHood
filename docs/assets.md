@@ -11,6 +11,11 @@ zip placed beside it by MSBuild, read through one interface.
 | `assets/web-root.zip` | `VpnHood.AppUi.Avalonia.Classic.Browser`, into the UI's own package `VpnHood.AppUi.Avalonia.Classic` | `WebRootZipAsset` | the page the app's web host serves to a paired device |
 | `iplocations/IpLocations.zip` | `VpnHood.Net.IpLocations.Assets.Ip2LocationLite` | `IpLocationZipAsset` | the IP-to-country ranges |
 
+The country ranges are IP2Location LITE DB1 data under CC BY-SA 4.0, so an app that ships them owes
+IP2Location a credit. The Classic UI shows it on the menu's Credits page (`CreditsView`); a UI of
+your own shows it itself. Its wording and where it may go are in the
+[package's README](https://github.com/vpnhood/VpnHood.Net.IpLocations.Assets.Ip2LocationLite#licensing--read-this-before-you-ship).
+
 One zip rather than loose files, because packaging is one item per platform: one `AndroidAsset`,
 one `BundleResource`, one copy-to-output item — instead of a rule per file, per platform, that
 misses whatever is added later.

@@ -532,8 +532,9 @@ Used in         : VpnHood.Server.App.Net
 License type    : BSD 3-Clause
 License URL     : https://github.com/NLog/NLog/blob/dev/LICENSE.txt
 
-Component name  : IP2Location
-Used in         : VpnHood.Client.App
+Component name  : IP2Location LITE DB1
+Used in         : VpnHood.Net.IpLocations.Assets.Ip2LocationLite (the apps' IP-to-country data)
 License type    : CC BY-SA 4.0, attribution required
-Copyright       : This product includes IP2Location LITE data available from https://www.ip2location.com
+Copyright       : Copyright (c) Hexasoft Development Sdn. Bhd.
+Attribution     : VpnHood uses the IP2Location LITE database for IP geolocation. https://www.ip2location.com
 License URL     : https://creativecommons.org/licenses/by-sa/4.0/

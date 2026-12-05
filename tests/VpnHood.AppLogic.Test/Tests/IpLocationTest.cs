@@ -1,6 +1,7 @@
 ﻿using System.IO.Compression;
 using System.Net;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using VpnHood.Net.Toolkit.Assets;
@@ -74,19 +75,65 @@ public class IpLocationTest : TestAppBase
         var ip2LocationToken = (await File.ReadAllTextAsync(userSecretFile)).Trim();
         ArgumentException.ThrowIfNullOrWhiteSpace(ip2LocationToken);
 
-        await Ip2LocationDbParser.UpdateLocalDb(ipLocationFile, ip2LocationToken, forIpRange: true, interval: null,
-            TestCt);
+        if (File.GetLastWriteTimeUtc(ipLocationFile) > DateTime.UtcNow - TimeSpan.FromDays(7))
+            return;
 
-        // commit the zip alone and sync: the push publishes the package, so no other edit in that repo may ride along
+        // one download for the data and IP2Location's own notice and license file, which travel with it
+        await using var zipArchive = await DownloadIp2LocationLite(ip2LocationToken);
+        var licensesFolder = Path.Combine(projectFolder, "Licenses");
+        var noticeFile = await ExtractIp2LocationNotice(zipArchive, licensesFolder);
+        var licenseFile = Path.Combine(licensesFolder, "LICENSE-CC-BY-SA-4.0.TXT");
+        await GetRequiredEntry(zipArchive, "LICENSE-CC-BY-SA-4.0.TXT")
+            .ExtractToFileAsync(licenseFile, overwrite: true, TestCt);
+
+        await using var csvStream = await GetRequiredEntry(zipArchive, "IP2LOCATION-LITE-DB1.IPV6.CSV").OpenAsync(TestCt);
+        await Ip2LocationDbParser.BuildLocalIpRangeLocationDb(csvStream, ipLocationFile, TestCt);
+
+        // commit these three alone and sync: the push publishes the package, so no other edit in that repo may ride along
         try {
             var gitBase = $"--git-dir=\"{solutionFolder}/.git\" --work-tree=\"{solutionFolder}\"";
-            await OsUtils.ExecuteCommandAsync("git", $"{gitBase} commit -m Publish -- \"{ipLocationFile}\"", TestCt);
+            var paths = $"\"{ipLocationFile}\" \"{noticeFile}\" \"{licenseFile}\"";
+            await OsUtils.ExecuteCommandAsync("git", $"{gitBase} commit -m Publish -- {paths}", TestCt);
             await OsUtils.ExecuteCommandAsync("git", $"{gitBase} pull", TestCt);
             await OsUtils.ExecuteCommandAsync("git", $"{gitBase} push", TestCt);
         }
         catch (ExternalException ex) when (ex.ErrorCode == 1) {
             VhLogger.Instance.LogInformation("Nothing has been updated.");
         }
+    }
+
+    private async Task<ZipArchive> DownloadIp2LocationLite(string token)
+    {
+        // ReSharper disable once ShortLivedHttpClient
+        using var httpClient = new HttpClient();
+        // ReSharper disable once StringLiteralTypo
+        var url = $"https://www.ip2location.com/download/?token={token}&file=DB1LITECSVIPV6";
+        await using var netStream = await httpClient.GetStreamAsync(url, TestCt);
+        var zipStream = new MemoryStream();
+        await netStream.CopyToAsync(zipStream, TestCt);
+        zipStream.Position = 0;
+        return new ZipArchive(zipStream, ZipArchiveMode.Read);
+    }
+
+    // IP2Location may move DB1 to other terms (its notice says so): stop before any data under them is published
+    private async Task<string> ExtractIp2LocationNotice(ZipArchive zipArchive, string licensesFolder)
+    {
+        var entry = GetRequiredEntry(zipArchive, "README_LITE.TXT");
+        await using var stream = await entry.OpenAsync(TestCt);
+        using var reader = new StreamReader(stream);
+        var notice = Regex.Replace(await reader.ReadToEndAsync(TestCt), @"\s+", " ");
+        if (!notice.Contains("This database is licensed under the Creative Commons Attribution-ShareAlike 4.0 International License"))
+            Assert.Fail("IP2Location's README_LITE.TXT no longer puts DB1 under CC BY-SA 4.0. Read its terms before publishing this data.");
+
+        var noticeFile = Path.Combine(licensesFolder, entry.Name);
+        await entry.ExtractToFileAsync(noticeFile, overwrite: true, TestCt);
+        return noticeFile;
+    }
+
+    private static ZipArchiveEntry GetRequiredEntry(ZipArchive zipArchive, string name)
+    {
+        return zipArchive.GetEntry(name) ??
+               throw new InvalidOperationException($"IP2Location's download has no {name}.");
     }
 
     [TestMethod]

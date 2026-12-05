@@ -11,7 +11,7 @@ namespace VpnHood.AppUi.Avalonia.Classic.Views;
 
 public partial class DrawerView : UserControl
 {
-    private const string EngineUrl = "https://github.com/vpnhood/VpnHood";
+    internal const string EngineUrl = "https://github.com/vpnhood/VpnHood";
 
     private readonly MainView _host;
 
@@ -211,6 +211,12 @@ public partial class DrawerView : UserControl
         catch (Exception ex) {
             await this.ReportError(ex);
         }
+    }
+
+    private void OnCreditsClick(object? sender, RoutedEventArgs e)
+    {
+        _host.CloseDrawer();
+        _host.Replace(new CreditsView(_host));
     }
 
     private async void OnLinkedInClick(object? sender, RoutedEventArgs e)

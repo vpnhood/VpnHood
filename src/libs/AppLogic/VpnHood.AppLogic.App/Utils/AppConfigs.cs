@@ -13,7 +13,7 @@ public class AppConfigs
     public AppLinks Links { get; set; } = new();
 
     /// <summary>
-    /// Gets or sets a value indicating whether the menu shows the engine's credit
+    /// Gets or sets a value indicating whether the app shows the engine's credit, in the menu and on the Credits page
     /// (<see cref="AppOptions.ShowPoweredBy"/>). The default is <see langword="true"/>.
     /// </summary>
     public bool ShowPoweredBy { get; set; } = true;

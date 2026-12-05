@@ -2047,6 +2047,14 @@ public sealed partial class Strings
     /// <summary>Privacy Policy</summary>
     public string PrivacyPolicy => Get("PRIVACY_POLICY");
 
+    /// <summary>Credits</summary>
+    public string Credits => Get("CREDITS");
+
+    /// <summary>{appName} is built on VpnHood! ENGINE, which is open source under the GNU LGPL 2.1.</summary>
+    /// <param name="appName">The value in place of <c>{appName}</c>.</param>
+    /// <returns>The words, with the values in place.</returns>
+    public string CreditsEngineDesc(object appName) => Get("CREDITS_ENGINE_DESC", ("appName", appName));
+
     /// <summary>Terms of Use</summary>
     public string TermsOfUse => Get("TERMS_OF_USE");
 

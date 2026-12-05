@@ -188,6 +188,7 @@ and most of them **can never be changed after your first release**.
 | **Logo and colours** | The app currently ships with two built-in looks; adding yours means adding your logo file and colour set. |
 | **Your links** — website, download page, support | They appear in the app and on the store listing. |
 | **Your privacy policy and terms of use** | Pages on your own domain. Both stores require the policy, and Apple wants both openable from the purchase screen. |
+| **IP2Location's credit** | Already in the app. It ships IP2Location's country data, free under CC BY-SA 4.0 on one condition: the credit "*Your app* uses the IP2Location LITE database for IP geolocation. <https://www.ip2location.com>" in a reasonably prominent place. The menu's Credits page shows it in your app's name. An app that replaces these screens with its own shows the credit in them. Details: the data package's [licensing notes](https://github.com/vpnhood/VpnHood.Net.IpLocations.Assets.Ip2LocationLite#licensing--read-this-before-you-ship). |
 | **Two settings blocks** pasted into your project's settings | One describes your app (name, identifiers, links), one holds its runtime settings. They travel with the project rather than living in files. |
 
 Two warnings from experience:

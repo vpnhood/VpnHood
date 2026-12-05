@@ -118,6 +118,12 @@
               <TextBlock Text="{Binding PrivacyPolicy, Source={x:Static res:Strings.Current}}" VerticalAlignment="Center" />
             </StackPanel>
           </Button>
+          <Button x:Name="CreditsItem" Classes="drawer-item minor" Click="OnCreditsClick">
+            <StackPanel Orientation="Horizontal" Spacing="12">
+              <TextBlock Classes="mdi" FontSize="20" Text="{x:Static res:Mdi.InformationOutline}" />
+              <TextBlock Text="{Binding Credits, Source={x:Static res:Strings.Current}}" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
         </StackPanel>
       </ScrollViewer>
     </DockPanel>

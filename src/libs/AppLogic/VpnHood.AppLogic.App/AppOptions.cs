@@ -334,8 +334,9 @@ public class AppOptions(AppOptionsContext context, bool isDebugMode)
     public AppLinks Links { get; set; } = new();
 
     /// <summary>
-    /// Gets or sets a value indicating whether the menu shows the engine's credit, Powered by VpnHood! ENGINE. The
-    /// default is <see langword="true"/>.
+    /// Gets or sets a value indicating whether the app shows the engine's credit: the menu's Powered by VpnHood! ENGINE
+    /// and the engine's card on the Credits page. The default is <see langword="true"/>. An app that hides it gives
+    /// the notice the engine's license (LGPL 2.1) asks for elsewhere, such as in its documentation.
     /// </summary>
     public bool ShowPoweredBy { get; set; } = true;
 

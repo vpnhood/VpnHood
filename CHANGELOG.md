@@ -1,5 +1,6 @@
 # Latest
 
+* Feature: The menu has a Credits page, which credits VpnHood! ENGINE, the open-source engine the app is built on, and IP2Location, for the country data the app uses
 * Feature: On Linux and Windows, the `remote-access on` command lets a phone or computer on the same network open the app in its browser and drive it, as a phone drives the app on a TV, so a computer with no screen can be set up without the command line; on Windows it also prints the command that lets them through the firewall #linux #windows
 * Fix: Back on a page that asks before it closes is no longer ignored after another such page was left for the home page while it asked
 * Feature: On Windows, while you are connected, the home page tells you when Windows has a proxy set, as apps that use it may connect through it instead of the VPN #windows

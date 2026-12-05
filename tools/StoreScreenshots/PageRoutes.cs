@@ -44,6 +44,7 @@ internal static class PageRoutes
         ["/settings/privacy"] = host => new PrivacyView(host),
         ["/statistics"] = host => new StatisticsView(host),
         ["/privacy-policy"] = host => new PrivacyPolicyView(host),
+        ["/credits"] = host => new CreditsView(host),
         ["/purchase-subscription"] = host => new PurchaseSubscriptionView(host, null),
         ["/user/account"] = host => new AccountView(host),
         ["/remote-access"] = host => new PairingView(host)

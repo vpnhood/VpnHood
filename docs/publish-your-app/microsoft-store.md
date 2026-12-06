@@ -250,11 +250,14 @@ for you:
    Store ID (**Product identity**). The variable turns the Store's part of the pipeline on; remove it to
    turn it off. For an app that sells through the Store's add-ons, set it only once they are published
    and your portal is ready (step 6): from then on, each stable release goes to certification.
+3. **Choose when a certified update goes live:** the variable `MSSTORE_PUBLISH_MODE`. `Immediate`
+   publishes each one as soon as it passes certification; `Manual` keeps it waiting for your
+   **Publish now**. Without the variable, each submission keeps
+   the mode of the last one (step 5).
 
 Then each publish builds the Store package, and each stable release sends it to certification: a new
 submission made from the last published one, with the new package in place of the old. A prerelease
-only builds it. Everything else stays as Partner Center has it: the listing, the publish mode (step 5),
-so a manual one still waits for your **Publish now**, and the notes for the testers, which belong to
-the product (**Supplemental info**), not to one submission. Microsoft's tool for this updates free
+only builds it. Everything else stays as Partner Center has it: the listing and the notes for the
+testers, which belong to the product (**Supplemental info**), not to one submission. Microsoft's tool for this updates free
 apps only; an app with a price takes its submissions by hand. [Deployment](../cicd/deployment.md)
 lists what each secret does.

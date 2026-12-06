@@ -33,19 +33,11 @@ public sealed class LinuxAppUpdaterProvider : DesktopAppUpdaterProvider
         _logPath = Path.Combine(storagePath, "update.log");
     }
 
-    /// <summary>
-    /// Creates the updater of the install that holds the app's storage folder, <c>/opt/&lt;name&gt;/storage</c> by default:
-    /// one is there where the storage folder's parent holds a <c>publish.json</c> that names the feed vhupdate reads too.
-    /// </summary>
-    /// <param name="context">The app's options context, with its storage folder and version.</param>
-    /// <returns>The updater, or <see langword="null"/> where there is no such file, as in a debugger's run.</returns>
-    /// <exception cref="System.IO.InvalidDataException">The <c>UpdateInfoUrl</c> property in <c>publish.json</c> is null.</exception>
-    /// <exception cref="InvalidOperationException">The entry assembly has no name, so the install has none.</exception>
-    /// <remarks>
-    /// The updater's units are named after the app's assembly, as the installer names them, wherever it installed the
-    /// app.
-    /// </remarks>
-    public static LinuxAppUpdaterProvider? TryCreate(AppOptionsContext context)
+    // The updater of the install that holds the app's storage folder, /opt/<name>/storage by default: one is there where
+    // the storage folder's parent holds a publish.json that names the feed vhupdate reads too, and none in a debugger's
+    // run. Its units are named after the app's assembly, as the installer names them, wherever it installed the app.
+    // LinuxAppUpdaterFactory's, off OpenWrt.
+    internal static LinuxAppUpdaterProvider? TryCreate(AppOptionsContext context)
     {
         return TryCreate(context.StoragePath, context.AppVersion);
     }

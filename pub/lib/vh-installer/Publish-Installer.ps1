@@ -121,5 +121,6 @@ if ($isLatest)
 }
 
 if ($env:GITHUB_ACTIONS -eq "true" -and $openWrtProduct) {
-    & "$PSScriptRoot/Publish-OpenWrt.ps1" -ProjectDir $projectDir -Product $openWrtProduct -PackageTitle $publishDirName;
+    & "$PSScriptRoot/Publish-OpenWrt.ps1" -ProjectDir $projectDir -Product $openWrtProduct -PackageTitle $publishDirName `
+        -RepoBaseUrl $repoBaseUrl -InstallationPageUrl $appConfig.installationPageUrl;
 }

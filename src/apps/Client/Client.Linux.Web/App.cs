@@ -27,11 +27,12 @@ internal static class App
     }
 
     // The product's options, and this channel's lines on top: the package from our site, whose notice's
-    // Update downloads it and Install hands it to the install's own updater; none outside an install.
+    // Update downloads it and Install hands it to the install's own updater, vhupdate, the router's package's on
+    // OpenWrt; none outside an install.
     private static AppOptions CreateAppOptions(AppOptionsContext context)
     {
         var options = ClientAppOptions.Create(context, ClientAppConfigs.Load());
-        if (LinuxAppUpdaterProvider.TryCreate(context) is { } updater)
+        if (LinuxAppUpdaterFactory.TryCreate(context) is { } updater)
             options.UpdaterOptions = new AppUpdaterOptions {
                 UpdateInfoUrl = updater.UpdateInfoUrl,
                 UpdaterProvider = updater

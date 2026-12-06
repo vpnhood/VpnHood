@@ -17,8 +17,8 @@ namespace VpnHood.AppHosting.Desktop.Daemon.Commands;
 // stopped for it.
 internal static class RemoteAccessCommand
 {
-    // Taken by every step that stops the service to change what it keeps, the router's "vhopenwrt enable" and "disable"
-    // too, which name the same file in the service's storage
+    // Taken by every step that stops the service to change what it keeps, a router's turning its gateway on and off
+    // too, whose package names the same file in the service's storage
     private const string MaintenanceLockFileName = "service-maintenance.lock";
 
     public static Command Create(IDesktopPlatform platform)
@@ -99,7 +99,7 @@ internal static class RemoteAccessCommand
         }
         catch (IOException ex) when (InstanceLockFile.IsHeld(ex)) {
             throw new InvalidOperationException(
-                "Another command is changing the VPN service, such as vhopenwrt enable or disable. " +
+                "Another command is changing the VPN service, such as turning a router's gateway on or off. " +
                 "Try again when it ends.", ex);
         }
     }

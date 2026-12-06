@@ -74,6 +74,42 @@ public class DesktopUpdateDownloadTest : TestAppBase
         Assert.IsFalse(File.Exists(overtakenPartPath));
     }
 
+    // the package and the installer's room beside it, more than the drive has: nothing is written, and the notice says
+    // why
+    [TestMethod]
+    public async Task A_download_with_no_room_for_its_install_writes_nothing()
+    {
+        var package = CreatePackage();
+        using var server = new TestPackageServer(package);
+        var updater = CreateUpdater();
+        updater.InstallRoomBytes = 1_000_000;
+        updater.FreeBytes = package.Length + updater.InstallRoomBytes - 1;
+        var release = new AppRelease { Version = new Version(1, 0, 1), PackageUrl = server.PackageUrl };
+
+        await Download(updater, release, AppUpdateStage.Failed);
+        StringAssert.Contains(updater.GetState(release).ErrorMessage, "Not enough free space");
+        Assert.IsFalse(File.Exists(GetPackagePath(updater, release) + ".part"), "no part");
+
+        updater.FreeBytes++;
+        await Download(updater, release, AppUpdateStage.Downloaded);
+    }
+
+    // a cut download needs room for its rest only
+    [TestMethod]
+    public async Task A_continued_download_needs_room_for_its_rest()
+    {
+        var package = CreatePackage();
+        using var server = new TestPackageServer(package);
+        server.CutAfterBytes = package.Length / 3;
+        var updater = CreateUpdater();
+        var release = new AppRelease { Version = new Version(1, 0, 1), PackageUrl = server.PackageUrl };
+        await Download(updater, release, AppUpdateStage.Failed);
+
+        updater.FreeBytes = package.Length - package.Length / 3;
+        await Download(updater, release, AppUpdateStage.Downloaded);
+        CollectionAssert.AreEqual(package, await File.ReadAllBytesAsync(GetPackagePath(updater, release), TestCt));
+    }
+
     // an Update to its end, the stage it ends at
     private async Task Download(TestDesktopUpdaterProvider updater, AppRelease release, AppUpdateStage stage)
     {

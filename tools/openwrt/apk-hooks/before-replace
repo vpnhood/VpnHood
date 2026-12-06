@@ -9,7 +9,7 @@ resume=/var/run/@PACKAGE@-apk-resume
 prototype_service=/etc/init.d/VpnHoodClient
 if [ "$package" = vpnhood-connect ] && [ -x "$prototype_service" ] &&
 	{ "$prototype_service" enabled || "$prototype_service" running; }; then
-	echo 'Disable the existing CLIENT gateway before installing CONNECT: vhopenwrt disable' >&2
+	echo 'Turn the existing CLIENT gateway off before installing CONNECT: vhclient gateway off' >&2
 	exit 1
 fi
 

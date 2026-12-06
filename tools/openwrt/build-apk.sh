@@ -6,19 +6,23 @@ fail() {
 	exit 1
 }
 
-[ "$#" = 5 ] || fail 'Usage: build-apk.sh client|connect|server arch version publish-dir output-dir'
+# publish-info: the app's publish.json, which names its feed for vhupdate and the app's notice; with none, as in a
+# local build, the package has no updates
+[ "$#" = 5 ] || [ "$#" = 6 ] ||
+	fail 'Usage: build-apk.sh client|connect|server arch version publish-dir output-dir [publish-info]'
 product=$1
 arch=$2
 version=$3
 publish=$4
 output=$5
+publish_info=${6:-}
 here=$(dirname "$(readlink -f "$0")")
 
 depends='bash ip-full kmod-tun libstdcpp6 libopenssl3 icu78 icu-full-data78'
 case "$product" in
-	client) assembly=VpnHoodClient; conflict=vpnhood-connect ;;
-	connect) assembly=VpnHoodConnect; conflict=vpnhood-client ;;
-	server) assembly=VpnHoodServer ;;
+	client) assembly=VpnHoodClient; launcher=vhclient; conflict=vpnhood-connect ;;
+	connect) assembly=VpnHoodConnect; launcher=vhconnect; conflict=vpnhood-client ;;
+	server) assembly=VpnHoodServer; launcher=vhserver ;;
 	*) fail "Unsupported product: $product" ;;
 esac
 package=vpnhood-$product
@@ -60,7 +64,7 @@ else
 		mv "$root/etc/init.d/VpnHoodClient" "$root/etc/init.d/$assembly"
 		mv "$root/usr/sbin/vhclient" "$root/usr/sbin/vhconnect"
 		mv "$root/usr/lib/vpnhood-client" "$root/usr/lib/$package"
-		mv "$root/opt/vpnhood-client/kill-switch-off" "$root/opt/$package/"
+		mv "$root/opt/vpnhood-client/kill-switch-off" "$root/opt/vpnhood-client/vhupdate" "$root/opt/$package/"
 		rmdir "$root/opt/vpnhood-client"
 		for event in iface net; do
 			mv "$root/etc/hotplug.d/$event/90-vpnhood-client" "$root/etc/hotplug.d/$event/90-$package"
@@ -68,20 +72,29 @@ else
 		find "$root/etc" "$root/usr" -type f -exec sed -i \
 			's/VpnHoodClient/VpnHoodConnect/g; s/vpnhood-client/vpnhood-connect/g; s/vhclient/vhconnect/g' {} +
 		sed -i 's/vhclient/vhconnect/g' "$root/opt/$package/kill-switch-off"
+		sed -i 's/VpnHoodClient/VpnHoodConnect/g; s/vpnhood-client/vpnhood-connect/g' "$root/opt/$package/vhupdate"
 	fi
-	chmod 0755 "$root/opt/$package/kill-switch-off" "$root/usr/lib/$package/resolvconf"
+	chmod 0755 "$root/opt/$package/kill-switch-off" "$root/opt/$package/vhupdate" \
+		"$root/usr/lib/$package/resolvconf" "$root/usr/lib/$package/vpnhood-gateway"
+	if [ -n "$publish_info" ]; then
+		cp -- "$publish_info" "$root/opt/$package/publish.json"
+		chmod 0644 "$root/opt/$package/publish.json"
+	fi
 fi
 find "$root/etc" "$root/usr" -type f -exec chmod 0755 {} +
 
-for hook in before-replace after-replace before-remove; do
-	sed -e "s/@ASSEMBLY@/$assembly/g" -e "s/@PACKAGE@/$package/g" \
+for hook in before-replace after-replace before-remove after-install; do
+	sed -e "s/@ASSEMBLY@/$assembly/g" -e "s/@PACKAGE@/$package/g" -e "s/@LAUNCHER@/$launcher/g" \
 		"$here/apk-hooks/$hook" > "$stage/$hook"
 done
+# a gateway's fresh install turns the gateway on (after-install); a server's waits to be started, as after an upgrade
+install_hook=after-install
+[ "$product" != server ] || install_hook=after-replace
 
 # OpenWrt 25.12 uses apk-tools 3.0.5. Its package format differs from Alpine's older APK v2.
 apk mkpkg --compat 3.0.5 --files "$root" --output "$output/$assembly-openwrt-$arch.apk" \
 	--info "name:$package" --info "version:$version" --info "arch:$arch" \
 	--info "description:VpnHood $product for OpenWrt" --info "depends:$depends" \
-	--script "pre-install:$stage/before-replace" --script "post-install:$stage/after-replace" \
+	--script "pre-install:$stage/before-replace" --script "post-install:$stage/$install_hook" \
 	--script "pre-upgrade:$stage/before-replace" --script "post-upgrade:$stage/after-replace" \
 	--script "pre-deinstall:$stage/before-remove"

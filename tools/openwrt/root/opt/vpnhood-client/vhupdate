@@ -1,0 +1,223 @@
+#!/bin/sh
+# The router's updater, apart from the app it updates, so that a release that fails to run still gets the next one:
+# vhupdate, as on the app's other Linux installs (pub/lib/vh-installer/linux/updater.sh), for OpenWrt's package. It
+# reads the feed this package's publish.json names, one per OpenWrt architecture, and installs through apk, so apk's
+# database stays true and the removal still takes everything. Nothing is installed without room for it on the flash,
+# and each package goes once apk has had it, installed or not: a router has little room to spare.
+#   -waitForIdle         cron's runs, twice a day: a newer release is downloaded into the storage's updates folder,
+#                        where the app finds it too, and installed only where that disconnects nothing: the VPN idle,
+#                        or the service not answering, as a broken release would not. Else it waits there, and the
+#                        service installs it after the next disconnect, or from its notice's Install.
+#   -packageFile <file>  a package the app downloaded: the notice's Install, or the service's hand-back.
+#   -schedule            the package's hooks: puts cron's line in, at a time drawn the first time, and starts cron.
+#   -unschedule          the package's removal: takes cron's line away.
+#   (none)               by hand: downloads a newer release and installs it at once.
+# The Automatic Updates switch is update.off in this folder: there, cron's runs do nothing (OpenWrtAppUpdaterProvider).
+package=vpnhood-client
+curDir=/opt/$package
+app=$curDir/bin/app/VpnHoodClient
+service=/etc/init.d/VpnHoodClient
+resume=/var/run/$package-apk-resume # the hooks' own: a service before-replace stopped, for after-replace to start
+updatesDir=$curDir/storage/updates
+missedFile=$curDir/update.missed
+offFile=$curDir/update.off
+cronTag="# $package updater"
+
+# the room an install leaves free on the flash, beyond what apk itself takes
+reserveKb=16384
+
+action=""
+waitForIdle=""
+packageFile=""
+lastArg=""
+for arg in "$@"; do
+	if [ "$lastArg" = "-packageFile" ]; then
+		packageFile=$arg
+	else
+		case "$arg" in
+			-waitForIdle) waitForIdle=y ;;
+			-packageFile) ;;
+			-schedule | -unschedule) action=$arg ;;
+			*) echo "Unknown option: $arg" >&2; exit 2 ;;
+		esac
+	fi
+	lastArg=$arg
+done
+
+# The line's time is drawn once, at the first install, so the routers spread their reads of the feed over the day;
+# an upgrade keeps it. A package built with no feed has no publish.json, and nothing to run. Cron starts only where
+# some crontab exists, so it starts once there is this one: as installed, where cron is enabled.
+schedule() {
+	[ -f "$curDir/publish.json" ] || return 0
+	if ! crontab -l 2>/dev/null | grep -qF "$cronTag"; then
+		minutes=$(awk 'BEGIN { srand(); print int(rand() * 720) }')
+		line="$((minutes % 60)) $((minutes / 60)),$((minutes / 60 + 12)) * * * $curDir/vhupdate -waitForIdle 2>&1 | logger -t $package-update $cronTag"
+		{ crontab -l 2>/dev/null; echo "$line"; } | crontab - || return 1
+	fi
+	if /etc/init.d/cron enabled; then /etc/init.d/cron start; fi
+}
+
+# the admin's own lines stay; a crontab left empty goes
+unschedule() {
+	crontab -l 2>/dev/null | grep -qF "$cronTag" || return 0
+	rest=$(crontab -l | grep -vF "$cronTag")
+	if [ -n "$rest" ]; then printf '%s\n' "$rest" | crontab -; else crontab -r; fi
+}
+
+case "${action:-}" in
+	-schedule) schedule; exit ;;
+	-unschedule) unschedule; exit ;;
+esac
+
+# cron's runs while Automatic Updates is off
+if [ "$waitForIdle" = y ] && [ "$packageFile" = "" ] && [ -f "$offFile" ]; then
+	exit 0
+fi
+
+# One updater at a time, cron's, the service's or one by hand, each reading the install only once the one before has
+# ended: a run that waited finds the update done, at the version check below.
+exec 8>>"/var/run/$package-update.lock" && flock 8
+
+# A run of cron's that cannot reach the feed or the package leaves update.missed, for the service to run it again once
+# its VPN connects, through the tunnel, where a filtered network may let it through; one that reaches them takes it
+# away.
+missed() { [ "$waitForIdle" = y ] && [ "$packageFile" = "" ] && touch "$missedFile"; }
+reached() { rm -f -- "$missedFile"; }
+
+json() { jsonfilter -s "$1" -e "@.$2" 2>/dev/null; }
+
+version() { echo "$1" | awk -F. '{ printf("%d%03d%03d%03d\n", $1, $2, $3, $4); }'; }
+
+# what the flash has free, and what the install takes now, in KiB; the new files take about as much
+freeKb() { df -Pk "$curDir/storage" | awk 'NR == 2 { print $4 }'; }
+installKb() { du -sk "$curDir/bin" | awk '{ print $1 }'; }
+
+# The files in the updates folder but the ones given: a release overtaken or installed, or a download of another one
+# that a run before left cut. Never the app's download (.part), its own to keep.
+remove_downloads() {
+	for download in "$updatesDir"/*; do
+		[ -f "$download" ] || continue
+		case "$download" in *.part) continue ;; esac
+		for keep in "$@"; do
+			[ "$download" = "$keep" ] && continue 2
+		done
+		rm -f -- "$download"
+	done
+}
+
+# Room for apk, which writes the new files beside the old ones before it replaces them, and the reserve; else the
+# package goes too.
+install_package() {
+	needKb=$(($(installKb) + reserveKb))
+	if [ "$(freeKb)" -lt "$needKb" ]; then
+		rm -f -- "$packageFile"
+		echo "Not enough free space to install the update: it needs $((needKb / 1024)) MB, and $(($(freeKb) / 1024)) MB is free."
+		return 1
+	fi
+
+	echo "Installing $(basename "$packageFile")..."
+	apk add --allow-untrusted "$packageFile"
+	code=$?
+	rm -f -- "$packageFile"
+	# an install that failed after before-replace stopped the service: the VPN runs again on the version it had
+	if [ "$code" -ne 0 ] && [ -f "$resume" ]; then
+		rm -f -- "$resume"
+		"$service" start
+	fi
+	[ "$code" -eq 0 ] || echo "The update was not installed: apk ended with code $code."
+	return "$code"
+}
+
+localJson=$(cat "$curDir/publish.json" 2>/dev/null)
+if [ "$localJson" = "" ]; then
+	echo "Could not load the installed package information! Path: $curDir/publish.json"
+	exit 1
+fi
+localVersion=$(json "$localJson" Version)
+
+# a package given is installed as it is: the service read the feed, which named it
+if [ "$packageFile" != "" ]; then
+	install_package
+	exit
+fi
+
+feedUrl=$(json "$localJson" UpdateInfoUrl)
+feedJson=$(wget -q -T 60 -O - "$feedUrl")
+if [ "$feedJson" = "" ]; then
+	echo "Could not retrieve the latest package information! Url: $feedUrl"
+	missed
+	exit 1
+fi
+reached
+onlineVersion=$(json "$feedJson" Version)
+packageUrl=$(json "$feedJson" PackageUrl)
+packageBytes=$(json "$feedJson" PackageSize)
+
+if [ "$(json "$localJson" UpdateCode)" != "$(json "$feedJson" UpdateCode)" ]; then
+	echo "The installed version can not be updated. You need to update it manually!"
+	exit 1
+fi
+
+echo "Installed version: $localVersion"
+echo "Latest version: $onlineVersion"
+if [ "$(version "$localVersion")" -ge "$(version "$onlineVersion")" ]; then
+	echo "The installed version is up to date."
+	remove_downloads
+	exit 0
+fi
+
+# https alone, as the app's own download takes it (DesktopAppUpdaterProvider), or a test feed on this router
+case "$packageUrl" in
+	https://* | http://127.0.0.1[:/]* | http://localhost[:/]*) ;;
+	*) echo "The package is not on https: $packageUrl"; exit 1 ;;
+esac
+
+# Downloaded under the app's name for it (DesktopAppUpdaterProvider), into a file that becomes the package by rename
+# once whole. A cut download stays for the next run to continue: one per release, its name no version, so the app
+# takes it for no package.
+packageFile=$updatesDir/$onlineVersion-$(basename "$packageUrl")
+downloadFile=$updatesDir/download-$(basename "$packageFile")
+remove_downloads "$packageFile" "$downloadFile"
+if [ ! -f "$packageFile" ]; then
+	# room for the rest of the download and for its install after it, and the reserve
+	if [ "${packageBytes:-0}" -le 0 ]; then
+		echo "The feed gives no package size, so the room for the update cannot be checked. Url: $feedUrl"
+		exit 1
+	fi
+	partKb=0
+	[ -f "$downloadFile" ] && partKb=$(du -k "$downloadFile" | awk '{ print $1 }')
+	needKb=$((packageBytes / 1024 - partKb + $(installKb) + reserveKb))
+	if [ "$(freeKb)" -lt "$needKb" ]; then
+		rm -f -- "$downloadFile"
+		echo "Not enough free space for the update: it needs $((needKb / 1024)) MB, and $(($(freeKb) / 1024)) MB is free."
+		exit 1
+	fi
+
+	echo "Downloading $onlineVersion..."
+	mkdir -p "$updatesDir" || exit 1
+	tries=0
+	until wget -q -T 60 -c -O "$downloadFile" "$packageUrl"; do
+		tries=$((tries + 1))
+		if [ "$tries" -ge 3 ]; then
+			echo "Could not download the update! Url: $packageUrl"
+			missed
+			exit 1
+		fi
+	done
+	mv -f -- "$downloadFile" "$packageFile" || exit 1
+fi
+
+# what the service says of its VPN: 0 and "connected", 3 and its state, any other code no answer. A connect made in the
+# seconds between this answer and the install's stop is dropped at the stop: the service's own hand-back, which waits
+# for the VPN to stay idle (IdleUpdateInstaller) and refuses connects meanwhile, has no gap
+if [ "$waitForIdle" = y ]; then
+	stateJson=$("$app" status --json 2>/dev/null)
+	stateCode=$?
+	connectionState=$(json "$stateJson" connectionState)
+	if [ "$stateCode" -eq 0 ] || { [ "$stateCode" -eq 3 ] && [ "$connectionState" != "None" ]; }; then
+		echo "The VPN is in use ($connectionState): $onlineVersion is installed after it disconnects."
+		exit 0
+	fi
+fi
+
+install_package

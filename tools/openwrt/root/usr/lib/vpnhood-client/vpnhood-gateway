@@ -1,0 +1,373 @@
+#!/bin/sh
+set -eu
+
+# The router's gateway around the app, run as "vhclient gateway on|off|status" and by the package's install and removal:
+# "on" sends the LAN through the app's tunnel and starts its service, which a browser on the LAN then drives; "off"
+# stops it and gives the LAN its ordinary internet back. Whether the LAN is blocked while the VPN is not connected is the
+# app's Kill Switch setting. "check" is the app's, before each connect: it prints what keeps the LAN from the tunnel, in
+# words the app's page shows, and nothing where all is well; it fails only where it cannot read the router's settings.
+support=/usr/lib/vpnhood-client
+service=/etc/init.d/VpnHoodClient
+tunnel=VpnHoodClient # the app's VPN adapter, its package title
+lan_resolvers=/tmp/resolv.conf.d/resolv.conf.vpnhood # dnsmasq's while enabled (resolvconf)
+kill_switch_off=/opt/vpnhood-client/kill-switch-off
+instance_lock=/run/VpnHoodClient/instance.lock # the app's own, held by its process for its whole run
+maintenance_lock=/opt/vpnhood-client/storage/service-maintenance.lock # the app's reset command takes it too
+
+fail() {
+	printf '%s\n' "$*" >&2
+	exit 1
+}
+
+# A router "on" does not fit, refused before anything changes, with an exit code of its own, so the install tells it
+# from a change that failed halfway
+refuse() {
+	printf '%s\n' "$*" >&2
+	exit 3
+}
+
+# Changes made and not applied, in uci's own staging or in a LuCI session's (rpcd's), which "on" and "off" would commit
+# under and which are not the settings in force: prints what they are in, or nothing. uci that cannot read a package is
+# never taken for one with nothing pending.
+pending_problem() {
+	local config label changes staged
+	for config in firewall dhcp; do
+		label=firewall
+		[ "$config" != dhcp ] || label='DHCP and DNS'
+		if ! changes=$(uci changes "$config"); then
+			echo "The router's $label settings cannot be read (uci)."
+			return 0
+		fi
+		if [ -n "$changes" ]; then
+			echo "The router has $label changes made at its command line that are not applied yet. Apply them (uci commit $config) or revert them (uci revert $config) first."
+			return 0
+		fi
+		for staged in /var/run/rpcd/uci-*/"$config"; do
+			if [ -s "$staged" ]; then
+				echo "The router has $label changes in LuCI that are not applied yet. Apply or revert them in LuCI first."
+				return 0
+			fi
+		done
+	done
+}
+
+check_pending_changes() {
+	local problem
+	problem=$(pending_problem)
+	[ -z "$problem" ] || refuse "$problem"
+}
+
+# on where the settings or the rules in force offload flows (the last loaded fw4 rules can still have a flowtable after
+# the setting changes); unknown where the rules cannot be read
+flow_offloading_state() {
+	local setting flowtables state
+	for setting in flow_offloading flow_offloading_hw; do
+		case "$(uci -q get "firewall.@defaults[0].$setting" || :)" in
+			1|true|yes|on|enabled) echo on; return 0 ;;
+		esac
+	done
+	# the parser says on or off itself, so one that fails says neither and the state is unknown
+	if ! flowtables=$(nft list flowtables 2>/dev/null) || ! state=$(printf '%s\n' "$flowtables" |
+		awk '/^table /{fw4 = ($0 ~ /^table inet fw4 /)} fw4 && /^[ \t]*flowtable ft /{found = 1}
+			END{print (found ? "on" : "off")}'); then
+		echo unknown
+		return 0
+	fi
+	case "$state" in
+		on|off) echo "$state" ;;
+		*) echo unknown ;;
+	esac
+}
+
+# dnsmasq must take its upstream servers from its resolv-file alone, or some of the LAN's DNS would not follow the
+# tunnel: prints the first thing that keeps it from that, or nothing. One instance: the gateway points the first at the
+# tunnel, and a LAN another serves would ask its own servers.
+dnsmasq_problem() {
+	local server
+	if [ ! -x /etc/init.d/dnsmasq ] || ! uci -q get dhcp.@dnsmasq[0] >/dev/null; then
+		echo "The router has no DNS server (dnsmasq) set up, which the VPN's devices use."
+		return 0
+	fi
+	if uci -q get dhcp.@dnsmasq[1] >/dev/null; then
+		echo "The router runs more than one DNS server (dnsmasq), and the VPN gateway works with one, so the devices' lookups might not go through the VPN."
+		return 0
+	fi
+	case "$(uci -q get dhcp.@dnsmasq[0].noresolv || :)" in
+		1|true|yes|on|enabled)
+			echo "The router's DNS server (dnsmasq) ignores its resolv file, so the devices' lookups would not go through the VPN. Turn off \"Ignore resolv file\" in LuCI: Network, DHCP and DNS."
+			return 0
+			;;
+	esac
+	for server in $(uci -q get dhcp.@dnsmasq[0].server || :); do
+		case "$server" in
+			# every domain's (/#/), or one on another port, which the kill switch's hold on port 53 would miss
+			/#/*|*#*) ;;
+			/*) continue ;; # a domain's own server, as a local zone's
+		esac
+		echo "The router's DNS server (dnsmasq) forwards lookups to a server of its own ($server), so the devices' lookups would not go through the VPN. Remove it in LuCI: Network, DHCP and DNS, DNS forwardings."
+		return 0
+	done
+}
+
+# What keeps the LAN from the tunnel, each on a line in words the app's page shows, or nothing
+gateway_problems() {
+	case "$(flow_offloading_state)" in
+		on) echo "The router's firewall has flow offloading on, which lets devices go around the VPN. Turn off software and hardware flow offloading in LuCI: Network, Firewall, then try again." ;;
+		unknown) echo "The router's firewall rules cannot be read (nft), so whether devices could go around the VPN is unknown." ;;
+	esac
+	dnsmasq_problem
+}
+
+apply_firewall() {
+	if fw4 check; then
+		uci commit firewall
+		fw4 reload
+	else
+		uci -q revert firewall
+		return 1
+	fi
+}
+
+# What "on" needs, read before anything changes, so a router it does not fit is left as it was
+check_arm() {
+	local problems
+	[ -c /dev/net/tun ] || refuse 'The TUN device is unavailable.'
+	problems=$(pending_problem; gateway_problems)
+	[ -z "$problems" ] || refuse "$problems"
+}
+
+# The LAN forwarded into the tunnel's adapter, its TCP segments sized to the tunnel's smaller MTU (mtu_fix: a LAN
+# device's 1460 lost the larger packets back, and HTTPS stalled at the certificate), and dnsmasq on the gateway's
+# resolv-file, which follows the tunnel; the file dnsmasq had is kept for "off".
+arm() {
+	local original
+	uci batch <<EOF
+set firewall.vpnhood_tunnel='zone'
+set firewall.vpnhood_tunnel.name='vpnhood'
+set firewall.vpnhood_tunnel.device='$tunnel'
+set firewall.vpnhood_tunnel.input='REJECT'
+set firewall.vpnhood_tunnel.output='ACCEPT'
+set firewall.vpnhood_tunnel.forward='REJECT'
+set firewall.vpnhood_tunnel.masq='1'
+set firewall.vpnhood_tunnel.masq6='1'
+set firewall.vpnhood_tunnel.mtu_fix='1'
+set firewall.vpnhood_forwarding='forwarding'
+set firewall.vpnhood_forwarding.src='lan'
+set firewall.vpnhood_forwarding.dest='vpnhood'
+EOF
+	# a forwarding switched off in LuCI is on again, as "on" makes it
+	uci -q delete firewall.vpnhood_forwarding.enabled || :
+	apply_firewall
+
+	# what dnsmasq had, an unset one too, so an older saved one is never given back
+	original=$(uci -q get dhcp.@dnsmasq[0].resolvfile || :)
+	if [ "$original" != "$lan_resolvers" ]; then
+		if [ -n "$original" ]; then
+			uci set dhcp.@dnsmasq[0].vpnhood_resolvfile="$original"
+		else
+			uci -q delete dhcp.@dnsmasq[0].vpnhood_resolvfile || :
+		fi
+		uci set dhcp.@dnsmasq[0].resolvfile="$lan_resolvers"
+		uci commit dhcp
+	fi
+	"$support/resolvconf" refresh
+	/etc/init.d/dnsmasq restart
+}
+
+# What arm made, and only that: dnsmasq's resolv-file goes back only while it is still the gateway's, so a second
+# "off" leaves alone a setting the first gave back
+disarm() {
+	local section family original
+	for section in vpnhood_forwarding vpnhood_tunnel; do
+		uci -q delete "firewall.$section" || :
+	done
+	apply_firewall
+
+	if "$support/resolvconf" is-armed; then
+		original=$(uci -q get dhcp.@dnsmasq[0].vpnhood_resolvfile || :)
+		if [ -n "$original" ]; then
+			uci set dhcp.@dnsmasq[0].resolvfile="$original"
+		else
+			uci -q delete dhcp.@dnsmasq[0].resolvfile || :
+		fi
+		uci -q delete dhcp.@dnsmasq[0].vpnhood_resolvfile || :
+		uci commit dhcp
+		/etc/init.d/dnsmasq restart
+	elif uci -q get dhcp.@dnsmasq[0].vpnhood_resolvfile >/dev/null; then
+		uci -q delete dhcp.@dnsmasq[0].vpnhood_resolvfile
+		uci commit dhcp
+	fi
+	"$support/resolvconf" reset
+
+	for family in ip ip6; do
+		if nft list table "$family" "vpnhood_dns_$tunnel" >/dev/null 2>&1; then
+			nft delete table "$family" "vpnhood_dns_$tunnel"
+		fi
+	done
+}
+
+# on: dnsmasq on the gateway's resolv-file, and the zone into the app's adapter with the LAN's forwarding into it, each
+# as "on" made it; off: none of it; partly: any piece of it without the rest
+gateway_state() {
+	local dns=0 zone=0
+	if "$support/resolvconf" is-armed; then dns=1; fi
+	if [ "$(uci -q get firewall.vpnhood_tunnel || :)" = zone ] &&
+		[ "$(uci -q get firewall.vpnhood_tunnel.name || :)" = vpnhood ] &&
+		[ "$(uci -q get firewall.vpnhood_tunnel.device || :)" = "$tunnel" ] &&
+		[ "$(uci -q get firewall.vpnhood_forwarding || :)" = forwarding ] &&
+		[ "$(uci -q get firewall.vpnhood_forwarding.src || :)" = lan ] &&
+		[ "$(uci -q get firewall.vpnhood_forwarding.dest || :)" = vpnhood ]; then
+		zone=1
+		# a forwarding switched off in LuCI forwards nothing
+		case "$(uci -q get firewall.vpnhood_forwarding.enabled || :)" in
+			0|no|off|false|disabled) zone=2 ;;
+		esac
+	elif uci -q get firewall.vpnhood_tunnel >/dev/null || uci -q get firewall.vpnhood_forwarding >/dev/null; then
+		zone=2
+	fi
+	case "$dns$zone" in
+		11) echo on ;;
+		00) echo off ;;
+		*) echo partly ;;
+	esac
+}
+
+# the gateway's state and what keeps the LAN from the tunnel, then the app's own status and page address
+show_status() {
+	pending_problem >&2
+	case "$(gateway_state)" in
+		on)
+			printf '%s\n' 'Gateway: on'
+			gateway_problems >&2
+			;;
+		off) printf '%s\n' 'Gateway: off' ;;
+		*) printf '%s\n' 'Gateway: partly set up. vhclient gateway on completes it; vhclient gateway off undoes it.' ;;
+	esac
+	if "$service" running; then
+		vhclient status || :
+		vhclient remote-access || :
+	else
+		printf '%s\n' 'Service: stopped'
+	fi
+}
+
+# The app's own lock, held from here until the service starts again or the command ends, so no daemon runs under the
+# changes: procd says stopped before the process has ended, which lets go of the lock only as it ends. Made where it is
+# not, as the app's start would make it. One still held after the wait is a daemon started by hand, or one still
+# ending, under which nothing may change either.
+take_instance_lock() {
+	local waited=0 umask_before
+	# as the app makes it: root's, readable by all, as its channel's socket is there too
+	mkdir -p -m 0755 "$(dirname "$instance_lock")"
+	umask_before=$(umask)
+	umask 077
+	exec 8>>"$instance_lock"
+	umask "$umask_before"
+	until flock -n -x 8; do
+		[ "$waited" -lt 20 ] ||
+			fail "The app's lock is still held ($instance_lock): a daemon started by hand, or one still ending. Stop it, then try again."
+		sleep 1
+		waited=$((waited + 1))
+	done
+}
+
+# let go just before the service starts, which takes it itself
+release_instance_lock() {
+	exec 8>&-
+}
+
+# The service stopped before anything is changed under it, and its lock held; one that does not stop changes nothing.
+# procd's stop returns before the app's own, which disconnects first, within its term_timeout.
+stop_service() {
+	local waited=0
+	if "$service" running; then
+		"$service" stop || :
+	fi
+	while "$service" running; do
+		[ "$waited" -lt 20 ] || fail 'The service did not stop.'
+		sleep 1
+		waited=$((waited + 1))
+	done
+	take_instance_lock
+}
+
+# procd takes a start before its process is up, and the app may end at once: a start is one that runs
+start_service() {
+	local waited=0
+	release_instance_lock
+	"$service" start
+	until "$service" running; do
+		[ "$waited" -lt 30 ] || fail "The service did not start: logread -e $tunnel says why."
+		sleep 1
+		waited=$((waited + 1))
+	done
+}
+
+[ "$(id -u)" = 0 ] || fail 'Run it as root.'
+# one word, so "off --help" asks nothing of "off"
+[ "$#" = 1 ] || fail 'Usage: vhclient gateway on|off|status'
+case "$1" in
+	status) show_status ;;
+	# the app's, before each connect, and so never a lock: "on" and "off" hold the maintenance lock while they stop and
+	# start the service that runs this. Pending changes first: the state they show is not the one in force, and the
+	# command that would finish it refuses to work over them
+	check)
+		problem=$(pending_problem)
+		if [ -n "$problem" ]; then
+			echo "$problem"
+		else
+			case "$(gateway_state)" in
+				on) gateway_problems ;;
+				off) echo 'The router is not set up as the VPN gateway. Turn it on at its command line: vhclient gateway on' ;;
+				*) echo 'The router is only partly set up as the VPN gateway. Finish it at its command line: vhclient gateway on' ;;
+			esac
+		fi
+		;;
+	on|off|recover)
+		command -v flock >/dev/null || fail 'The gateway requires flock.'
+		# The app's reset command takes the same flock before stopping or starting the service. Owner-only, as a lock
+		# another user could open is one they could hold.
+		(umask 077 && mkdir -p "$(dirname "$maintenance_lock")")
+		umask_before=$(umask)
+		umask 077
+		exec 9>"$maintenance_lock"
+		umask "$umask_before"
+		chmod 0600 "$maintenance_lock"
+		flock -x 9
+		case "$1" in
+			on)
+				check_arm
+				# stopped first, so it starts with the gateway as it is now
+				stop_service
+				# from here a failure leaves part of the gateway set, and perhaps a change uci has not committed, which
+				# "off" refuses to work over; before here, nothing has changed. Such a failure ends with 1, whatever a
+				# command returned, as 3 is a refusal that changed nothing.
+				trap 'if [ "$?" != 0 ]; then printf "%s\n" "The gateway is only partly set up. Revert what uci changes lists, if anything (uci revert firewall; uci revert dhcp), then vhclient gateway off undoes it." >&2; exit 1; fi' EXIT
+				arm
+				"$service" enable
+				start_service
+				trap - EXIT
+				;;
+			off)
+				check_pending_changes
+				stop_service
+				"$service" disable
+				"$kill_switch_off"
+				disarm
+				;;
+			recover)
+				# the shared firewall sections, DNS file and kill switch belong to a gateway that is installed, CLIENT's or
+				# CONNECT's, whichever this copy came from, and one whose helper has lost its mode is installed still
+				for installed in /usr/lib/vpnhood-*/vpnhood-gateway; do
+					[ ! -e "$installed" ] || fail "A VpnHood gateway is installed ($installed): turn it off with its own gateway off command instead."
+				done
+				check_pending_changes
+				take_instance_lock
+				support=$(dirname "$(readlink -f "$0")")
+				"$support/kill-switch-off"
+				disarm
+				;;
+		esac
+		;;
+	*) fail 'Usage: vhclient gateway on|off|status' ;;
+esac

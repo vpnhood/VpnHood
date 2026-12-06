@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<!-- The page a box with no screen gives a browser before it signs in. SignInPage.cs fills in each placeholder, the
+     words in the app's language from the UI's files and the colours from its theme; what does not apply is hidden. -->
+<html lang="{language}" dir="{direction}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{appName}</title>
+<style>
+html, body { height: 100%; margin: 0; }
+body {
+  display: flex; align-items: center; justify-content: center;
+  background: {backgroundColor}; color: #fff;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+form {
+  box-sizing: border-box; width: 100%; max-width: 360px; padding: 24px;
+  display: flex; flex-direction: column; gap: 14px; text-align: center;
+}
+img { width: 72px; height: 72px; margin: 0 auto; }
+h1 { font-size: 22px; margin: 4px 0 0; }
+p { margin: 0; font-size: 15px; line-height: 1.4; opacity: .85; }
+input {
+  font: inherit; font-size: 16px; padding: 12px 14px; border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, .35); background: rgba(255, 255, 255, .08); color: #fff; outline: none;
+}
+input:focus { border-color: {accentColor}; }
+button {
+  font: inherit; font-size: 16px; font-weight: 600; padding: 12px; border: 0; border-radius: 24px;
+  background: {accentColor}; color: #0b1030; cursor: pointer;
+}
+.error { color: #ffb4b4; opacity: 1; }
+.hint { font-size: 13px; opacity: .65; }
+.hint code { display: block; overflow-wrap: anywhere; margin-top: 4px; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<form method="post" action="/sign-in">
+<img src="{logoUrl}" alt="">
+<h1>{appName}</h1>
+<p>{description}</p>
+<input type="password" name="password" autocomplete="current-password" required autofocus aria-label="{password}" placeholder="{password}">
+<p class="error" role="alert"{wrongPasswordHidden}>{wrongPassword}</p>
+<button type="submit">{continue}</button>
+<p class="hint">{forgotPassword}<code dir="ltr"{passwordResetCommandHidden}>{passwordResetCommand}</code></p>
+</form>
+</body>
+</html>

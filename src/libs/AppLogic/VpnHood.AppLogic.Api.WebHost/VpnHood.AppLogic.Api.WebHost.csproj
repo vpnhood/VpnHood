@@ -10,6 +10,11 @@
 	</ItemGroup>
 
 	<ItemGroup>
+		<!-- the page a box with no screen gives a browser before it signs in (SignInPage) -->
+		<EmbeddedResource Include="SignInPage.html" LogicalName="VhSignInPage.html" />
+	</ItemGroup>
+
+	<ItemGroup>
 		<InternalsVisibleTo Include="VpnHood.AppLogic.Test" />
 		<InternalsVisibleTo Include="VpnHood.Test" />
 	</ItemGroup>

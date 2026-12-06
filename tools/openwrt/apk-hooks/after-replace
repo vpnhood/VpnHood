@@ -3,6 +3,12 @@ set -eu
 
 resume=/var/run/@PACKAGE@-apk-resume
 
+# the updater's runs, for an upgrade from a version that had none; the server's package has no updater
+updater=/opt/@PACKAGE@/vhupdate
+if [ -x "$updater" ]; then
+	"$updater" -schedule || echo "Could not schedule the updates: run $updater -schedule" >&2
+fi
+
 # A fresh install and an upgrade of a stopped service leave it stopped.
 if [ -f "$resume" ]; then
 	service=/etc/init.d/@ASSEMBLY@

@@ -1,4 +1,19 @@
 #!/bin/sh
-# The app's command line, under the name it has on every Linux install; it drives the running service.
+# The app's command line, under the name it has on every Linux install; it drives the running service. "gateway" is
+# the router's own, which the app's command line elsewhere has not: the package's helper turns the router into the
+# LAN's VPN gateway, or back (vpnhood-gateway).
+app=/opt/vpnhood-client/bin/app/VpnHoodClient
+case "${1:-}" in
+	gateway)
+		shift
+		exec /usr/lib/vpnhood-client/vpnhood-gateway "$@"
+		;;
+	-h|--help|-\?)
+		VH_LAUNCHER_NAME=vhclient "$app" "$@" || exit
+		printf '\n%s\n%s\n' 'On this router:' \
+			'  gateway on|off|status  Sends the LAN through the VPN (on), gives it its ordinary internet back (off), or shows which.'
+		exit 0
+		;;
+esac
 export VH_LAUNCHER_NAME=vhclient
-exec /opt/vpnhood-client/bin/app/VpnHoodClient "$@"
+exec "$app" "$@"

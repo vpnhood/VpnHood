@@ -4,6 +4,7 @@ using VpnHood.Core.Client.Devices.Abstractions.UiContexts;
 using VpnHood.Core.Client.VpnServices.Abstractions;
 using VpnHood.Core.Client.VpnServices.Abstractions.Messaging;
 using VpnHood.Net.Quic.MsQuic;
+using VpnHood.Net.Toolkit.Extensions;
 
 namespace VpnHood.Core.Client.Devices.Linux;
 
@@ -90,12 +91,17 @@ public class LinuxDevice(string storageFolder, string vpnHostPath, bool isGatewa
     /// <inheritdoc/>
     /// <remarks>
     /// It starts the VPN host process, after it ends the last one if that still runs, as one at a time may hold the
-    /// service's folder.
+    /// service's folder. A gateway first runs its system's check (<see cref="LinuxGatewayCheck"/>), so a router whose
+    /// settings would let its network around the tunnel says why instead of connecting.
     /// </remarks>
     /// <exception cref="System.ComponentModel.Win32Exception">The VPN host could not be started.</exception>
-    public Task StartVpnService(CancellationToken cancellationToken)
+    /// <exception cref="InvalidOperationException">The gateway's check found a problem, which is the message.</exception>
+    public async Task StartVpnService(CancellationToken cancellationToken)
     {
-        return _vpnHostProcess.Start(cancellationToken);
+        if (isGateway)
+            await LinuxGatewayCheck.Run(cancellationToken).Vhc();
+
+        await _vpnHostProcess.Start(cancellationToken).Vhc();
     }
 
     /// <summary>Gets the VPN service's folder in the app's storage, where the VPN host finds it too.</summary>

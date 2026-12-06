@@ -134,7 +134,15 @@ else {
 		"$packageDir/linux-any/$packageFileTitle-linux-msquic.sh",
 
 		"$packageDir/windows-web/$packageFileTitle-win-x64.exe",
-		"$packageDir/windows-web/$packageFileTitle-win-x64.json"
+		"$packageDir/windows-web/$packageFileTitle-win-x64.json",
+
+		# the router's feeds, one per OpenWrt architecture, which its vhupdate and notice read (Publish-OpenWrt.ps1);
+		# the packages are listed below, with the server's, which has no updater
+		"$packageDir/linux-x64/$packageFileTitle-openwrt-x86_64.json",
+		"$packageDir/linux-arm64/$packageFileTitle-openwrt-aarch64_generic.json",
+		"$packageDir/linux-arm64/$packageFileTitle-openwrt-aarch64_cortex-a53.json",
+		"$packageDir/linux-arm64/$packageFileTitle-openwrt-aarch64_cortex-a72.json",
+		"$packageDir/linux-arm64/$packageFileTitle-openwrt-aarch64_cortex-a76.json"
 	);
 
 	# The arm64 update-info file under its retired name, written alongside the current one by

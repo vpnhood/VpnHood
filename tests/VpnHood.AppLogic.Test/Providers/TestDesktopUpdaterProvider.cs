@@ -15,6 +15,10 @@ internal sealed class TestDesktopUpdaterProvider(string folderPath)
     public bool IsOn { get; set; } = true;
     public int RunCalls { get; private set; }
 
+    // the updates folder's drive, as the platform would report it: room to spare unless the test says
+    public long FreeBytes { get; set; } = long.MaxValue;
+    public long InstallRoomBytes { get; set; }
+
     // a platform whose updater cannot be started
     public Exception? RunError { get; set; }
 
@@ -55,6 +59,10 @@ internal sealed class TestDesktopUpdaterProvider(string folderPath)
         RunCalls++;
         return RunError is null ? Task.CompletedTask : Task.FromException(RunError);
     }
+
+    protected override long GetAvailableFreeBytes() => FreeBytes;
+
+    protected override long GetInstallRoomBytes() => InstallRoomBytes;
 
     protected override Task<string?> RunInstaller(string packagePath, CancellationToken cancellationToken)
     {

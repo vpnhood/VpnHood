@@ -2,7 +2,7 @@
 # The kill switch's way out on OpenWrt (LinuxVpnKillSwitch): lifts its block with neither the service nor the app, so
 # the LAN is never stuck behind it while the app cannot run. The block is an nftables table, its boot copy and the boot
 # script that loads it, under names every app built on VpnHood shares; the script is written again at the next block.
-# "vhclient kill-switch off" runs it while the service does not run, and "vhopenwrt disable" after it stops the service.
+# "vhclient kill-switch off" runs it while the service does not run, and "vhclient gateway off" after it stops the service.
 table=vpnhood_kill_switch
 boot_file=/etc/vpnhood-kill-switch/block.nft
 boot_script=/etc/init.d/vpnhood-kill-switch

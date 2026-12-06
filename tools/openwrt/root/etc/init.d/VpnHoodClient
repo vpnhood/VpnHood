@@ -12,27 +12,20 @@ start_service() {
 	local app=/opt/vpnhood-client/bin/app/VpnHoodClient
 	local storage=/opt/vpnhood-client/storage
 	local memory=/var/run/vpnhood-client # root's alone, as /var/run is
-	local setting
 
 	[ -x "$app" ] || return 1
 	[ -c /dev/net/tun ] || return 1
 
 	# unarmed, the LAN reaches no tunnel and dnsmasq does not follow it
 	if ! "$support/resolvconf" is-armed; then
-		echo 'The gateway is not set up. Run: vhopenwrt enable' >&2
+		echo 'The gateway is off. Turn it on: vhclient gateway on' >&2
 		return 1
 	fi
 	"$support/resolvconf" refresh || return 1
 
-	# an offloaded flow goes around the kill switch's forward chain
-	for setting in flow_offloading flow_offloading_hw; do
-		case "$(uci -q get "firewall.@defaults[0].$setting" || :)" in
-			1|true|yes|on|enabled)
-				echo 'Firewall flow offloading is on, which the kill switch cannot hold. Turn it off.' >&2
-				return 1
-				;;
-		esac
-	done
+	# A setting that lets the LAN around the tunnel, as firewall flow offloading, which goes around the kill switch, is
+	# the app's to report: before each connect it runs vpnhood-gateway's check, found on its PATH below, and its page
+	# shows what the check found. The service starts, so the page is there to show it.
 
 	# What changes all the time lives in memory, sparing the flash: the VPN service's folder, whose state is written
 	# every second, and the app's log

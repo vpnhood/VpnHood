@@ -17,7 +17,8 @@ namespace VpnHood.AppHosting.Desktop.Daemon.Updaters;
 /// </summary>
 /// <remarks>
 /// The feed is the one the install's <c>publish.json</c> names. Update downloads the feed's package into the install's
-/// updates folder; Install hands it to the platform's installer, whose install stops this service, replaces it and starts
+/// updates folder, where the drive has room for it and for what the installer takes beside it; Install hands it to the
+/// platform's installer, whose install stops this service, replaces it and starts
 /// the new version, so an Install that ends with this service still here installed nothing. The automatic update is
 /// the platform's updater, a script apart from the service, which shares the updates folder; a run of it that could not
 /// reach the server leaves a file, and the service may run it again after a later connect, while automatic updates are
@@ -93,6 +94,18 @@ public abstract class DesktopAppUpdaterProvider(string updatesPath, string misse
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
     /// <exception cref="InvalidOperationException">The platform's tool could not be started, or could not start the run.</exception>
     protected abstract Task RunUpdater(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Gets the room, in bytes, that the platform's installer takes on the updates folder's drive beyond the package,
+    /// which a download leaves free for it.
+    /// </summary>
+    /// <returns>The room; 0 by default.</returns>
+    protected virtual long GetInstallRoomBytes() => 0;
+
+    /// <summary>Gets the free space, in bytes, on the updates folder's drive.</summary>
+    /// <returns>The space the process may use.</returns>
+    /// <exception cref="IOException">The drive could not be read.</exception>
+    protected virtual long GetAvailableFreeBytes() => new DriveInfo(Path.GetFullPath(updatesPath)).AvailableFreeSpace;
 
     /// <summary>Runs a platform tool to its end.</summary>
     /// <param name="fileName">The tool.</param>
@@ -417,6 +430,8 @@ public abstract class DesktopAppUpdaterProvider(string updatesPath, string misse
             lock (_stateLock)
                 _totalBytes = totalBytes;
 
+            // what is still to come, which a server that sends no length cannot tell
+            CheckRoom(totalBytes is { } bytes ? bytes - (isContinued ? partBytes : 0) : 0);
             await WritePart(response, partPath, isContinued, cancellationToken).Vhc();
 
             // a cut connection may end the stream early: only the whole file becomes the package
@@ -432,6 +447,18 @@ public abstract class DesktopAppUpdaterProvider(string updatesPath, string misse
             lock (_stateLock)
                 _errorMessage = ex.Message;
         }
+    }
+
+    // Room on the updates folder's drive for the rest of the download and for what the installer takes beside it, before
+    // a byte is written: a download that cannot fit, or leaves the install no room, fills the disk for nothing
+    private void CheckRoom(long remainingBytes)
+    {
+        const long megabyte = 1024 * 1024;
+        var neededBytes = remainingBytes + GetInstallRoomBytes();
+        var freeBytes = GetAvailableFreeBytes();
+        if (freeBytes < neededBytes)
+            throw new IOException(
+                $"Not enough free space for the update: it needs {neededBytes / megabyte} MB, and {freeBytes / megabyte} MB is free.");
     }
 
     // The package from the byte given on; a part the server's file ends at or before, as an upload replaced by a

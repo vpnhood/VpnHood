@@ -2,7 +2,7 @@
 set -eu
 
 # The resolvconf the VPN host calls, for OpenWrt, which has none, and the gateway's DNS: two resolvers follow the
-# tunnel. The router's own, /tmp/resolv.conf, and the LAN's, dnsmasq, whose resolv-file "vhopenwrt enable" points at
+# tunnel. The router's own, /tmp/resolv.conf, and the LAN's, dnsmasq, whose resolv-file "vhclient gateway on" points at
 # lan_resolvers. Up, both ask the VPN's DNS through the tunnel. Down, the router asks the WAN's resolvers itself, so the
 # VPN host finds its server and the clock is set while the kill switch holds dnsmasq; dnsmasq gets a copy of them,
 # not a link: it reads its file again only when the file's second is later than the last it saw, which netifd's older

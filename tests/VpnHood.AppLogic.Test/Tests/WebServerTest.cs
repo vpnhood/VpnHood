@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using VpnHood.AppLogic.Api.App;
 using VpnHood.AppLogic.Api.HttpClients;
 using VpnHood.AppLogic.Api.WebHost;
@@ -669,18 +670,17 @@ public class WebServerTest : TestAppBase
         }
     }
 
-    // A box with no screen's page is open until its password is set, so a public address, as a server's or a router's
-    // internet side, never carries it, while its network's addresses do. No machine here has a public address to bind,
-    // so the addresses it would bind are checked.
     // A forgotten password is cleared at the box's own command line, which the sign-in page names where the app has
-    // one, as a block of its own that reads left to right in every language; an app with no command keeps the words
+    // one, as a block of its own that reads left to right in every language; an app with no command keeps the words,
+    // and the command's block stays hidden. The page is its embedded template, every placeholder filled in, a word
+    // that holds a placeholder's name included.
     [TestMethod]
     [DataRow("vhclient remote-access reset-password")]
     [DataRow(null)]
     public void The_sign_in_page_names_the_password_reset(string? command)
     {
         var words = new SignInPageWords {
-            Description = "Enter the password.",
+            Description = "Enter the password for {appName}.",
             Password = "Password",
             Continue = "Continue",
             WrongPassword = "Wrong password.",
@@ -691,14 +691,22 @@ public class WebServerTest : TestAppBase
             accentColor: "#ffffff", language: "fa", isRightToLeft: true, isWrongPassword: false,
             passwordResetCommand: command == null ? null : command + " <b>&");
 
+        StringAssert.Contains(page, "<html lang=\"fa\" dir=\"rtl\">");
+        StringAssert.Contains(page, "<p>Enter the password for {appName}.</p>", "A word was read as a placeholder.");
+        StringAssert.Contains(page, "<p class=\"error\" role=\"alert\" hidden>Wrong password.</p>",
+            "The wrong password's line shows with no wrong password.");
         StringAssert.Contains(page, "Forgot the password?");
+        Assert.IsFalse(Regex.IsMatch(page.Replace("{appName}.</p>", ""), @"\{\w+\}"), "A placeholder was left.");
         if (command == null)
-            Assert.IsFalse(page.Contains("<code", StringComparison.Ordinal), "A command was named with none given.");
+            StringAssert.Contains(page, "<code dir=\"ltr\" hidden></code>", "A command was named with none given.");
         else
             StringAssert.Contains(page, $"<code dir=\"ltr\">{command} &lt;b&gt;&amp;</code>",
                 "The command was not named, as one block left to right, with its markup encoded.");
     }
 
+    // A box with no screen's page is open until its password is set, so a public address, as a server's or a router's
+    // internet side, never carries it, while its network's addresses do. No machine here has a public address to bind,
+    // so the addresses it would bind are checked.
     [TestMethod]
     public void A_box_with_no_screen_listens_on_no_public_address()
     {

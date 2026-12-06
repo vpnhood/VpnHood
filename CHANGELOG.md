@@ -1,7 +1,9 @@
 # Latest
 
-* Feature: The app runs on OpenWrt 25.12 routers, x86-64 and ARM64, as the VPN of every device on the router's network: install its package on the router, then set it up from a browser on a phone or computer on that network #linux #openwrt
+* Feature: The app runs on OpenWrt 25.12 routers, x86-64 and ARM64, as the VPN of every device on the router's network: installing its package makes the router the network's VPN, then you set it up from a browser on a phone or computer on that network. `gateway off` and `gateway on` give the network its ordinary internet back and take it through the VPN again, and a router setting that would let devices around the VPN, such as flow offloading, stops the connect and the page says what to change #linux #openwrt
 * Feature: On a router or another computer with no screen, `remote-access reset-password` clears a forgotten password at the device's own command line, and the sign-in page names the command #linux #windows #openwrt
+* Feature: On OpenWrt, the app updates itself: it downloads a new version when the router has room for it and for its install, installs it while the VPN is disconnected, or when you choose Install on its page, and deletes the download once it is installed. `update` installs it at once #openwrt
+* Update: On Windows and Linux, Update first checks there is room for the download and its install, and says how much it needs where there is not #windows #linux
 * Fix: On a computer with no region set, as a router, `status` shows no country, where it named an "Invariant Country" #linux #openwrt
 * Feature: The menu has a Credits page, which credits VpnHood! ENGINE, the open-source engine the app is built on, and IP2Location, for the country data the app uses
 * Feature: On Linux and Windows, the `remote-access on` command lets a phone or computer on the same network open the app in its browser and drive it, as a phone drives the app on a TV, so a computer with no screen can be set up without the command line; on Windows it also prints the command that lets them through the firewall #linux #windows

@@ -1,0 +1,54 @@
+#!/bin/sh
+set -eu
+
+# A fresh install makes the router the LAN's VPN gateway, which is what the package is for, through the gateway's own
+# "on", whose checks change nothing on a router they do not fit (its exit code 3). The package's files are in place
+# either way, so the install ends well and says what to change; "@LAUNCHER@ gateway on" finishes it then. An upgrade
+# keeps the gateway as it was (after-replace).
+gateway=/usr/lib/@PACKAGE@/vpnhood-gateway
+service=/etc/init.d/@ASSEMBLY@
+resume=/var/run/@PACKAGE@-apk-resume # a service before-replace stopped: one that ran with no package, as a developer's
+
+# the updater's runs, which the Automatic Updates switch lets do their work or not
+/opt/@PACKAGE@/vhupdate -schedule || echo 'Could not schedule the updates: run /opt/@PACKAGE@/vhupdate -schedule' >&2
+
+result=0
+"$gateway" on || result=$?
+case "$result" in
+	0)
+		rm -f -- "$resume"
+		# the page's address, where the setup goes on, once the app answers its command line
+		echo 'The router is the VPN gateway now.'
+		waited=0
+		until address=$(/usr/sbin/@LAUNCHER@ remote-access 2>/dev/null); do
+			if [ "$waited" -ge 20 ]; then
+				address='The app is still starting: @LAUNCHER@ gateway status prints its address in a moment.'
+				break
+			fi
+			sleep 1
+			waited=$((waited + 1))
+		done
+		printf '%s\n' "$address"
+		;;
+	3)
+		echo 'The package is installed, but the router is not the VPN gateway yet. Change what is said above, then run: @LAUNCHER@ gateway on' >&2
+		;;
+	*)
+		echo 'The package is installed, but setting up the VPN gateway failed: what is said above tells how to finish or undo it.' >&2
+		;;
+esac
+
+# a service that ran before, which "on" did not start again, runs again, as an upgrade's does (after-replace)
+if [ -f "$resume" ]; then
+	rm -f -- "$resume"
+	"$service" start || :
+	waited=0
+	until "$service" running; do
+		if [ "$waited" -ge 15 ]; then
+			echo "The service that ran before the install did not start again: $service" >&2
+			break
+		fi
+		sleep 1
+		waited=$((waited + 1))
+	done
+fi

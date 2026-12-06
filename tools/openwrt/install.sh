@@ -40,8 +40,9 @@ if [ -d "$app" ]; then mv -- "$app" "$app.old"; fi
 mv -- "$app.new" "$app"
 rm -rf -- "$app.old"
 cp -R -- "$here/root/." /
-chmod 0755 "$service" /usr/sbin/vhclient /usr/sbin/vhopenwrt /usr/lib/vpnhood-client/resolvconf \
-	/opt/vpnhood-client/kill-switch-off
+chmod 0755 "$service" /usr/sbin/vhclient /usr/lib/vpnhood-client/vpnhood-gateway \
+	/usr/lib/vpnhood-client/resolvconf /opt/vpnhood-client/kill-switch-off
+rm -f /usr/sbin/vhopenwrt # an older install's command, now vhclient gateway
 
 if [ "$was_running" = 1 ]; then
 	"$service" start

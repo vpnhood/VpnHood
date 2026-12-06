@@ -256,7 +256,8 @@ the password changes again (Settings, Password), which signs every browser out. 
 `sudo vhclient remote-access reset-password` (use `vhconnect` on CONNECT and omit `sudo` on OpenWrt).
 A running service restarts to apply the reset. Open the page and set a new password. A router adds `--gateway`: its kill switch
 then holds the traffic it forwards for its network, and not its own, which serves the network and keeps its
-clock. On a machine with systemd, give the options in a drop-in, which an update keeps while it rewrites the unit:
+clock. Before each connect, a gateway runs `vpnhood-gateway check` where the service's `PATH` has one, as the OpenWrt
+packages give it, and refuses the connect with what that prints. On a machine with systemd, give the options in a drop-in, which an update keeps while it rewrites the unit:
 `sudo systemctl edit VpnHoodClient.service`, then, under `[Service]`, an empty `ExecStart=` and the unit's own
 `ExecStart` line (`systemctl cat VpnHoodClient.service` shows it) with the options at its end.
 

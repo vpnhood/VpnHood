@@ -1,6 +1,6 @@
 # VpnHood! SELLER - Terms of Use
 
-*Effective: 2026-11-24.*
+*Effective: 2026-12-06.*
 
 ## Summary
 
@@ -38,6 +38,8 @@ What you sell through your seller account is your business, not ours. You sell t
 - answering your customers, and their refunds and complaints;
 - the payment accounts and other outside services your seller account uses, and your agreements with their providers; and
 - the laws that apply to your business, wherever you sell.
+
+Where we offer you templates of terms of use and a privacy policy for the pages where your customers sign in, filled in with your company's details, they are a starting point we offer as they are, not legal advice. They are used unless you give the addresses of your own, and whether they fit your business and the laws that apply to it is for you to decide.
 
 We are not a party to your sales, and we handle none of your customers' payments.
 

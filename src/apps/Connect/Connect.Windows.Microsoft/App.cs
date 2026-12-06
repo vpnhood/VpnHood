@@ -4,7 +4,6 @@ using VpnHood.AppLogic.App;
 using VpnHood.AppLogic.App.Services.Updaters;
 using VpnHood.AppLogic.Portal;
 using VpnHood.AppLogic.Stores.MicrosoftStore;
-using VpnHood.AppLogic.Stores.MicrosoftStore.Billing;
 using VpnHood.AppHosting.Avalonia.Desktop;
 using VpnHood.AppHosting.Desktop;
 using VpnHood.AppHosting.Desktop.WindowsVpnPlugin;
@@ -32,8 +31,11 @@ internal static class App
     }
 
     // The product's options, and the Store's lines on top: its own update, offered once its automatic update
-    // has had PromptDelay, its rating dialog, and its subscriptions, as Play's head sells through Play; usage
-    // data only after the person's own tick, in every region (Store Policies 10.5.2). A typed code stays.
+    // has had PromptDelay, and its rating dialog; usage data only after the person's own tick, in every
+    // region (Store Policies 10.5.2). Microsoft lets a non-game app on PCs sell through its own shop (10.8.1
+    // and 10.8.6), so the website edition's: a typed code and the portal's checkout in the browser. The
+    // Store's add-ons (MicrosoftStoreBillingProvider) wait: Partner Center submits no paid add-on before the
+    // account's payout and tax profiles are set up.
     private static AppOptions CreateAppOptions(AppOptionsContext context)
     {
         var appConfigs = ConnectAppConfigs.Load(typeof(App).Assembly);
@@ -43,7 +45,7 @@ internal static class App
         options.UpdaterOptions = new AppUpdaterOptions {
             UpdaterProvider = new MicrosoftStoreAppUpdaterProvider()
         };
-        options.Premium = ConnectAppOptions.CreatePremium(allowImportAccessCode: true, isPurchaseUrlSupported: false);
+        options.Premium = ConnectAppOptions.CreatePremium(allowImportAccessCode: true, isPurchaseUrlSupported: true);
         options.AccountProvider = CreateAppAccountProvider(appConfigs, context);
         return options;
     }
@@ -59,9 +61,11 @@ internal static class App
             var portalAuthenticationProvider = new PortalAuthenticationProvider(context.NoBackupStorage,
                 appConfigs.PortalBaseUri, context.AppId, []);
 
-            // the Microsoft Store's subscription add-ons, proven to the portal with a Store ID key
-            return new PortalAccountProvider(portalAuthenticationProvider,
-                billingProvider: new MicrosoftStoreBillingProvider(),
+            // the web-distribution store: plans priced by the portal, checkout in the browser the
+            // window opens as the person at it
+            var webBillingProvider = new PortalWebBillingProvider(appConfigs.PortalBaseUri, context.AppId);
+
+            return new PortalAccountProvider(portalAuthenticationProvider, billingProvider: webBillingProvider,
                 portalBaseUrl: appConfigs.PortalBaseUri, packageName: context.AppId);
         }
         catch (Exception ex) {

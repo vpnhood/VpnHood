@@ -87,9 +87,9 @@ production servers, the code included. Remove it afterwards.
      refused this project's CLIENT app for lacking "a valid support contact or a developer website
      URL", while the account's details already held both (step 7).
    - **Product declarations:** untick **"Windows can include this product's data in automatic backups
-     to OneDrive"**, on by default: the app's data holds its access keys. Leave **"This product allows users to make
-     purchases, but does not use the Microsoft Store commerce system"** unticked: the Store edition
-     sells through the Store's own (step 6).
+     to OneDrive"**, on by default: the app's data holds its access keys. **"This product allows users to make
+     purchases, but does not use the Microsoft Store commerce system"** follows how the app sells (step 6):
+     ticked for your portal's checkout, unticked for the Store's add-ons.
 3. **Age ratings:** if the app already has an IARC certificate — Google Play shows its ID under **App
    content → Content ratings** — Partner Center requires it: **I have already completed the
    questionnaire for this app elsewhere**, the ID, **Search**, then **Save**. Otherwise, answer the
@@ -147,12 +147,22 @@ Then **Submit for certification** on the product's page.
 
 Skip if your app sells nothing.
 
-The Store edition sells through the Microsoft Store, as the Google Play head sells through Play: its
-subscriptions are add-ons of the product, paid with the Store's own payment, and your billing
-portal's IAP module turns each purchase into an order. Microsoft gives the app no receipt: before the
-purchase the app asks your portal for a service ticket, and after it the app makes a Store ID key with
-that ticket and the signed-in account's id, which the portal reads the buyer's subscriptions with. The
-first account a subscription is redeemed into keeps it. The portal's side is the IAP module's
+The Store edition sells in one of two ways, its head's billing provider:
+
+- **Your portal's checkout**, as the website edition: the app opens your billing portal's checkout
+  in the browser (`PortalWebBillingProvider`, with `isPurchaseUrlSupported: true`). Microsoft lets a
+  non-game app on PCs sell through its own payment system, with no Store Fee (Store Policies 10.8.1 and
+  10.8.6, App Developer Agreement 5(e)). It needs no add-ons and no payout and tax setup in Partner
+  Center. VpnHood! CONNECT's Store edition sells this way.
+- **The Store's subscription add-ons**, as the Google Play head sells through Play
+  (`MicrosoftStoreBillingProvider`, with `isPurchaseUrlSupported: false`), paid with the Store's own
+  payment; the rest of this step is about them.
+
+With the add-ons, your billing portal's IAP module turns each purchase into an order. Microsoft gives
+the app no receipt: before the purchase the app asks your portal for a service ticket, and after it the
+app makes a Store ID key with that ticket and the signed-in account's id, which the portal reads the
+buyer's subscriptions with. The first account a subscription is redeemed into keeps it. The portal's
+side is the IAP module's
 [Microsoft Store setup](https://github.com/vpnhood/VpnHood.WHMCS.Iap/blob/main/docs/IAP-MICROSOFT-STORE.md).
 
 - **The add-ons:** **Add-ons** › **Create a new add-on** › **Subscription**, one per plan, with its
@@ -164,9 +174,12 @@ first account a subscription is redeemed into keeps it. The portal's side is the
 - **Microsoft's fee:** these purchases carry the Store Fee, 15% for an app (App Developer Agreement
   6(b)), and Microsoft pays you the rest monthly once **Account settings** › **Payout and tax** is
   set up (6(c)). Set it up first: until then Partner Center refuses to submit a paid add-on ("You
-  need to update your tax and payout information before you can charge money"). Microsoft would also let a non-game app on PCs sell through its own payment system
-  with no Store Fee (Store Policies 10.8.1 and 10.8.6, App Developer Agreement 5(e)); the Store
-  edition uses the Store's, as the other stores' editions use theirs.
+  need to update your tax and payout information before you can charge money"). If the profiles
+  can't be made there ("not enrolled in any incentive programs"), only Microsoft's support can fix the
+  account: sell through your portal's checkout meanwhile.
+
+Either way:
+
 - **A premium code** your portal issued still works: **I have a Premium Code**. It is also what the
   testers get (step 5).
 - **No sandbox:** Microsoft has none. Try a purchase on a copy installed from the Store, with a
@@ -235,8 +248,8 @@ for you:
 2. **Hand them to your app's repository:** the secrets `MSSTORE_TENANT_ID`, `MSSTORE_SELLER_ID`,
    `MSSTORE_CLIENT_ID` and `MSSTORE_CLIENT_SECRET`, and the variable `MSSTORE_PRODUCT_ID`, the app's
    Store ID (**Product identity**). The variable turns the Store's part of the pipeline on; remove it to
-   turn it off. For an app that sells, set it only once its add-ons are published and your portal is
-   ready (step 6): from then on, each stable release goes to certification.
+   turn it off. For an app that sells through the Store's add-ons, set it only once they are published
+   and your portal is ready (step 6): from then on, each stable release goes to certification.
 
 Then each publish builds the Store package, and each stable release sends it to certification: a new
 submission made from the last published one, with the new package in place of the old. A prerelease

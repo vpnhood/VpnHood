@@ -14,7 +14,6 @@
 * Feature: In the Galaxy Store app, Premium is bought through Galaxy Store's own checkout, with the payment methods of your Samsung account, and managed in Galaxy Store #android
 * Feature: In the Galaxy Store app, you can sign in with your Google account, as in the Google Play app, and a new phone that takes your apps from the old one signs you back in by itself #android
 * Fix: When the store offers none of the Premium plans, the Go Premium page now says online purchase is not available, with Try again, instead of showing no plans and no word
-* Feature: In the Microsoft Store app on Windows, Premium is bought through the Microsoft Store, with the payment methods of your Microsoft account, and managed in your Microsoft account #windows #store
 
 # v9.1.882
 

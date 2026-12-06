@@ -242,9 +242,10 @@ Selling is a separate project from shipping. You need:
    given a review screenshot. Our tooling audits this and tells you exactly what is missing; see
    [the Apple page](apple-app-store.md#6-subscriptions).
 
-The **Microsoft Store** edition sells through the Store's subscription add-ons, as the Google Play
-edition sells through Play, and a premium code your portal issued works there too
-([Microsoft Store](microsoft-store.md#6-purchases)).
+The **Microsoft Store** edition sells through your billing portal's checkout in the browser, as
+Microsoft allows apps on PCs, with no store products and no Store Fee; or through the Store's
+subscription add-ons, as the Google Play edition sells through Play. A premium code your portal issued
+works with both ([Microsoft Store](microsoft-store.md#6-purchases)).
 
 What the user sees for each option — free, trial, ad-supported, paid — is explained in
 [Policies](https://www.vpnhood.com/vpnhood-manager/docs/policies/), in VpnHood MANAGER's docs.

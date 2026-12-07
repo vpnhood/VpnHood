@@ -134,9 +134,11 @@ Considered and not adopted. Revisit one only if its pain grows.
    the stores and the GitHub release, the App Store's listing, and App Review
    ([tools/StoreListing/README.md](../tools/StoreListing/README.md)). A release for what GitHub alone
    carries, as a fix to the OpenWrt packages while a store still reviews the last version, takes
-   `-githubOnly`: no store's leg runs, listings included, and the GitHub release goes out with every
-   asset but the Play build's AAB and feed, as the Play build reads that feed for its update notice and
-   Play does not have the version.
+   `-githubOnly`: no store's leg runs, listings included, and the GitHub release leaves out this
+   version's Play build (AAB, feed, APK), as the Play build reads that feed for its update notice and
+   Play does not have the version. `Publish-GithubRelease.ps1` carries the Play build's feed and APK over
+   from the last stable release that has them instead: without a feed at `latest/download`, the Play
+   build's "Check for update" has no answer and says it could not check.
 4. To bump without publishing, run `bump.yml` directly. Choose `prerelease` on/off and optionally
    tick `then_publish_nugets`. It bumps the version once (`PubVersion.json` + `Directory.Build.props`)
    and pushes `develop` (a stable bump also fast-forwards `main`; a prerelease bump does not). It does

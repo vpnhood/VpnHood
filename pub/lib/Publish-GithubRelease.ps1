@@ -34,6 +34,33 @@ Write-Host "*** Publish $packageDirName release to GitHub" -BackgroundColor Blue
 # gh reads its token from the environment: CI passes github.token as GITHUB_TOKEN; locally it uses
 # your `gh auth login` (keyring) or an ambient GITHUB_TOKEN. No token file.
 
+# Downloads the Play build's feed, and its APK where it has one, from the newest stable release of $repoName that has
+# the feed. A repo none of whose releases has it - a fork whose app is not on Play - gets a warning: it has no Play
+# build to tell.
+function Copy-LastGoogleRelease([string]$repoName, [string]$feedName, [string]$apkName, [string]$targetDir)
+{
+	$tags = @(gh release list --repo $repoName --exclude-pre-releases --exclude-drafts --limit 50 --json tagName --jq ".[].tagName");
+	if ($LASTEXITCODE -ne 0) { throw "Could not list the releases of $repoName. Exit code: $LASTEXITCODE"; }
+
+	foreach ($tag in $tags) {
+		$names = @(gh release view $tag --repo $repoName --json assets --jq ".assets[].name");
+		if ($LASTEXITCODE -ne 0) { throw "Could not read the assets of $tag in $repoName. Exit code: $LASTEXITCODE"; }
+		if ($names -notcontains $feedName) { continue; }
+
+		$patterns = @("--pattern", $feedName);
+		if ($names -contains $apkName) { $patterns += @("--pattern", $apkName); }
+
+		$null = New-Item -ItemType Directory -Force -Path $targetDir;
+		gh release download $tag --repo $repoName --dir $targetDir --clobber @patterns;
+		if ($LASTEXITCODE -ne 0) { throw "Could not download the Play build's files from $tag. Exit code: $LASTEXITCODE"; }
+
+		Write-Host "The Play build's files carried over from ${tag}: $feedName$(if ($names -contains $apkName) { ", $apkName" })";
+		return;
+	}
+
+	Write-Warning "No stable release of $repoName has $feedName; the release goes out without the Play build's feed.";
+}
+
 # The app's folder names its files, as the builds named them (Publish-AndroidApp.ps1 and the rest).
 $packageFileTitle = $packageDirName;
 # $releaseRootDir already resolves to pub/bin/latest on a stable release and pub/bin/<tag> on a
@@ -111,6 +138,17 @@ if ($assetSet -eq "server") {
 	);
 }
 else {
+	# A stable release with Android but no Play leg (PublishByGithub.ps1 -githubOnly) carries the Play build's feed and
+	# APK over from the last release that has them. The Play build reads its feed at latest/download, which answers 404
+	# for one the latest release lacks; its check then has no answer, and "Check for update" says it could not check
+	# (9.1.888, 2026-12-07). The feed it gets names the version Play has, which this release's own would not.
+	$googleFeedName = "$packageFileTitle-android.json";
+	if ($isLatest -and (Test-Path "$packageDir/android-web") -and
+		-not (Test-Path "$packageDir/android-google/$googleFeedName")) {
+		Copy-LastGoogleRelease -repoName $repoName -feedName $googleFeedName `
+			-apkName "$packageFileTitle-android.apk" -targetDir "$packageDir/android-google";
+	}
+
 	$assets = @(
 		"$packageDir/android-google/$packageFileTitle-android.aab",
 		# Update-info file for the Google build; named "-android.json" (NOT "-android.aab.json") to match

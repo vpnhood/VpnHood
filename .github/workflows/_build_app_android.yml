@@ -112,7 +112,7 @@ jobs:
         run: |
           set -euo pipefail
           cache="$HOME/.cache/dotnet-android/MavenCacheDirectory/central"
-          libraries=$(grep -rhoE '<AndroidMavenLibrary Include="[^"]+" Version="[^"]+"' code/src --include=*.csproj | sort -u)
+          libraries=$(grep -rhoE '<AndroidMavenLibrary Include="[^"]+" Version="[^"]+"' code/src --include=*.csproj | sort -u || true)
           while read -r line; do
             [ -n "$line" ] || continue
             id=$(sed -E 's/.*Include="([^"]+)".*/\1/' <<<"$line"); version=$(sed -E 's/.*Version="([^"]+)".*/\1/' <<<"$line")

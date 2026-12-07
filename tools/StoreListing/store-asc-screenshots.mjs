@@ -263,16 +263,19 @@ for (const loc of localizations.sort((a, b) => a.attributes.locale.localeCompare
     const wantMd5 = new Map();
     for (const name of want) wantMd5.set(name, await md5(path.join(dir, name)));
 
+    // A record that is good and the first of its name is kept; a second one of the same name is a duplicate, which
+    // the listing would show twice (CONNECT's Russian iPad set held ipad_5.png twice after 9.1.885's sync).
     const stale = [];
+    const present = new Set();
     for (const s of shots) {
       const name = s.attributes.fileName;
       const state = s.attributes.assetDeliveryState?.state;
       if (!wantMd5.has(name)) stale.push([s, 'not in repo']);
       else if (state && state !== 'COMPLETE' && state !== 'UPLOAD_COMPLETE') stale.push([s, `state ${state}`]);
       else if (s.attributes.sourceFileChecksum && s.attributes.sourceFileChecksum !== wantMd5.get(name)) stale.push([s, 'checksum differs']);
+      else if (present.has(name)) stale.push([s, 'duplicate']);
+      else present.add(name);
     }
-    const staleNames = new Set(stale.map(([s]) => s.attributes.fileName));
-    const present = new Set(shots.filter((s) => !staleNames.has(s.attributes.fileName)).map((s) => s.attributes.fileName));
     const toUpload = want.filter((n) => !present.has(n));
     plans.push({ locale, family, locId: loc.id, dir, want, set, stale, toUpload });
   }
@@ -390,17 +393,32 @@ for (const [setId, ids] of bySet) {
 
 // Phase 7 — restore display order EVERYWHERE, including sets this run never touched and even when
 // some upload failed: a red run must still leave the listing orderly.
+// The order names every record the set holds, the wanted ones first: one left out reads as a removal, which Apple
+// refuses ("409 Can't Add/Remove Relationship when reorder Set"). Right after deletions and uploads Apple's list can
+// still hold a deleted record or miss a new one (CONNECT's 9.1.885, a set with ipad_2.png deleted and uploaded again),
+// so a 409 waits and reads the set again.
 for (const p of plans) {
   if (!p.set) continue;
-  const shots = (await api(`/v1/appScreenshotSets/${p.set.id}/appScreenshots?limit=20`)).data;
-  const names = shots.map((s) => s.attributes.fileName);
-  const expected = p.want.filter((n) => names.includes(n));
-  if (JSON.stringify(names) === JSON.stringify(expected)) continue;
-  const byName = new Map(shots.map((s) => [s.attributes.fileName, s.id]));
-  await api(`/v1/appScreenshotSets/${p.set.id}/relationships/appScreenshots`, 'PATCH',
-    { data: expected.map((n) => ({ type: 'appScreenshots', id: byName.get(n) })) });
-  reorders++;
-  console.log(`  ${p.locale.padEnd(8)} ${p.family.type}: reordered`);
+  for (let attempt = 1; ; attempt++) {
+    const shots = (await api(`/v1/appScreenshotSets/${p.set.id}/appScreenshots?limit=20`)).data;
+    const name = (s) => s.attributes.fileName;
+    const order = [...p.want.flatMap((n) => shots.filter((s) => name(s) === n)), ...shots.filter((s) => !p.want.includes(name(s)))];
+    if (order.every((s, i) => s.id === shots[i].id)) break;
+    try {
+      await api(`/v1/appScreenshotSets/${p.set.id}/relationships/appScreenshots`, 'PATCH',
+        { data: order.map((s) => ({ type: 'appScreenshots', id: s.id })) });
+      reorders++;
+      console.log(`  ${p.locale.padEnd(8)} ${p.family.type}: reordered`);
+      break;
+    } catch (error) {
+      if (!/^409 /.test(error.message) || attempt >= 6) {
+        failures.push(`${p.locale}/${p.family.type} order: ${String(error.message).split('\n')[0]}`);
+        break;
+      }
+      console.log(`  ${p.locale.padEnd(8)} ${p.family.type}: the set is still settling (409); reading it again in 30s`);
+      await new Promise((r) => setTimeout(r, 30000));
+    }
+  }
 }
 
 console.log(`\nsync ${failures.length ? 'INCOMPLETE' : 'done'} — uploaded ${uploads}, deleted ${deletions}, reordered ${reorders} set(s)${uploads + deletions + reorders === 0 ? ' (already in sync)' : ''}`);

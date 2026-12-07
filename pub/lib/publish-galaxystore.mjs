@@ -192,7 +192,9 @@ if (flag('check')) process.exit(0);
 // 1. the APK to Samsung's file store
 let fileKey = null;
 if (!flag('no-binary')) {
-  fileKey = await upload(opt('apk'));
+  // under a name of this version: Samsung's file store goes by the name within an update, so the release's usual
+  // name gave the old binary's file ("5021 This binary is already in use", CLIENT's 9.1.885)
+  fileKey = await upload(opt('apk'), `${path.basename(opt('apk'), '.apk')}-${versionCode}.apk`);
   console.log(`APK uploaded (${(fs.statSync(opt('apk')).size / 1048576).toFixed(1)} MB).`);
   if (flag('upload-only')) process.exit(0);
 }
@@ -221,15 +223,18 @@ if (!flag('no-binary')) {
   const draft = await contentInfo();
   const old = (draft.binaryList || []).filter(b => Number(b.versionCode) !== versionCode);
   const add = { contentId, filekey: fileKey, gms, ...(old[0] ? { binarySeqForDeviceInfo: String(old[0].binarySeq) } : {}) };
-  let r = await call('POST', '/seller/v2/content/binary', add);
-  if (!r.ok) r = await call('POST', `/seller/v2/content/binary?${new URLSearchParams(add)}`); // the guide's other form
+  // Samsung reads the JSON body (a field it misses answers "[<field>] : may not be blank"); its answer is the one to
+  // report: the 9.1.885 release reported only the query form's, which reads no body and so missed every field
+  const r = await call('POST', '/seller/v2/content/binary', add);
   if (!r.ok) throw new Error(`Adding the binary failed (HTTP ${r.status}): ${JSON.stringify(r.json).slice(0, 400)}`);
   console.log(`Binary ${versionCode} added.`);
   for (const b of old) {
     const del = { contentId, binarySeq: String(b.binarySeq) };
-    let d = await call('DELETE', '/seller/v2/content/binary', del);
-    if (!d.ok) d = await call('DELETE', `/seller/v2/content/binary?${new URLSearchParams(del)}`);
-    if (!d.ok) throw new Error(`Removing binary ${b.versionCode} failed (HTTP ${d.status}): ${JSON.stringify(d.json).slice(0, 300)}`);
+    const d = await call('DELETE', '/seller/v2/content/binary', del);
+    // a DELETE's body may go unread on the way, so the query form too; both answers are reported
+    const q = d.ok ? d : await call('DELETE', `/seller/v2/content/binary?${new URLSearchParams(del)}`);
+    if (!q.ok) throw new Error(`Removing binary ${b.versionCode} failed (HTTP ${d.status}): ${JSON.stringify(d.json).slice(0, 300)}; ` +
+      `as a query (HTTP ${q.status}): ${JSON.stringify(q.json).slice(0, 300)}`);
     console.log(`Binary ${b.versionCode} removed.`);
   }
 }

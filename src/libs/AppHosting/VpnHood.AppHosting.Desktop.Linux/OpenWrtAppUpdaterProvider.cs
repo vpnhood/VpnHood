@@ -31,7 +31,7 @@ public sealed class OpenWrtAppUpdaterProvider : DesktopAppUpdaterProvider
     private OpenWrtAppUpdaterProvider(string installPath, string storagePath, Uri updateInfoUrl, Version appVersion)
         : base(Path.Combine(storagePath, "updates"), Path.Combine(installPath, MissedFileName), updateInfoUrl, appVersion)
     {
-        _updaterPath = Path.Combine(installPath, "vhupdate");
+        _updaterPath = Path.Combine(installPath, UpdaterName);
         _offPath = Path.Combine(installPath, "update.off");
         _appFolderPath = Path.Combine(installPath, "bin");
         _logPath = Path.Combine(storagePath, "update.log");

@@ -35,6 +35,14 @@
 	     as it references nothing of the app. The executable's name and "VpnHost" unless the app states its
 	     own.
 
+	     VhAppUpdaterName and VhAppUninstallerName are the install's updater and uninstaller, the scripts
+	     the Windows and Linux installers place in the app's own folder (Windows' updater with .ps1 after
+	     it): update and uninstall unless the app states its own, brand-neutral as every default here
+	     (implementation rule 7), so a fork's users see no VpnHood name (owner, 2026-12-06: "configurable
+	     for forkers to choose different names"); CLIENT and CONNECT state vhupdate and vhuninstall. In
+	     the app's own folder, no two apps' names clash. Like the package title they stay once released:
+	     an install keeps the files it was given, and a new name leaves the old ones behind.
+
 	     Product is the name the executable's details show and the Windows service is listed under.
 	     Set here because the SDK sets it to the assembly's name before a targets file could, and so it
 	     does Company: whether the app stated one is noted here, while it still shows. Copyright follows
@@ -45,6 +53,8 @@
 		<VhAppExecutableName Condition="'$(VhAppExecutableName)' == ''">$(VhAppPackageTitle)</VhAppExecutableName>
 		<VhAppCommandName Condition="'$(VhAppCommandName)' == ''">$(VhAppPackageTitle)Cli</VhAppCommandName>
 		<VhAppVpnHostName Condition="'$(VhAppVpnHostName)' == ''">$(VhAppExecutableName)VpnHost</VhAppVpnHostName>
+		<VhAppUpdaterName Condition="'$(VhAppUpdaterName)' == ''">update</VhAppUpdaterName>
+		<VhAppUninstallerName Condition="'$(VhAppUninstallerName)' == ''">uninstall</VhAppUninstallerName>
 		<Product Condition="'$(Product)' == ''">$(VhAppName)</Product>
 		<_VhAppHasCompany Condition="'$(Company)' != ''">true</_VhAppHasCompany>
 		<Copyright Condition="'$(Copyright)' == '' And '$(Company)' != ''">&#169; $(Company). All rights reserved.</Copyright>

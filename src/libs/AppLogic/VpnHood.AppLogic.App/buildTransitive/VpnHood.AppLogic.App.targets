@@ -89,6 +89,12 @@
 		<AssemblyMetadata Include="VhAppVpnHostName" Value="$(VhAppVpnHostName)" />
 	</ItemGroup>
 
+	<!-- The install's updater's name (VhAppUpdaterName), where the desktop host reads it to hand the updater a
+	     downloaded release (DesktopAppUpdaterProvider.UpdaterName). -->
+	<ItemGroup Condition="'$(VhAppIdBase)' != '' And '$(VhAppIsApp)' == 'true' And '$(VhAppUpdaterName)' != ''">
+		<AssemblyMetadata Include="VhAppUpdaterName" Value="$(VhAppUpdaterName)" />
+	</ItemGroup>
+
 	<!-- The name this build shows (VhAppDisplayName), a head's and the product library's alike. Debug
 	     says so in the name. -->
 	<PropertyGroup Condition="'$(VhAppIdBase)' != ''">

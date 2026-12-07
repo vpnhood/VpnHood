@@ -22,8 +22,10 @@ namespace VpnHood.AppHosting.Desktop.WindowsTun;
 /// </remarks>
 public sealed class WindowsAppUpdaterProvider : DesktopAppUpdaterProvider
 {
-    private const string UpdaterFileName = "vhupdate.ps1";
     private readonly string _installRootPath;
+
+    // the setup's updater script in the install's root: vhupdate.ps1 unless the app names its own (VhAppUpdaterName)
+    private static string UpdaterFileName => $"{UpdaterName}.ps1";
 
     private WindowsAppUpdaterProvider(string installRootPath, string instanceName, Uri updateInfoUrl,
         Version appVersion)

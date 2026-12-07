@@ -10,7 +10,7 @@ namespace VpnHood.AppHosting.Desktop.Linux;
 
 /// <summary>
 /// Provides the app's update on Linux, for an install from the website: it hands the package to the installer's own
-/// updater, vhupdate, which is the automatic update too.
+/// updater, vhupdate (<see cref="DesktopAppUpdaterProvider.UpdaterName"/>), which is the automatic update too.
 /// </summary>
 /// <remarks>
 /// The timer's runs of vhupdate check the feed; an install here hands vhupdate the downloaded package, whose own update
@@ -28,7 +28,7 @@ public sealed class LinuxAppUpdaterProvider : DesktopAppUpdaterProvider
         : base(Path.Combine(storagePath, "updates"), Path.Combine(installPath, MissedFileName), updateInfoUrl,
             appVersion)
     {
-        _updaterPath = Path.Combine(installPath, "vhupdate");
+        _updaterPath = Path.Combine(installPath, UpdaterName);
         _installName = installName;
         _logPath = Path.Combine(storagePath, "update.log");
     }

@@ -33,6 +33,13 @@ if (-not $launcherName) { throw "The project names no command (VhAppCommandName)
 # the VPN host beside the binary, which a desktop client's service starts at each connect (VhAppVpnHostName); a
 # server has none
 $vpnHostName = Get-ProjectProperty $projectFile "VhAppVpnHostName";
+# the names an install gives its updater and uninstaller, the app's own (VhAppUpdaterName, VhAppUninstallerName); the
+# server, which has no app identity, keeps vhupdate and vhuninstall. The package carries both as vhupdate and
+# vhuninstall whatever their names: only the install renames them.
+$updaterName = Get-ProjectProperty $projectFile "VhAppUpdaterName";
+if (-not $updaterName) { $updaterName = "vhupdate"; }
+$uninstallerName = Get-ProjectProperty $projectFile "VhAppUninstallerName";
+if (-not $uninstallerName) { $uninstallerName = "vhuninstall"; }
 
 Write-Host;
 Write-Host "*** Creating $assemblyName-$runtime Module ..." -BackgroundColor Blue -ForegroundColor White;
@@ -112,6 +119,8 @@ $installScript = $installScript.Replace('$(productNameParam)', "$productName");
 $installScript = $installScript.Replace('$(assemblyNameParam)', "$assemblyName");
 $installScript = $installScript.Replace('$(launcherNameParam)', "$launcherName");
 $installScript = $installScript.Replace('$(vpnHostNameParam)', "$vpnHostName");
+$installScript = $installScript.Replace('$(updaterNameParam)', "$updaterName");
+$installScript = $installScript.Replace('$(uninstallerNameParam)', "$uninstallerName");
 $installScript = $installScript.Replace('$(companyNameParam)', "$companyName");
 $installScript = $installScript.Replace('$(cpuParam)', "$cpu");
 $installScript = $installScript -replace "`r`n", $lineEnding;
@@ -136,6 +145,7 @@ $installScript  | Out-File -FilePath "$publish_updaterFile" -Encoding ASCII -For
 Write-Output "Creating uninstaller script...";
 $installScript = Get-Content -Path "$template_uninstallerFile" -Raw;
 $installScript = $installScript.Replace('$(productNameParam)', "$productName");
+$installScript = $installScript.Replace('$(uninstallerNameParam)', "$uninstallerName");
 $installScript = $installScript.Replace('$(assemblyNameParam)', "$assemblyName");
 $installScript = $installScript.Replace('$(launcherNameParam)', "$launcherName");
 $installScript = $installScript -replace "`r`n", $lineEnding;

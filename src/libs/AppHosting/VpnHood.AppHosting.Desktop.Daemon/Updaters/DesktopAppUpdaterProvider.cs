@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Reflection;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using VpnHood.AppLogic.Abstractions.Updaters;
@@ -47,6 +48,16 @@ public abstract class DesktopAppUpdaterProvider(string updatesPath, string misse
     private long? _totalBytes;
     private bool _isInstalling;
     private string? _errorMessage;
+
+    /// <summary>
+    /// Gets the name of the install's updater in the app's install folder, the app's own (VhAppUpdaterName), which its
+    /// identity writes into its assembly; vhupdate for a build from before the setting, as its installs have.
+    /// </summary>
+    protected static string UpdaterName { get; } =
+        Assembly.GetEntryAssembly()?.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .FirstOrDefault(x => x.Key == "VhAppUpdaterName")?.Value is { Length: > 0 } name
+            ? name
+            : "vhupdate";
 
     /// <summary>Gets the feed, as the install's <c>publish.json</c> names it.</summary>
     public Uri UpdateInfoUrl { get; } = updateInfoUrl;

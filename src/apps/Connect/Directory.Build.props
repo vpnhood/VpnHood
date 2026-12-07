@@ -12,6 +12,9 @@
     <VhAppName>VpnHood! CONNECT</VhAppName>
     <VhAppPackageTitle>VpnHoodConnect</VhAppPackageTitle>
     <VhAppCommandName>vhconnect</VhAppCommandName>
+    <!-- the install's updater and uninstaller, by the names every install already has -->
+    <VhAppUpdaterName>vhupdate</VhAppUpdaterName>
+    <VhAppUninstallerName>vhuninstall</VhAppUninstallerName>
     <!-- the Microsoft Store package's identity, which Partner Center gives when the app's name is reserved (the
          product's Product identity page): the package's name and publisher, and the publisher's name the Store
          shows. Every package of Connect.Windows.Microsoft carries the name; only the Store's this publisher

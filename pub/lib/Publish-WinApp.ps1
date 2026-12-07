@@ -59,6 +59,9 @@ $assemblyName = Get-ProjectProperty $projectFile "AssemblyName";
 $commandName = Get-ProjectProperty $projectFile "VhAppCommandName";
 # the VPN host beside the window's exe, which the service starts at each connect (VhAppVpnHostName)
 $vpnHostName = Get-ProjectProperty $projectFile "VhAppVpnHostName";
+# the updater script's name in the install's root, without .ps1 (VhAppUpdaterName), which the app looks for too
+$updaterName = Get-ProjectProperty $projectFile "VhAppUpdaterName";
+if (-not $updaterName) { Throw "The project names no updater (VhAppUpdaterName): '$projectFile'."; }
 $targetFramework = ([Xml] (Get-Content $projectFile)).Project.PropertyGroup.TargetFramework;
 $publishDir = "$projectDir/bin/Publish-$distribution";
 # the install root's two launchers, over current\<app>.dll, which only the setup installs
@@ -171,6 +174,7 @@ if ($doPackage) {
 		"/DPRODUCT_NAME=$productName",
 		"/DINSTANCE_NAME=$assemblyName",
 		"/DCOMMAND_NAME=$commandName",
+		"/DUPDATER_NAME=$updaterName",
 		"/DVERSION=$versionParam",
 		"/DVERSION4=$version4",
 		"/DCOMPANY=$company",

@@ -1,5 +1,6 @@
 #!/bin/bash
-# The uninstaller, which the installer places beside the launcher as vhuninstall: the server's and the
+# The uninstaller, which the installer places beside the launcher as vhuninstall, or by the app's own name for it
+# (VhAppUninstallerName), which it says in its usage: the server's and the
 # desktop client's alike, since it removes only what it finds. The storage - settings, profiles,
 # certificates - stays for a later install unless -purge, as apt's remove keeps what its purge deletes.
 # One group, which bash reads whole before it runs any of it: this file is deleted on the way.
@@ -7,12 +8,13 @@
 productName="$(productNameParam)";
 assemblyName="$(assemblyNameParam)";
 launcher="$(launcherNameParam)";
+uninstallerName="$(uninstallerNameParam)";
 
 # The install's folder is this script's own: the installer may have been given another than /opt's.
 destinationPath="$(dirname "$(readlink -f "$0")")";
 
 function show_help() {
-	echo "Usage: $destinationPath/vhuninstall [options]";
+	echo "Usage: $destinationPath/$uninstallerName [options]";
 	echo "  -purge                delete the settings and data in $destinationPath/storage too";
 	echo "  -h, -help             this";
 	echo "Options take one dash or two: -purge or --purge.";
@@ -38,7 +40,7 @@ done
 
 if [ "$(id -u)" != "0" ]; then
 	echo "This uninstaller must run as root. Try:";
-	echo "  sudo \"$destinationPath/vhuninstall\" $*";
+	echo "  sudo \"$destinationPath/$uninstallerName\" $*";
 	exit 1;
 fi
 

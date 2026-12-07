@@ -36,6 +36,10 @@ assemblyName="$(assemblyNameParam)";
 productName="$(productNameParam)";
 launcher="$(launcherNameParam)";
 vpnHostName="$(vpnHostNameParam)";
+# the install's updater and uninstaller, by the app's own names for them (VhAppUpdaterName, VhAppUninstallerName),
+# which the package carries as vhupdate and vhuninstall
+updaterName="$(updaterNameParam)";
+uninstallerName="$(uninstallerNameParam)";
 packageCpu="$(cpuParam)";
 
 # Calculated path
@@ -592,8 +596,8 @@ function replace_file() {
 		exit 1;
 	fi
 }
-replace_file "$infoDir/vhupdate" "$destinationPath/vhupdate" 755;
-replace_file "$infoDir/vhuninstall" "$destinationPath/vhuninstall" 755;
+replace_file "$infoDir/vhupdate" "$destinationPath/$updaterName" 755;
+replace_file "$infoDir/vhuninstall" "$destinationPath/$uninstallerName" 755;
 replace_file "$infoDir/kill-switch-off" "$destinationPath/kill-switch-off" 755;
 replace_file "$infoDir/$launcher" "$destinationPath/$launcher" 755;
 replace_file "$infoDir/publish.json" "$destinationPath/publish.json" 644;
@@ -695,7 +699,7 @@ After=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=\"$destinationPath/vhupdate\" -waitForIdle
+ExecStart=\"$destinationPath/$updaterName\" -waitForIdle
 ";
 echo "$updaterService" > "$updaterUnitFile";
 updaterTimer="
@@ -802,7 +806,7 @@ Exec=pkexec \"$destinationPath/kill-switch-off\" -notify \"$productName\"
 
 [Desktop Action Uninstall]
 Name=Uninstall
-Exec=pkexec \"$destinationPath/vhuninstall\"";
+Exec=pkexec \"$destinationPath/$uninstallerName\"";
 	fi
 
 	desktopEntry="[Desktop Entry]
@@ -852,5 +856,5 @@ echo "  From a terminal:";
 echo "    $launcher connect";
 echo "    $launcher status";
 echo "    $launcher --help";
-echo "  To uninstall it: sudo \"$destinationPath/vhuninstall\"";
+echo "  To uninstall it: sudo \"$destinationPath/$uninstallerName\"";
 } # the group opened at the top

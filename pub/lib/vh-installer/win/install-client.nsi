@@ -6,7 +6,8 @@
 ;   <root>\current                    a junction naming the version in use
 ;   <root>\<version>\                 each version's own folder; the one before is kept
 ;   <root>\<version>\publish.json     the release's feed file, whose feed the app's updater reads
-;   <root>\vhupdate.ps1               the updater, which its task runs at boot and every 12 hours
+;   <root>\vhupdate.ps1               the updater, which its task runs at boot and every 12 hours; by
+;                                     the app's own name for it, where it states one (UPDATER_NAME)
 ;   <root>\kill-switch-off.ps1        the kill switch's way out, which needs neither the service nor the app
 ;   <root>\updates\, update.log       the updater's and the app's downloads, and what the updater last did
 ;   <root>\update.missed              there while the updater's last run could not reach the server
@@ -60,6 +61,10 @@ SetCompressor /SOLID lzma
 	!uninstfinalize 'pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${SIGN_SCRIPT}" -file "%1"' = 0
 !endif
 
+; the updater's name, without .ps1: the app's own (VhAppUpdaterName), which Publish-WinApp.ps1 passes
+!ifndef UPDATER_NAME
+	!error "UPDATER_NAME is not defined: pass the app's VhAppUpdaterName (/DUPDATER_NAME=...)"
+!endif
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${INSTANCE_NAME}"
 !define RUN_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
 !define CURRENT_FOLDER "current"   ; WindowsDesktopPaths.CurrentFolderName
@@ -391,7 +396,7 @@ Section "Install"
 	File "/oname=publish.json" "${PUBLISH_INFO_FILE}"
 	SetOutPath "$INSTDIR"
 	File "${LAUNCHERS_DIR}\*.exe"
-	File "/oname=vhupdate.ps1" "${__FILEDIR__}\install-client-updater.ps1"
+	File "/oname=${UPDATER_NAME}.ps1" "${__FILEDIR__}\install-client-updater.ps1"
 	File "/oname=${KILL_SWITCH_OFF_SCRIPT}" "${__FILEDIR__}\install-client-kill-switch-off.ps1"
 
 	StrCpy $JunctionLink "$INSTDIR\${CURRENT_FOLDER}"
@@ -450,7 +455,7 @@ Section "Install"
 	; the updater's task, as the choice says
 	InitPluginsDir
 	File "/oname=$PLUGINSDIR\task.ps1" "${__FILEDIR__}\install-client-task.ps1"
-	nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\task.ps1" -taskName "${INSTANCE_NAME}Updater" -scriptPath "$INSTDIR\vhupdate.ps1" -choice "$AutoUpdateChoice"'
+	nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\task.ps1" -taskName "${INSTANCE_NAME}Updater" -scriptPath "$INSTDIR\${UPDATER_NAME}.ps1" -choice "$AutoUpdateChoice"'
 	Pop $0
 	${If} $0 != 0
 		DetailPrint "The updater's task could not be registered (exit $0): ${PRODUCT_NAME} updates when asked to."

@@ -1,4 +1,4 @@
-# Latest
+# v9.1.885
 
 * Feature: The app runs on OpenWrt 25.12 routers, x86-64 and ARM64, as the VPN of every device on the router's network: installing its package makes the router the network's VPN, then you set it up from a browser on a phone or computer on that network. `gateway off` and `gateway on` give the network its ordinary internet back and take it through the VPN again, and a router setting that would let devices around the VPN, such as flow offloading, stops the connect and the page says what to change #linux #openwrt
 * Feature: On a router or another computer with no screen, `remote-access reset-password` clears a forgotten password at the device's own command line, and the sign-in page names the command #linux #windows #openwrt

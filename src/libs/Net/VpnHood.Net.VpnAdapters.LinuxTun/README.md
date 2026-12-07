@@ -37,10 +37,14 @@ dotnet add package VpnHood.Net.VpnAdapters.LinuxTun
   refuses, or a taking that fails later, is logged as a warning too, and the run goes on.
 - For a server, `UseNat` masquerades each virtual network, IPv4 and IPv6, out of the interface of the default route
   of its IP version, with `iptables` and `ip6tables` rules in chains of the adapter's own (`vpnhood_nat_` and its
-  name), and turns on forwarding for the whole host, for the IP versions it translates. For IPv6 it first sets
-  `accept_ra` to 2 on every interface that takes router advertisements now (one that does not forward yet, with
+  name), and turns on forwarding for the whole host, for the IP versions it translates. Where the host has no
+  `iptables` (or no `ip6tables` for IPv6), as OpenWrt, the masquerade goes in an nftables table of the adapter's own
+  of that name instead, with no forwarding rules: an nftables firewall that drops forwarded traffic, as OpenWrt's
+  fw4 does, must let the adapter's through itself, as VpnHood's OpenWrt server package has it do. For IPv6 it first
+  sets `accept_ra` to 2 on every interface that takes router advertisements now (one that does not forward yet, with
   `accept_ra` at 1), other than the adapter's own, so the host keeps the IPv6 routes it has from them. A start with
-  `UseNat` removes the chains an earlier run left, as after a crash, of both IP versions. There is no app filter.
+  `UseNat` removes the chains, or the table, an earlier run left, as after a crash, of both IP versions. There is no
+  app filter.
 - Call `LinuxTunVpnAdapter.RemoveLeftovers` when the app starts: it removes the DNS settings a crashed run left,
   and gives the other interfaces their DNS domains back.
 
@@ -50,7 +54,7 @@ dotnet add package VpnHood.Net.VpnAdapters.LinuxTun
   through bash.
 - For NAT, a default route of each IP version it translates.
 - systemd-resolved, with `/etc/resolv.conf` linked to it, or a `resolvconf` with an exclusive mode, as openresolv's,
-  for the VPN's DNS servers; nftables for the DNS of containers; iptables for NAT.
+  for the VPN's DNS servers; nftables for the DNS of containers; iptables, or nftables where there is none, for NAT.
 
 ## License
 

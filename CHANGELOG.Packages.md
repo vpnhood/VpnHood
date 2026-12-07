@@ -1,5 +1,6 @@
 # Latest
 
+* Feature: LinuxTunVpnAdapter (VpnHood.Net.VpnAdapters.LinuxTun) makes its NAT with nftables where the host has no iptables, as OpenWrt: a table of its own for each IP version, named as its iptables chains (`vpnhood_nat_` and the adapter's name), with the masquerade alone, so a firewall that drops forwarded traffic, as OpenWrt's fw4, must let the adapter's through itself; where it failed the start. A host with iptables keeps its chains
 * Breaking: MainView.ShowDialog, Confirm, ShowError, ShowErrorMessage and ProcessError (VpnHood.AppUi.Avalonia.Classic) take a token, whose cancel takes the dialog down unanswered and ends the wait; a click passes none
 * Fix: GooglePlayBillingProvider (VpnHood.AppLogic.Stores.GooglePlay.Billing) ends a caller's wait for Play's connection after 30 seconds with a TimeoutException, where a connection Play never answered held every caller for good
 * Fix: DesktopAppUpdaterProvider (VpnHood.AppHosting.Desktop.Daemon) waits up to 30 minutes for the platform's installer, then leaves it running and lets connects through again, failing the notice's Install or Update, where an installer that never ended held them for good

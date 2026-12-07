@@ -1,8 +1,9 @@
 #!/bin/sh /etc/rc.common
 # VpnHood! SERVER under procd. Its first start writes settings on a port nothing else holds, and while it runs, fw4 lets
-# the WAN reach the ports it binds on addresses the WAN can reach: rules of the service's own (service_data), which go
-# when it stops, so the router's firewall settings stay as its administrator made them. A port another program listens
-# on is never opened: a server that cannot take its port must not open that program's to the WAN.
+# the WAN reach the ports it binds on addresses the WAN can reach, and lets its users through as the LAN's own:
+# rules of the service's own (service_data), which go when it stops, so the router's firewall settings stay as its
+# administrator made them. A port another program listens on is never opened: a server that cannot take its port must
+# not open that program's to the WAN.
 
 START=95
 STOP=15
@@ -46,8 +47,9 @@ names_only_port() {
 # VpnHood's port, 443, where nothing listens on it, TCP or UDP, else 8443 or 9443: LuCI's HTTPS takes 443 on most
 # routers, and the server cannot start on a port that is taken. UDP named on the same port rather than left to the
 # server's pick, so the firewall's rule has it from the first start. The package's own settings with that port in them,
-# so nothing else of them is lost; settings of the endpoints alone where they do not read as expected. A settings file
-# that is there is the administrator's and stays as it is.
+# so nothing else of them is lost; settings of the endpoints alone where they do not read as expected. Either way with
+# the local networks open to the server's users (IncludeLocalNetwork): a router's own server is how its people reach
+# their home or office from away. A settings file that is there is the administrator's and stays as it is.
 write_first_settings() {
 	local port tcp udp umask_before
 	[ -e "$settings" ] && return 0
@@ -80,16 +82,19 @@ write_settings() {
 			gsub(/:443"/, ":" port "\"")
 			print
 			print "    \"UdpEndPoints\": [ \"0.0.0.0:" port "\", \"[::]:" port "\" ],"
+			print "    \"NetFilter\": { \"IncludeLocalNetwork\": true },"
 			next
 		}
 		{ print }' "$bundled" > "$settings.new" 2>/dev/null
-	if ! names_only_port TcpEndPoints "$port" || ! names_only_port UdpEndPoints "$port"; then
-		log "$bundled did not read as expected: $settings holds the endpoints alone."
+	if ! names_only_port TcpEndPoints "$port" || ! names_only_port UdpEndPoints "$port" ||
+		[ "$(jsonfilter -i "$settings.new" -e '@.FileAccessManager.NetFilter.IncludeLocalNetwork' 2>/dev/null)" != true ]; then
+		log "$bundled did not read as expected: $settings holds the endpoints and the local networks' opening alone."
 		cat > "$settings.new" <<EOF || return 1
 {
   "FileAccessManager": {
     "TcpEndPoints": [ "0.0.0.0:$port", "[::]:$port" ],
-    "UdpEndPoints": [ "0.0.0.0:$port", "[::]:$port" ]
+    "UdpEndPoints": [ "0.0.0.0:$port", "[::]:$port" ],
+    "NetFilter": { "IncludeLocalNetwork": true }
   }
 }
 EOF
@@ -159,9 +164,26 @@ add_wan_rule() {
 	json_close_object
 }
 
+# The users' traffic, which comes in by the server's VPN adapter (LinuxTunVpnAdapter): fw4 rejects what comes in by an
+# interface of no zone, which no other table's accept can pass. Let through as the LAN's own: to the WAN, which the
+# adapter masquerades out of (with nft where there is no iptables), to the LAN, and to the router itself, its page, SSH
+# and DNS, as its first settings open the local networks to the server's users (write_first_settings). Other zones,
+# such as a guest network, stay closed. The way back is fw4's, for established connections. A rule for the router
+# itself has no dest. Nothing where the server runs without its adapter, and carries the traffic itself.
+add_adapter_rule() {
+	json_add_object ""
+	json_add_string type rule
+	json_add_string src '*'
+	[ -z "$1" ] || json_add_string dest "$1"
+	json_add_string device VpnHoodServer
+	json_add_string proto all
+	json_add_string target ACCEPT
+	json_close_object
+}
+
 # Read by fw4 at each of its loads, the next one too: service_started and service_stopped reload it. One rule a port,
-# for the IP families it is bound in. Nothing where the settings are not there or do not read: the server cannot start
-# on them either.
+# for the IP families it is bound in, and the adapter's. Nothing where the settings are not there or do not read: the
+# server cannot start on them either.
 service_data() {
 	local proto rules rule port family owners owner
 	[ -f "$settings" ] || return 0
@@ -196,6 +218,9 @@ service_data() {
 			add_wan_rule "$proto" "$port" "$family"
 		done
 	done
+	add_adapter_rule wan
+	add_adapter_rule lan
+	add_adapter_rule ''
 	json_close_array
 }
 

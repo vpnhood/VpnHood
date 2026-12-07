@@ -18,6 +18,9 @@ output=$5
 publish_info=${6:-}
 here=$(dirname "$(readlink -f "$0")")
 
+# A dependency added in a later release fails its upgrade where apk's index is gone, as after every restart, since it
+# lives in memory: an upgrade is an apk add of the package's file, which resolves from the index alone. So vhupdate
+# installs curl at its first need instead.
 depends='bash ip-full kmod-tun libstdcpp6 libopenssl3 icu78 icu-full-data78'
 case "$product" in
 	client) assembly=VpnHoodClient; launcher=vhclient; conflict=vpnhood-connect ;;
@@ -57,6 +60,9 @@ cp -R -- "$publish/." "$app/"
 chmod 0755 "$app/$assembly"
 if [ "$product" = server ]; then
 	cp -R -- "$here/server-root/." "$root/"
+	# the gateway's updater, with the server's names, which sees by them that there is no VPN of its own to wait for
+	sed 's/VpnHoodClient/VpnHoodServer/g; s/vpnhood-client/vpnhood-server/g' \
+		"$here/root/opt/vpnhood-client/vhupdate" > "$root/opt/$package/vhupdate"
 else
 	cp -R -- "$here/root/." "$root/"
 	chmod 0755 "$app/${assembly}VpnHost"
@@ -74,12 +80,13 @@ else
 		sed -i 's/vhclient/vhconnect/g' "$root/opt/$package/kill-switch-off"
 		sed -i 's/VpnHoodClient/VpnHoodConnect/g; s/vpnhood-client/vpnhood-connect/g' "$root/opt/$package/vhupdate"
 	fi
-	chmod 0755 "$root/opt/$package/kill-switch-off" "$root/opt/$package/vhupdate" \
+	chmod 0755 "$root/opt/$package/kill-switch-off" \
 		"$root/usr/lib/$package/resolvconf" "$root/usr/lib/$package/vpnhood-gateway"
-	if [ -n "$publish_info" ]; then
-		cp -- "$publish_info" "$root/opt/$package/publish.json"
-		chmod 0644 "$root/opt/$package/publish.json"
-	fi
+fi
+chmod 0755 "$root/opt/$package/vhupdate"
+if [ -n "$publish_info" ]; then
+	cp -- "$publish_info" "$root/opt/$package/publish.json"
+	chmod 0644 "$root/opt/$package/publish.json"
 fi
 find "$root/etc" "$root/usr" -type f -exec chmod 0755 {} +
 

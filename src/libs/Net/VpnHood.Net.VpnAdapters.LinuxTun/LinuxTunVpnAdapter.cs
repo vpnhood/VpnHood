@@ -21,7 +21,8 @@ namespace VpnHood.Net.VpnAdapters.LinuxTun;
 
 /// <summary>
 /// Provides the VPN adapter for Linux, on a TUN device of the process's own: it gives the interface its addresses,
-/// routes, MTU and DNS servers, and, for a server, NAT for IPv4 and IPv6 through iptables.
+/// routes, MTU and DNS servers, and, for a server, NAT for IPv4 and IPv6 through iptables, or through nftables where
+/// the host has no iptables, as on OpenWrt.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -126,7 +127,9 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
     protected override bool IsSocketProtectedByBind => true;
 
     /// <inheritdoc/>
-    /// <remarks>Always <see langword="true"/>: iptables and ip6tables translate both IP versions.</remarks>
+    /// <remarks>
+    /// Always <see langword="true"/>: iptables and ip6tables, or nftables, translate both IP versions.
+    /// </remarks>
     public override bool IsNatSupported(IpVersion ipVersion) => true;
 
     /// <inheritdoc/>
@@ -500,7 +503,7 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
         // The NAT an earlier run left, as one that ended in a crash, whose chains are still at work. Of both IP
         // versions, whatever this run's are: left to AddNat, the version this run does not translate stayed. Once
         // the name is this adapter's, never before: the chains are known by the name alone, and a start that is
-        // refused the name must not take its owner's. Only with NAT: a start without it runs no iptables.
+        // refused the name must not take its owner's. Only with NAT: a start without it runs no NAT command.
         if (UseNat) {
             await TryRemoveNat(AddressFamily.InterNetwork, cancellationToken).Vhc();
             await TryRemoveNat(AddressFamily.InterNetworkV6, cancellationToken).Vhc();
@@ -564,11 +567,12 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
     /// <remarks>
     /// <para>
     /// It removes only what this adapter added: its resolvconf entry and DNS redirect, the TUN device it made, and its
-    /// NAT, which is in chains of the adapter's own: the jumps to them and the chains go, and no rule of another
-    /// tool's. It gives the other interfaces back the DNS domains it took off them: each that is still there and still
-    /// has none. One that systemd-networkd managed goes back by <c>resolvectl revert</c>, which hands all its DNS
-    /// settings back to systemd-networkd, one that someone made at run time with them. An interface whose domains
-    /// cannot be given back stays recorded, for the next start to try. A failure is logged, not thrown.
+    /// NAT, which is in chains of the adapter's own, or a table where the host has no iptables: the jumps to them and
+    /// the chains go, or the table, and no rule of another tool's. It gives the other interfaces back the DNS domains
+    /// it took off them: each that is still there and still has none. One that systemd-networkd managed goes back by
+    /// <c>resolvectl revert</c>, which hands all its DNS settings back to systemd-networkd, one that someone made at
+    /// run time with them. An interface whose domains cannot be given back stays recorded, for the next start to try.
+    /// A failure is logged, not thrown.
     /// </para>
     /// <para>
     /// First it waits, up to 25 seconds, for the command a canceled start left at work, as a start stops waiting for
@@ -748,8 +752,12 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
     /// nat table, with a masquerade of the network's traffic out of that interface, and one in the filter table,
     /// with two forwarding rules between that interface and the tunnel's, the way back for related and established
     /// connections only. POSTROUTING and FORWARD each get a jump to its chain. Each command waits up to 5 seconds
-    /// for the xtables lock another tool may hold. A canceled start stops waiting for the command that runs and
-    /// starts none after it; the adapter's removal waits for that command (see <see cref="AdapterRemove"/>).
+    /// for the xtables lock another tool may hold. Where the host has no <c>iptables</c>, or no <c>ip6tables</c> for
+    /// IPv6, as OpenWrt, it makes a table of the adapter's own with <c>nft</c> instead, of the network's family and of
+    /// the chains' name, with the masquerade alone: a table's accept cannot pass what another table drops, so a
+    /// firewall that drops what the host forwards must let the tunnel's traffic through itself. A canceled start stops
+    /// waiting for the command that runs and starts none after it; the adapter's removal waits for that command (see
+    /// <see cref="AdapterRemove"/>).
     /// </remarks>
     /// <exception cref="InvalidOperationException">
     /// The host has no default route of the network's IP version, or a multipath one, or one whose interface has a name
@@ -763,6 +771,7 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
     protected override async Task AddNat(IpNetwork ipNetwork, CancellationToken cancellationToken)
     {
         var natInterfaceName = await GetNatInterfaceName(ipNetwork.AddressFamily, cancellationToken).Vhc();
+        var hasIpTables = await HasIpTables(ipNetwork.AddressFamily, cancellationToken).Vhc();
 
         // NAT forwards, and nothing else here does: turned on by every start, a client's too, forwarding stayed on
         // for the whole host. So here alone, and for this IP version alone. Left on at a stop: another service may
@@ -780,6 +789,12 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
             _isNatAddedV6 = true;
 
         // a start's commands, which a cancel stops waiting for: waited out, -w 5 could hold a canceled start 35 s
+        if (!hasIpTables) {
+            await ExecuteStartCommandAsync(LoadNftCommand(CreateNatRuleset(AdapterName, ipNetwork, natInterfaceName)),
+                cancellationToken).Vhc();
+            return;
+        }
+
         foreach (var command in CreateNatCommands(AdapterName, ipNetwork, natInterfaceName))
             await ExecuteStartCommandAsync(command, cancellationToken).Vhc();
     }
@@ -834,7 +849,7 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
         string natInterfaceName)
     {
         var iptables = IpTables(ipNetwork.AddressFamily);
-        var chain = GetNatChainName(adapterName);
+        var chain = GetNatName(adapterName);
         return [
             $"{iptables} -t nat -N {chain}",
             $"{iptables} -t nat -A {chain} -s {ipNetwork} -o {natInterfaceName} -j MASQUERADE",
@@ -846,27 +861,83 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
         ];
     }
 
-    // 12 characters and the name's 15 at most: iptables takes a chain name of up to 28
-    private static string GetNatChainName(string adapterName) => $"vpnhood_nat_{adapterName}";
+    // The adapter's NAT of a network where the host has no iptables: a table of its own, of the network's family, which
+    // the same load first empties of an old one, made first, as deleting one that is not there fails the load
+    // (CreateDnsRedirectRemoval). A table a family, as the DNS redirect's, whose NAT in one inet table needs Linux 5.2.
+    // The masquerade alone: the chains' forwarding rules pass what a later rule of their own chain would drop, and a
+    // table's accept ends only its own chain, never another table's drop.
+    internal static string CreateNatRuleset(string adapterName, IpNetwork ipNetwork, string natInterfaceName)
+    {
+        var family = NftFamily(ipNetwork.AddressFamily);
+        var table = GetNatName(adapterName);
+        return $"table {family} {table}\n" +
+               $"delete table {family} {table}\n" +
+               $"table {family} {table} {{\n" +
+               "  chain postrouting {\n" +
+               "    type nat hook postrouting priority 100; policy accept;\n" +
+               $"    {family} saddr {ipNetwork} oifname \"{natInterfaceName}\" masquerade\n" +
+               "  }\n" +
+               "}\n";
+    }
 
-    // The adapter's NAT of an IP version: the jumps to its chains, every copy, then the chains with what is in them,
-    // whatever network and interface they were made for. Each step alone, as most find nothing to remove. Each command
-    // runs to its end (ExecuteCommandToEndAsync); a cancel comes between them
+    // The name of the adapter's NAT: its chains in iptables, or its table in nftables. 12 characters and the name's 15
+    // at most: iptables takes a chain name of up to 28
+    private static string GetNatName(string adapterName) => $"vpnhood_nat_{adapterName}";
+
+    private static string NftFamily(AddressFamily addressFamily) =>
+        addressFamily == AddressFamily.InterNetwork ? "ip" : "ip6";
+
+    // The adapter's NAT of an IP version, made by the tool its start uses: the jumps to its chains, every copy, then
+    // the chains with what is in them, or its table, whatever network and interface they were made for. Each step
+    // alone, as most find nothing to remove. Each command runs to its end (ExecuteCommandToEndAsync); a cancel comes
+    // between them
     private async Task TryRemoveNat(AddressFamily addressFamily, CancellationToken cancellationToken)
     {
         VhLogger.Instance.LogDebug("Removing the NAT of the {AdapterName} TUN adapter...", AdapterName);
+        var hasIpTables = await VhInvoker.TryInvokeAsync("look for iptables", LogLevel.Debug,
+            () => HasIpTables(addressFamily, cancellationToken)).Vhc();
+        if (!hasIpTables) {
+            await TryRemoveNatTable(addressFamily, cancellationToken).Vhc();
+            return;
+        }
+
         var iptables = IpTables(addressFamily);
-        var chain = GetNatChainName(AdapterName);
+        var chain = GetNatName(AdapterName);
         await TryDeleteRule(iptables, $"-t nat -D POSTROUTING -j {chain}", cancellationToken).Vhc();
         await TryRemoveChain(iptables, "-t nat", chain, cancellationToken).Vhc();
         await TryDeleteRule(iptables, $"-D FORWARD -j {chain}", cancellationToken).Vhc();
         await TryRemoveChain(iptables, "", chain, cancellationToken).Vhc();
     }
 
+    // Where nft is there, as the host may have no nftables either. No ip6 table where the system has no IPv6, which it
+    // cannot have made either, and whose kernel may have no such family, which would fail the load.
+    private async Task TryRemoveNatTable(AddressFamily addressFamily, CancellationToken cancellationToken)
+    {
+        if (addressFamily == AddressFamily.InterNetworkV6 && !Socket.OSSupportsIPv6)
+            return;
+
+        var family = NftFamily(addressFamily);
+        var table = GetNatName(AdapterName);
+        var removal = LoadNftCommand($"table {family} {table}\ndelete table {family} {table}\n");
+        await VhInvoker.TryInvokeAsync("remove a NAT table", LogLevel.Debug, () =>
+            ExecuteCommandToEndAsync($"if command -v nft >/dev/null; then {removal}; fi", cancellationToken)).Vhc();
+    }
+
+    // Whether the host has the IP version's iptables. Where it does, its NAT is made with it, as it always was; where
+    // it has none, as OpenWrt, with nftables (CreateNatRuleset)
+    private static async Task<bool> HasIpTables(AddressFamily addressFamily, CancellationToken cancellationToken)
+    {
+        var path = await ExecuteCommandAsync($"command -v {IpTablesName(addressFamily)} || true", cancellationToken)
+            .Vhc();
+        return path.Trim().Length > 0;
+    }
+
+    private static string IpTablesName(AddressFamily addressFamily) =>
+        addressFamily == AddressFamily.InterNetwork ? "iptables" : "ip6tables";
+
     // -w 5: up to 5 s for the xtables lock another tool, such as a firewall or Docker, may hold, rather
     // than fail at once; the nft backend has no such lock and accepts it all the same.
-    private static string IpTables(AddressFamily addressFamily) =>
-        addressFamily == AddressFamily.InterNetwork ? "iptables -w 5" : "ip6tables -w 5";
+    private static string IpTables(AddressFamily addressFamily) => $"{IpTablesName(addressFamily)} -w 5";
 
     // every copy: a delete prints nothing, and fails once none is left
     private static async Task TryDeleteRule(string iptables, string rule, CancellationToken cancellationToken)

@@ -66,7 +66,5 @@ rm -f -- "/var/run/$package-apk-resume"
 
 # the updater's runs, and a download that waited for an install, which no flash should keep; the switch's file stays
 # with the settings
-if [ -x "/opt/$package/vhupdate" ]; then
-	"/opt/$package/vhupdate" -unschedule || :
-fi
+"/opt/$package/vhupdate" -unschedule || :
 rm -rf -- "/opt/$package/storage/updates" "/opt/$package/update.missed"

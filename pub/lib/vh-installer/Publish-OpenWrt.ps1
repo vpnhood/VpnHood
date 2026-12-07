@@ -20,8 +20,8 @@ $architectures = @(
     @{ Cpu = "arm64"; OpenWrt = @("aarch64_generic", "aarch64_cortex-a53", "aarch64_cortex-a72", "aarch64_cortex-a76") }
 );
 
-# The app's own publish.json, in its package: the feed of its architecture, which vhupdate and the app's notice read,
-# and its version and update code, which vhupdate compares. The server's package has no updater.
+# The package's own publish.json: the feed of its architecture, which vhupdate reads, and a gateway app's notice, and
+# its version and update code, which vhupdate compares.
 function New-PublishInfo([string]$arch) {
     return [ordered]@{
         Version = $versionParam;
@@ -51,30 +51,23 @@ foreach ($architecture in $architectures) {
         if ($LASTEXITCODE -ne 0) { throw "The OpenWrt $Product $cpu publish failed ($LASTEXITCODE)."; }
 
         foreach ($arch in $architecture.OpenWrt) {
-            $publishInfoArgs = @();
-            if ($Product -ne "server") {
-                New-PublishInfo $arch | ConvertTo-Json | Out-File "$info/$arch.json" -Encoding ASCII;
-                $publishInfoArgs = @("/info/$arch.json");
-            }
-
+            New-PublishInfo $arch | ConvertTo-Json | Out-File "$info/$arch.json" -Encoding ASCII;
             docker run --rm --network none `
                 --mount "type=bind,source=$toolsDir,target=/tools,readonly" `
                 --mount "type=bind,source=$publish,target=/publish,readonly" `
                 --mount "type=bind,source=$info,target=/info,readonly" `
                 --mount "type=bind,source=$output,target=/output" `
-                alpine:3.24 sh /tools/build-apk.sh $Product $arch $apkVersion /publish /output @publishInfoArgs;
+                alpine:3.24 sh /tools/build-apk.sh $Product $arch $apkVersion /publish /output "/info/$arch.json";
             if ($LASTEXITCODE -ne 0) { throw "The OpenWrt $Product $arch package failed ($LASTEXITCODE)."; }
 
             # the feed: the package's publish.json and its size, by which vhupdate checks the router's room before it
             # downloads
             $packageFile = "$output/$PackageTitle-openwrt-$arch.apk";
-            $releaseFiles = @($packageFile);
-            if ($Product -ne "server") {
-                $feed = New-PublishInfo $arch;
-                $feed.PackageSize = (Get-Item -LiteralPath $packageFile).Length;
-                $feed | ConvertTo-Json | Out-File "$output/$PackageTitle-openwrt-$arch.json" -Encoding ASCII;
-                $releaseFiles += "$output/$PackageTitle-openwrt-$arch.json";
-            }
+            $feedFile = "$output/$PackageTitle-openwrt-$arch.json";
+            $feed = New-PublishInfo $arch;
+            $feed.PackageSize = (Get-Item -LiteralPath $packageFile).Length;
+            $feed | ConvertTo-Json | Out-File $feedFile -Encoding ASCII;
+            $releaseFiles = @($packageFile, $feedFile);
 
             if ($isLatest) {
                 Copy-Item -LiteralPath $releaseFiles -Destination "$packagesRootDirLatest/$PackageTitle/linux-$cpu/" -Force;

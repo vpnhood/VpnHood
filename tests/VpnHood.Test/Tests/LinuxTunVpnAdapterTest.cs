@@ -165,4 +165,28 @@ public class LinuxTunVpnAdapterTest
         Assert.IsTrue(commandsV6[0].EndsWith($" -N vpnhood_nat_{longName}", StringComparison.Ordinal));
         Assert.IsTrue($"vpnhood_nat_{longName}".Length <= 28);
     }
+
+    [TestMethod]
+    public void NAT_without_iptables_is_a_table_of_the_adapters_own()
+    {
+        // the old table goes in the same load, made first, as deleting one that is not there fails the load; the
+        // masquerade alone, as an accept in this table could not pass what another table drops
+        var ruleset = LinuxTunVpnAdapter.CreateNatRuleset("vh-test", IpNetwork.Parse("10.255.0.0/16"), "eth0");
+        Assert.AreEqual(
+            "table ip vpnhood_nat_vh-test\n" +
+            "delete table ip vpnhood_nat_vh-test\n" +
+            "table ip vpnhood_nat_vh-test {\n" +
+            "  chain postrouting {\n" +
+            "    type nat hook postrouting priority 100; policy accept;\n" +
+            "    ip saddr 10.255.0.0/16 oifname \"eth0\" masquerade\n" +
+            "  }\n" +
+            "}\n", ruleset);
+
+        // an IPv6 network's is an ip6 table, with no single quote, which would end the shell's quoting of the load
+        var rulesetV6 = LinuxTunVpnAdapter.CreateNatRuleset("vh-test", IpNetwork.Parse("fd00::/64"), "pppoe-wan");
+        StringAssert.StartsWith(rulesetV6, "table ip6 vpnhood_nat_vh-test\n", StringComparison.Ordinal);
+        StringAssert.Contains(rulesetV6, "    ip6 saddr fd00::/64 oifname \"pppoe-wan\" masquerade\n",
+            StringComparison.Ordinal);
+        Assert.IsFalse(rulesetV6.Contains('\''));
+    }
 }

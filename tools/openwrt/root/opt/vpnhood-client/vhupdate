@@ -3,16 +3,20 @@
 # vhupdate, as on the app's other Linux installs (pub/lib/vh-installer/linux/updater.sh), for OpenWrt's package. It
 # reads the feed this package's publish.json names, one per OpenWrt architecture, and installs through apk, so apk's
 # database stays true and the removal still takes everything. Nothing is installed without room for it on the flash,
-# and each package goes once apk has had it, installed or not: a router has little room to spare.
-#   -waitForIdle         cron's runs, twice a day: a newer release is downloaded into the storage's updates folder,
-#                        where the app finds it too, and installed only where that disconnects nothing: the VPN idle,
-#                        or the service not answering, as a broken release would not. Else it waits there, and the
+# and each package goes once apk has had it, installed or not: a router has little room to spare. The server's package
+# carries it too, with its names (build-apk.sh).
+#   -waitForIdle         a gateway's runs, cron's twice a day: a newer release is downloaded into the storage's updates
+#                        folder, where the app finds it too, and installed only where that disconnects nothing: the VPN
+#                        idle, or the service not answering, as a broken release would not. Else it waits there, and the
 #                        service installs it after the next disconnect, or from its notice's Install.
+#   -scheduled           the server's runs, cron's twice a day: a newer release is downloaded and installed at once,
+#                        which restarts the server, as its Linux updater does.
 #   -packageFile <file>  a package the app downloaded: the notice's Install, or the service's hand-back.
 #   -schedule            the package's hooks: puts cron's line in, at a time drawn the first time, and starts cron.
 #   -unschedule          the package's removal: takes cron's line away.
 #   (none)               by hand: downloads a newer release and installs it at once.
-# The Automatic Updates switch is update.off in this folder: there, cron's runs do nothing (OpenWrtAppUpdaterProvider).
+# The Automatic Updates switch is update.off in this folder: there, cron's runs do nothing. A gateway's page sets it
+# (OpenWrtAppUpdaterProvider); a server's administrator makes or deletes the file.
 package=vpnhood-client
 curDir=/opt/$package
 app=$curDir/bin/app/VpnHoodClient
@@ -28,6 +32,7 @@ reserveKb=16384
 
 action=""
 waitForIdle=""
+scheduled=""
 packageFile=""
 lastArg=""
 for arg in "$@"; do
@@ -35,7 +40,8 @@ for arg in "$@"; do
 		packageFile=$arg
 	else
 		case "$arg" in
-			-waitForIdle) waitForIdle=y ;;
+			-waitForIdle) waitForIdle=y; scheduled=y ;;
+			-scheduled) scheduled=y ;;
 			-packageFile) ;;
 			-schedule | -unschedule) action=$arg ;;
 			*) echo "Unknown option: $arg" >&2; exit 2 ;;
@@ -46,12 +52,15 @@ done
 
 # The line's time is drawn once, at the first install, so the routers spread their reads of the feed over the day;
 # an upgrade keeps it. A package built with no feed has no publish.json, and nothing to run. Cron starts only where
-# some crontab exists, so it starts once there is this one: as installed, where cron is enabled.
+# some crontab exists, so it starts once there is this one: as installed, where cron is enabled. A server has no VPN of
+# its own to wait for.
 schedule() {
 	[ -f "$curDir/publish.json" ] || return 0
 	if ! crontab -l 2>/dev/null | grep -qF "$cronTag"; then
+		run=-waitForIdle
+		[ "$package" != vpnhood-server ] || run=-scheduled
 		minutes=$(awk 'BEGIN { srand(); print int(rand() * 720) }')
-		line="$((minutes % 60)) $((minutes / 60)),$((minutes / 60 + 12)) * * * $curDir/vhupdate -waitForIdle 2>&1 | logger -t $package-update $cronTag"
+		line="$((minutes % 60)) $((minutes / 60)),$((minutes / 60 + 12)) * * * $curDir/vhupdate $run 2>&1 | logger -t $package-update $cronTag"
 		{ crontab -l 2>/dev/null; echo "$line"; } | crontab - || return 1
 	fi
 	if /etc/init.d/cron enabled; then /etc/init.d/cron start; fi
@@ -70,7 +79,7 @@ case "${action:-}" in
 esac
 
 # cron's runs while Automatic Updates is off
-if [ "$waitForIdle" = y ] && [ "$packageFile" = "" ] && [ -f "$offFile" ]; then
+if [ "$scheduled" = y ] && [ "$packageFile" = "" ] && [ -f "$offFile" ]; then
 	exit 0
 fi
 
@@ -85,6 +94,21 @@ missed() { [ "$waitForIdle" = y ] && [ "$packageFile" = "" ] && touch "$missedFi
 reached() { rm -f -- "$missedFile"; }
 
 json() { jsonfilter -s "$1" -e "@.$2" 2>/dev/null; }
+
+# curl, as OpenWrt's own wget (uclient-fetch) waits out its time limit on github.com, whose header lines outgrow its
+# buffer. A minute for each wait, connecting or with nothing arriving, as wget's -T 60 was: by default a network that
+# drops what it filters holds a download, and the lock with it, for good. https alone after a redirect.
+fetch() { curl -fsSL --proto-redir =https --connect-timeout 60 --speed-limit 1 --speed-time 60 "$@"; }
+
+# curl is installed at the first need, not as a dependency of the package, which an earlier release's updater could not
+# have resolved (build-apk.sh)
+need_curl() {
+	command -v curl >/dev/null && return 0
+	echo "Installing curl, which downloads the updates..."
+	apk update >/dev/null && apk add curl >/dev/null && return 0
+	echo "Could not install curl, which downloads the updates: run apk update && apk add curl"
+	return 1
+}
 
 version() { echo "$1" | awk -F. '{ printf("%d%03d%03d%03d\n", $1, $2, $3, $4); }'; }
 
@@ -141,8 +165,13 @@ if [ "$packageFile" != "" ]; then
 	exit
 fi
 
+if ! need_curl; then
+	missed
+	exit 1
+fi
+
 feedUrl=$(json "$localJson" UpdateInfoUrl)
-feedJson=$(wget -q -T 60 -O - "$feedUrl")
+feedJson=$(fetch "$feedUrl")
 if [ "$feedJson" = "" ]; then
 	echo "Could not retrieve the latest package information! Url: $feedUrl"
 	missed
@@ -196,7 +225,7 @@ if [ ! -f "$packageFile" ]; then
 	echo "Downloading $onlineVersion..."
 	mkdir -p "$updatesDir" || exit 1
 	tries=0
-	until wget -q -T 60 -c -O "$downloadFile" "$packageUrl"; do
+	until fetch -C - -o "$downloadFile" "$packageUrl"; do
 		tries=$((tries + 1))
 		if [ "$tries" -ge 3 ]; then
 			echo "Could not download the update! Url: $packageUrl"

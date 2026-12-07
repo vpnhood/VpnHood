@@ -82,6 +82,20 @@ const STORES = {
     // copy uses no emoji, so any pictograph here is a translation artifact — catch it at compile.
     forbiddenChars: /\p{Extended_Pictographic}/gu,
   },
+  // The Microsoft Store's listing, which a stable release's submission carries with its package
+  // (pub/lib/publish-msstore.mjs): the product features one per line, the search terms comma-separated.
+  // The title stays the product's reserved name, so it is no field here.
+  microsoft: {
+    storeKey: 'microsoftStore',
+    dir: (tag) => path.join(root, 'fastlane', 'metadata', 'microsoft', tag),
+    fields: {
+      short_description: { file: 'short_description.txt', max: 1000 },
+      description: { file: 'description.txt', max: 10000 },
+      features: { file: 'features.txt', max: 4200, items: { sep: '\n', count: 20, each: 200 } },
+      keywords: { file: 'keywords.txt', max: 300, items: { sep: ',', count: 7, each: 40, words: 21 } },
+    },
+    passthrough: [],
+  },
 };
 
 /** Store limits count characters; a file's single trailing newline is layout, not content. */
@@ -175,6 +189,21 @@ async function compile(locales) {
         const count = charCount(text);
         if (count > spec.max)
           throw new Error(`${locale.tag}/store.json "${section}.${field}": ${count} characters — the store allows ${spec.max}.`);
+        // a list field: the store limits its items, each on its own
+        if (spec.items) {
+          const items = text.split(spec.items.sep).map(s => s.trim());
+          if (items.some(s => !s))
+            throw new Error(`${locale.tag}/store.json "${section}.${field}": an empty item — each item needs text.`);
+          if (items.length > spec.items.count)
+            throw new Error(`${locale.tag}/store.json "${section}.${field}": ${items.length} items — the store allows ${spec.items.count}.`);
+          const long = items.find(s => charCount(s) > spec.items.each);
+          if (long)
+            throw new Error(`${locale.tag}/store.json "${section}.${field}": "${long}" has ${charCount(long)} characters — ` +
+              `the store allows ${spec.items.each} per item.`);
+          const words = items.join(' ').split(/\s+/).filter(Boolean).length;
+          if (spec.items.words && words > spec.items.words)
+            throw new Error(`${locale.tag}/store.json "${section}.${field}": ${words} words — the store allows ${spec.items.words} in all.`);
+        }
         const banned = store.forbidden && text.match(store.forbidden);
         if (banned)
           throw new Error(`${locale.tag}/store.json "${section}.${field}": contains "${banned[0]}" — ` +

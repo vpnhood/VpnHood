@@ -243,10 +243,9 @@ for you:
 1. **Give the pipeline its own sign-in.** In Partner Center, **Account settings** › **User
    management** › **Microsoft Entra applications** › **Add Microsoft Entra application**: create one, or
    add an app registration of the account's tenant, with the **Manager** role. Note its tenant ID and
-   client ID, make it a client secret (in the Entra admin center, the app's **Certificates & secrets**),
-   and take your Seller ID (**Account settings** › **Legal info**).
-2. **Hand them to your app's repository:** the secrets `MSSTORE_TENANT_ID`, `MSSTORE_SELLER_ID`,
-   `MSSTORE_CLIENT_ID` and `MSSTORE_CLIENT_SECRET`, and the variable `MSSTORE_PRODUCT_ID`, the app's
+   client ID, and make it a client secret (in the Entra admin center, the app's **Certificates & secrets**).
+2. **Hand them to your app's repository:** the secrets `MSSTORE_TENANT_ID`, `MSSTORE_CLIENT_ID` and
+   `MSSTORE_CLIENT_SECRET`, and the variable `MSSTORE_PRODUCT_ID`, the app's
    Store ID (**Product identity**). The variable turns the Store's part of the pipeline on; remove it to
    turn it off. For an app that sells through the Store's add-ons, set it only once they are published
    and your portal is ready (step 6): from then on, each stable release goes to certification.
@@ -255,9 +254,17 @@ for you:
    **Publish now**. Without the variable, each submission keeps
    the mode of the last one (step 5).
 
+4. **Keep the listing in your app's repository** (optional): the `microsoft.*` texts of `store-i18n` —
+   the short description, the description, the product features one per line and up to 7 search terms
+   — beside the Android and iOS ones, and the Windows screenshots in `store/microsoft/<language>/`,
+   which the screenshot tool draws. The listing workflow compiles the texts into
+   `fastlane/metadata/microsoft/`, every language your other listings have.
+
 Then each publish builds the Store package, and each stable release sends it to certification: a new
-submission made from the last published one, with the new package in place of the old. A prerelease
-only builds it. Everything else stays as Partner Center has it: the listing and the notes for the
-testers, which belong to the product (**Supplemental info**), not to one submission. Microsoft's tool for this updates free
-apps only; an app with a price takes its submissions by hand. [Deployment](../cicd/deployment.md)
-lists what each secret does.
+submission made from the last published one, with the new package in place of the old and, when your
+repository has the compiled listing, every language's texts and screenshots in place of the old ones,
+languages the listing lacks added. A prerelease only builds it. The title, the website and support
+details and the notes for the testers stay as Partner Center has them: they belong to the product
+(**Supplemental info**), not to one submission. While a submission is in certification, a release leaves
+the Store alone; a draft left in Partner Center stops it until you finish or delete it there.
+[Deployment](../cicd/deployment.md) lists what each secret does.

@@ -64,6 +64,14 @@ each language's title, description, What's new and phone screenshots from the Pl
 drops the emoji Samsung refuses, and stops on a text naming another store (Samsung's rule 1.3.7). So the
 Android phone screenshots name no store either (`installedApps` in `store/screenshots.json`).
 
+**The Microsoft Store rides with the release too**: Partner Center takes a package and its listing in one submission.
+`publish_app.yml`'s `publish-msstore` job (`pub/lib/publish-msstore.mjs`, Partner Center's submission API) makes the
+submission from the last published one and puts in the package, each language's short description, description,
+product features and search terms from `fastlane/metadata/microsoft/<locale>/` (the `microsoft.*` keys of
+`store-i18n`, compiled here) and its screenshots from `store/microsoft/<locale>/screenshots/` (StoreScreenshots'
+`windows` platform), adding the languages Partner Center lacks; then it commits it. The title, URLs and notes for
+certification stay Partner Center's. It leaves the app alone while a submission is in certification.
+
 **Release notes** ("What's New") have their own source — the monorepo's hand-maintained
 CHANGELOG.md — and their own refresh workflow, but ride the same translation and shipping rails:
 
@@ -89,7 +97,7 @@ them checks out this one folder. Every one takes the store repo as `--root`; a w
 
 | file | contract |
 |---|---|
-| `store-metadata.mjs` | Compiles `store-i18n` texts into fastlane trees. Fails loud on limits/missing keys/platform names in iOS copy (Guideline 2.3.10). `--check` validates without writing. |
+| `store-metadata.mjs` | Compiles `store-i18n` texts into fastlane trees (`android`, `ios`, `microsoft`; the Microsoft features one per line, its search terms comma-separated, each item checked against the Store's limits). Fails loud on limits/missing keys/platform names in iOS copy (Guideline 2.3.10). `--check` validates without writing. |
 | `store-release-notes.mjs` | Release notes from the monorepo CHANGELOG: `extract` (first H1 section → per-line store-i18n source + routing map) and `compile` (translations → iOS `release_notes.txt`, cap 4000, 2.3.10-linted; Play `changelogs/default.txt` from the `#store` lines, cap 500). `--product client\|connect` picks the `#client`/`#connect` lines, and `--no-ios` deletes the iOS files (Apple rejects a FIRST App Store version that carries "What's New"). Missing map = not adopted, warn + skip; anything else wrong = red. |
 | `store-publish-state.mjs` | Fingerprints what a publish would send; compares with `fastlane/publish-state.json` in the store repo. Text hashed as LF (CRLF checkouts must fingerprint identically to CI). Record only after a **verified** publish. |
 | `store-asc-screenshots.mjs` | Checksum-sync of App Store screenshots (the Play `sync_image_upload` equivalent). Replaces deliver's delete-all mode. Phased against Apple's ghost-delete 500s — the file header documents the observed evidence. `--check` reports drift. |
@@ -235,10 +243,10 @@ forced run (`-f force=true`) must yield all jobs green with the App Store leg ~1
   in some language — all trailing, per line), then run `update-release-notes.yml` in each store repo. iOS
   notes ship with the next listing publish; the Play note ships with the next release's AAB.
   When an app's FIRST App Store version goes live, drop `--no-ios` from its workflows.
-- **Add a store (e.g. Microsoft)**: new `_publish_listing_<store>.yml` module in main following
-  the appstore/play pattern (optional credential → warn+skip; `published` output), a `STORES`
-  entry in `store-publish-state.mjs`, a compiler section in `store-metadata.mjs`. fastlane has no
-  MS support — use msstore CLI/StoreBroker; note MS couples packages+listing in one submission.
+- **Add a store**: a compiler section in `store-metadata.mjs`; then either a `_publish_listing_<store>.yml`
+  module in main following the appstore/play pattern (optional credential → warn+skip; `published` output) and a
+  `STORES` entry in `store-publish-state.mjs`, or, for a store that takes the listing with the binary as Galaxy
+  Store and the Microsoft Store do, a job in `publish_app.yml` and its script in `pub/lib/`.
 
 ## Debugging a wedged App Store push
 

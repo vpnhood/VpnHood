@@ -451,85 +451,64 @@ jobs:
             fi
           fi
 
-  # Hands the Store package to Partner Center on a stable release, by Microsoft's Store Developer CLI (msstore): a
-  # new submission made from the last published one, whose old package it replaces, sent to certification. The
-  # listing and the notes for certification stay as Partner Center has them; the notes are the product's
-  # (Supplemental info), not a submission's. The publish mode is the caller's MSSTORE_PUBLISH_MODE variable when set
-  # (Immediate: published once certified; Manual: waits for Publish now), else the last submission's. The caller's
-  # credentials are an Entra app of the Partner Center account's tenant with the Manager role
-  # (docs/publish-your-app/microsoft-store.md).
+  # The Microsoft Store: on a stable release, a new submission made from the last published one, with the release's
+  # package in place of the old and the listing from the caller's tree - each language's short description,
+  # description, product features and search terms (fastlane/metadata/microsoft, compiled from store-i18n) and its
+  # screenshots (store/microsoft) - sent to certification (pub/lib/publish-msstore.mjs). Microsoft takes a package and
+  # its listing in one submission, so the listing rides with the release, as Galaxy Store's does. The title, the notes
+  # for certification and the URLs stay as Partner Center has them. The publish mode is the caller's
+  # MSSTORE_PUBLISH_MODE variable when set (Immediate: published once certified; Manual: waits for Publish now), else
+  # the last submission's. It leaves the app alone while a submission is in certification, and fails on a draft left
+  # in Partner Center. The caller's credentials are an Entra app of the Partner Center account's tenant with the
+  # Manager role (docs/publish-your-app/microsoft-store.md).
   publish-msstore:
     needs: [verify-release-type, build-winstore]
     if: needs.build-winstore.result == 'success' && inputs.publish_msstore != false && needs.verify-release-type.outputs.prerelease == 'false'
-    runs-on: windows-latest
-    # msstore waits while Partner Center takes the commit in; certification itself is not waited for
+    runs-on: ubuntu-latest
+    # it waits while Partner Center takes the commit in; certification itself is not waited for
     timeout-minutes: 60
     env:
       MSSTORE_TENANT_ID: ${{ secrets.MSSTORE_TENANT_ID }}
-      MSSTORE_SELLER_ID: ${{ secrets.MSSTORE_SELLER_ID }}
       MSSTORE_CLIENT_ID: ${{ secrets.MSSTORE_CLIENT_ID }}
       MSSTORE_CLIENT_SECRET: ${{ secrets.MSSTORE_CLIENT_SECRET }}
-      MSSTORE_PRODUCT_ID: ${{ vars.MSSTORE_PRODUCT_ID }}
-      MSSTORE_PUBLISH_MODE: ${{ vars.MSSTORE_PUBLISH_MODE }}
-      MSSTORE_TELEMETRY_OPTOUT: "1"
-      # a fixed release of the CLI, checked against its published SHA-256
-      MSSTORE_CLI_VERSION: v0.4.4
     steps:
       - name: Warn if the Partner Center credentials are missing
         if: env.MSSTORE_CLIENT_SECRET == ''
         run: echo "::warning title=Microsoft Store publish skipped::MSSTORE_CLIENT_SECRET is not set; the Store package was built but NOT submitted to Partner Center."
+      - name: Checkout caller repo (its listing, at root)
+        if: env.MSSTORE_CLIENT_SECRET != ''
+        uses: actions/checkout@v7
+      - name: Checkout the publish script (${{ env.CODE_REPO }})
+        if: env.MSSTORE_CLIENT_SECRET != ''
+        uses: actions/checkout@v7
+        with:
+          repository: "${{ env.CODE_REPO }}"
+          ref: "${{ inputs.code_ref }}"
+          sparse-checkout: pub/lib/publish-msstore.mjs
+          sparse-checkout-cone-mode: false
+          path: code
       - name: Download the Store package
         if: env.MSSTORE_CLIENT_SECRET != ''
         uses: actions/download-artifact@v8
         with:
           name: ${{ inputs.app }}-winstore
           path: winstore
-      - name: Install the Microsoft Store Developer CLI
-        if: env.MSSTORE_CLIENT_SECRET != ''
-        shell: pwsh
-        env: { GH_TOKEN: "${{ github.token }}" }
-        run: |
-          $dir = Join-Path $env:RUNNER_TEMP "msstore"
-          gh release download $env:MSSTORE_CLI_VERSION -R microsoft/msstore-cli -p "MSStoreCLI-win-x64.zip*" -D $dir
-          if ($LASTEXITCODE -ne 0) { throw "Could not download msstore $env:MSSTORE_CLI_VERSION." }
-          $want = ((Get-Content (Join-Path $dir "MSStoreCLI-win-x64.zip.sha256.txt") -Raw).Trim() -split '\s+')[0]
-          $have = (Get-FileHash (Join-Path $dir "MSStoreCLI-win-x64.zip") -Algorithm SHA256).Hash
-          if ($want -ne $have) { throw "msstore's SHA-256 is $have, where its release says $want." }
-          Expand-Archive (Join-Path $dir "MSStoreCLI-win-x64.zip") -DestinationPath (Join-Path $dir "cli")
-          Join-Path $dir "cli" | Out-File -FilePath $env:GITHUB_PATH -Append
       - name: Submit to Partner Center
         if: env.MSSTORE_CLIENT_SECRET != ''
-        shell: pwsh
+        shell: bash
+        env:
+          MSSTORE_PRODUCT_ID: ${{ vars.MSSTORE_PRODUCT_ID }}
+          MSSTORE_PUBLISH_MODE: ${{ vars.MSSTORE_PUBLISH_MODE }}
         run: |
-          if ([string]::IsNullOrWhiteSpace($env:MSSTORE_TENANT_ID) -or [string]::IsNullOrWhiteSpace($env:MSSTORE_SELLER_ID) -or [string]::IsNullOrWhiteSpace($env:MSSTORE_CLIENT_ID)) {
-            throw "MSSTORE_CLIENT_SECRET is set but MSSTORE_TENANT_ID, MSSTORE_SELLER_ID or MSSTORE_CLIENT_ID is not."
-          }
-          $package = @(Get-ChildItem winstore -Filter *.msix)
-          if ($package.Count -ne 1) { throw "Expected one .msix in the Store package's artifact, found $($package.Count)." }
-          msstore reconfigure --tenantId $env:MSSTORE_TENANT_ID --sellerId $env:MSSTORE_SELLER_ID --clientId $env:MSSTORE_CLIENT_ID --clientSecret $env:MSSTORE_CLIENT_SECRET
-          if ($LASTEXITCODE -ne 0) { throw "msstore could not sign in to Partner Center (exit $LASTEXITCODE)." }
-          $id = $env:MSSTORE_PRODUCT_ID
-          $mode = $env:MSSTORE_PUBLISH_MODE
-          if ($mode -and $mode -cnotin @('Immediate', 'Manual')) { throw "MSSTORE_PUBLISH_MODE is '$mode'; it takes Immediate or Manual." }
-          # a draft first, so its publish mode can be set before it goes to certification
-          msstore publish $package[0].FullName -id $id --noCommit
-          if ($LASTEXITCODE -ne 0) { throw "msstore could not make a draft of $($package[0].Name) for product $id (exit $LASTEXITCODE)." }
-          if ($mode) {
-            # msstore's own JSON of the draft goes back with the mode alone changed
-            $json = msstore submission get $id | Out-String
-            if ($LASTEXITCODE -ne 0) { throw "msstore could not read the draft of product $id (exit $LASTEXITCODE)." }
-            $pattern = '"TargetPublishMode":\s*"[A-Za-z]*"'
-            if ([regex]::Matches($json, $pattern).Count -ne 1) { throw "The draft of product $id has no single TargetPublishMode." }
-            $file = Join-Path $env:RUNNER_TEMP "msstore-submission.json"
-            [regex]::Replace($json, $pattern, "`"TargetPublishMode`": `"$mode`"") | Set-Content -LiteralPath $file -Encoding utf8
-            msstore submission update $id -p $file
-            if ($LASTEXITCODE -ne 0) { throw "msstore could not set the draft's publish mode to $mode (exit $LASTEXITCODE)." }
-            $now = [regex]::Match((msstore submission get $id | Out-String), $pattern).Value
-            if ($now -notmatch "`"$mode`"") { throw "The draft of product $id still says $now after the update." }
-          }
-          msstore submission publish $id
-          if ($LASTEXITCODE -ne 0) { throw "msstore could not send the draft of product $id to certification (exit $LASTEXITCODE)." }
-          msstore submission status $id
+          set -e
+          [ -n "$MSSTORE_TENANT_ID" ] && [ -n "$MSSTORE_CLIENT_ID" ] || { echo "MSSTORE_CLIENT_SECRET is set but MSSTORE_TENANT_ID or MSSTORE_CLIENT_ID is not."; exit 1; }
+          mapfile -t PACKAGES < <(find winstore -name '*.msix')
+          [ "${#PACKAGES[@]}" -eq 1 ] || { echo "Expected one .msix in the Store package's artifact, found ${#PACKAGES[@]}."; exit 1; }
+          # the listing when the caller's repo has one; without, the listing stays as Partner Center has it
+          LISTING=()
+          [ -d fastlane/metadata/microsoft ] && LISTING=(--metadata fastlane/metadata/microsoft --screenshots store/microsoft)
+          node code/pub/lib/publish-msstore.mjs --app-id "$MSSTORE_PRODUCT_ID" --package "${PACKAGES[0]}" \
+            ${MSSTORE_PUBLISH_MODE:+--publish-mode "$MSSTORE_PUBLISH_MODE"} "${LISTING[@]}"
 
   # Galaxy Store: the release's Galaxy Store APK, with the listing as Play has it in the caller's fastlane tree (each
   # language's title, description, What's new and phone screenshots), as the app's update, submitted for Samsung's

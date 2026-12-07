@@ -51,7 +51,7 @@ Or in the GitHub UI: **Settings → Secrets and variables → Actions → New re
 | `GOOGLE_PLAY_API_KEY` | `publish_client.yml` (in `Vpnhood.App.Client`), `connect_publish.yml` (in `Vpnhood.App.Connect`), `_publish_listing_play.yml` | Optional (Play) | Google Play service-account JSON (whole file contents). Present → the AAB is published to Play, the Play-signed APK is attached to the release, and the store LISTING can be pushed. Absent → the Play publish is skipped with a warning (the job stays green); nothing is pushed to Google Play. |
 | `AZURE_SIGNING_CREDENTIAL` | `publish_client.yml` (in `Vpnhood.App.Client`) | Optional (Windows signing) | The single Azure service-principal JSON you download from Azure (contains `AZURE_TENANT_ID`/`AZURE_CLIENT_ID`/`AZURE_CLIENT_SECRET`; other fields ignored). Paste the whole file. Absent **together with** `AZURE_SIGNING_TARGET` → the setup builds unsigned with a warning; present without it → the build **fails** (see the pair rule below). |
 | `AZURE_SIGNING_TARGET` | `publish_client.yml` (in `Vpnhood.App.Client`) | Optional (Windows signing) | Single JSON in Azure Trusted Signing's `metadata.json` schema: `Endpoint`, `CodeSigningAccountName`, `CertificateProfileName`. Not secret and not part of the Azure credential file; required alongside it for signing to run. Store it as an org/repository **Variable**. These two are an all-or-nothing **pair**: both set → signed, neither set → unsigned + warning, exactly one set → the build **fails**, because a half-configured signer ships an unsigned installer from a green run. |
-| `MSSTORE_TENANT_ID` / `MSSTORE_SELLER_ID` / `MSSTORE_CLIENT_ID` / `MSSTORE_CLIENT_SECRET` (+ `MSSTORE_PRODUCT_ID`, `MSSTORE_PUBLISH_MODE` **Variables**) | `publish_app.yml` (`build-winstore`, `publish-msstore`) | Optional (Microsoft Store) | An Entra app with the Manager role in your Partner Center account: its tenant, client ID and client secret, and your Seller ID. The variable, the app's Store ID, turns the Store edition's build on; with it and the secrets, a stable release submits the package to certification; `MSSTORE_PUBLISH_MODE` (`Immediate` or `Manual`) sets whether a certified update goes live by itself. Without the secrets the package is built and not submitted, with a warning. See [Microsoft Store](#microsoft-store--publish_appyml-via-the-apps-repo). |
+| `MSSTORE_TENANT_ID` / `MSSTORE_CLIENT_ID` / `MSSTORE_CLIENT_SECRET` (+ `MSSTORE_PRODUCT_ID`, `MSSTORE_PUBLISH_MODE` **Variables**) | `publish_app.yml` (`build-winstore`, `publish-msstore`) | Optional (Microsoft Store) | An Entra app with the Manager role in your Partner Center account: its tenant, client ID and client secret. The variable, the app's Store ID, turns the Store edition's build on; with it and the secrets, a stable release submits the package, and the listing the repository holds, to certification; `MSSTORE_PUBLISH_MODE` (`Immediate` or `Manual`) sets whether a certified update goes live by itself. Without the secrets the package is built and not submitted, with a warning. See [Microsoft Store](#microsoft-store--publish_appyml-via-the-apps-repo). |
 | `GALAXYSTORE_SERVICE_ACCOUNT_ID` / `GALAXYSTORE_PRIVATE_KEY` (+ `GALAXYSTORE_CONTENT_ID`, `GALAXYSTORE_GMS` **Variables**) | `publish_app.yml` (`publish-galaxystore`) | Optional (Galaxy Store) | A Seller Portal service account with the *Publishing* scope (*Assistance* → *API Service*): its ID and private key (the whole PEM). The variables are the app's Content ID, which turns the job on, and `Y`/`N` for Google services in the binary. Without the key the job warns and sends nothing. |
 | `ANDROID_KEYSTORE_GOOGLE_BASE64` / `_PASSWORD` (+ optional `_ALIAS`) | `publish_client.yml` (in `Vpnhood.App.Client`), `connect_publish.yml` (in `Vpnhood.App.Connect`) | Optional (Android signing) | Base64 of the keystore that signs the Google AAB, plus its store password. Same secret NAME on either app's repo — the workflow routes it per app. The key alias is auto-detected; set `_ALIAS` only for a multi-entry keystore. |
 | `ANDROID_KEYSTORE_WEB_BASE64` / `_PASSWORD` (+ optional `_ALIAS`) | `publish_client.yml` (in `Vpnhood.App.Client`), `connect_publish.yml` (in `Vpnhood.App.Connect`) | Optional (Android signing) | Base64 of the keystore that signs the Web + Web-arm64 APKs, plus its store password. Alias auto-detected; set `_ALIAS` only for a multi-entry keystore. |
@@ -270,13 +270,20 @@ breaks the package shows before a release. It needs the same `.user` files as th
 (`ACCESS_KEY_PREMIUM` for Connect, as the Store edition is ad-free). The package is unsigned: Partner Center
 signs it.
 
-On a stable release, `publish-msstore` submits it with Microsoft's Store Developer CLI (`msstore`, a fixed
-version checked against its published SHA-256): a new submission made from the last published one, with the
-new package in place of the old, sent to certification. It needs the four `MSSTORE_*` secrets; without them
-it warns and submits nothing. The submission is made as a draft first: with the variable
-`MSSTORE_PUBLISH_MODE` (`Immediate` or `Manual`), the draft takes that publish mode before it goes to
-certification, so `Immediate` puts each certified update live without a **Publish now**; without it, the
-mode is the last submission's. The first submission is made by hand, and the Store's part of the pipeline
+On a stable release, `publish-msstore` submits it through Partner Center's submission API
+(`pub/lib/publish-msstore.mjs`, Node built-ins only): a new submission made from the last published one, with
+the new package in place of the old and, when the caller's repository has the compiled listing
+(`fastlane/metadata/microsoft/<language>/`, from the `microsoft.*` texts of `store-i18n`, and the screenshots in
+`store/microsoft/<language>/screenshots/`), every language's short description, description, product features,
+search terms and screenshots in place of the old ones, languages the listing lacks added; then it commits it to
+certification and waits until Partner Center has taken it in. Microsoft takes a package and its listing in one
+submission, so the listing rides with the release, as Galaxy Store's does. It needs the `MSSTORE_TENANT_ID`,
+`MSSTORE_CLIENT_ID` and `MSSTORE_CLIENT_SECRET` secrets; without the last it warns and submits nothing. With the
+variable `MSSTORE_PUBLISH_MODE` (`Immediate` or `Manual`), the submission takes that publish mode, so
+`Immediate` puts each certified update live without a **Publish now**; without it, the mode is the last
+submission's. It leaves the Store alone while a submission is in certification, and fails on a draft left in
+Partner Center. `--check` reports what a release would change, sending nothing. The first submission is made by
+hand, and the Store's part of the pipeline
 works only after it is published ([the Store guide](../publish-your-app/microsoft-store.md), step 9). Neither
 job holds the GitHub release back. Set `build_winstore` or `publish_msstore` to false in a caller of
 `publish_app.yml` to leave either out.

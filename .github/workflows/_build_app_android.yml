@@ -103,6 +103,28 @@ jobs:
       - name: Install .NET Android workload
         shell: pwsh
         run: dotnet workload install android
+      # The Android build downloads each AndroidMavenLibrary from Maven Central itself, once, with no retry, and Maven
+      # Central now and then refuses a runner (429 Too Many Requests: CONNECT's builds of 2026-12-02 and 2026-12-07).
+      # So they are fetched first, into the cache the build reads (MavenCacheDirectory's central/ layout), each
+      # retried with waits; the build then finds them there. The pom says whether the library is an .aar or a .jar.
+      - name: Fetch the Maven libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          cache="$HOME/.cache/dotnet-android/MavenCacheDirectory/central"
+          libraries=$(grep -rhoE '<AndroidMavenLibrary Include="[^"]+" Version="[^"]+"' code/src --include=*.csproj | sort -u)
+          while read -r line; do
+            [ -n "$line" ] || continue
+            id=$(sed -E 's/.*Include="([^"]+)".*/\1/' <<<"$line"); version=$(sed -E 's/.*Version="([^"]+)".*/\1/' <<<"$line")
+            group=${id%%:*}; artifact=${id##*:}; dir="$cache/$group/$artifact/$version"
+            base="https://repo1.maven.org/maven2/${group//.//}/$artifact/$version/$artifact-$version"
+            mkdir -p "$dir"
+            fetch() { curl -fsSL --retry 8 --retry-delay 20 --retry-all-errors --retry-max-time 600 -o "$dir/$artifact-$version.$1" "$base.$1"; }
+            fetch pom
+            packaging=$(sed -nE 's#.*<packaging>([^<]+)</packaging>.*#\1#p' "$dir/$artifact-$version.pom" | head -n1)
+            fetch "${packaging:-jar}"
+            echo "fetched $id $version (${packaging:-jar})"
+          done <<<"$libraries"
       # Asks for the newest cmdline-tools the installer's own list has: the workload's default is past
       # that list, which warns, and the build does not use them.
       - name: Provision Android SDK

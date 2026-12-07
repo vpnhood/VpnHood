@@ -10,8 +10,8 @@
 
 	<ItemGroup>
 		<!-- Avalonia with no screen, drawing with Skia as a device does, as the store-screenshot tool runs the UI -->
-		<PackageReference Include="Avalonia.Headless" Version="12.2.0" />
-		<PackageReference Include="Avalonia.Skia" Version="12.2.0" />
+		<PackageReference Include="Avalonia.Headless" Version="12.2.1" />
+		<PackageReference Include="Avalonia.Skia" Version="12.2.1" />
 	</ItemGroup>
 
 	<ItemGroup>

@@ -8,7 +8,7 @@
 	</PropertyGroup>
 
 	<ItemGroup>
-		<PackageReference Include="Avalonia.Browser" Version="12.2.0" />
+		<PackageReference Include="Avalonia.Browser" Version="12.2.1" />
 	</ItemGroup>
 
 	<ItemGroup>

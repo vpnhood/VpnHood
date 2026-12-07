@@ -34,6 +34,23 @@ public class SystemInfoProviderTest : TestBase
         Assert.IsNull(LinuxSystemInfoProvider.ParseMemInfoValue(meminfo, "SwapTotal"));
     }
 
+    // the swap in use, from the kernel's own list, as BusyBox's swapon has no --show: its sizes in KiB, a space in a
+    // name as \040
+    [TestMethod]
+    public void Linux_swap_reads_the_kernels_list_in_bytes()
+    {
+        const string procSwaps =
+            "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n" +
+            "/dev/sda3                               partition\t2097148\t\t1024\t\t-2\n" +
+            "/opt/my\\040swap                          file\t\t1048572\t\t0\t\t-3\n";
+
+        var swapFiles = LinuxOsConfigurationProvider.ParseProcSwaps(procSwaps);
+        Assert.HasCount(2, swapFiles);
+        Assert.AreEqual(new LinuxSwapFile("/dev/sda3", 2097148L * 1024, 1024L * 1024), swapFiles[0]);
+        Assert.AreEqual(new LinuxSwapFile("/opt/my swap", 1048572L * 1024, 0), swapFiles[1]);
+        Assert.IsEmpty(LinuxOsConfigurationProvider.ParseProcSwaps("Filename\tType\tSize\tUsed\tPriority\n"));
+    }
+
     // the kernel's time holds the idle time: 100 units passed, 80 of the kernel's with 50 idle and 20 the user's
     [TestMethod]
     public void Windows_processor_use_takes_the_idle_time_out_of_the_kernels()

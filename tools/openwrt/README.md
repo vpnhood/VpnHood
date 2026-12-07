@@ -50,6 +50,8 @@ The WAN zone's default input policy keeps the page off the WAN.
 
 ## Install and manage SERVER
 
+A managed server gets its command from VpnHood! MANAGER, the server's install dialog's OpenWrt item, run as root on the router: it installs curl and the router's package, writes `/opt/vpnhood-server/storage/appsettings.json` with the MANAGER's connection and the router's own settings over the MANAGER's (`ServerConfig`: TCP and UDP port 8443, no QUIC, no HTTP-01 challenge, as LuCI holds port 80, no swap file on the flash, and the local networks open), then enables and starts the service. MANAGER gives a server whose system is OpenWrt the same port for its access points. The firewall rules below read the port from those settings. A standalone server is installed as follows.
+
 Install the matching `VpnHoodServer-openwrt-*.apk` over SSH with `apk add --allow-untrusted`. The package provides `/etc/init.d/VpnHoodServer` and `vhserver`. Enable and start the service:
 
 ```sh

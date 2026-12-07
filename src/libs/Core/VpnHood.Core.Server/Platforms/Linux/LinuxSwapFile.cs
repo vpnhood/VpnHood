@@ -1,4 +1,4 @@
 namespace VpnHood.Core.Server.Platforms.Linux;
 
-// a line of `swapon --show --bytes`, in bytes
+// a line of /proc/swaps, in bytes
 internal readonly record struct LinuxSwapFile(string FilePath, long Size, long Used);

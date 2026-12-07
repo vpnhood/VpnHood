@@ -213,27 +213,32 @@ public class LinuxOsConfigurationProvider : IOsConfigurationProvider
                 nameof(interfaceName));
     }
 
+    // The kernel's list, which util-linux's swapon --show reads too: BusyBox's swapon, as OpenWrt's, has no --show
     private static async Task<IReadOnlyList<LinuxSwapFile>> ListCurrentSwapFiles(CancellationToken cancellationToken)
     {
-        var output = await ExecuteCommandAsync("swapon --show --bytes", cancellationToken).Vhc();
-        return output
+        return ParseProcSwaps(await File.ReadAllTextAsync("/proc/swaps", cancellationToken).Vhc());
+    }
+
+    // A line holds Filename Type Size Used Priority, the sizes in KiB, under a header; a space in a name is \040
+    internal static IReadOnlyList<LinuxSwapFile> ParseProcSwaps(string procSwaps)
+    {
+        return procSwaps
             .Split(['\n'], StringSplitOptions.RemoveEmptyEntries)
-            .Where(line => !line.StartsWith("NAME", StringComparison.Ordinal))
-            .Select(ParseSwapFileLine)
+            .Where(line => !line.StartsWith("Filename", StringComparison.Ordinal))
+            .Select(ParseProcSwapsLine)
             .OfType<LinuxSwapFile>()
             .ToArray();
     }
 
-    // a line holds NAME TYPE SIZE USED PRIO
-    private static LinuxSwapFile? ParseSwapFileLine(string line)
+    private static LinuxSwapFile? ParseProcSwapsLine(string line)
     {
         var columns = line.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
         if (columns.Length < 4 ||
-            !long.TryParse(columns[2], out var size) ||
-            !long.TryParse(columns[3], out var used))
+            !long.TryParse(columns[2], out var sizeKb) ||
+            !long.TryParse(columns[3], out var usedKb))
             return null;
 
-        return new LinuxSwapFile(columns[0], size, used);
+        return new LinuxSwapFile(columns[0].Replace(@"\040", " "), sizeKb * 1024, usedKb * 1024);
     }
 
     private static Task<string> ExecuteCommandAsync(string command, CancellationToken cancellationToken)

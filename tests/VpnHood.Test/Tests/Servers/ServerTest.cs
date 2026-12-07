@@ -529,7 +529,7 @@ public class ServerTest : TestBase
             sessionResponseEx = await accessManager.Session_Get(
                 client.SessionId, client.RequiredSession.Config.HostTcpEndPoint!, null, TestCt);
             return sessionResponseEx.AccessUsage!.CycleTraffic.Received > 0;
-        });
+        }, cancellationToken: TestCt);
     }
 
     [TestMethod]
@@ -546,7 +546,7 @@ public class ServerTest : TestBase
         accessManager.ServerConfig.TcpEndPoints = [newTcpEndPoint];
         accessManager.ServerConfig.ConfigCode = Guid.NewGuid().ToString();
         await VhTestUtil.AssertEqualsWait(accessManager.ServerConfig.ConfigCode,
-            () => accessManager.LastServerStatus!.ConfigCode);
+            () => accessManager.LastServerStatus!.ConfigCode, cancellationToken: TestCt);
         Assert.AreNotEqual(
             VhUtils.GetFreeTcpEndPoint(IPAddress.Loopback, accessManager.ServerConfig.TcpEndPoints[0].Port),
             accessManager.ServerConfig.TcpEndPoints[0]);
@@ -558,7 +558,7 @@ public class ServerTest : TestBase
         accessManager.ServerConfig.UdpEndPoints = [newUdpEndPoint];
         accessManager.ServerConfig.ConfigCode = Guid.NewGuid().ToString();
         await VhTestUtil.AssertEqualsWait(accessManager.ServerConfig.ConfigCode,
-            () => accessManager.LastServerStatus!.ConfigCode);
+            () => accessManager.LastServerStatus!.ConfigCode, cancellationToken: TestCt);
 
         Assert.AreNotEqual(
             VhUtils.GetFreeUdpEndPoint(IPAddress.Loopback, accessManager.ServerConfig.UdpEndPoints[0].Port),
@@ -593,7 +593,7 @@ public class ServerTest : TestBase
         dateTime = DateTime.Now;
         accessManager.ServerConfig.ConfigCode = Guid.NewGuid().ToString();
         await VhTestUtil.AssertEqualsWait(accessManager.ServerConfig.ConfigCode,
-            () => accessManager.LastServerStatus!.ConfigCode);
+            () => accessManager.LastServerStatus!.ConfigCode, cancellationToken: TestCt);
 
         CollectionAssert.AreEqual(serverConfig.ServerSecret, server.SessionManager.ServerSecret);
         Assert.IsTrue(accessManager.LastConfigureTime > dateTime);
@@ -633,7 +633,7 @@ public class ServerTest : TestBase
         await client.DisposeAsync();
 
         await client.WaitForState(ClientState.Disposed, TestCt);
-        await VhTestUtil.AssertEqualsWait(false, () => session?.IsAlive);
+        await VhTestUtil.AssertEqualsWait(false, () => session?.IsAlive, cancellationToken: TestCt);
     }
 
     [TestMethod]
@@ -864,7 +864,7 @@ public class ServerTest : TestBase
         var client = new HttpClient(handler);
         var url = $"https://{token.ServerToken.HostEndPoints!.First()}";
 
-        var ex = await Assert.ThrowsExactlyAsync<HttpRequestException>(() => client.GetStringAsync(url));
+        var ex = await Assert.ThrowsExactlyAsync<HttpRequestException>(() => client.GetStringAsync(url, TestCt));
         Assert.AreEqual(HttpStatusCode.Unauthorized, ex.StatusCode);
     }
 

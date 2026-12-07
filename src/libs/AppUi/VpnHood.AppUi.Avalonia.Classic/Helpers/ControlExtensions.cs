@@ -21,11 +21,11 @@ internal static class ControlExtensions
     // an async void method takes the process down, so every such handler ends in this, which shows
     // it the way the app shows any error (MainView.ProcessError) - or logs it, for a control that
     // has no host to show it in.
-    public static Task ReportError(this Control control, Exception exception)
+    public static Task ReportError(this Control control, Exception exception, CancellationToken cancellationToken)
     {
         var host = control as MainView ?? control.FindHost();
         if (host != null)
-            return host.ProcessError(exception);
+            return host.ProcessError(exception, cancellationToken);
 
         VhLogger.Instance.LogError(exception, "The UI caught an error outside a page host.");
         return Task.CompletedTask;

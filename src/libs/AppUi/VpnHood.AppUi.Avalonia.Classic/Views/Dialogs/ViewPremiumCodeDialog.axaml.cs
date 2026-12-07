@@ -32,7 +32,7 @@ public partial class ViewPremiumCodeDialog : DialogBase
             await Copy(CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 

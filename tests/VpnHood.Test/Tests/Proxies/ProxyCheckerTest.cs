@@ -15,17 +15,17 @@ namespace VpnHood.Test.Tests.Proxies;
 [TestClass]
 public class ProxyCheckerTest : ProxyTestBase
 {
-    private static async Task FakeListener(TcpListener tcpListener)
+    private async Task FakeListener(TcpListener tcpListener)
     {
         // Accept connections in background and send invalid proxy responses
         while (true) {
             try {
-                var client = await tcpListener.AcceptTcpClientAsync();
+                var client = await tcpListener.AcceptTcpClientAsync(TestCt);
                 await using var stream = client.GetStream();
                 // Send invalid response to fail proxy handshake
-                await stream.WriteAsync("Invalid HTTP\r\n\r\n"u8.ToArray());
+                await stream.WriteAsync("Invalid HTTP\r\n\r\n"u8.ToArray(), TestCt);
                 var buf = new byte[0xffff];
-                _ = await stream.ReadAsync(buf);
+                _ = await stream.ReadAsync(buf, TestCt);
                 client.Close();
             }
             catch {

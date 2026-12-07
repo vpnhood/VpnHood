@@ -406,16 +406,26 @@ public partial class MainView : UserControl
 
     // Shows a dialog over the page and answers when it closes. The page beneath is disabled
     // meanwhile: a disabled control cannot take the focus, which is what keeps a remote's walk
-    // inside the dialog. The focus goes back where it was when the last dialog is gone.
-    public Task<bool> ShowDialog(DialogBase dialog)
+    // inside the dialog. The focus goes back where it was when the last dialog is gone. A cancel
+    // takes the dialog down unanswered and ends the wait.
+    public async Task<bool> ShowDialog(DialogBase dialog, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (_dialogs.Count == 0)
             _focusBeforeOverlay = _topLevel?.FocusManager.GetFocusedElement();
 
         _dialogs.Push(dialog);
         dialog.Closed += OnDialogClosed;
         ShowTopDialog();
-        return dialog.Result;
+
+        try {
+            return await dialog.Result.WaitAsync(cancellationToken);
+        }
+        // back on the UI thread, whichever thread canceled: the dialog is gone before the caller hears of the cancel
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+            dialog.Close();
+            throw;
+        }
     }
 
     private void OnDialogClosed(object? sender, EventArgs e)
@@ -424,12 +434,16 @@ public partial class MainView : UserControl
             return;
         dialog.Closed -= OnDialogClosed;
 
-        // closed out of order (a wait ended under a question): take it out wherever it is
+        // closed out of order (a wait ended under a question, a canceled one): take it out wherever it is. The one on
+        // top is shown again only when it changed: a dialog left on top keeps the focus where the person has it
+        var wasOnTop = _dialogs.TryPeek(out var top) && top == dialog;
         var remaining = _dialogs.Where(x => x != dialog).Reverse().ToArray();
         _dialogs.Clear();
         foreach (var item in remaining)
             _dialogs.Push(item);
-        ShowTopDialog();
+
+        if (wasOnTop)
+            ShowTopDialog();
     }
 
     private void ShowTopDialog()
@@ -477,27 +491,27 @@ public partial class MainView : UserControl
         }
     }
 
-    public Task<bool> Confirm(string title, string message)
+    public Task<bool> Confirm(string title, string message, CancellationToken cancellationToken)
     {
-        return ShowDialog(new ConfirmDialog(title, message));
+        return ShowDialog(new ConfirmDialog(title, message), cancellationToken);
     }
 
     // a sentence of the UI's own, shown the way a failure is
-    public Task ShowError(string message)
+    public Task ShowError(string message, CancellationToken cancellationToken)
     {
-        return ShowErrorMessage(ErrorMessages.ForText(message, AppErrors.Context));
+        return ShowErrorMessage(ErrorMessages.ForText(message, AppErrors.Context), cancellationToken);
     }
 
     // The sentence for the failure, with its buttons; a private DNS
     // error opens its page instead, and a silenced one shows nothing.
-    public async Task ProcessError(Exception exception)
+    public async Task ProcessError(Exception exception, CancellationToken cancellationToken)
     {
         VhLogger.Instance.LogError(exception, "The UI caught an error.");
         var message = ErrorMessages.For(exception, AppErrors.Context);
-        await ShowErrorMessage(message);
+        await ShowErrorMessage(message, cancellationToken);
     }
 
-    public async Task ShowErrorMessage(ErrorMessage message)
+    public async Task ShowErrorMessage(ErrorMessage message, CancellationToken cancellationToken)
     {
         switch (message) {
             case ErrorMessage.Ignored:
@@ -508,7 +522,7 @@ public partial class MainView : UserControl
                 return;
 
             case ErrorMessage.Dialog dialog:
-                await ShowDialog(new ErrorDialog(this, dialog));
+                await ShowDialog(new ErrorDialog(this, dialog), cancellationToken);
                 return;
 
             default:
@@ -541,7 +555,7 @@ public partial class MainView : UserControl
 
     private IDisposable ShowLoading(LoadingDialog dialog)
     {
-        _ = ShowDialog(dialog);
+        _ = ShowDialog(dialog, CancellationToken.None);
         return new LoadingScope(dialog);
     }
 
@@ -753,7 +767,7 @@ public partial class MainView : UserControl
             await VhApp.Api.App.StartUpdate(CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -765,7 +779,7 @@ public partial class MainView : UserControl
                 _remoteInstallUntil = DateTime.UtcNow + RemoteInstallHintLife;
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -776,7 +790,7 @@ public partial class MainView : UserControl
                 await OpenLink(url, Strings.Current.UpdateFromGooglePlay, CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -787,7 +801,7 @@ public partial class MainView : UserControl
                 await OpenLink(url, Strings.Current.UpdateFromDirectLink, CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -818,7 +832,7 @@ public partial class MainView : UserControl
             await ViewModel.Reconnect(CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -828,7 +842,7 @@ public partial class MainView : UserControl
             await ViewModel.ClearReconnectRequired(CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -851,7 +865,7 @@ public partial class MainView : UserControl
                 await ViewModel.Disconnect(CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -942,15 +956,15 @@ public partial class MainView : UserControl
     public async Task OpenLink(Uri url, string title, CancellationToken cancellationToken)
     {
         if (VhApp.IsTvUi) {
-            await ShowDialog(new OpenOnPhoneDialog(url, title));
+            await ShowDialog(new OpenOnPhoneDialog(url, title), cancellationToken);
             return;
         }
 
         var isOpened = AvaloniaUiHosting.Shell is { } shell
             ? await shell.OpenLink(url, cancellationToken)
-            : _topLevel?.Launcher is { } launcher && await launcher.LaunchUriAsync(url);
+            : _topLevel?.Launcher is { } launcher && await launcher.LaunchUriAsync(url).WaitAsync(cancellationToken);
         if (!isOpened)
-            await ShowDialog(new OpenOnPhoneDialog(url, title));
+            await ShowDialog(new OpenOnPhoneDialog(url, title), cancellationToken);
     }
 
     // whether a link can get anywhere from this device (VpnHoodApp.isExternalLinkUsable)

@@ -36,7 +36,7 @@ public partial class RemoteAccessPasswordDialog : DialogBase
             await Save(CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -50,7 +50,7 @@ public partial class RemoteAccessPasswordDialog : DialogBase
             await Save(CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 

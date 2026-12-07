@@ -160,6 +160,38 @@ public class DesktopUpdateInstallTest : TestAppBase
         Assert.AreEqual(0, updater.InstallerRuns);
     }
 
+    [TestMethod]
+    public async Task An_installer_that_never_ends_gives_connects_back_at_its_deadline()
+    {
+        var updater = CreateUpdater();
+        updater.InstallerTimeout = TimeSpan.FromSeconds(1);
+        await using var app = CreateApp(updater);
+        await AddDownload(updater);
+        try {
+            // the installer of a download the updater left never ends; the wait for it does, at its deadline. The
+            // test's own limit on that wait: one with no deadline fails the test rather than hold it
+            await updater.InstallDownloadedUpdate(isStillIdle: () => true, TestCt)
+                .WaitAsync(TimeSpan.FromSeconds(30), TestCt);
+            Assert.AreEqual(1, updater.InstallerRuns);
+            Assert.AreEqual(AppConnectionState.None, app.State.ConnectionState);
+            Assert.IsTrue(app.State.CanConnect);
+
+            // the notice's Install of it, which then fails and says why
+            var release = new AppRelease {
+                Version = new Version(2, 0, 0), PackageUrl = new Uri("https://localhost/setup.exe")
+            };
+            await updater.CompleteUpdate(release, uiContext: null, TestCt);
+            Assert.AreEqual(AppUpdateStage.Installing, updater.GetState(release).Stage);
+            await AssertEqualsWait(AppUpdateStage.Failed, () => updater.GetState(release).Stage);
+            Assert.AreEqual(2, updater.InstallerRuns);
+            Assert.IsTrue(app.State.CanConnect);
+        }
+        finally {
+            // the installers the test left running end with it
+            updater.InstallerEnd.TrySetResult("The test has ended.");
+        }
+    }
+
     // each test's own install folder
     private TestDesktopUpdaterProvider CreateUpdater()
     {

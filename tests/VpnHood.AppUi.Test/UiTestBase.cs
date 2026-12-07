@@ -51,10 +51,11 @@ public abstract class UiTestBase : TestAppBase
         }, TestCt);
     }
 
-    // The app as the app's own tests make it, with the UI's store, for the test to set up before the UI starts on it.
-    protected VpnHoodApp CreateApp(Action<AppOptions>? configure = null)
+    // The app as the app's own tests make it, with the UI's store, for the test to set up before the UI starts on it; a
+    // Debug build unless the test needs a release's difference.
+    protected VpnHoodApp CreateApp(Action<AppOptions>? configure = null, bool isDebugMode = true)
     {
-        var appOptions = TestAppHelper.CreateAppOptions();
+        var appOptions = TestAppHelper.CreateAppOptions(isDebugMode);
         appOptions.UiZipAssets = [new Asset(TestAppHelper.AssetProvider, "assets/ui.zip")];
         configure?.Invoke(appOptions);
         _app = TestAppHelper.CreateClientApp(appOptions);

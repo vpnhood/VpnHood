@@ -109,7 +109,7 @@ public partial class LanguageView : UserControl, IPage
             _host.ViewModel.Refresh();
         }
         catch (Exception ex) {
-            await _host.ProcessError(ex);
+            await _host.ProcessError(ex, cancellationToken);
         }
     }
 

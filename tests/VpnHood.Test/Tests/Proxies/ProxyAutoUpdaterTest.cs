@@ -26,7 +26,7 @@ public class ProxyAutoUpdaterTest : ProxyTestBase
         var port = VhUtils.GetFreeTcpEndPoint(IPAddress.Loopback).Port;
         var webServer = new WebserverLite(new WebserverSettings(IPAddress.Loopback.ToString(), port), async ctx => {
             downloads.AddOrUpdate(ctx.Request.Url.RawWithoutQuery, 1, (_, count) => count + 1);
-            await ctx.Response.Send("socks5://127.0.0.1:1080");
+            await ctx.Response.Send("socks5://127.0.0.1:1080", TestCt);
         });
 
         _ = webServer.StartAsync(TestCt);

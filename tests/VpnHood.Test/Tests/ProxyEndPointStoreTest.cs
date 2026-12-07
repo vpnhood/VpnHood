@@ -391,7 +391,7 @@ public class ProxyEndPointStoreTest : TestBase
         }
 
         // corrupt the file
-        await File.WriteAllTextAsync(dbPath, "this is not a sqlite database at all --------------------");
+        await File.WriteAllTextAsync(dbPath, "this is not a sqlite database at all --------------------", TestCt);
 
         // a new store must recreate it empty instead of failing (legacy data is disposable)
         using (var store = new ProxyEndPointStore(dbPath)) {
@@ -639,7 +639,7 @@ public class ProxyEndPointStoreTest : TestBase
                     })
                     .ToArray(), TestCt);
             }
-        });
+        }, TestCt);
 
         var crudTask = Task.Run(async () => {
             for (var i = 0; i < 20; i++) {
@@ -647,7 +647,7 @@ public class ProxyEndPointStoreTest : TestBase
                 _ = await store2.List(TestCt);
                 await store2.Delete([CreateEndPoint(1000 + i).Id], TestCt);
             }
-        });
+        }, TestCt);
 
         await Task.WhenAll(statusTask, crudTask);
 

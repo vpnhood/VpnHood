@@ -478,7 +478,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             _shownErrorMessage = state.LastError.Message;
             var message = ErrorMessages.For(state.LastError, AppErrors.Context);
             VhApp.Api.App.ClearLastError(CancellationToken.None).Forget("Could not clear the error shown.");
-            _ = host.ShowErrorMessage(message);
+            _ = host.ShowErrorMessage(message, CancellationToken.None);
         }
         else if (state.LastError == null) {
             _shownErrorMessage = null;
@@ -528,7 +528,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 
         if (state.UserReviewRecommended != 0 && !_isReviewShown) {
             _isReviewShown = true;
-            _ = host.ShowDialog(new UserReviewDialog(host, state.UserReviewRecommended));
+            _ = host.ShowDialog(new UserReviewDialog(host, state.UserReviewRecommended), CancellationToken.None);
         }
 
         // A box with no screen's page, open to its network until a password is set: asked once a load of the page, and
@@ -536,7 +536,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         if (VhApp.Descriptor.IsRemoteAccessKept && !state.IsRemoteAccessPasswordSet && !isConsentPending &&
             !_isRemoteAccessPasswordPrompted) {
             _isRemoteAccessPasswordPrompted = true;
-            _ = host.ShowDialog(new RemoteAccessPasswordDialog(isSet: false));
+            _ = host.ShowDialog(new RemoteAccessPasswordDialog(isSet: false), CancellationToken.None);
         }
 
         // the usage-data question falling due while the app runs, once a server tells a country where
@@ -1081,7 +1081,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public async Task SignOut(CancellationToken cancellationToken)
     {
         var host = Host ?? throw new InvalidOperationException("The main view is not attached.");
-        if (!await host.Confirm(Strings.Current.ConfirmSignOutTitle, Strings.Current.ConfirmSignOutDesc))
+        if (!await host.Confirm(Strings.Current.ConfirmSignOutTitle, Strings.Current.ConfirmSignOutDesc, cancellationToken))
             return;
 
         using var loading = host.Loading();

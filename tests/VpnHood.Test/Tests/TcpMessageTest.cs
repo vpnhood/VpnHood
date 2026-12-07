@@ -61,7 +61,7 @@ public class TcpMessageTest
             listener.Dispose();
             // requestCts has already been canceled; the timeout is the only guard for the listener unwind
             // ReSharper disable once MethodSupportsCancellation
-            await listenerTask.WaitAsync(TimeSpan.FromSeconds(5));
+            await listenerTask.WaitAsync(TimeSpan.FromSeconds(5), TestCt);
         }
         finally {
             Directory.Delete(configFolder, recursive: true);

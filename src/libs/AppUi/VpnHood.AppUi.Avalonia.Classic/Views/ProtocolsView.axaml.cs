@@ -163,7 +163,7 @@ public partial class ProtocolsView : UserControl, IPage
             _host.ViewModel.Refresh();
         }
         catch (Exception ex) {
-            await _host.ProcessError(ex);
+            await _host.ProcessError(ex, cancellationToken);
         }
     }
 
@@ -181,7 +181,7 @@ public partial class ProtocolsView : UserControl, IPage
             _host.ViewModel.Refresh();
         }
         catch (Exception ex) {
-            await _host.ProcessError(ex);
+            await _host.ProcessError(ex, CancellationToken.None);
         }
     }
 
@@ -193,7 +193,7 @@ public partial class ProtocolsView : UserControl, IPage
             await VhApp.SaveUserSettings(settings, CancellationToken.None);
         }
         catch (Exception ex) {
-            await _host.ProcessError(ex);
+            await _host.ProcessError(ex, CancellationToken.None);
         }
     }
 
@@ -206,7 +206,7 @@ public partial class ProtocolsView : UserControl, IPage
             Show();
         }
         catch (Exception ex) {
-            await _host.ProcessError(ex);
+            await _host.ProcessError(ex, CancellationToken.None);
         }
     }
 

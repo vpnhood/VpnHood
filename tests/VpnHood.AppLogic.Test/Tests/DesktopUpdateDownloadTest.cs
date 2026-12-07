@@ -74,6 +74,27 @@ public class DesktopUpdateDownloadTest : TestAppBase
         Assert.IsFalse(File.Exists(overtakenPartPath));
     }
 
+    // a body that brings a byte now and then stalls no read: the download's own deadline ends it, its part kept, where it
+    // held the update for as long as the service ran
+    [TestMethod]
+    public async Task A_download_that_trickles_ends_at_its_deadline()
+    {
+        var package = CreatePackage();
+        using var server = new TestPackageServer(package);
+        server.TrickleAfterBytes = package.Length / 3;
+        var updater = CreateUpdater();
+        updater.DownloadTimeout = TimeSpan.FromSeconds(2);
+        var release = new AppRelease { Version = new Version(1, 0, 1), PackageUrl = server.PackageUrl };
+
+        await Download(updater, release, AppUpdateStage.Failed);
+        StringAssert.Contains(updater.GetState(release).ErrorMessage, "has not ended in");
+        Assert.IsGreaterThanOrEqualTo(package.Length / 3,
+            new FileInfo(GetPackagePath(updater, release) + ".part").Length, "the part, kept");
+
+        await Download(updater, release, AppUpdateStage.Downloaded);
+        CollectionAssert.AreEqual(package, await File.ReadAllBytesAsync(GetPackagePath(updater, release), TestCt));
+    }
+
     // the package and the installer's room beside it, more than the drive has: nothing is written, and the notice says
     // why
     [TestMethod]

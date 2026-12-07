@@ -32,7 +32,7 @@ public partial class SplitDisabledAlert : UserControl
             TurnedOn?.Invoke(this, EventArgs.Empty);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 }

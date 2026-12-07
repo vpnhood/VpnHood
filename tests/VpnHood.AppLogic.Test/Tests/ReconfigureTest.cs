@@ -28,7 +28,7 @@ public class ReconfigureTest : TestAppBase
             new WebserverSettings(checkEndPoint.Address.ToString(), checkEndPoint.Port), async ctx => {
                 checkAsked.TrySetResult();
                 await checkRelease.Task;
-                await ctx.Response.Send(new string('-', 100));
+                await ctx.Response.Send(new string('-', 100), TestCt);
             });
         _ = webServer.StartAsync(TestCt);
         app.Diagnoser.TestHttpUris = [new Uri($"http://{checkEndPoint}/")];

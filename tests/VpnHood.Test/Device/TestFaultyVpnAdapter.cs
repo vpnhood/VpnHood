@@ -23,6 +23,7 @@ public class TestFaultyVpnAdapter(bool autoRestart, TimeSpan? maxPacketSendDelay
     private readonly ManualResetEventSlim _natCheckRelease = new(false);
     private readonly TaskCompletionSource _startRelease = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public volatile bool HoldBeforeAdd; // the start holds before it adds the adapter until ReleaseStart
+    public volatile bool HoldBeforeOpen; // the start holds before it opens the adapter until ReleaseStart
     public volatile bool HoldToItsEnd; // that hold ignores the start's cancel, as a command that runs to its end
     public volatile bool IsStartHeld;
     public volatile bool FailStart;
@@ -58,6 +59,7 @@ public class TestFaultyVpnAdapter(bool autoRestart, TimeSpan? maxPacketSendDelay
     public TimeSpan ReaderWaitTimeout = TimeSpan.FromSeconds(5); // the stop's wait for the reader
     public TimeSpan SenderWaitTimeout = TimeSpan.FromSeconds(5); // the stop's wait for the batch being sent
     public int StartCount; // starts tried
+    public int NatCheckCount; // looks at the NAT, which a start with NAT makes first
     public int RouteCount; // routes the starts added
     public int OpenCount; // starts completed: IsStarted is true from a start's first step on
     public int WriteCount; // writes tried
@@ -84,6 +86,7 @@ public class TestFaultyVpnAdapter(bool autoRestart, TimeSpan? maxPacketSendDelay
     // with NAT, a start asks it first, before it marks the adapter started; one look holds
     public override bool IsNatSupported(IpVersion ipVersion)
     {
+        Interlocked.Increment(ref NatCheckCount);
         if (HoldNatCheck) {
             HoldNatCheck = false;
             IsNatCheckHeld = true;
@@ -144,6 +147,12 @@ public class TestFaultyVpnAdapter(bool autoRestart, TimeSpan? maxPacketSendDelay
 
     protected override async Task AdapterOpen(CancellationToken cancellationToken)
     {
+        if (HoldBeforeOpen) {
+            IsStartHeld = true;
+            await (HoldToItsEnd ? _startRelease.Task : _startRelease.Task.WaitAsync(cancellationToken));
+            IsStartHeld = false;
+        }
+
         Interlocked.Increment(ref OpenCount);
         await base.AdapterOpen(cancellationToken);
         IsOpen = true;
@@ -234,6 +243,7 @@ public class TestFaultyVpnAdapter(bool autoRestart, TimeSpan? maxPacketSendDelay
     public void ReleaseStart()
     {
         HoldBeforeAdd = false;
+        HoldBeforeOpen = false;
         _startRelease.TrySetResult();
     }
 

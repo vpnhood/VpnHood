@@ -63,22 +63,11 @@ public class ServerApp : IDisposable
     public static string StoragePath => Directory.GetCurrentDirectory();
     public string InternalStoragePath { get; }
 
-    public ServerApp()
+    private ServerApp(string storagePath, AppSettings appSettings, string appSettingsSource, Guid serverId)
     {
-        // An installed server runs from <install>/bin/<version>, its install's publish.json and storage
-        // two folders up; any other run, a debugger's say, keeps its storage in the working folder.
-        var installFolderPath = Path.GetDirectoryName(Path.GetDirectoryName(AppFolderPath));
-        var storagePath = installFolderPath != null && File.Exists(Path.Combine(installFolderPath, FileNamePublish))
-            ? Path.Combine(installFolderPath, FolderNameStorage)
-            : Path.Combine(Directory.GetCurrentDirectory(), FolderNameStorage);
-        Directory.CreateDirectory(storagePath);
-        Directory.SetCurrentDirectory(storagePath);
-
-        // internal folder
         InternalStoragePath = Path.Combine(storagePath, FolderNameInternal);
-        Directory.CreateDirectory(InternalStoragePath);
-
-        (AppSettings, _appSettingsSource) = LoadAppSettings();
+        AppSettings = appSettings;
+        _appSettingsSource = appSettingsSource;
 
         // set downloads path for diagnose
         _downloadsPath = AppSettings.DownloadsPath ?? Path.Combine(storagePath, "downloads");
@@ -93,12 +82,11 @@ public class ServerApp : IDisposable
         _commandListener.CommandReceived += CommandListener_CommandReceived;
 
         // tracker
-        var anonyClientId = GetServerId(Path.Combine(InternalStoragePath, "server-id")).ToString();
         _tracker = new Ga4TagTracker {
             // ReSharper disable once StringLiteralTypo
             MeasurementId = "G-9SWLGEX6BT",
             SessionCount = 1,
-            ClientId = anonyClientId,
+            ClientId = serverId.ToString(),
             SessionId = Guid.NewGuid().ToString(),
             IsEnabled = AppSettings.AllowAnonymousTracker,
             UserProperties = new Dictionary<string, object> {
@@ -108,10 +96,37 @@ public class ServerApp : IDisposable
         };
     }
 
+    /// <summary>
+    /// Makes the server's app: its storage folders, then its settings and its ID, read from that storage.
+    /// </summary>
+    /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
+    /// <returns>A task whose result is the app.</returns>
+    /// <exception cref="InvalidDataException">The settings could not be read.</exception>
+    public static async Task<ServerApp> Create(CancellationToken cancellationToken)
+    {
+        // An installed server runs from <install>/bin/<version>, its install's publish.json and storage
+        // two folders up; any other run, a debugger's say, keeps its storage in the working folder.
+        var installFolderPath = Path.GetDirectoryName(Path.GetDirectoryName(AppFolderPath));
+        var storagePath = installFolderPath != null && File.Exists(Path.Combine(installFolderPath, FileNamePublish))
+            ? Path.Combine(installFolderPath, FolderNameStorage)
+            : Path.Combine(Directory.GetCurrentDirectory(), FolderNameStorage);
+        Directory.CreateDirectory(storagePath);
+        Directory.SetCurrentDirectory(storagePath);
+
+        // internal folder
+        var internalStoragePath = Path.Combine(storagePath, FolderNameInternal);
+        Directory.CreateDirectory(internalStoragePath);
+
+        var (appSettings, appSettingsSource) = await LoadAppSettings(cancellationToken).Vhc();
+        var serverId = await GetServerId(Path.Combine(internalStoragePath, "server-id"), cancellationToken).Vhc();
+        return new ServerApp(storagePath, appSettings, appSettingsSource, serverId);
+    }
+
     // VH_APPSETTINGS, when set, replaces the settings file whole: a Docker-only service has no installer
     // to write one. Malformed, it fails the start, as a malformed file does. The source goes to the log,
     // since a file beside a set variable is ignored.
-    private static (AppSettings AppSettings, string Source) LoadAppSettings()
+    private static async Task<(AppSettings AppSettings, string Source)> LoadAppSettings(
+        CancellationToken cancellationToken)
     {
         var appSettingsJson = Environment.GetEnvironmentVariable(EnvNameAppSettings);
         if (!string.IsNullOrWhiteSpace(appSettingsJson)) {
@@ -129,7 +144,7 @@ public class ServerApp : IDisposable
         if (!File.Exists(appSettingsFilePath))
             return (new AppSettings(), "the defaults");
 
-        var appSettingsFileJson = File.ReadAllText(appSettingsFilePath);
+        var appSettingsFileJson = await File.ReadAllTextAsync(appSettingsFilePath, cancellationToken).Vhc();
         try {
             return (JsonUtils.Deserialize<AppSettings>(appSettingsFileJson), appSettingsFilePath);
         }
@@ -147,13 +162,15 @@ public class ServerApp : IDisposable
             ? Path.Combine(installFolderPath, launcherName)
             : Environment.ProcessPath ?? AppName;
 
-    public static Guid GetServerId(string serverIdFile)
+    // the server's anonymous ID, made at its first run; written whole, so a cut write leaves none rather than a part
+    private static async Task<Guid> GetServerId(string serverIdFile, CancellationToken cancellationToken)
     {
-        if (File.Exists(serverIdFile) && Guid.TryParse(File.ReadAllText(serverIdFile), out var serverId))
+        if (File.Exists(serverIdFile) &&
+            Guid.TryParse(await File.ReadAllTextAsync(serverIdFile, cancellationToken).Vhc(), out var serverId))
             return serverId;
 
         serverId = Guid.NewGuid();
-        File.WriteAllText(serverIdFile, serverId.ToString());
+        await FileUtils.WriteAllTextAtomicAsync(serverIdFile, serverId.ToString(), cancellationToken).Vhc();
         return serverId;
     }
 
@@ -331,7 +348,7 @@ public class ServerApp : IDisposable
             _commandListener.Start();
 
             try {
-                await RunServer().Vhc();
+                await RunServer(cancellationToken).Vhc();
             }
             catch (Exception ex) {
                 // the parser reports it on stderr, which an installed service keeps in no log file: a Linux
@@ -353,10 +370,11 @@ public class ServerApp : IDisposable
     }
 
     // A signal or the stop command cancels _stopCts, which ends the server here, the only place that
-    // disposes it, and then its adapter.
-    private async Task RunServer()
+    // disposes it, and then its adapter; so does the caller's cancel.
+    private async Task RunServer(CancellationToken cancellationToken)
     {
-        var stopToken = _stopCts.Token;
+        using var stopCts = CancellationTokenSource.CreateLinkedTokenSource(_stopCts.Token, cancellationToken);
+        var stopToken = stopCts.Token;
 
         // the server reads its machine itself; its OS's settings it changes only through a provider it is given
         IOsConfigurationProvider? osConfigurationProvider = RuntimeInformation.IsOSPlatform(OSPlatform.Linux)

@@ -23,7 +23,7 @@ internal sealed class ListServer : IDisposable
         _webServer = new WebserverLite(new WebserverSettings(IPAddress.Loopback.ToString(), Port), async ctx => {
             Interlocked.Increment(ref _downloadCount);
             await _release.Task.WaitAsync(cancellationToken);
-            await ctx.Response.Send(content);
+            await ctx.Response.Send(content, cancellationToken);
         });
 
         _ = _webServer.StartAsync(cancellationToken);

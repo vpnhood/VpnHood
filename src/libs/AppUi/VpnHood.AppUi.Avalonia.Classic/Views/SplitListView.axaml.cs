@@ -67,7 +67,7 @@ public abstract partial class SplitListView : UserControl, IPage, ILeaveGuard
             _isLoaded = true;
         }
         catch (Exception ex) {
-            await _host.ProcessError(ex);
+            await _host.ProcessError(ex, cancellationToken);
         }
     }
 
@@ -90,7 +90,7 @@ public abstract partial class SplitListView : UserControl, IPage, ILeaveGuard
             _host.ViewModel.Refresh();
         }
         catch (Exception ex) {
-            await _host.ProcessError(ex);
+            await _host.ProcessError(ex, CancellationToken.None);
         }
     }
 
@@ -128,7 +128,7 @@ public abstract partial class SplitListView : UserControl, IPage, ILeaveGuard
         }
         catch (Exception ex) {
             RevertButton.IsVisible = true;
-            await _host.ProcessError(ex);
+            await _host.ProcessError(ex, cancellationToken);
             return false;
         }
     }

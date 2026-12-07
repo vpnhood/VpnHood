@@ -190,7 +190,7 @@ public partial class LocationsView : UserControl, IPage
             if (ProfileOf(sender) is not { } profile)
                 return;
             var dialog = new RenameServerDialog(profile.Name);
-            if (!await _host.ShowDialog(dialog))
+            if (!await _host.ShowDialog(dialog, CancellationToken.None))
                 return;
             try {
                 // an empty name gives the server its default name back (SAVE_EMPTY_TO_DISPLAY_DEFAULT_NAME)
@@ -201,11 +201,11 @@ public partial class LocationsView : UserControl, IPage
                 await _viewModel.ReloadInfo(CancellationToken.None);
             }
             catch (Exception ex) {
-                await _host.ProcessError(ex);
+                await _host.ProcessError(ex, CancellationToken.None);
             }
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -219,7 +219,7 @@ public partial class LocationsView : UserControl, IPage
             await _viewModel.ConnectWithProfile(profile.VpnProfileId, isDiagnose: true, CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -229,11 +229,11 @@ public partial class LocationsView : UserControl, IPage
             CloseMenu(sender);
             if (ProfileOf(sender) is not { } profile || VhApp.FindVpnProfileInfo(profile.VpnProfileId) is not { } info)
                 return;
-            if (await _host.ShowDialog(new CustomEndpointDialog(_host, info)))
+            if (await _host.ShowDialog(new CustomEndpointDialog(_host, info), CancellationToken.None))
                 await _viewModel.ReloadInfo(CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -252,18 +252,18 @@ public partial class LocationsView : UserControl, IPage
             if (ProfileOf(sender) is not { } profile)
                 return;
             var s = Strings.Current;
-            if (!await _host.Confirm(s.Warning, $"{s.ConfirmRemoveServer}\n\n{profile.Name}"))
+            if (!await _host.Confirm(s.Warning, $"{s.ConfirmRemoveServer}\n\n{profile.Name}", CancellationToken.None))
                 return;
             try {
                 await VhApp.Api.VpnProfiles.Delete(profile.VpnProfileId, CancellationToken.None);
                 await _viewModel.ReloadInfo(CancellationToken.None);
             }
             catch (Exception ex) {
-                await _host.ProcessError(ex);
+                await _host.ProcessError(ex, CancellationToken.None);
             }
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 

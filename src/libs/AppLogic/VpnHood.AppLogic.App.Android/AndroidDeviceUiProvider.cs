@@ -9,7 +9,6 @@ using VpnHood.AppLogic.Abstractions.Device;
 using VpnHood.AppLogic.Api.Exceptions;
 using VpnHood.AppLogic.App.Android.Utils;
 using VpnHood.Core.Client.Devices.Android;
-using VpnHood.Core.Client.Devices.Android.ActivityEvents;
 using VpnHood.Core.Client.Devices.Android.Utils;
 using VpnHood.Core.Client.Devices.Abstractions.UiContexts;
 using VpnHood.Net.Toolkit.Logging;
@@ -18,10 +17,14 @@ namespace VpnHood.AppLogic.App.Android;
 
 internal class AndroidDeviceUiProvider : IDeviceUiProvider
 {
-    private const int RequestPostNotificationId = 11;
-    private const int RequestLocalNetworkId = 12;
-    private TaskCompletionSource<Permission>? _requestPostNotificationsCompletionTask;
-    private TaskCompletionSource<Permission>? _requestLocalNetworkCompletionTask;
+    private const int RequestPostNotificationCodeBase = 0x5000; // and a launch's count (AndroidPermissionRequest)
+    private const int RequestLocalNetworkCodeBase = 0x5100;
+    private readonly AndroidPermissionRequest _postNotificationsRequest =
+        new(Manifest.Permission.PostNotifications, RequestPostNotificationCodeBase);
+
+    private readonly AndroidPermissionRequest _localNetworkRequest =
+        new(Manifest.Permission.AccessLocalNetwork, RequestLocalNetworkCodeBase);
+
     private static bool IsTv => AndroidUtils.IsTv();
 
     // Android 17 keeps an app that targets it off the local network until the person allows Nearby devices. An app
@@ -67,8 +70,7 @@ internal class AndroidDeviceUiProvider : IDeviceUiProvider
         // result. 0: reject, 1: already granted, 2: granted 
         var resuestTime = DateTime.UtcNow;
         var res = await QuickLaunchTileService
-            .RequestAddTile(appUiContext.Activity)
-            .WaitAsync(cancellationToken)
+            .RequestAddTile(appUiContext.Activity, cancellationToken)
             .ConfigureAwait(false);
 
         if (res <= 0 && DateTime.UtcNow - resuestTime < TimeSpan.FromMilliseconds(1000))
@@ -98,22 +100,12 @@ internal class AndroidDeviceUiProvider : IDeviceUiProvider
         if (appUiContext.Activity.CheckSelfPermission(Manifest.Permission.PostNotifications) == Permission.Granted)
             return true;
 
-        try {
-            appUiContext.ActivityEvent.RequestPermissionsResultEvent += OnRequestPermissionsResult;
-
-            // request for notification
-            _requestPostNotificationsCompletionTask = new TaskCompletionSource<Permission>();
-            appUiContext.Activity.RequestPermissions([Manifest.Permission.PostNotifications],
-                RequestPostNotificationId);
-            var res = await _requestPostNotificationsCompletionTask.Task
-                .WaitAsync(cancellationToken)
-                .ConfigureAwait(false);
-
-            return res == Permission.Granted;
-        }
-        finally {
-            appUiContext.ActivityEvent.RequestPermissionsResultEvent -= OnRequestPermissionsResult;
-        }
+        // a caller canceled already shows the person nothing; one that comes while a request is open waits for its
+        // answer (AndroidPermissionRequest)
+        cancellationToken.ThrowIfCancellationRequested();
+        var answer = _postNotificationsRequest.Request(appUiContext.ActivityEvent, out _);
+        var res = await answer.WaitAsync(cancellationToken).ConfigureAwait(false);
+        return res == Permission.Granted;
     }
 
     public bool IsLocalNetworkAllowed =>
@@ -132,28 +124,22 @@ internal class AndroidDeviceUiProvider : IDeviceUiProvider
         if (IsLocalNetworkAllowed)
             return true;
 
+        // as the notification's
+        cancellationToken.ThrowIfCancellationRequested();
         var activity = appUiContext.Activity;
         var requestTime = DateTime.UtcNow;
-        Permission result;
-        try {
-            appUiContext.ActivityEvent.RequestPermissionsResultEvent += OnRequestPermissionsResult;
-            _requestLocalNetworkCompletionTask = new TaskCompletionSource<Permission>();
-            activity.RequestPermissions([Manifest.Permission.AccessLocalNetwork], RequestLocalNetworkId);
-            result = await _requestLocalNetworkCompletionTask.Task
-                .WaitAsync(cancellationToken)
-                .ConfigureAwait(false);
-        }
-        finally {
-            appUiContext.ActivityEvent.RequestPermissionsResultEvent -= OnRequestPermissionsResult;
-        }
-
+        var answer = _localNetworkRequest.Request(appUiContext.ActivityEvent, out var isOwnRequest);
+        var result = await answer.WaitAsync(cancellationToken).ConfigureAwait(false);
         if (result == Permission.Granted)
             return true;
 
         // Once the person refused twice, the system answers no at once and shows nothing: only the app's page in its
         // settings turns it on then. That page opens only for an Allow the person pressed: a screen that asks as it
-        // opens would otherwise leave the app for the settings by itself. A no the person has just given opens nothing.
-        if (openSettings && DateTime.UtcNow - requestTime < TimeSpan.FromSeconds(1) &&
+        // opens would otherwise leave the app for the settings by itself. A no the person has just given opens nothing,
+        // and a caller that waited for another's request leaves the settings to that one. A request with no answer is
+        // no such no: the system canceled it, or the activity went.
+        if (openSettings && isOwnRequest && result == Permission.Denied &&
+            DateTime.UtcNow - requestTime < TimeSpan.FromSeconds(1) &&
             !activity.ShouldShowRequestPermissionRationale(Manifest.Permission.AccessLocalNetwork))
             TryOpenAppDetailsSettings(activity);
 
@@ -311,28 +297,5 @@ internal class AndroidDeviceUiProvider : IDeviceUiProvider
             else
                 activity.Window?.ClearFlags(WindowManagerFlags.KeepScreenOn);
         });
-    }
-
-    private void OnRequestPermissionsResult(object? sender, RequestPermissionsResultArgs e)
-    {
-        if (e.RequestCode == RequestLocalNetworkId) {
-            // a request the system canceled comes back with no result, which is no
-            var localNetworkIndex = Array.IndexOf(e.Permissions, Manifest.Permission.AccessLocalNetwork);
-            _requestLocalNetworkCompletionTask?.TrySetResult(localNetworkIndex != -1 && localNetworkIndex < e.GrantResults.Length
-                ? e.GrantResults[localNetworkIndex]
-                : Permission.Denied);
-            return;
-        }
-
-        if (e.RequestCode != RequestPostNotificationId)
-            return;
-
-        // as the local network's: a request the system canceled comes back with no result, which is no, else its caller
-        // waits until its own timeout
-        var postNotificationsIndex = Array.IndexOf(e.Permissions, Manifest.Permission.PostNotifications);
-        _requestPostNotificationsCompletionTask?.TrySetResult(
-            postNotificationsIndex != -1 && postNotificationsIndex < e.GrantResults.Length
-                ? e.GrantResults[postNotificationsIndex]
-                : Permission.Denied);
     }
 }

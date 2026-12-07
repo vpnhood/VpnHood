@@ -199,7 +199,7 @@ public class UtilTest : TestBase
         Assert.AreEqual(0, reportCounter.ReportedCount);
         reportCounter.Raise();
         Assert.AreEqual(1, reportCounter.TotalEventCount);
-        await VhTestUtil.AssertEqualsWait(1, () => reportCounter.ReportedCount);
+        await VhTestUtil.AssertEqualsWait(1, () => reportCounter.ReportedCount, cancellationToken: TestCt);
 
         reportCounter.Raise();
         reportCounter.Raise();
@@ -209,12 +209,12 @@ public class UtilTest : TestBase
 
         // wait for the next report
         Assert.AreEqual(4, reportCounter.TotalEventCount);
-        await VhTestUtil.AssertEqualsWait(2, () => reportCounter.ReportedCount);
+        await VhTestUtil.AssertEqualsWait(2, () => reportCounter.ReportedCount, cancellationToken: TestCt);
 
         reportCounter.Raise(); // immediate
         Assert.AreEqual(5, reportCounter.TotalEventCount);
         Assert.AreEqual(2, reportCounter.ReportedCount);
-        await VhTestUtil.AssertEqualsWait(3, () => reportCounter.ReportedCount);
+        await VhTestUtil.AssertEqualsWait(3, () => reportCounter.ReportedCount, cancellationToken: TestCt);
     }
 
     // a read that never ends outlasts the wait's timeout, which is checked between reads: the caller's token ends it

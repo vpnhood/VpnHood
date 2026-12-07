@@ -11,7 +11,8 @@ using VpnHood.Core.Client.Abstractions;
 namespace VpnHood.AppUi.Test.Tests;
 
 // The app's own interstitial on the page the UI shows it on: the page follows the app home where the app ended the ad,
-// and Back on it closes the ad, keeping the page where the close failed. A Debug build lets the page out at once.
+// and Back on it closes the ad, keeping the page where the close failed. A release holds Back until the ad has run; a
+// Debug build, which the other tests run, lets the page out at once.
 [TestClass]
 public class InternalAdViewTest : UiTestBase
 {
@@ -91,11 +92,44 @@ public class InternalAdViewTest : UiTestBase
         });
     }
 
-    private VpnHoodApp CreateAppWithInternalAd()
+    // a release's countdown: Back let out of an ad still running, or never out of one that had run
+    [TestMethod]
+    public Task A_release_holds_Back_until_the_ad_has_run()
+    {
+        return RunUi(async () => {
+            var app = CreateAppWithInternalAd(isDebugMode: false);
+            var showAd = await ShowAd(app, TestCt);
+            var host = await StartUi();
+            var page = new InternalAdView(host);
+            host.Navigate(page);
+
+            // Back while the ad runs: the page and the ad stay
+            host.GoBack();
+            Settle();
+            Assert.AreSame(page, host.CurrentPage);
+            Assert.IsTrue(app.AdManager.AdService.IsWaitingForInternalAd);
+
+            // once it has run - its ten seconds counted here - Back closes it, and not a second before
+            for (var i = 0; i < 9; i++)
+                page.Tick();
+            Assert.IsFalse(page.CloseButton.IsEnabled, "The countdown ended before its ten seconds.");
+            page.Tick();
+            Assert.IsTrue(page.CloseButton.IsEnabled, "The countdown did not end at its ten seconds.");
+            host.GoBack();
+            await AssertEqualsWait(false, () => app.AdManager.AdService.IsWaitingForInternalAd,
+                "Back after the countdown left the ad waiting.");
+
+            await showAd.WaitAsync(TestCt);
+            Settle();
+            Assert.IsInstanceOfType<HomeView>(host.CurrentPage);
+        });
+    }
+
+    private VpnHoodApp CreateAppWithInternalAd(bool isDebugMode = true)
     {
         return CreateApp(appOptions => appOptions.AdProviderItems = [
             new AppAdProviderItem { AdProvider = new InternalInAdProvider(), ProviderName = "TestInternalAdProvider" }
-        ]);
+        ], isDebugMode);
     }
 
     // the ad the app shows, as a connect's is shown, once it waits for the UI's page

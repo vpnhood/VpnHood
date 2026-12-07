@@ -47,7 +47,7 @@ public partial class PrivacyView : UserControl, IPage
             await VhApp.SaveUserSettings(settings, CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -58,7 +58,7 @@ public partial class PrivacyView : UserControl, IPage
             await VhApp.Api.App.ShowAdPrivacyOptions(CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -69,7 +69,7 @@ public partial class PrivacyView : UserControl, IPage
                 await _host.OpenLink(url, Strings.Current.PrivacyPolicy, CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 }

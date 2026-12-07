@@ -78,7 +78,7 @@ public partial class HomeView : UserControl, IPage
             await _viewModel.ToggleConnect(CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -158,7 +158,7 @@ public partial class HomeView : UserControl, IPage
             }
 
             if (VhApp.HasSignInChoice) {
-                await _host.ShowDialog(new SignInDialog(_host));
+                await _host.ShowDialog(new SignInDialog(_host), CancellationToken.None);
                 return;
             }
 
@@ -166,21 +166,21 @@ public partial class HomeView : UserControl, IPage
                 await _viewModel.SignIn(onPurchase: false, CancellationToken.None);
             }
             catch (Exception ex) {
-                await _host.ProcessError(ex);
+                await _host.ProcessError(ex, CancellationToken.None);
             }
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
     private async void OnBadgeClick(object? sender, RoutedEventArgs e)
     {
         try {
-            await _host.ShowDialog(new BadgeDialog(_host, _viewModel.Badges));
+            await _host.ShowDialog(new BadgeDialog(_host, _viewModel.Badges), CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 

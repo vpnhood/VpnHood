@@ -100,7 +100,7 @@ public partial class PromoteView : UserControl, IPage
             await Connect(ConnectPlanId.Normal, CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -110,7 +110,7 @@ public partial class PromoteView : UserControl, IPage
             await Connect(ConnectPlanId.NormalByRewardedAd, CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 }

@@ -70,13 +70,14 @@ internal class ConnectedServerFile(string folderPath, string tokenId)
 
     // In the client's close: the graceful close awaits it, the quick close starts it (rule 13), each with no token, as a
     // close. It runs once, and a second call gets the first one's task: a second run, late under the process-wide lock,
-    // deleted a crash's record written after the client's close as one more crash's. Its one wait, for a write under
-    // way, ends at its own limit or the first caller's cancel. Never throws, as a close's step (rule 15): the wait's end
-    // too is logged, which would skip the client's release after it
+    // deleted a crash's record written after the client's close as one more crash's. It runs on the pool, so the quick
+    // close's thread does none of its file work. Its one wait, for a write under way, ends at its own limit or the first
+    // caller's cancel. Never throws, as a close's step (rule 15): the wait's end too is logged, which would skip the
+    // client's release after it
     public Task Close(CancellationToken cancellationToken)
     {
         lock (_closeLock)
-            return _closeTask ??= CloseOnce(cancellationToken);
+            return _closeTask ??= Task.Run(() => CloseOnce(cancellationToken), CancellationToken.None);
     }
 
     private async Task CloseOnce(CancellationToken cancellationToken)

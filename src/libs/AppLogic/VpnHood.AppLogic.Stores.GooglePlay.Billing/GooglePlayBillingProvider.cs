@@ -27,6 +27,10 @@ public class GooglePlayBillingProvider : IBillingProvider
     private Task<BillingResult>? _connectionTask;
     private TaskCompletionSource<PurchaseProof>? _taskCompletionSource;
 
+    // Play answers a connection in a moment; each caller's wait ends here, so one Play never answers holds no caller
+    // for good. The connection itself has no cancel, so a later caller joins it again
+    private static readonly TimeSpan ConnectionTimeout = TimeSpan.FromSeconds(30);
+
     /// <inheritdoc/>
     public PurchaseState PurchaseState { get; private set; }
 
@@ -50,7 +54,8 @@ public class GooglePlayBillingProvider : IBillingProvider
     /// <remarks>
     /// It opens Play's subscriptions screen by its deep link: at the app's own subscription where the store account owns
     /// one, and at the account's list otherwise or where that one cannot be named. It returns once the link is handed
-    /// to Android; its query of the subscription does not watch the cancellation token.
+    /// to Android. Play's calls take no token: a cancel ends the wait for each, and the wait for its connection ends at
+    /// 30 seconds with a <see cref="TimeoutException"/>.
     /// </remarks>
     public async Task OpenSubscriptionManagement(IUiContext? uiContext, CancellationToken cancellationToken)
     {
@@ -143,7 +148,8 @@ public class GooglePlayBillingProvider : IBillingProvider
     /// <inheritdoc/>
     /// <remarks>
     /// A plan's token names the product and its offer; a device whose Play does not sell subscriptions throws a
-    /// <see cref="BillingException"/>. It does not watch the cancellation token while it connects to Play and queries it.
+    /// <see cref="BillingException"/>. Play's calls take no token: a cancel ends the wait for each, and the wait for its
+    /// connection ends at 30 seconds with a <see cref="TimeoutException"/>.
     /// </remarks>
     public async Task<IReadOnlyList<SubscriptionPlan>> GetSubscriptionPlans(IReadOnlyList<string> productIds,
         CancellationToken cancellationToken)
@@ -257,8 +263,8 @@ public class GooglePlayBillingProvider : IBillingProvider
     /// <remarks>
     /// The account's ID goes to Play as the obfuscated account ID, and the proof is Play's purchase token. Play reports
     /// every purchase to one listener, so callers must not run two purchases at once; one that finds an unfinished flow
-    /// throws <see cref="InvalidOperationException"/>. It watches the cancellation token only once the payment flow is
-    /// open.
+    /// throws <see cref="InvalidOperationException"/>. Play's calls take no token: a cancel ends the wait for each, the
+    /// payment flow's too, and the wait for its connection ends at 30 seconds with a <see cref="TimeoutException"/>.
     /// </remarks>
     /// <exception cref="System.Text.Json.JsonException">
     /// The plan token is malformed JSON, or cannot be read as a plan token.
@@ -329,7 +335,8 @@ public class GooglePlayBillingProvider : IBillingProvider
     /// <inheritdoc/>
     /// <remarks>
     /// It queries the store account's subscriptions, without a prompt, and presents the newest one Play has given an
-    /// order ID, so not one still pending. It does not watch the cancellation token.
+    /// order ID, so not one still pending. Play's calls take no token: a cancel ends the wait for each, and the wait for
+    /// its connection ends at 30 seconds with a <see cref="TimeoutException"/>.
     /// </remarks>
     public async Task<PurchaseProof?> RestorePurchase(IUiContext? uiContext, PurchaseAttribution attribution,
         CancellationToken cancellationToken)
@@ -370,9 +377,12 @@ public class GooglePlayBillingProvider : IBillingProvider
             .FirstOrDefault();
     }
 
-    // Play's connection takes no token: a cancel ends the wait, and the connection goes on for the next caller to join
+    // Play's connection takes no token: a cancel or ConnectionTimeout ends the wait, and the connection goes on for the
+    // next caller to join
     private async Task<BillingClient> GetSafeBillingClient(CancellationToken cancellationToken)
     {
+        // a caller canceled already makes no client and starts no connection
+        cancellationToken.ThrowIfCancellationRequested();
         if (_billingClient.Value.IsReady)
             return _billingClient.Value;
 
@@ -394,7 +404,7 @@ public class GooglePlayBillingProvider : IBillingProvider
                 connectionTask = _connectionTask;
             }
 
-            var billingResult = await connectionTask.WaitAsync(cancellationToken).Vhc();
+            var billingResult = await connectionTask.WaitAsync(ConnectionTimeout, cancellationToken).Vhc();
             if (billingResult.ResponseCode != BillingResponseCode.Ok)
                 throw GoogleBillingErrors.Create(billingResult);
 

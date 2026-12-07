@@ -21,13 +21,16 @@ namespace VpnHood.Test.Tests;
 [TestClass]
 public class ForwardingManagerTest
 {
-    private static async Task WaitFor(Func<bool> condition, string message, int timeoutMs = 5000)
+    public required TestContext TestContext { get; set; }
+    private CancellationToken TestCt => TestContext.CancellationToken;
+
+    private async Task WaitFor(Func<bool> condition, string message, int timeoutMs = 5000)
     {
         var deadline = Environment.TickCount64 + timeoutMs;
         while (!condition()) {
             if (Environment.TickCount64 > deadline)
                 Assert.Fail(message);
-            await Task.Delay(20);
+            await Task.Delay(20, TestCt);
         }
     }
 
@@ -64,7 +67,7 @@ public class ForwardingManagerTest
             peer.Client.GetLocalEndPoint(), new byte[16]));
         var ipPacket = PacketBuilder.Attach(new PacketMemory(memory));
         forwardingManager.SendPacketQueued(ipPacket);
-        await peer.ReceiveAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        await peer.ReceiveAsync(TestCt).AsTask().WaitAsync(TimeSpan.FromSeconds(5), TestCt);
         await WaitFor(() => memory.IsDisposed, "The UDP forwarder should dispose the packet it sent.");
     }
 
@@ -84,7 +87,7 @@ public class ForwardingManagerTest
             IPAddress.Loopback, []));
         var request = PacketBuilder.Attach(new PacketMemory(memory));
         forwardingManager.SendPacketQueued(request);
-        await replied.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await replied.Task.WaitAsync(TimeSpan.FromSeconds(5), TestCt);
         await WaitFor(() => memory.IsDisposed, "The ping forwarder should dispose the request it sent.");
     }
 
@@ -132,7 +135,7 @@ public class ForwardingManagerTest
             new TransferBufferSize(4096, 4096));
 
         forwardingManager.AddChannel(channel, disposeOnFail: true);
-        await Task.Delay(100); // let the pumps start
+        await Task.Delay(100, TestCt); // let the pumps start
 
         forwardingManager.CleanupChannels();
         Assert.AreEqual(1, forwardingManager.TcpConnectionCount, "a live channel must stay in the tracking list");
@@ -159,8 +162,8 @@ public class ForwardingManagerTest
             new TestStreamConnection(new DuplexStream(tunnelIn.Reader.AsStream(), tunnelOut.Writer.AsStream())),
             new TransferBufferSize(4096, 4096), trafficMeter);
         channel.Start();
-        await hostIn.Writer.WriteAsync(new byte[2048]);
-        await Task.Delay(200); // the host's pump has read them and waits on the limit
+        await hostIn.Writer.WriteAsync(new byte[2048], TestCt);
+        await Task.Delay(200, TestCt); // the host's pump has read them and waits on the limit
 
         // the tunnel's side ends: the channel closes at once, not once the wait is over
         await tunnelIn.Writer.CompleteAsync();
@@ -381,7 +384,7 @@ public class ForwardingManagerTest
         forwardingManager.SendPacketQueued(PacketBuilder.BuildIcmpV4EchoRequest(IPAddress.Parse("10.0.0.2"),
             IPAddress.Loopback, []));
 
-        await replied.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await replied.Task.WaitAsync(TimeSpan.FromSeconds(5), TestCt);
 
         // The sweep of idle workers, a moment after a ping: the worker had no time of its last use, so the sweep took
         // it for one unused for five minutes, whatever its use
@@ -413,7 +416,7 @@ public class ForwardingManagerTest
         pingPool.SendPacketQueued(PacketBuilder.BuildIcmpV4EchoRequest(IPAddress.Parse("10.0.0.2"),
             IPAddress.Loopback, []));
 
-        await replied.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await replied.Task.WaitAsync(TimeSpan.FromSeconds(5), TestCt);
         await WaitFor(() => pingPool.ClientCount == 1, "The ping should have a worker.");
 
         // a sweep within the worker's time keeps it, and one past its time takes it, once the worker's send has ended
@@ -441,13 +444,13 @@ public class ForwardingManagerTest
         pingPool.PacketReceived += (_, reply) => {
             reply.Dispose();
             replyReached.TrySetResult();
-            replyRelease.Wait(TimeSpan.FromSeconds(10)); // the worker's send waits here
+            replyRelease.Wait(TimeSpan.FromSeconds(10), TestCt); // the worker's send waits here
         };
 
         pingPool.SendPacketQueued(PacketBuilder.BuildIcmpV4EchoRequest(IPAddress.Parse("10.0.0.2"),
             IPAddress.Loopback, []));
 
-        await replyReached.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await replyReached.Task.WaitAsync(TimeSpan.FromSeconds(5), TestCt);
 
         pingPool.Cleanup(DateTime.UtcNow + TimeSpan.FromMinutes(6));
         Assert.AreEqual(1, pingPool.ClientCount, "A worker under way should stay.");

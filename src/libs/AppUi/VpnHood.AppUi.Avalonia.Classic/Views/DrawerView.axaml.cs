@@ -109,14 +109,14 @@ public partial class DrawerView : UserControl
             // in. ViewModel.SignIn is the store's own method, and asking it of a build that has
             // none only ever produced "This build reports no sign-in method".
             if (VhApp.HasSignInChoice) {
-                await _host.ShowDialog(new SignInDialog(_host));
+                await _host.ShowDialog(new SignInDialog(_host), CancellationToken.None);
                 return;
             }
 
             await _host.ViewModel.SignIn(onPurchase: false, CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -133,7 +133,7 @@ public partial class DrawerView : UserControl
             await _host.ViewModel.Diagnose(CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -147,14 +147,14 @@ public partial class DrawerView : UserControl
                 await _host.ViewModel.CheckForUpdate(CancellationToken.None);
             }
             catch (Exception ex) {
-                await _host.ProcessError(ex);
+                await _host.ProcessError(ex, CancellationToken.None);
             }
             finally {
                 _host.CloseDrawer();
             }
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -165,7 +165,7 @@ public partial class DrawerView : UserControl
                 await Open(url.AbsoluteUri, Strings.Current.WhatsNew, CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -176,7 +176,7 @@ public partial class DrawerView : UserControl
                 await Open(url.AbsoluteUri, Strings.Current.SendFeedback, CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -187,7 +187,7 @@ public partial class DrawerView : UserControl
                 await Open(url.AbsoluteUri, Strings.Current.CreatePersonalServer, CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -198,7 +198,7 @@ public partial class DrawerView : UserControl
                 await Open(url.AbsoluteUri, GetWebsiteLabel(url), CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -209,7 +209,7 @@ public partial class DrawerView : UserControl
                 await Open(url.AbsoluteUri, Strings.Current.PrivacyPolicy, CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -226,7 +226,7 @@ public partial class DrawerView : UserControl
                 await Open(url.AbsoluteUri, "LinkedIn", CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -237,7 +237,7 @@ public partial class DrawerView : UserControl
                 await Open(url.AbsoluteUri, "Facebook", CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -248,7 +248,7 @@ public partial class DrawerView : UserControl
                 await Open(url.AbsoluteUri, "Instagram", CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -259,7 +259,7 @@ public partial class DrawerView : UserControl
                 await Open(url.AbsoluteUri, "X", CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -269,7 +269,7 @@ public partial class DrawerView : UserControl
             await Open(EngineUrl, Strings.Current.VpnhoodEngine, CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 

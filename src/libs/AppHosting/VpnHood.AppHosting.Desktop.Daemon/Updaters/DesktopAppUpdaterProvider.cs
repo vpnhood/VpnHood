@@ -49,6 +49,17 @@ public abstract class DesktopAppUpdaterProvider(string updatesPath, string misse
     private bool _isInstalling;
     private string? _errorMessage;
 
+    // The wait for an installer, which may first wait for another run of the platform's updater (the task's, the
+    // timer's): long enough to end only one that would hang. Past it the installer is left running, and the app takes
+    // connects again: the platform's updater runs one at a time, so a later install waits for it there. A test
+    // shortens it
+    internal TimeSpan InstallerTimeout { get; set; } = TimeSpan.FromMinutes(30);
+
+    // The whole download's, which no caller's cancel ends: a body that brings a little now and then stalls no read,
+    // and would hold the update for as long as the service runs. Past it, the next Update goes on from the part. A test
+    // shortens it
+    internal TimeSpan DownloadTimeout { get; set; } = TimeSpan.FromHours(2);
+
     /// <summary>
     /// Gets the name of the install's updater in the app's install folder, the app's own (VhAppUpdaterName), which its
     /// identity writes into its assembly; vhupdate for a build from before the setting, as its installs have.
@@ -151,8 +162,8 @@ public abstract class DesktopAppUpdaterProvider(string updatesPath, string misse
     /// </summary>
     /// <remarks>
     /// An install stops this service; else it logs why there was none. A cancel is seen until the install is committed,
-    /// just before the installer starts; the installer, once started, runs to its end. It does not run beside the notice's
-    /// own Install or Update.
+    /// just before the installer starts; the installer, once started, runs to its end, and the wait for it ends at its own
+    /// deadline, after which the app takes connects again. It does not run beside the notice's own Install or Update.
     /// </remarks>
     /// <param name="isStillIdle">
     /// Whether the app is still as idle as when the install was decided, asked as the install is committed, in the step that
@@ -184,11 +195,11 @@ public abstract class DesktopAppUpdaterProvider(string updatesPath, string misse
 
             VhLogger.Instance.LogInformation("Installing the downloaded update. Package: {Package}",
                 Path.GetFileName(packagePath));
-            // The installer runs to its end, and so does the wait for it, whose end the state follows: a cancel that ended
-            // the wait alone would let a second install start beside it
+            // The installer runs to its end, and the wait for it to its deadline, whose end the state follows: a cancel that
+            // ended the wait would let a second install start beside it
             var isStopping = false;
             try {
-                if (await RunInstaller(packagePath, CancellationToken.None).Vhc() is { } message)
+                if (await RunInstallerToDeadline(packagePath).Vhc() is { } message)
                     VhLogger.Instance.LogWarning("The downloaded update was not installed. Message: {Message}", message);
                 else
                     isStopping = true;
@@ -336,7 +347,10 @@ public abstract class DesktopAppUpdaterProvider(string updatesPath, string misse
     /// There is no newer release, or its package is neither on https nor on this machine.
     /// </exception>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
-    /// <remarks>The token is read before the download is accepted, which no cancel ends once begun.</remarks>
+    /// <remarks>
+    /// The token is read before the download is accepted, which no cancel ends once begun; it ends at two hours, and the
+    /// next Update goes on from where it stopped.
+    /// </remarks>
     public Task StartUpdate(AppRelease? feedRelease, IUiContext? uiContext, CancellationToken cancellationToken)
     {
         if (feedRelease is null)
@@ -357,8 +371,8 @@ public abstract class DesktopAppUpdaterProvider(string updatesPath, string misse
             _errorMessage = null;
             _downloadedBytes = 0;
             _totalBytes = null;
-            // never cut by the caller, whose request ends at once
-            _downloadTask = Task.Run(() => Download(feedRelease, CancellationToken.None), CancellationToken.None);
+            // never cut by the caller, whose request ends at once: on a deadline of its own
+            _downloadTask = Task.Run(() => Download(feedRelease), CancellationToken.None);
         }
 
         return Task.CompletedTask;
@@ -387,7 +401,7 @@ public abstract class DesktopAppUpdaterProvider(string updatesPath, string misse
             _errorMessage = null;
             _isInstalling = true;
             // never cut by the caller: the install it starts must finish
-            _ = Task.Run(() => Install(packagePath, CancellationToken.None), CancellationToken.None);
+            _ = Task.Run(() => Install(packagePath), CancellationToken.None);
         }
 
         return Task.CompletedTask;
@@ -411,10 +425,12 @@ public abstract class DesktopAppUpdaterProvider(string updatesPath, string misse
     // still the same: the package's address names its version, so only an upload replaced under the same version
     // could splice two files, and a spliced package fails its own check - NSIS's CRC, gzip's - before its install
     // stops anything, and goes.
-    private async Task Download(AppRelease release, CancellationToken cancellationToken)
+    private async Task Download(AppRelease release)
     {
         var packagePath = GetPackagePath(release);
         var partPath = packagePath + ".part";
+        using var timeoutCts = new CancellationTokenSource(DownloadTimeout);
+        var cancellationToken = timeoutCts.Token;
         try {
             VhLogger.Instance.LogInformation("Downloading the update. Version: {Version}", release.Version);
             Directory.CreateDirectory(updatesPath);
@@ -454,9 +470,15 @@ public abstract class DesktopAppUpdaterProvider(string updatesPath, string misse
             VhLogger.Instance.LogInformation("The update has been downloaded. Version: {Version}", release.Version);
         }
         catch (Exception ex) {
-            VhLogger.Instance.LogError(ex, "Could not download the update. Version: {Version}", release.Version);
+            // the deadline's cancel, said as what it is
+            var error = ex is OperationCanceledException && timeoutCts.IsCancellationRequested
+                ? new TimeoutException(
+                    $"The download has not ended in {DownloadTimeout.TotalHours} hours; the next one goes on from where it stopped.",
+                    ex)
+                : ex;
+            VhLogger.Instance.LogError(error, "Could not download the update. Version: {Version}", release.Version);
             lock (_stateLock)
-                _errorMessage = ex.Message;
+                _errorMessage = error.Message;
         }
     }
 
@@ -491,8 +513,8 @@ public abstract class DesktopAppUpdaterProvider(string updatesPath, string misse
     }
 
     // The response's body into the part: after its bytes when it continues it, else in their place. A read that brings
-    // nothing for ReadStallTimeout ends the download, whose part the next one continues: no other limit reaches a body
-    // that stalls, and the download runs on no caller's token
+    // nothing for ReadStallTimeout ends the download, whose part the next one continues: the download's own deadline is
+    // hours, and it runs on no caller's token
     private async Task WritePart(HttpResponseMessage response, string partPath, bool isContinued,
         CancellationToken cancellationToken)
     {
@@ -518,11 +540,11 @@ public abstract class DesktopAppUpdaterProvider(string updatesPath, string misse
         }
     }
 
-    private async Task Install(string packagePath, CancellationToken cancellationToken)
+    private async Task Install(string packagePath)
     {
         string? message;
         try {
-            message = await RunInstaller(packagePath, cancellationToken).Vhc();
+            message = await RunInstallerToDeadline(packagePath).Vhc();
             if (message is null)
                 return;
 
@@ -536,6 +558,19 @@ public abstract class DesktopAppUpdaterProvider(string updatesPath, string misse
         lock (_stateLock) {
             _isInstalling = false;
             _errorMessage = message;
+        }
+    }
+
+    // The installer, which no caller's cancel cuts, waited for to InstallerTimeout: a hung one is left running
+    private async Task<string?> RunInstallerToDeadline(string packagePath)
+    {
+        using var timeoutCts = new CancellationTokenSource(InstallerTimeout);
+        try {
+            return await RunInstaller(packagePath, timeoutCts.Token).Vhc();
+        }
+        catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested) {
+            throw new TimeoutException(
+                $"The installer has not ended in {InstallerTimeout.TotalMinutes} minutes; it is left running.");
         }
     }
 }

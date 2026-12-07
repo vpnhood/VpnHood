@@ -130,7 +130,7 @@ public class MaintenanceTest : TestBase
         using var httpClient = new HttpClient(handler);
         var url = $"https://{token.ServerToken.HostEndPoints!.First()}";
 
-        var ex = await Assert.ThrowsExactlyAsync<HttpRequestException>(() => httpClient.GetStringAsync(url));
+        var ex = await Assert.ThrowsExactlyAsync<HttpRequestException>(() => httpClient.GetStringAsync(url, TestCt));
         Assert.AreEqual(HttpStatusCode.Unauthorized, ex.StatusCode);
     }
 

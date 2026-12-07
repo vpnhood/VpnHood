@@ -82,7 +82,7 @@ public partial class PurchaseSubscriptionView : UserControl, IPage
             ShowOptions(_options);
         }
         catch (Exception ex) {
-            await _host.ProcessError(ex);
+            await _host.ProcessError(ex, cancellationToken);
         }
         finally {
             LoadingPanel.IsVisible = false;
@@ -242,7 +242,7 @@ public partial class PurchaseSubscriptionView : UserControl, IPage
                     await _host.ViewModel.SignIn(onPurchase: true, CancellationToken.None);
                     if (IsAccountServed()) {
                         _host.Replace(new AccountView(_host));
-                        await _host.ShowError(Strings.Current.HaveActiveSubscription);
+                        await _host.ShowError(Strings.Current.HaveActiveSubscription, CancellationToken.None);
                         return;
                     }
                 }
@@ -254,11 +254,11 @@ public partial class PurchaseSubscriptionView : UserControl, IPage
                     await Purchase(new PurchaseParams { PlanToken = plan.PlanToken }, CancellationToken.None);
             }
             catch (Exception ex) {
-                await _host.ProcessError(ex);
+                await _host.ProcessError(ex, CancellationToken.None);
             }
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -267,7 +267,7 @@ public partial class PurchaseSubscriptionView : UserControl, IPage
         if (!VhApp.Descriptor.IsBillingSupported)
             throw new InvalidOperationException("Billing service is not available.");
         var pending = new PendingDialog();
-        _ = _host.ShowDialog(pending);
+        _ = _host.ShowDialog(pending, cancellationToken);
         try {
             await VhApp.Api.Billing.Purchase(purchaseParams, cancellationToken);
             await VhApp.LoadAccount(false, cancellationToken);
@@ -277,14 +277,14 @@ public partial class PurchaseSubscriptionView : UserControl, IPage
             // Congratulate only what the refreshed account confirms: the store can answer with a
             // stale transaction whose entitlement has since expired.
             if (IsAccountServed())
-                await _host.ShowDialog(new PurchaseCompleteDialog(_host));
+                await _host.ShowDialog(new PurchaseCompleteDialog(_host), cancellationToken);
             else
-                await _host.ShowError(Strings.Current.RestoredPurchaseExpiredMsg);
+                await _host.ShowError(Strings.Current.RestoredPurchaseExpiredMsg, cancellationToken);
         }
         catch (Exception ex) when (ex.ToApiError().TypeName == "AlreadyExistsException") {
             pending.Close();
             _host.Replace(new AccountView(_host));
-            await _host.ShowError(Strings.Current.HaveActiveSubscription);
+            await _host.ShowError(Strings.Current.HaveActiveSubscription, cancellationToken);
         }
         finally {
             pending.Close();
@@ -298,21 +298,21 @@ public partial class PurchaseSubscriptionView : UserControl, IPage
         try {
             if (VhApp.Account == null && VhApp.HasSignInChoice) {
                 // the dialog owns the sign-in; the restore goes on once there is an account
-                await _host.ShowDialog(new SignInDialog(_host));
+                await _host.ShowDialog(new SignInDialog(_host), CancellationToken.None);
                 if (VhApp.Account == null)
                     return;
             }
             await Restore(CancellationToken.None);
         }
         catch (Exception ex) {
-            await _host.ProcessError(ex);
+            await _host.ProcessError(ex, CancellationToken.None);
         }
     }
 
     private async Task Restore(CancellationToken cancellationToken)
     {
         var pending = new PendingDialog();
-        _ = _host.ShowDialog(pending);
+        _ = _host.ShowDialog(pending, cancellationToken);
         try {
             if (VhApp.Account == null) {
                 try {
@@ -335,11 +335,11 @@ public partial class PurchaseSubscriptionView : UserControl, IPage
             var isServed = IsAccountServed();
             pending.Close();
             if (isServed)
-                await _host.ShowDialog(new PurchaseCompleteDialog(_host));
+                await _host.ShowDialog(new PurchaseCompleteDialog(_host), cancellationToken);
             else if (restored)
-                await _host.ShowError(Strings.Current.RestoredPurchaseExpiredMsg);
+                await _host.ShowError(Strings.Current.RestoredPurchaseExpiredMsg, cancellationToken);
             else
-                await _host.ShowError(Strings.Current.NoPurchaseToRestore);
+                await _host.ShowError(Strings.Current.NoPurchaseToRestore, cancellationToken);
         }
         finally {
             pending.Close();
@@ -354,7 +354,7 @@ public partial class PurchaseSubscriptionView : UserControl, IPage
             await LoadOptions(CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -362,10 +362,10 @@ public partial class PurchaseSubscriptionView : UserControl, IPage
     {
         try {
             if (_options?.StoreError is { } error)
-                await _host.ShowError(error.Message);
+                await _host.ShowError(error.Message, CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -376,17 +376,17 @@ public partial class PurchaseSubscriptionView : UserControl, IPage
                 await _host.OpenLink(url, Strings.Current.PurchaseViaWeb, CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
     private async void OnCodeClick(object? sender, RoutedEventArgs e)
     {
         try {
-            await _host.ShowDialog(new PremiumCodeDialog(_host));
+            await _host.ShowDialog(new PremiumCodeDialog(_host), CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -397,7 +397,7 @@ public partial class PurchaseSubscriptionView : UserControl, IPage
                 await _host.OpenLink(url, Strings.Current.TermsOfUse, CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -408,7 +408,7 @@ public partial class PurchaseSubscriptionView : UserControl, IPage
                 await _host.OpenLink(url, Strings.Current.PrivacyPolicy, CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 }

@@ -7,6 +7,9 @@ namespace VpnHood.Test.Tests;
 [TestClass]
 public class JobRunnerTest
 {
+    public required TestContext TestContext { get; set; }
+    private CancellationToken TestCt => TestContext.CancellationToken;
+
     // due at once: it runs at its runner's first tick
     private static Job CreateJob(JobRunner jobRunner)
     {
@@ -20,10 +23,10 @@ public class JobRunnerTest
         using var job = CreateJob(jobRunner);
 
         // the runner is asleep on its ten minutes by now
-        await Task.Delay(500);
+        await Task.Delay(500, TestCt);
         jobRunner.Interval = TimeSpan.FromMilliseconds(100);
         await VhTestUtil.AssertEqualsWait(true, () => job.SucceededCount > 0,
-            "The runner kept sleeping on its old interval");
+            "The runner kept sleeping on its old interval", cancellationToken: TestCt);
     }
 
     // A set restarts the timer's countdown, so the same interval set again must change nothing, or the TestHelper of
@@ -42,7 +45,7 @@ public class JobRunnerTest
                 Assert.Fail("The runner did not tick while its interval was set again and again.");
 
             jobRunner.Interval = interval;
-            await Task.Delay(50);
+            await Task.Delay(50, TestCt);
         }
     }
 
@@ -59,18 +62,18 @@ public class JobRunnerTest
         var laterRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
         using var first = new Job(_ => Run(firstEntered, firstRelease), options, jobRunner);
-        await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestCt);
 
         // a new parallelism of one while the first job runs under the old one, whose slot it then gives back
         jobRunner.MaxDegreeOfParallelism = 1;
         firstRelease.SetResult();
-        await VhTestUtil.AssertEqualsWait(1L, () => first.SucceededCount);
+        await VhTestUtil.AssertEqualsWait(1L, () => first.SucceededCount, cancellationToken: TestCt);
 
         // two jobs due at once and one slot: one at a time
         using var second = new Job(_ => Run(laterEntered, laterRelease), options, jobRunner);
         using var third = new Job(_ => Run(laterEntered, laterRelease), options, jobRunner);
-        await laterEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        await Task.Delay(300); // the other one would be in by now
+        await laterEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestCt);
+        await Task.Delay(300, TestCt); // the other one would be in by now
         Assert.AreEqual(1, Volatile.Read(ref maxRunning));
         laterRelease.SetResult();
         return;
@@ -106,13 +109,13 @@ public class JobRunnerTest
             Interlocked.Increment(ref secondRuns);
             return default;
         }, options, jobRunner);
-        await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        await Task.Delay(200); // the runner has found the second one due by now, and waits for the slot
+        await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestCt);
+        await Task.Delay(200, TestCt); // the runner has found the second one due by now, and waits for the slot
 
         second.Stop();
         firstRelease.SetResult();
-        await VhTestUtil.AssertEqualsWait(1L, () => first.SucceededCount);
-        await Task.Delay(300); // its turn has come by now
+        await VhTestUtil.AssertEqualsWait(1L, () => first.SucceededCount, cancellationToken: TestCt);
+        await Task.Delay(300, TestCt); // its turn has come by now
         Assert.AreEqual(0, Volatile.Read(ref secondRuns));
     }
 
@@ -123,7 +126,7 @@ public class JobRunnerTest
         using var job = new Job(_ => throw new IOException("Test: the job failed."),
             new JobOptions { MaxRetry = 0, AutoStart = false }, jobRunner);
 
-        await Assert.ThrowsExactlyAsync<IOException>(() => job.RunNow());
+        await Assert.ThrowsExactlyAsync<IOException>(() => job.RunNow(TestCt));
         Assert.IsFalse(job.IsStarted);
         Assert.AreEqual(1, job.FailedCount);
     }

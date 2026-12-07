@@ -359,12 +359,12 @@ public class ServerFinderTest : TestBase
     };
 
     // the record of a key's server a crashed VPN host left: written by another process, as no client of this one wrote it
-    private static async Task WriteCrashRecord(string workingFolder, string tokenId, VpnEndPoint vpnEndPoint)
+    private async Task WriteCrashRecord(string workingFolder, string tokenId, VpnEndPoint vpnEndPoint)
     {
         var folderPath = Path.Combine(workingFolder, "connected-servers");
         Directory.CreateDirectory(folderPath);
         await File.WriteAllTextAsync(
             Path.Combine(folderPath, FileUtils.ReplaceInvalidFileNameChars(tokenId) + ".json"),
-            JsonSerializer.Serialize(vpnEndPoint));
+            JsonSerializer.Serialize(vpnEndPoint), TestCt);
     }
 }

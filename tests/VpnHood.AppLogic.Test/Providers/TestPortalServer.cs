@@ -116,7 +116,7 @@ public sealed class TestPortalServer : IDisposable
             }
 
             try {
-                await Handle(context);
+                await Handle(context, _cancellationTokenSource.Token);
             }
             catch (Exception) {
                 try {
@@ -130,7 +130,7 @@ public sealed class TestPortalServer : IDisposable
         }
     }
 
-    private async Task Handle(HttpListenerContext context)
+    private async Task Handle(HttpListenerContext context, CancellationToken cancellationToken)
     {
         var method = context.Request.HttpMethod.ToUpperInvariant();
 
@@ -150,7 +150,8 @@ public sealed class TestPortalServer : IDisposable
 
         var route = $"{method} {path}";
 
-        var bodyText = await new StreamReader(context.Request.InputStream, Encoding.UTF8).ReadToEndAsync();
+        var bodyText = await new StreamReader(context.Request.InputStream, Encoding.UTF8)
+            .ReadToEndAsync(cancellationToken);
         lock (Requests) {
             Requests.Add(new RecordedRequest {
                 Route = route,
@@ -167,7 +168,8 @@ public sealed class TestPortalServer : IDisposable
         // before routing, and the enqueued answer must stay queued for the properly-auth'd retry
         if (!AnonymousRoutes.Contains(route) &&
             string.IsNullOrEmpty(context.Request.Headers["Authorization"])) {
-            await WriteResponse(context, 401, Problem(401, "unauthorized", "Unauthorized."), isProblem: true);
+            await WriteResponse(context, 401, Problem(401, "unauthorized", "Unauthorized."), isProblem: true,
+                cancellationToken);
             return;
         }
 
@@ -184,11 +186,11 @@ public sealed class TestPortalServer : IDisposable
                 (object?)value, false)
         };
 
-        await WriteResponse(context, statusCode, payload, isProblem);
+        await WriteResponse(context, statusCode, payload, isProblem, cancellationToken);
     }
 
     private static async Task WriteResponse(HttpListenerContext context, int statusCode, object? payload,
-        bool isProblem)
+        bool isProblem, CancellationToken cancellationToken)
     {
         context.Response.StatusCode = statusCode;
         if (payload == null) {
@@ -199,7 +201,7 @@ public sealed class TestPortalServer : IDisposable
         var responseBytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payload,
             new JsonSerializerOptions(JsonSerializerDefaults.Web)));
         context.Response.ContentType = isProblem ? "application/problem+json" : "application/json";
-        await context.Response.OutputStream.WriteAsync(responseBytes);
+        await context.Response.OutputStream.WriteAsync(responseBytes, cancellationToken);
         context.Response.Close();
     }
 

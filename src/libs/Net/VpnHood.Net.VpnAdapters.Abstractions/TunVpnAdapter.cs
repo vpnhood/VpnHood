@@ -26,9 +26,10 @@ namespace VpnHood.Net.VpnAdapters.Abstractions;
 /// name is given; <see cref="AddAddress"/> per configured IP version; <see cref="SetMetric"/> and <see cref="SetMtu"/>
 /// when given; <see cref="SetDnsServers"/>; <see cref="AddRoute"/> per network and IP version; <see cref="AddNat"/>;
 /// the app filter; then <see cref="AdapterOpen"/>. A stop runs <see cref="AdapterClose"/> and
-/// <see cref="AdapterRemove"/>. A stop or disposal during a start cancels the token the steps get; the base checks it
-/// before the routes and before opening, and each step should observe it, as a start may be torn down part-way.
-/// An owner's start runs its steps under no lock of the base, a restart under its restart lock.
+/// <see cref="AdapterRemove"/>. A stop, a disposal or the owner's next start during a start cancels the token the steps
+/// get; the base checks it before the routes, before opening and after, and each step should observe it, as a start may
+/// be torn down part-way. The owner's starts run their steps one at a time, under a lock of the base, and a restart
+/// under its restart lock.
 /// </para>
 /// <para>
 /// Packets are read on a task of the adapter's own and handed to the transport's receivers; sent packets are
@@ -71,6 +72,11 @@ public abstract class TunVpnAdapter : PacketTransport, IVpnAdapter
     // across its awaits; the reader's and the sender's stops on their own errors only try it
     private readonly AsyncLock _stopLock = new();
 
+    // The owner's starts, one at a time (StartAlone): one held in a step that runs to its end, as a native command,
+    // would otherwise go on beside the next, write its addresses, gateways or handle over that start's run, and stop
+    // that run as it fails. A stop is no start: it overtakes a start under way at once
+    private readonly AsyncLock _startLock = new();
+
     // Started is raised under this lock alone, never the restart's or the stop's, so a handler may stop or
     // dispose the adapter; a run's handlers are not called while another run's are, but for a run a handler starts
     private readonly Lock _startedLock = new();
@@ -83,16 +89,17 @@ public abstract class TunVpnAdapter : PacketTransport, IVpnAdapter
     private readonly TaskCompletionSource _closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private VpnAdapterOptions? _startOptions;
 
-    // The owner wants the adapter started: set by its Start, cleared by its Stop and Dispose. A restart
-    // and a retry start nothing without it, and its source cancels the ones under way. The source is
-    // replaced per start and never disposed: it has no timer, and a token in flight may still read it.
+    // The owner wants the adapter started: set by its Start as the start's steps begin, cleared by its next Start, its
+    // Stop and Dispose. A restart and a retry start nothing without it. The source is the keeping of the owner's latest
+    // call: each start, stop and disposal makes its own (ReplaceKeepStarted), and cancels the last one, so a start or a
+    // restart under way ends by it, and a start that still waits for its turn. Never disposed: it has no timer, and a
+    // token in flight may still read it.
     private volatile bool _keepStarted;
     private CancellationTokenSource _keepStartedCts = new();
 
-    // The owner's stops so far, counted before a stop takes the keeping. An owner's start reads the count at its
-    // beginning and again as it marks the adapter started: a stop that came while the start still waited for what
-    // was there to end canceled the keeping before the start's own, and found nothing to stop.
-    private int _ownerStopCount;
+    // The keeping is replaced, and a start publishes its own, under this lock: a start is kept started only while its
+    // keeping is the one there is
+    private readonly Lock _keepStartedLock = new();
 
     // This run was asked to route IPv6 and its interface refused its IPv6 address, on a host with no IPv6 address of
     // its own: it goes on without IPv6 until the host gets one, whose traffic would leave beside the tunnel.
@@ -104,6 +111,10 @@ public abstract class TunVpnAdapter : PacketTransport, IVpnAdapter
     // is added per batch.
     private volatile Task _readerTask = Task.CompletedTask;
     private volatile int _readerRunId;
+
+    // The keeping the run that is up was started under, set with its id under the stop lock: the run's own failure is
+    // that keeping's alone, never that of the owner's call since, as a start under way, whose caller hears of its end
+    private CancellationTokenSource _runKeepStartedCts = new();
 
     // The teardown under way is the reader's own, made on its thread by its errors or by a subscriber, or the
     // sender's, by its errors: its waits must not wait for that very reader or sender. Told by the stop's caller
@@ -463,8 +474,10 @@ public abstract class TunVpnAdapter : PacketTransport, IVpnAdapter
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Await one start before the next. A start on an adapter that is up, or that is restarting, first ends what is
-    /// there, as <see cref="Stop()"/> does, but logs a teardown that fails rather than throw it. From here the adapter
+    /// A start made while another is under way ends that one at its next step, and waits for its end: a step that runs
+    /// to its end, as a command, holds both. One made while another still waits for its turn ends that one at once. A
+    /// start on an adapter that is up, or that is restarting, first ends what is there, as <see cref="Stop()"/> does,
+    /// but logs a teardown that fails rather than throw it. From here the adapter
     /// keeps itself started until <see cref="Stop()"/>, disposal, or a failure it does not recover from (without
     /// <see cref="VpnAdapterSettings.AutoRestart"/>).
     /// <see cref="IsStarted"/> is <see langword="true"/> from the start's beginning, before the interface exists. A
@@ -487,7 +500,7 @@ public abstract class TunVpnAdapter : PacketTransport, IVpnAdapter
     /// <returns>A task that represents the asynchronous operation. It completes when the adapter is up.</returns>
     /// <exception cref="ObjectDisposedException">The adapter is disposed.</exception>
     /// <exception cref="OperationCanceledException">
-    /// <paramref name="cancellationToken"/> was canceled, or a stop or disposal came during the start.
+    /// <paramref name="cancellationToken"/> was canceled, or a stop, a disposal or a later start came during the start.
     /// </exception>
     /// <exception cref="NotSupportedException"><see cref="VpnAdapterOptions.UseNat"/> is set and the adapter's NAT does not translate IPv4.</exception>
     /// <exception cref="InvalidOperationException">
@@ -496,44 +509,12 @@ public abstract class TunVpnAdapter : PacketTransport, IVpnAdapter
     /// its IPv6 address where the options route IPv6 and the host has an IPv6 address of its own.
     /// </exception>
     /// <exception cref="Exception">A route could not be added; the message names it.</exception>
-    // The owner awaits a start before the next: one a stop overtook stops the adapter as it fails, and so a
-    // start made meanwhile
     public async Task Start(VpnAdapterOptions options, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(IsDisposed || IsDisposing || Volatile.Read(ref _isClosing), this);
+        var runId = await StartAlone(options, cancellationToken).Vhc();
 
-        // before the wait below: a Stop that lands in it ends this start, as one that lands later does
-        var ownerStopCount = Volatile.Read(ref _ownerStopCount);
-        await StopBeforeStart(cancellationToken).Vhc();
-
-        // a cancellation during that wait: the run that was there is stopped, and nothing is started in its place
-        cancellationToken.ThrowIfCancellationRequested();
-
-        // The owner's start: from here the adapter keeps itself started, until the owner's Stop or Dispose. Marked
-        // as starting before its keeping is published: a restart that finds the new keeping finds the start under
-        // way too, and leaves it alone, where it could start over it with the last run's options
-        var keepStartedCts = new CancellationTokenSource();
-        int runId;
-        _isStarting = true;
-        try {
-            _keepStarted = true;
-            _keepStartedCts = keepStartedCts;
-
-            // a Stop or a Dispose meanwhile ends the start at its next step, rather than letting it add the
-            // rest - a tun, routes, DNS - after the stop, until its end finds it stopped
-            using var startCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, keepStartedCts.Token);
-            runId = await StartCore(options, ownerStopCount, startCts.Token).Vhc();
-        }
-        catch {
-            // the caller has the exception: nothing to keep started, unless a later start has taken over since
-            if (_keepStartedCts == keepStartedCts)
-                _keepStarted = false;
-            throw;
-        }
-        finally {
-            _isStarting = false;
-        }
-
+        // after the start lock: a handler may start the adapter again
         RaiseStarted(options, runId);
 
         // an address change or a disable during the start was left to it: see them now
@@ -541,21 +522,100 @@ public abstract class TunVpnAdapter : PacketTransport, IVpnAdapter
         await CheckAdapterInterface(cancellationToken).Vhc();
     }
 
+    // The owner's start, under the start lock. Returns the run it started, by its reader's id
+    private async Task<int> StartAlone(VpnAdapterOptions options, CancellationToken cancellationToken)
+    {
+        // A start that is canceled already changes nothing. Else it takes the keeping, its own from its call: the
+        // owner's next call - a start, a stop, a disposal - ends this start even while it waits for the one before it.
+        // What is there loses its keeping: a start under way ends at its next step, a restart starts nothing more, and
+        // a run that is up is stopped below
+        cancellationToken.ThrowIfCancellationRequested();
+        var keepStartedCts = new CancellationTokenSource();
+        ReplaceKeepStarted(keepStartedCts, isStart: true).TryCancel();
+
+        // The caller's cancel does not end the waits: what is there has lost its keeping, so it must be stopped. Left
+        // up by a canceled wait, it had no one to restart it, or to tell of its failure. The owner's next call ends
+        // them, as it takes what is there over. The start's own steps see the cancellation next
+        using var startLock = await _startLock.LockAsync(keepStartedCts.Token).Vhc();
+
+        // the owner's next call may have replaced the keeping as the lock was taken, its cancel still on its way, and
+        // a later start's run may be up by now, which this start must leave alone
+        if (_keepStartedCts != keepStartedCts)
+            throw new OperationCanceledException("The VPN adapter has been stopped while starting.");
+
+        await StopBeforeStart(keepStartedCts.Token).Vhc();
+
+        // a cancellation during those waits: the run that was there is stopped, and nothing is started in its place
+        cancellationToken.ThrowIfCancellationRequested();
+
+        // The owner's start: from here the adapter keeps itself started, until the owner's next call. Marked as
+        // starting before its keeping is published: a restart that finds the new keeping finds the start under way
+        // too, and leaves it alone, where it could start over it with the last run's options
+        _isStarting = true;
+        try {
+            PublishKeepStarted(keepStartedCts);
+
+            // the owner's next call meanwhile ends the start at its next step, rather than letting it add the rest - a
+            // tun, routes, DNS - after a stop, until its end finds it stopped
+            using var startCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, keepStartedCts.Token);
+            return await StartCore(options, keepStartedCts, startCts.Token).Vhc();
+        }
+        catch {
+            // the caller has the exception: nothing to keep started
+            EndKeepStarted(keepStartedCts);
+            throw;
+        }
+        finally {
+            _isStarting = false;
+        }
+    }
+
     // What is there ends before the owner's next start, as by its Stop. Left to run, a restart in its pause would
     // start over the owner's new run with the old options, and stop that run if its own start failed; a run that is
     // up would keep its reader and its gateways under the new one. A teardown that fails is logged: the start's own
-    // steps clear a leftover.
-    private async Task StopBeforeStart(CancellationToken cancellationToken)
+    // steps clear a leftover. The owner's next call ends the wait, as the start lock's, as it takes what is there
+    // over; the teardown runs to its end
+    private async Task StopBeforeStart(CancellationToken keepStartedToken)
     {
-        // before the run that is there loses its keeping: a start that is canceled already changes nothing
-        cancellationToken.ThrowIfCancellationRequested();
-        _keepStarted = false;
-        _keepStartedCts.TryCancel();
+        using var restartLock = await _restartLock.LockAsync(keepStartedToken).Vhc();
+        await Stop(throwException: false, isByOwnersCall: true).Vhc();
+    }
 
-        // Not cancelable from here: the run has lost its keeping, so it must be stopped. Left up by a canceled wait,
-        // it had no one to restart it, or to tell of its failure. The start's own steps see the cancellation next
-        using var restartLock = await _restartLock.LockAsync(CancellationToken.None).Vhc();
-        await Stop(throwException: false).Vhc();
+    // Each owner's call - a start, a stop, a disposal - makes the keeping anew, and the caller cancels the last one it
+    // returns, which ends what that one kept: after the lock, as a cancel runs what waits on its token, which may call
+    // the adapter again. A start is refused here once a disposal has begun, as the disposal replaces the keeping under
+    // this lock too: a start that came before is ended by it
+    private CancellationTokenSource ReplaceKeepStarted(CancellationTokenSource keepStartedCts, bool isStart)
+    {
+        lock (_keepStartedLock) {
+            if (isStart)
+                ObjectDisposedException.ThrowIf(IsDisposed || IsDisposing || Volatile.Read(ref _isClosing), this);
+
+            _keepStarted = false;
+            var lastKeepStartedCts = _keepStartedCts;
+            _keepStartedCts = keepStartedCts;
+            return lastKeepStartedCts;
+        }
+    }
+
+    // The start's keeping is published as its steps begin, unless the owner's next call has replaced it since
+    private void PublishKeepStarted(CancellationTokenSource keepStartedCts)
+    {
+        lock (_keepStartedLock) {
+            if (_keepStartedCts != keepStartedCts)
+                throw new OperationCanceledException("The VPN adapter has been stopped while starting.");
+
+            _keepStarted = true;
+        }
+    }
+
+    // A failed start's keeping ends, unless the owner's next call has replaced it: the keeping is then that call's
+    private void EndKeepStarted(CancellationTokenSource keepStartedCts)
+    {
+        lock (_keepStartedLock) {
+            if (_keepStartedCts == keepStartedCts)
+                _keepStarted = false;
+        }
     }
 
     // Tells the subscribers of a run that is up, its start's caller holding no lock but this one's own: a handler
@@ -577,8 +637,8 @@ public abstract class TunVpnAdapter : PacketTransport, IVpnAdapter
     }
 
     // The start itself, for the owner's Start and for a restart. Returns the run it started, by its reader's id.
-    // ownerStopCount is the count of the owner's stops when the caller began: a stop since ends the start.
-    private async Task<int> StartCore(VpnAdapterOptions options, int ownerStopCount,
+    // keepStartedCts is the keeping it runs under: the owner's next call replaces it, which ends the start.
+    private async Task<int> StartCore(VpnAdapterOptions options, CancellationTokenSource keepStartedCts,
         CancellationToken cancellationToken)
     {
         _startOptions = options;
@@ -590,10 +650,10 @@ public abstract class TunVpnAdapter : PacketTransport, IVpnAdapter
         try {
             VhLogger.Instance.LogInformation("Starting the VPN adapter. AdapterName: {AdapterName}", AdapterName);
 
-            // We must set the started at first, to let clean-up be done stop via any exception.
-            // We hope client await the start otherwise we need different state for adapters
+            // We must set the started at first, to let clean-up be done stop via any exception. One start at a time:
+            // the owner's under the start lock, a restart under the restart lock, which the owner's start waits for
             _isStarting = true;
-            await MarkStarted(ownerStopCount).Vhc();
+            await MarkStarted(keepStartedCts).Vhc();
             wasStarted = true;
 
             // a new run, not the errors that ended the last one
@@ -743,7 +803,7 @@ public abstract class TunVpnAdapter : PacketTransport, IVpnAdapter
             // is taken from the async work, which adapters running side by side starved for seconds. On the
             // default scheduler: never on a caller's own scheduler, which the blocking reader would hold
             var readerTask = new Task(RunReader, TaskCreationOptions.DenyChildAttach | TaskCreationOptions.LongRunning);
-            await StartReader(readerTask).Vhc();
+            await StartReader(readerTask, keepStartedCts, cancellationToken).Vhc();
             VhLogger.Instance.LogInformation("TUN adapter started.");
             return readerTask.Id;
         }
@@ -755,11 +815,11 @@ public abstract class TunVpnAdapter : PacketTransport, IVpnAdapter
             VhLogger.Instance.Log(ex is OperationCanceledException || isStopped ? LogLevel.Trace : LogLevel.Error,
                 ex, "Failed to start TUN adapter.");
 
-            // A stop that overtook this start removed only what it found; what the start added since goes
-            // here, as no later start may come to clear it (a dispose). No stop of its own after the owner's: a step
-            // that runs to its end can hold this start past the owner's next start, whose run that stop would end
-            var isStoppedByOwner = Volatile.Read(ref _ownerStopCount) != ownerStopCount;
-            if ((isStoppedByOwner || !await Stop(false).Vhc()) && wasStarted)
+            // A stop that overtook this start removed only what it found; what the start added since goes here, as no
+            // later start may come to clear it (a dispose). A run that is up is this start's own, as no other start
+            // runs beside it (the start lock, the restart lock); a start that marked nothing has nothing of its own to
+            // stop
+            if (wasStarted && !await Stop(throwException: false).Vhc())
                 await RemoveAfterOvertakingStop().Vhc();
 
             if (isStopped && ex is not OperationCanceledException)
@@ -771,30 +831,31 @@ public abstract class TunVpnAdapter : PacketTransport, IVpnAdapter
         }
     }
 
-    // A disposal or a stop that got here first found nothing to stop, so nothing may start after it; a stop that
-    // cleared the flag before this start set it may still cancel this start's token, and one that came before the
-    // owner's start had made its keeping at all shows by the count alone. No token: the lock is held for a teardown
-    // alone, and the look under it says whether this start was stopped
-    private async Task MarkStarted(int ownerStopCount)
+    // A disposal or a stop that got here first found nothing to stop, so nothing may start after it: it replaced the
+    // keeping this start runs under, as a later start does. No token: the lock is held for a teardown alone, and the
+    // look under it says whether this start was stopped
+    private async Task MarkStarted(CancellationTokenSource keepStartedCts)
     {
         using var lockResult = await _stopLock.LockAsync(CancellationToken.None).Vhc();
         ObjectDisposedException.ThrowIf(IsDisposed || IsDisposing || Volatile.Read(ref _isClosing), this);
-        if (!_keepStarted || _keepStartedCts.IsCancellationRequested ||
-            Volatile.Read(ref _ownerStopCount) != ownerStopCount)
+        if (!_keepStarted || _keepStartedCts != keepStartedCts)
             throw new OperationCanceledException("The VPN adapter has been stopped while starting.");
 
         IsStarted = true;
     }
 
     // Under the stop lock, as MarkStarted: a stop that overtook this start has retired its run, and no reader may start
-    // after it
-    private async Task StartReader(Task readerTask)
+    // after it; nor once the owner's next call has replaced the start's keeping, its cancel maybe still on its way, nor
+    // after a cancel: this is the step after an open that runs to its end
+    private async Task StartReader(Task readerTask, CancellationTokenSource keepStartedCts,
+        CancellationToken cancellationToken)
     {
         using var lockResult = await _stopLock.LockAsync(CancellationToken.None).Vhc();
-        if (!IsStarted)
+        if (!IsStarted || _keepStartedCts != keepStartedCts || cancellationToken.IsCancellationRequested)
             throw new OperationCanceledException("The VPN adapter has been stopped while starting.");
 
         _readerTask = readerTask;
+        _runKeepStartedCts = keepStartedCts;
         _readerRunId = readerTask.Id;
         readerTask.Start(TaskScheduler.Default);
     }
@@ -862,19 +923,17 @@ public abstract class TunVpnAdapter : PacketTransport, IVpnAdapter
     /// <remarks>
     /// The adapter counts as stopped even when closing or removing the interface fails: the error reaches the caller,
     /// and the next start removes a leftover. A close that fails does not skip the removal. A stop is a close, which
-    /// no caller's cancel cuts short, so it takes no token; what it waits for ends by itself.
+    /// no caller's cancel cuts short, so it takes no token; what it waits for ends by itself. A start the owner makes
+    /// during the stop, once its steps have begun, is left alone: the owner has started the adapter again.
     /// </remarks>
     /// <exception cref="ObjectDisposedException">The adapter is disposed.</exception>
     public Task Stop()
     {
         ObjectDisposedException.ThrowIf(IsDisposed, this);
 
-        // Counted first: an owner's start that has not made its keeping yet finds the count moved, where the cancel
-        // below reaches only the keeping before it. Then a restart under way starts nothing after its stop, and a
-        // pending retry ends
-        Interlocked.Increment(ref _ownerStopCount);
-        _keepStarted = false;
-        _keepStartedCts.TryCancel();
+        // The keeping ends first: a start under way, or one that waits for its turn, ends; a restart under way starts
+        // nothing after its stop, and a pending retry ends
+        ReplaceKeepStarted(new CancellationTokenSource(), isStart: false).TryCancel();
 
         // whose reader asks is read here, before any await
         return StopAfterRestart(throwException: true, CallerReaderRunId);
@@ -891,8 +950,7 @@ public abstract class TunVpnAdapter : PacketTransport, IVpnAdapter
         // whose reader asks is read here, before any await
         var readerRunId = CallerReaderRunId;
         if (!IsDisposed && !Interlocked.Exchange(ref _isClosing, true)) {
-            _keepStarted = false;
-            _keepStartedCts.TryCancel();
+            ReplaceKeepStarted(new CancellationTokenSource(), isStart: false).TryCancel();
             await StopAfterRestart(throwException: false, readerRunId).Vhc();
             Dispose();
         }
@@ -905,24 +963,29 @@ public abstract class TunVpnAdapter : PacketTransport, IVpnAdapter
     private async Task StopAfterRestart(bool throwException, int readerRunId)
     {
         using var restartLock = await _restartLock.LockAsync(CancellationToken.None).Vhc();
-        await Stop(throwException, NoRunId, readerRunId).Vhc();
+        await Stop(throwException, readerRunId, isByOwnersCall: true).Vhc();
     }
 
     // The run whose reader this is, which a stop made on its thread must not wait for (see _isTeardownByReader): the
     // reader's task id is its run's (StartReadingPackets), and any other caller's is no run's
     private static int CallerReaderRunId => Task.CurrentId ?? NoRunId;
 
-    // Returns whether this call stopped it: not when it was not started, or another call is stopping it, or the
-    // run that is up is not the one the caller names by its reader's id: a look that found its run at fault and
-    // stops it later must not stop a run the owner has started since.
+    // Returns whether this call stopped it: not when it was not started, or another call is stopping it; a run's own
+    // failure stops that run alone (StopFailedRun).
     // The call that passes the guard owns the stop: the adapter counts as stopped whatever its teardown
     // did, as the next start removes a leftover, and a stop that went unnoticed would be the worse.
     // readerRunId: the run whose reader's thread the caller is on, read before any await of its, or none.
-    private async Task<bool> Stop(bool throwException, int runId = NoRunId, int readerRunId = NoRunId)
+    // isByOwnersCall: the teardown of the owner's stop, disposal or start, whose call replaced the keeping as it came.
+    private async Task<bool> Stop(bool throwException, int readerRunId = NoRunId, bool isByOwnersCall = false)
     {
         // no token: a teardown is never cut short, and what it waits for ends by itself
         using var lockResult = await _stopLock.LockAsync(CancellationToken.None).Vhc();
-        return await StopUnderLock(throwException, runId, readerRunId, isBySender: false).Vhc();
+
+        // a start that has published its keeping since owns what is there: the owner has started the adapter again
+        if (isByOwnersCall && _keepStarted)
+            return false;
+
+        return await StopUnderLock(throwException, NoRunId, readerRunId, isBySender: false).Vhc();
     }
 
     private async Task<bool> StopUnderLock(bool throwException, int runId, int readerRunId, bool isBySender)
@@ -1247,8 +1310,8 @@ public abstract class TunVpnAdapter : PacketTransport, IVpnAdapter
         for (var i = nextIndex; i < ipPackets.Count; i++)
             DropPacket(ipPackets[i]);
 
-        if (await StopOnSendErrors(_sendBatchRunId).Vhc())
-            OnUnrequestedStop(ex);
+        if (await StopOnSendErrors(_sendBatchRunId).Vhc() is { } runKeepStartedCts)
+            OnUnrequestedStop(ex, runKeepStartedCts);
     }
 
     /// <summary>
@@ -1302,20 +1365,39 @@ public abstract class TunVpnAdapter : PacketTransport, IVpnAdapter
     // holds it may be waiting for that very reader or batch, and the teardown is that stop's anyway. It stops only
     // the run the errors came from, checked under the lock: a stop and a restart may have replaced it. The
     // errors of no run stop nothing: a start under way has no device yet for the sender to write to, and no run
-    // id either, so the sender's errors would end that start.
-    private async Task<bool> StopOnReadErrors(int runId)
+    // id either, so the sender's errors would end that start. Each returns the keeping of the run it stopped, which
+    // the failure is for, or null when it stopped none.
+    private async Task<CancellationTokenSource?> StopOnReadErrors(int runId)
     {
         // a try that ends at once, before any await: the reader waits for nothing it may hold up
         using var lockResult = await _stopLock.LockAsync(TimeSpan.Zero, CancellationToken.None).Vhc();
         return lockResult.Succeeded && runId != NoRunId && _readerRunId == runId &&
-               await StopUnderLock(throwException: false, NoRunId, readerRunId: runId, isBySender: false).Vhc();
+               await StopUnderLock(throwException: false, NoRunId, readerRunId: runId, isBySender: false).Vhc()
+            ? _runKeepStartedCts
+            : null;
     }
 
-    private async Task<bool> StopOnSendErrors(int runId)
+    private async Task<CancellationTokenSource?> StopOnSendErrors(int runId)
     {
         using var lockResult = await _stopLock.LockAsync(TimeSpan.Zero, CancellationToken.None).Vhc();
         return lockResult.Succeeded && runId != NoRunId && _readerRunId == runId &&
-               await StopUnderLock(throwException: false, NoRunId, NoRunId, isBySender: true).Vhc();
+               await StopUnderLock(throwException: false, NoRunId, NoRunId, isBySender: true).Vhc()
+            ? _runKeepStartedCts
+            : null;
+    }
+
+    // The stop of a run a look found at fault, later: never a run the owner has started since. It waits for the stop
+    // lock, as any stop. Returns the run's keeping, as above, or null when that run is not the one that is up.
+    private async Task<CancellationTokenSource?> StopFailedRun(int runId)
+    {
+        if (runId == NoRunId)
+            return null;
+
+        // no token: a teardown is never cut short, and what it waits for ends by itself
+        using var lockResult = await _stopLock.LockAsync(CancellationToken.None).Vhc();
+        return await StopUnderLock(throwException: false, runId, NoRunId, isBySender: false).Vhc()
+            ? _runKeepStartedCts
+            : null;
     }
 
     private void SendPacketInternal(IpPacket ipPacket)
@@ -1470,8 +1552,8 @@ public abstract class TunVpnAdapter : PacketTransport, IVpnAdapter
                 // late, after a restart has started another run, which it must leave be. The loop's
                 // check ends it: this stop, or another one under way, has retired its run.
                 // the reader's loop is sync: its one block, on its stop
-                if (StopOnReadErrors(runId).VhWaitSync())
-                    OnUnrequestedStop(ex);
+                if (StopOnReadErrors(runId).VhWaitSync() is { } runKeepStartedCts)
+                    OnUnrequestedStop(ex, runKeepStartedCts);
             }
         }
 
@@ -1542,13 +1624,17 @@ public abstract class TunVpnAdapter : PacketTransport, IVpnAdapter
             if (!lockScope.Succeeded || !IsStarted || !_keepStarted || _isStarting || IsDisposing || IsDisposed)
                 return;
 
+            // the run looked at, whose failure it is
+            var runId = _readerRunId;
             if (await IsAdapterInterfaceEnabled(cancellationToken).Vhc())
                 return;
 
             // the stop is never cut short, as any stop
             VhLogger.Instance.LogWarning("The VPN adapter's interface is gone or disabled.");
-            if (await Stop(false).Vhc())
-                OnUnrequestedStop(new InvalidOperationException("The VPN adapter's interface is gone or disabled."));
+            if (await StopFailedRun(runId).Vhc() is { } runKeepStartedCts) {
+                OnUnrequestedStop(new InvalidOperationException("The VPN adapter's interface is gone or disabled."),
+                    runKeepStartedCts);
+            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
             // the start or the restart that asked is ending
@@ -1663,10 +1749,10 @@ public abstract class TunVpnAdapter : PacketTransport, IVpnAdapter
 
         var ex = CreateIpV6UnroutedException(innerException: null);
         VhLogger.Instance.LogError(ex, "The host has IPv6 now, which the VPN adapter does not route. Stopping it.");
-        if (!await Stop(throwException: false, runId).Vhc())
+        if (await StopFailedRun(runId).Vhc() is not { } runKeepStartedCts)
             return false;
 
-        OnUnrequestedStop(ex);
+        OnUnrequestedStop(ex, runKeepStartedCts);
         return true;
     }
 
@@ -1729,7 +1815,8 @@ public abstract class TunVpnAdapter : PacketTransport, IVpnAdapter
     /// </summary>
     /// <remarks>
     /// A restart already under way, an owner's start under way, the owner's stop or a disposal makes it return
-    /// without restarting; the stop or disposal is checked again after the two seconds. A failed start leaves the adapter stopped, and the adapter answers that itself: it retries with
+    /// without restarting; the owner's calls since are checked again after the two seconds. A failed start leaves the
+    /// adapter stopped, and the adapter answers that itself: it retries with
     /// <see cref="VpnAdapterSettings.AutoRestart"/>, else raises <see cref="Failed"/>.
     /// </remarks>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
@@ -1787,16 +1874,16 @@ public abstract class TunVpnAdapter : PacketTransport, IVpnAdapter
             // stop the adapter first, make sure ip discovery use correct routes
             await Stop(throwException: true).Vhc();
             await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken).Vhc();
-            if (!_keepStarted || IsDisposing || IsDisposed)
+            if (!_keepStarted || _keepStartedCts != keepStartedCts || IsDisposing || IsDisposed)
                 return NoRunId;
 
             // start the adapter with the same options; the start reads the primary IPs itself, with the adapter off.
-            // The owner's stops as they are now: one that came before canceled this restart's keeping, seen above
-            return await StartCore(startOptions, Volatile.Read(ref _ownerStopCount), cancellationToken).Vhc();
+            // Under the keeping this restart is for, which the owner's next call replaces
+            return await StartCore(startOptions, keepStartedCts, cancellationToken).Vhc();
         }
         // this restart's own failure, not the owner's stop ending it: the adapter answers it
         catch (Exception ex) when (!keepStartedToken.IsCancellationRequested) {
-            OnUnrequestedStop(ex);
+            OnUnrequestedStop(ex, keepStartedCts);
             throw;
         }
     }
@@ -1828,23 +1915,26 @@ public abstract class TunVpnAdapter : PacketTransport, IVpnAdapter
     // the host's network, that it can no longer keep what the run's options asked for
     protected async Task StopOnFailure(Exception ex, int runId)
     {
-        if (runId != NoRunId && await Stop(throwException: false, runId).Vhc())
-            OnUnrequestedStop(ex);
+        if (await StopFailedRun(runId).Vhc() is { } runKeepStartedCts)
+            OnUnrequestedStop(ex, runKeepStartedCts);
     }
 
     // The adapter stopped on its own: by I/O errors, or by a restart whose start failed. With AutoRestart
     // it starts itself again after the delay, as long as its owner keeps it started; else the owner hears
-    // Failed and must act, as nothing else starts it again.
-    private void OnUnrequestedStop(Exception ex)
+    // Failed and must act, as nothing else starts it again. keepStartedCts: the keeping the run that stopped was
+    // started under, or the failed restart's, which the owner's stop or disposal cancels and its next start replaces.
+    private void OnUnrequestedStop(Exception ex, CancellationTokenSource keepStartedCts)
     {
-        // still up: a caller's own cancellation ended its restart before the stop
-        if (IsStarted || !_keepStarted || IsDisposing || IsDisposed)
+        // Still up: a caller's own cancellation ended its restart before the stop. Or the owner has called since that
+        // run started: its stop or disposal ended the keeping, and its start under way hears of its own end, the
+        // failure of the run before it not being that start's
+        if (IsStarted || !_keepStarted || _keepStartedCts != keepStartedCts || IsDisposing || IsDisposed)
             return;
 
         if (_autoRestart) {
             VhLogger.Instance.LogWarning(ex, "The VPN adapter is down. Restarting it in {Delay} seconds...",
                 AutoRestartDelay.TotalSeconds);
-            _ = RetryRestart(_keepStartedCts.Token);
+            _ = RetryRestart(keepStartedCts.Token);
             return;
         }
 
@@ -1852,7 +1942,6 @@ public abstract class TunVpnAdapter : PacketTransport, IVpnAdapter
         // run on the adapter's I/O thread, nor under the restart lock
         VhLogger.Instance.LogError(ex, "The VPN adapter is down and stays down.");
         var failed = Failed; // this run's subscribers, not a later one's
-        var keepStartedCts = _keepStartedCts; // this run's owner: its stop or disposal cancels it, its next start replaces it
         Task.Run(() => RaiseFailed(failed, ex, keepStartedCts));
     }
 
@@ -1898,8 +1987,7 @@ public abstract class TunVpnAdapter : PacketTransport, IVpnAdapter
     /// </summary>
     protected sealed override void PreDispose()
     {
-        _keepStarted = false;
-        _keepStartedCts.TryCancel();
+        ReplaceKeepStarted(new CancellationTokenSource(), isStart: false).TryCancel();
 
         // Sync by Dispose's contract (the owner's exception to rule 13, 2026-11-30): its one block, on the pool, as no
         // caller's synchronization context is needed; after DisposeAsync it finds the adapter stopped. A teardown that

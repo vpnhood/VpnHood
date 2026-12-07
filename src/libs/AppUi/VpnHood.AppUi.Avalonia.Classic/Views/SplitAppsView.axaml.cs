@@ -55,7 +55,7 @@ public partial class SplitAppsView : UserControl, IPage, ILeaveGuard
             List.Items = _items;
         }
         catch (Exception ex) {
-            await _host.ProcessError(ex);
+            await _host.ProcessError(ex, cancellationToken);
         }
         finally {
             List.IsLoading = false;
@@ -119,14 +119,14 @@ public partial class SplitAppsView : UserControl, IPage, ILeaveGuard
                 await VhApp.SaveUserSettings(VhApp.UserSettings, CancellationToken.None);
         }
         catch (Exception ex) {
-            await _host.ProcessError(ex);
+            await _host.ProcessError(ex, CancellationToken.None);
         }
     }
 
     public async Task<bool> CanLeave(CancellationToken cancellationToken)
     {
         if (IsSaveRejected) {
-            await _host.ShowError(Strings.Current.AllAppsExcludedErrorMsg);
+            await _host.ShowError(Strings.Current.AllAppsExcludedErrorMsg, cancellationToken);
             return false;
         }
 
@@ -135,7 +135,7 @@ public partial class SplitAppsView : UserControl, IPage, ILeaveGuard
             return true;
         }
         catch (Exception ex) {
-            await _host.ProcessError(ex);
+            await _host.ProcessError(ex, cancellationToken);
             return false;
         }
     }

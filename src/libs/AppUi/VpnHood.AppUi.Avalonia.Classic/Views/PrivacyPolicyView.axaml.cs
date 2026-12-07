@@ -46,7 +46,7 @@ public partial class PrivacyPolicyView : UserControl, IPage, IRootPage
             RichText.Apply(DocumentText, markup);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, cancellationToken);
         }
     }
 
@@ -69,7 +69,7 @@ public partial class PrivacyPolicyView : UserControl, IPage, IRootPage
             _host.GoHome();
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -80,7 +80,7 @@ public partial class PrivacyPolicyView : UserControl, IPage, IRootPage
                 await _host.OpenLink(url, Strings.Current.TermsOfUse, CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -91,7 +91,7 @@ public partial class PrivacyPolicyView : UserControl, IPage, IRootPage
                 await _host.OpenLink(url, Strings.Current.PrivacyPolicy, CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 }

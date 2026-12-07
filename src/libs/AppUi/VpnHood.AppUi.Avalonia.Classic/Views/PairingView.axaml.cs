@@ -140,13 +140,13 @@ public partial class PairingView : UserControl, IPage, IDisposable
             await Refresh(CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
     private void OnHelpClick(object? sender, RoutedEventArgs e)
     {
-        _ = _host.ShowDialog(new PairingHelpDialog());
+        _ = _host.ShowDialog(new PairingHelpDialog(), CancellationToken.None);
     }
 
     private void OnDoneClick(object? sender, RoutedEventArgs e)

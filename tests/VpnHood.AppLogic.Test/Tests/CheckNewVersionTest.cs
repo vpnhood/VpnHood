@@ -51,8 +51,9 @@ public class CheckNewVersionTest : TestAppBase
         };
         await using var app = TestAppHelper.CreateClientApp(appOptions: appOptions);
 
-        await Task.Delay(1000);
-        await VhTestUtil.AssertEqualsWait(VersionStatus.Unknown, () => app.State.UpdaterStatus?.VersionStatus);
+        await Task.Delay(1000, TestCt);
+        await VhTestUtil.AssertEqualsWait(VersionStatus.Unknown, () => app.State.UpdaterStatus?.VersionStatus,
+            cancellationToken: TestCt);
     }
 
 
@@ -68,7 +69,8 @@ public class CheckNewVersionTest : TestAppBase
         };
 
         await using var app = TestAppHelper.CreateClientApp(appOptions: appOptions);
-        await VhTestUtil.AssertEqualsWait(VersionStatus.Latest, () => app.State.UpdaterStatus?.VersionStatus);
+        await VhTestUtil.AssertEqualsWait(VersionStatus.Latest, () => app.State.UpdaterStatus?.VersionStatus,
+            cancellationToken: TestCt);
     }
 
     [TestMethod]
@@ -86,7 +88,8 @@ public class CheckNewVersionTest : TestAppBase
         };
 
         await using var app = TestAppHelper.CreateClientApp(appOptions: appOptions);
-        await VhTestUtil.AssertEqualsWait(VersionStatus.Deprecated, () => app.State.UpdaterStatus?.VersionStatus);
+        await VhTestUtil.AssertEqualsWait(VersionStatus.Deprecated, () => app.State.UpdaterStatus?.VersionStatus,
+            cancellationToken: TestCt);
     }
 
     [TestMethod]
@@ -108,15 +111,17 @@ public class CheckNewVersionTest : TestAppBase
         var vpnProfile = app.VpnProfileService.ImportAccessKey(token.ToAccessKey());
 
         // version should be latest
-        await VhTestUtil.AssertEqualsWait(VersionStatus.Latest, () => app.State.UpdaterStatus?.VersionStatus);
+        await VhTestUtil.AssertEqualsWait(VersionStatus.Latest, () => app.State.UpdaterStatus?.VersionStatus,
+            cancellationToken: TestCt);
 
         // after publish a new version it should be old
         SetNewRelease(new Version(CurrentAppVersion.Major, CurrentAppVersion.Minor, CurrentAppVersion.Build + 1),
             DateTime.UtcNow, TimeSpan.Zero);
 
-        await Task.Delay(100); // wait for CheckInterval
+        await Task.Delay(100, TestCt); // wait for CheckInterval
         await app.Connect(vpnProfile.VpnProfileId, TestCt);
-        await VhTestUtil.AssertEqualsWait(VersionStatus.Old, () => app.State.UpdaterStatus?.VersionStatus);
+        await VhTestUtil.AssertEqualsWait(VersionStatus.Old, () => app.State.UpdaterStatus?.VersionStatus,
+            cancellationToken: TestCt);
     }
 
     [TestMethod]
@@ -132,8 +137,10 @@ public class CheckNewVersionTest : TestAppBase
         };
         await using var app = TestAppHelper.CreateClientApp(appOptions: appOptions);
 
-        await VhTestUtil.AssertEqualsWait(VersionStatus.Latest, () => app.State.UpdaterStatus?.VersionStatus);
-        await VhTestUtil.AssertEqualsWait(VersionStatus.Old, () => app.State.UpdaterStatus?.VersionStatus);
+        await VhTestUtil.AssertEqualsWait(VersionStatus.Latest, () => app.State.UpdaterStatus?.VersionStatus,
+            cancellationToken: TestCt);
+        await VhTestUtil.AssertEqualsWait(VersionStatus.Old, () => app.State.UpdaterStatus?.VersionStatus,
+            cancellationToken: TestCt);
     }
 
     [TestMethod]
@@ -149,7 +156,8 @@ public class CheckNewVersionTest : TestAppBase
         };
         await using var app = TestAppHelper.CreateClientApp(appOptions: appOptions);
 
-        await VhTestUtil.AssertEqualsWait(VersionStatus.Old, () => app.State.UpdaterStatus?.VersionStatus);
+        await VhTestUtil.AssertEqualsWait(VersionStatus.Old, () => app.State.UpdaterStatus?.VersionStatus,
+            cancellationToken: TestCt);
     }
 
     [TestMethod]
@@ -171,15 +179,17 @@ public class CheckNewVersionTest : TestAppBase
         await using var app = TestAppHelper.CreateClientApp(appOptions: appOptions);
         var vpnProfile = app.VpnProfileService.ImportAccessKey(token.ToAccessKey());
 
-        await Task.Delay(1000);
-        await VhTestUtil.AssertEqualsWait(VersionStatus.Unknown, () => app.State.UpdaterStatus?.VersionStatus);
+        await Task.Delay(1000, TestCt);
+        await VhTestUtil.AssertEqualsWait(VersionStatus.Unknown, () => app.State.UpdaterStatus?.VersionStatus,
+            cancellationToken: TestCt);
 
         // set new version
         SetNewRelease(new Version(CurrentAppVersion.Major, CurrentAppVersion.Minor, CurrentAppVersion.Build + 1),
             DateTime.UtcNow, TimeSpan.Zero);
         await app.Connect(vpnProfile.VpnProfileId, TestCt);
         await app.WaitForState(AppConnectionState.Connected, TestCt);
-        await VhTestUtil.AssertEqualsWait(VersionStatus.Old, () => app.State.UpdaterStatus?.VersionStatus);
+        await VhTestUtil.AssertEqualsWait(VersionStatus.Old, () => app.State.UpdaterStatus?.VersionStatus,
+            cancellationToken: TestCt);
     }
 
     [TestMethod]
@@ -192,7 +202,8 @@ public class CheckNewVersionTest : TestAppBase
             UpdateInfoUrl = TestHelper.WebServer.LocalEps.HttpUrl1
         };
         await using var app = TestAppHelper.CreateClientApp(appOptions: appOptions);
-        await VhTestUtil.AssertEqualsWait(VersionStatus.Latest, () => app.State.UpdaterStatus?.VersionStatus);
+        await VhTestUtil.AssertEqualsWait(VersionStatus.Latest, () => app.State.UpdaterStatus?.VersionStatus,
+            cancellationToken: TestCt);
 
         // the desktop service: its window is another process, so this one has none. Released a minute
         // ago: the status reads a coarse clock, which may not have reached "now" yet
@@ -361,20 +372,20 @@ public class CheckNewVersionTest : TestAppBase
             PromptDelay = TimeSpan.Zero
         };
         await using var app = TestAppHelper.CreateClientApp(appOptions: appOptions);
-        await VhTestUtil.AssertEqualsWait(1, () => updaterProvider.CheckCalls);
+        await VhTestUtil.AssertEqualsWait(1, () => updaterProvider.CheckCalls, cancellationToken: TestCt);
 
         // the store has the update, and the window is in the background
         updaterProvider.IsAvailable = true;
         var window = new TestWindowUiContext { IsInFront = false };
         AppUiContext.Context = window;
-        await VhTestUtil.AssertEqualsWait(2, () => updaterProvider.CheckCalls);
+        await VhTestUtil.AssertEqualsWait(2, () => updaterProvider.CheckCalls, cancellationToken: TestCt);
         Assert.AreEqual(0, updaterProvider.StartUpdateCalls);
         Assert.IsNull(app.State.UpdaterStatus?.CheckedTime);
 
         // back to the front
         window.IsInFront = true;
         AppUiContext.NotifyResumed();
-        await VhTestUtil.AssertEqualsWait(1, () => updaterProvider.StartUpdateCalls);
+        await VhTestUtil.AssertEqualsWait(1, () => updaterProvider.StartUpdateCalls, cancellationToken: TestCt);
     }
 
     // An update the person started and left before it finished comes back with the window in front,

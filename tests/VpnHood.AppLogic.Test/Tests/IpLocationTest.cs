@@ -26,7 +26,7 @@ public class IpLocationTest : TestAppBase
         }.ToString();
 
         await using var keepAliveConnection = new SqliteConnection(sqliteConnectionString);
-        await keepAliveConnection.OpenAsync();
+        await keepAliveConnection.OpenAsync(TestCt);
 
         var ipLocationAsset = new Asset(TestAppHelper.AssetProvider, TestAppHelper.IpLocationAssetPath);
         await IpLocationSqliteBuilder.Build(ipLocationAsset, keepAliveConnection, TestCt);
@@ -72,7 +72,7 @@ public class IpLocationTest : TestAppBase
         if (!File.Exists(userSecretFile))
             Assert.Inconclusive($"The Ip2Location token is not beside this checkout: {userSecretFile}");
 
-        var ip2LocationToken = (await File.ReadAllTextAsync(userSecretFile)).Trim();
+        var ip2LocationToken = (await File.ReadAllTextAsync(userSecretFile, TestCt)).Trim();
         ArgumentException.ThrowIfNullOrWhiteSpace(ip2LocationToken);
 
         if (File.GetLastWriteTimeUtc(ipLocationFile) > DateTime.UtcNow - TimeSpan.FromDays(7))

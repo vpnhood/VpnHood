@@ -390,14 +390,14 @@ public sealed class TcpStackIntegrationTest
         }, TestCt);
     }
 
-    private static async Task SendDataInChunks(NetworkStream stream, byte[] data, int chunkSize)
+    private async Task SendDataInChunks(NetworkStream stream, byte[] data, int chunkSize)
     {
         var totalSent = 0;
         var nextLogMb = 50L;
 
         for (var offset = 0; offset < data.Length; offset += chunkSize) {
             var currentChunkSize = Math.Min(chunkSize, data.Length - offset);
-            await stream.WriteAsync(data.AsMemory(offset, currentChunkSize));
+            await stream.WriteAsync(data.AsMemory(offset, currentChunkSize), TestCt);
             totalSent += currentChunkSize;
 
             // Log every 50MB only - excessive logging slows the test significantly.
@@ -410,7 +410,7 @@ public sealed class TcpStackIntegrationTest
         Console.WriteLine($"[CLIENT] Finished sending {totalSent:N0} bytes");
     }
 
-    private static async Task ReceiveDataInChunks(NetworkStream stream, List<byte> receivedData, int expectedSize)
+    private async Task ReceiveDataInChunks(NetworkStream stream, List<byte> receivedData, int expectedSize)
     {
         // Pre-allocate a flat byte[] for fast appending; copy into List<byte> at the end.
         var pooled = new byte[expectedSize];
@@ -419,7 +419,8 @@ public sealed class TcpStackIntegrationTest
         var nextLogMb = 50L;
 
         while (totalReceived < expectedSize) {
-            var bytesRead = await stream.ReadAsync(buffer.AsMemory(0, Math.Min(buffer.Length, expectedSize - totalReceived)));
+            var bytesRead = await stream.ReadAsync(
+                buffer.AsMemory(0, Math.Min(buffer.Length, expectedSize - totalReceived)), TestCt);
             if (bytesRead == 0) break;
 
             Buffer.BlockCopy(buffer, 0, pooled, totalReceived, bytesRead);

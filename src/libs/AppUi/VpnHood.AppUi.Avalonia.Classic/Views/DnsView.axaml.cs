@@ -138,7 +138,7 @@ public partial class DnsView : UserControl, IPage, ILeaveGuard
             return true;
         }
         catch (Exception ex) {
-            await _host.ProcessError(ex);
+            await _host.ProcessError(ex, cancellationToken);
             return false;
         }
     }

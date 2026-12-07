@@ -104,29 +104,29 @@ public class WebServerTest : TestAppBase
         var root = new Uri($"http://{pairUrl.Host}:{pairUrl.Port}/");
 
         // without the pairing there is only the hint page, for the page and for the API alike
-        using var unpaired = await http.GetAsync(root);
+        using var unpaired = await http.GetAsync(root, TestCt);
         Assert.AreEqual(HttpStatusCode.Unauthorized, unpaired.StatusCode);
-        StringAssert.Contains(await unpaired.Content.ReadAsStringAsync(), "Scan the code");
-        using var unpairedApi = await http.GetAsync(new Uri(root, "api/app/state"));
+        StringAssert.Contains(await unpaired.Content.ReadAsStringAsync(TestCt), "Scan the code");
+        using var unpairedApi = await http.GetAsync(new Uri(root, "api/app/state"), TestCt);
         Assert.AreEqual(HttpStatusCode.Unauthorized, unpairedApi.StatusCode);
-        using var wrongToken = await http.GetAsync(new Uri(root, "?pair=nope"));
+        using var wrongToken = await http.GetAsync(new Uri(root, "?pair=nope"), TestCt);
         Assert.AreEqual(HttpStatusCode.Unauthorized, wrongToken.StatusCode);
         Assert.AreEqual(0, remote.ConnectedDevices.Count, "a knock is not presence");
 
         // a native client sends the same token as a bearer header and sees no redirect
         using var bearer = new HttpRequestMessage(HttpMethod.Get, new Uri(root, "api/app/state"));
         bearer.Headers.Add("Authorization", $"Bearer {token}");
-        using var bearerResponse = await http.SendAsync(bearer);
+        using var bearerResponse = await http.SendAsync(bearer, TestCt);
         Assert.AreEqual(HttpStatusCode.OK, bearerResponse.StatusCode);
         using var wrongBearer = new HttpRequestMessage(HttpMethod.Get, new Uri(root, "api/app/state"));
         wrongBearer.Headers.Add("Authorization", "Bearer nope");
-        using var wrongBearerResponse = await http.SendAsync(wrongBearer);
+        using var wrongBearerResponse = await http.SendAsync(wrongBearer, TestCt);
         Assert.AreEqual(HttpStatusCode.Unauthorized, wrongBearerResponse.StatusCode);
 
         // the QR's address: the token becomes an HttpOnly cookie and leaves the address bar. Lax,
         // not Strict: the phone arrives from a scanner app, and Strict can be withheld on the
         // redirect that follows that cross-app navigation
-        using var paired = await http.GetAsync(pairUrl);
+        using var paired = await http.GetAsync(pairUrl, TestCt);
         Assert.AreEqual(HttpStatusCode.Found, paired.StatusCode);
         Assert.AreEqual("/", paired.Headers.Location?.ToString());
         var setCookie = paired.Headers.GetValues("Set-Cookie").Single();
@@ -136,76 +136,76 @@ public class WebServerTest : TestAppBase
         http.DefaultRequestHeaders.Add("Cookie", $"vh-pair={token}");
 
         // paired: the page and the API answer
-        StringAssert.Contains(await http.GetStringAsync(root), PageTitle);
-        using var stateResponse = await http.GetAsync(new Uri(root, "api/app/state"));
+        StringAssert.Contains(await http.GetStringAsync(root, TestCt), PageTitle);
+        using var stateResponse = await http.GetAsync(new Uri(root, "api/app/state"), TestCt);
         Assert.AreEqual(HttpStatusCode.OK, stateResponse.StatusCode);
         Assert.IsFalse(stateResponse.Headers.Contains("Access-Control-Allow-Origin"), "no Origin, no CORS");
 
         // a request under a stranger's name in Host is refused even when paired (DNS rebinding)
         using var rebound = new HttpRequestMessage(HttpMethod.Get, new Uri(root, "api/app/state"));
         rebound.Headers.Host = "stranger.example";
-        using var reboundResponse = await http.SendAsync(rebound);
+        using var reboundResponse = await http.SendAsync(rebound, TestCt);
         Assert.AreEqual(HttpStatusCode.Forbidden, reboundResponse.StatusCode);
 
         // an origin off the localhost list is refused outright on a release build: CORS would hide
         // the reply from it, but the request itself must not be acted on
         using var strangerRequest = new HttpRequestMessage(HttpMethod.Get, new Uri(root, "api/app/state"));
         strangerRequest.Headers.Add("Origin", "http://stranger.example");
-        using var strangerResponse = await http.SendAsync(strangerRequest);
+        using var strangerResponse = await http.SendAsync(strangerRequest, TestCt);
         Assert.AreEqual(HttpStatusCode.Forbidden, strangerResponse.StatusCode);
         Assert.IsFalse(strangerResponse.Headers.Contains("Access-Control-Allow-Origin"), "unknown origin, no CORS");
 
         // the phone's own page: its origin is this listener's own address
         using var phoneSelf = new HttpRequestMessage(HttpMethod.Get, new Uri(root, "api/app/state"));
         phoneSelf.Headers.Add("Origin", $"http://{root.Authority}");
-        using var phoneSelfResponse = await http.SendAsync(phoneSelf);
+        using var phoneSelfResponse = await http.SendAsync(phoneSelf, TestCt);
         Assert.AreEqual(HttpStatusCode.OK, phoneSelfResponse.StatusCode);
 
         // an allowed origin is echoed back as itself, never as a list or "*"
         using var corsRequest = new HttpRequestMessage(HttpMethod.Get, new Uri(root, "api/app/state"));
         corsRequest.Headers.Add("Origin", "http://localhost:8080");
-        using var corsResponse = await http.SendAsync(corsRequest);
+        using var corsResponse = await http.SendAsync(corsRequest, TestCt);
         Assert.AreEqual("http://localhost:8080", corsResponse.Headers.GetValues("Access-Control-Allow-Origin").Single());
         Assert.AreEqual("Origin", corsResponse.Headers.Vary.Single());
 
         // the phone knows it is remote, the web view knows it is not
-        StringAssert.Contains(await http.GetStringAsync(new Uri(root, "api/app/info")), "\"isRemote\":true");
-        using var localInfo = await http.SendAsync(LocalCall(HttpMethod.Get, localUrl, "api/app/info"));
-        StringAssert.Contains(await localInfo.Content.ReadAsStringAsync(), "\"isRemote\":false");
+        StringAssert.Contains(await http.GetStringAsync(new Uri(root, "api/app/info"), TestCt), "\"isRemote\":true");
+        using var localInfo = await http.SendAsync(LocalCall(HttpMethod.Get, localUrl, "api/app/info"), TestCt);
+        StringAssert.Contains(await localInfo.Content.ReadAsStringAsync(TestCt), "\"isRemote\":false");
 
         // the web view's own listener is gated too, the token notwithstanding. CORS hides a reply from
         // another site but does not stop the request arriving, and these routes take their parameters
         // in the query string, so an unknown Origin is refused rather than obeyed.
         using var localCsrf = LocalCall(HttpMethod.Post, localUrl, "api/app/disconnect");
         localCsrf.Headers.Add("Origin", "http://evil.example");
-        using var localCsrfResponse = await http.SendAsync(localCsrf);
+        using var localCsrfResponse = await http.SendAsync(localCsrf, TestCt);
         Assert.AreEqual(HttpStatusCode.Forbidden, localCsrfResponse.StatusCode);
 
         // and a stranger's name in Host cannot walk a rebound browser in
         using var localRebound = LocalCall(HttpMethod.Get, localUrl, "api/app/state");
         localRebound.Headers.Host = "evil.example";
-        using var localReboundResponse = await http.SendAsync(localRebound);
+        using var localReboundResponse = await http.SendAsync(localRebound, TestCt);
         Assert.AreEqual(HttpStatusCode.Forbidden, localReboundResponse.StatusCode);
 
         // what still passes: the app's own page, and the loopback listener dialled by name, which
         // is what a UI's dev server does
         using var localSelf = LocalCall(HttpMethod.Get, localUrl, "api/app/state");
         localSelf.Headers.Add("Origin", $"http://{localUrl.Authority}");
-        using var localSelfResponse = await http.SendAsync(localSelf);
+        using var localSelfResponse = await http.SendAsync(localSelf, TestCt);
         Assert.AreEqual(HttpStatusCode.OK, localSelfResponse.StatusCode);
 
         using var byName = LocalCall(HttpMethod.Get, localUrl, "api/app/state");
         byName.Headers.Host = $"localhost:{localUrl.Port}";
-        using var byNameResponse = await http.SendAsync(byName);
+        using var byNameResponse = await http.SendAsync(byName, TestCt);
         Assert.AreEqual(HttpStatusCode.OK, byNameResponse.StatusCode);
 
         // pairing is the device's own business: a phone that reached the app through it can neither
         // read, end nor start it
-        using var remoteRead = await http.GetAsync(new Uri(root, "api/app/remote-access"));
+        using var remoteRead = await http.GetAsync(new Uri(root, "api/app/remote-access"), TestCt);
         Assert.AreEqual(HttpStatusCode.Forbidden, remoteRead.StatusCode);
-        using var remoteStart = await http.PostAsync(new Uri(root, "api/app/remote-access/start"), null);
+        using var remoteStart = await http.PostAsync(new Uri(root, "api/app/remote-access/start"), null, TestCt);
         Assert.AreEqual(HttpStatusCode.Forbidden, remoteStart.StatusCode);
-        using var remoteStop = await http.PostAsync(new Uri(root, "api/app/remote-access/stop"), null);
+        using var remoteStop = await http.PostAsync(new Uri(root, "api/app/remote-access/stop"), null, TestCt);
         Assert.AreEqual(HttpStatusCode.Forbidden, remoteStop.StatusCode);
         Assert.IsTrue(remote.IsActive);
 
@@ -222,22 +222,22 @@ public class WebServerTest : TestAppBase
         await remote.Stop(TestCt);
         Assert.IsFalse(remote.IsActive);
         Assert.AreEqual(0, remote.Urls.Count);
-        await Assert.ThrowsExactlyAsync<HttpRequestException>(() => http.GetStringAsync(root));
-        StringAssert.Contains(await http.GetStringAsync(localUrl), PageTitle);
+        await Assert.ThrowsExactlyAsync<HttpRequestException>(() => http.GetStringAsync(root, TestCt));
+        StringAssert.Contains(await http.GetStringAsync(localUrl, TestCt), PageTitle);
         Assert.IsFalse((await app.Api.App.GetRemoteAccess(TestCt)).IsActive);
         Assert.IsFalse(remote.IsActive);
 
         // recovery heals only a listener that is held: the resume probe brings nothing back after a stop
         AppUiContext.NotifyResumed();
-        await Task.Delay(500);
+        await Task.Delay(500, TestCt);
         Assert.IsFalse(remote.IsActive);
-        await Assert.ThrowsExactlyAsync<HttpRequestException>(() => http.GetStringAsync(root));
+        await Assert.ThrowsExactlyAsync<HttpRequestException>(() => http.GetStringAsync(root, TestCt));
 
         // a new start in the same run is the same pairing, address and token alike: the phone's
         // cookie from before the stop still opens it, so an accidental close costs no rescan
         Assert.AreEqual(pairUrl, await remote.EnsureStarted(TestCt));
         Assert.IsTrue(remote.IsActive);
-        using var keptCookie = await http.GetAsync(new Uri(root, "api/app/state"));
+        using var keptCookie = await http.GetAsync(new Uri(root, "api/app/state"), TestCt);
         Assert.AreEqual(HttpStatusCode.OK, keptCookie.StatusCode);
 
         // the UI context going away is a stop too
@@ -315,7 +315,7 @@ public class WebServerTest : TestAppBase
         var localUrl = await RequireHost(app.LocalWebHost, "local").EnsureStarted(TestCt);
         using var http = new HttpClient();
 
-        StringAssert.Contains(await http.GetStringAsync(localUrl),
+        StringAssert.Contains(await http.GetStringAsync(localUrl, TestCt),
             $"<title>{app.Descriptor.AppName}|/assets/{app.Descriptor.LogoAssetPath}</title>");
     }
 
@@ -332,7 +332,7 @@ public class WebServerTest : TestAppBase
         var localUrl = await RequireHost(app.LocalWebHost, "local").EnsureStarted(TestCt);
         using var http = new HttpClient();
 
-        StringAssert.Contains(await http.GetStringAsync(localUrl), "<title>#1940b0ff|#23c99dff</title>");
+        StringAssert.Contains(await http.GetStringAsync(localUrl, TestCt), "<title>#1940b0ff|#23c99dff</title>");
     }
 
     [TestMethod]
@@ -554,29 +554,29 @@ public class WebServerTest : TestAppBase
         using var http = new HttpClient(new HttpClientHandler { UseCookies = false });
 
         // the page and its files are the install's: no token
-        StringAssert.Contains(await http.GetStringAsync(localUrl), PageTitle);
+        StringAssert.Contains(await http.GetStringAsync(localUrl, TestCt), PageTitle);
 
         // the API: refused without it, with another, or with it only as a cookie
-        using var bare = await http.GetAsync(new Uri(localUrl, "api/app/state"));
+        using var bare = await http.GetAsync(new Uri(localUrl, "api/app/state"), TestCt);
         Assert.AreEqual(HttpStatusCode.Unauthorized, bare.StatusCode);
         using var wrong = new HttpRequestMessage(HttpMethod.Get, new Uri(localUrl, "api/app/state"));
         wrong.Headers.Authorization = new AuthenticationHeaderValue("Bearer", "nope");
-        using var wrongResponse = await http.SendAsync(wrong);
+        using var wrongResponse = await http.SendAsync(wrong, TestCt);
         Assert.AreEqual(HttpStatusCode.Unauthorized, wrongResponse.StatusCode);
         using var cookie = new HttpRequestMessage(HttpMethod.Get, new Uri(localUrl, "api/app/state"));
         cookie.Headers.Add("Cookie", $"vh-pair={token}");
-        using var cookieResponse = await http.SendAsync(cookie);
+        using var cookieResponse = await http.SendAsync(cookie, TestCt);
         Assert.AreEqual(HttpStatusCode.Unauthorized, cookieResponse.StatusCode, "loopback takes no cookie");
         using var withToken = LocalCall(HttpMethod.Get, localUrl, "api/app/state");
-        using var withTokenResponse = await http.SendAsync(withToken);
+        using var withTokenResponse = await http.SendAsync(withToken, TestCt);
         Assert.AreEqual(HttpStatusCode.OK, withTokenResponse.StatusCode);
 
         // the promotion image holds nothing secret, and a preflight carries no credentials
-        using var promotion = await http.GetAsync(new Uri(localUrl, "api/app/promotion.jpg"));
+        using var promotion = await http.GetAsync(new Uri(localUrl, "api/app/promotion.jpg"), TestCt);
         Assert.AreEqual(HttpStatusCode.OK, promotion.StatusCode);
-        CollectionAssert.AreEqual(PromotionImageBytes, await promotion.Content.ReadAsByteArrayAsync());
+        CollectionAssert.AreEqual(PromotionImageBytes, await promotion.Content.ReadAsByteArrayAsync(TestCt));
         using var preflight = new HttpRequestMessage(HttpMethod.Options, new Uri(localUrl, "api/app/state"));
-        using var preflightResponse = await http.SendAsync(preflight);
+        using var preflightResponse = await http.SendAsync(preflight, TestCt);
         Assert.AreEqual(HttpStatusCode.OK, preflightResponse.StatusCode);
 
         // a rebind makes a new token, and the old one is refused from then on
@@ -585,10 +585,10 @@ public class WebServerTest : TestAppBase
         Assert.AreNotEqual(token, LocalApiToken.Read(reboundUrl));
         using var stale = new HttpRequestMessage(HttpMethod.Get, new Uri(reboundUrl, "api/app/state"));
         stale.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        using var staleResponse = await http.SendAsync(stale);
+        using var staleResponse = await http.SendAsync(stale, TestCt);
         Assert.AreEqual(HttpStatusCode.Unauthorized, staleResponse.StatusCode);
         using var fresh = LocalCall(HttpMethod.Get, reboundUrl, "api/app/state");
-        using var freshResponse = await http.SendAsync(fresh);
+        using var freshResponse = await http.SendAsync(fresh, TestCt);
         Assert.AreEqual(HttpStatusCode.OK, freshResponse.StatusCode);
     }
 
@@ -612,20 +612,21 @@ public class WebServerTest : TestAppBase
             Assert.IsFalse((await app.Api.App.GetState(TestCt)).IsRemoteAccessPasswordSet);
 
             // open before a password is set: the page, and the API that sets the first one
-            using (var page = await http.GetAsync(url))
+            using (var page = await http.GetAsync(url, TestCt))
                 Assert.AreEqual(HttpStatusCode.OK, page.StatusCode);
             using (var set = await SetRemoteAccessPassword(http, url, null, "first-password", null))
                 Assert.AreEqual(HttpStatusCode.NoContent, set.StatusCode);
             Assert.IsTrue((await app.Api.App.GetState(TestCt)).IsRemoteAccessPasswordSet);
 
             // then a navigation gets the sign-in page and an API call is refused, but the UI's files stay open
-            using (var page = await http.GetAsync(url)) {
+            using (var page = await http.GetAsync(url, TestCt)) {
                 Assert.AreEqual(HttpStatusCode.Unauthorized, page.StatusCode);
                 StringAssert.Contains(await page.Content.ReadAsStringAsync(TestCt), "name=\"password\"");
             }
-            using (var api = await http.GetAsync(new Uri(url, "api/app/state")))
+            using (var api = await http.GetAsync(new Uri(url, "api/app/state"), TestCt))
                 Assert.AreEqual(HttpStatusCode.Unauthorized, api.StatusCode);
-            using (var logo = await http.GetAsync(new Uri(url, "assets/" + app.Descriptor.LogoAssetPath.TrimStart('/'))))
+            using (var logo = await http.GetAsync(new Uri(url, "assets/" + app.Descriptor.LogoAssetPath.TrimStart('/')),
+                TestCt))
                 Assert.AreNotEqual(HttpStatusCode.Unauthorized, logo.StatusCode);
 
             // a wrong password signs nobody in; the right one gives the session, which opens the page
@@ -665,7 +666,7 @@ public class WebServerTest : TestAppBase
         File.Delete(Path.Combine(appOptions.StorageFolderPath, "remote-access-password"));
         await using (var app = TestAppHelper.CreateClientApp(appOptions)) {
             var url = await RequireHost(app.RemoteWebHost, "remote").EnsureStarted(TestCt);
-            using var page = await http.GetAsync(url);
+            using var page = await http.GetAsync(url, TestCt);
             Assert.AreEqual(HttpStatusCode.OK, page.StatusCode);
         }
     }
@@ -779,33 +780,33 @@ public class WebServerTest : TestAppBase
         Assert.IsTrue(remoteAccess.IsActive);
 
         // a bare address answers, and the web view's own listener is still loopback
-        StringAssert.Contains(await http.GetStringAsync(url), PageTitle);
+        StringAssert.Contains(await http.GetStringAsync(url, TestCt), PageTitle);
         var localUrl = await local.EnsureStarted(TestCt);
         Assert.IsTrue(IPAddress.IsLoopback(IPAddress.Parse(localUrl.Host)));
-        StringAssert.Contains(await http.GetStringAsync(localUrl), PageTitle);
+        StringAssert.Contains(await http.GetStringAsync(localUrl, TestCt), PageTitle);
 
         // and its API asks for no token either: a developer's build keeps the door open on loopback too
-        using var noToken = await http.GetAsync(new Uri(localUrl, "api/app/state"));
+        using var noToken = await http.GetAsync(new Uri(localUrl, "api/app/state"), TestCt);
         Assert.AreEqual(HttpStatusCode.OK, noToken.StatusCode);
 
         // any origin is welcome, echoed as itself, and passes the gate for the same reason: a
         // developer's build is deliberately open to whatever port their dev server is on
         using var corsRequest = new HttpRequestMessage(HttpMethod.Get, new Uri(url, "api/app/state"));
         corsRequest.Headers.Add("Origin", "http://dev.example:5173");
-        using var corsResponse = await http.SendAsync(corsRequest);
+        using var corsResponse = await http.SendAsync(corsRequest, TestCt);
         Assert.AreEqual("http://dev.example:5173", corsResponse.Headers.GetValues("Access-Control-Allow-Origin").Single());
 
         // a stranger's name in Host is still refused
         using var rebound = new HttpRequestMessage(HttpMethod.Get, new Uri(url, "api/app/state"));
         rebound.Headers.Host = "stranger.example";
-        using var reboundResponse = await http.SendAsync(rebound);
+        using var reboundResponse = await http.SendAsync(rebound, TestCt);
         Assert.AreEqual(HttpStatusCode.Forbidden, reboundResponse.StatusCode);
 
         // a stop is refused by a host nothing holds
         await remote.Stop(TestCt);
         Assert.IsTrue(remote.IsActive);
         Assert.IsTrue(remote.IsAlwaysOn);
-        StringAssert.Contains(await http.GetStringAsync(url), PageTitle);
+        StringAssert.Contains(await http.GetStringAsync(url, TestCt), PageTitle);
     }
 
     [TestMethod]

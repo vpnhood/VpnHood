@@ -54,7 +54,7 @@ public partial class ErrorDialog : DialogBase
                 new ConnectRequest(profileId, null, IsPremium: false, ConnectPlanId.Normal), CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -69,7 +69,7 @@ public partial class ErrorDialog : DialogBase
                 CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -86,7 +86,7 @@ public partial class ErrorDialog : DialogBase
                 await _host.ViewModel.ConnectWithProfile(profileId, isDiagnose: false, CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -97,7 +97,7 @@ public partial class ErrorDialog : DialogBase
             await _host.ViewModel.Diagnose(CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -108,7 +108,7 @@ public partial class ErrorDialog : DialogBase
             _host.Navigate(new LogView());
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -119,7 +119,7 @@ public partial class ErrorDialog : DialogBase
             _host.Replace(new PurchaseSubscriptionView(_host, null));
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -127,10 +127,10 @@ public partial class ErrorDialog : DialogBase
     {
         try {
             Close();
-            await _host.ShowDialog(new PremiumCodeDialog(_host));
+            await _host.ShowDialog(new PremiumCodeDialog(_host), CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -141,7 +141,7 @@ public partial class ErrorDialog : DialogBase
             _host.Replace(new LearnMoreView(_host));
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 }

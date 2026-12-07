@@ -26,7 +26,7 @@ public class UdpForwarderTest : TestBase
             _receivedPackets.Enqueue(ipPacket);
         }
 
-        public Task WaitForUdpPacket(IpPacket request, TimeSpan? timeout = null)
+        public Task WaitForUdpPacket(IpPacket request, CancellationToken cancellationToken)
         {
             // the request is the test's own, as the pool disposes what it sent, so the test sends copies;
             // matching the payload makes each wait find its own echo even when an older packet with the
@@ -39,18 +39,17 @@ public class UdpForwarderTest : TestBase
                     p.ExtractUdp().DestinationPort == requestUdp.SourcePort &&
                     p.ExtractUdp().SourcePort == requestUdp.DestinationPort &&
                     p.ExtractUdp().Payload.Span.SequenceEqual(requestUdp.Payload.Span)
-                , timeout);
+                , cancellationToken);
         }
 
-        public async Task WaitForUdpPacket(Func<IpPacket, bool> checkFunc, TimeSpan? timeout = null)
+        public async Task WaitForUdpPacket(Func<IpPacket, bool> checkFunc, CancellationToken cancellationToken)
         {
-            timeout ??= TimeSpan.FromSeconds(5);
-
+            const int timeoutMs = 5000;
             const int waitTime = 200;
-            for (var elapsed = 0; elapsed < timeout.Value.TotalMilliseconds; elapsed += waitTime) {
+            for (var elapsed = 0; elapsed < timeoutMs; elapsed += waitTime) {
                 if (_receivedPackets.Any(checkFunc))
                     return;
-                await Task.Delay(waitTime);
+                await Task.Delay(waitTime, cancellationToken);
             }
 
             throw new TimeoutException(
@@ -85,7 +84,7 @@ public class UdpForwarderTest : TestBase
         // Test
         forwarderPool.SendPacketQueued(ipPacket.Clone());
         forwarderPool.SendPacketQueued(ipPacket.Clone());
-        await myPacketForwarderCallbacks.WaitForUdpPacket(ipPacket);
+        await myPacketForwarderCallbacks.WaitForUdpPacket(ipPacket, TestCt);
         Assert.AreEqual(1, forwarderPool.ClientCount);
 
         // -------------
@@ -94,7 +93,7 @@ public class UdpForwarderTest : TestBase
         ipPacket = PacketBuilder.BuildUdp(IPEndPoint.Parse("127.0.0.3:2000"), udpEndPoint,
             Guid.NewGuid().ToByteArray());
         forwarderPool.SendPacketQueued(ipPacket.Clone());
-        await myPacketForwarderCallbacks.WaitForUdpPacket(ipPacket);
+        await myPacketForwarderCallbacks.WaitForUdpPacket(ipPacket, TestCt);
         Assert.AreEqual(2, forwarderPool.ClientCount,
             "New source with a same destination should create a new worker.");
 
@@ -105,7 +104,7 @@ public class UdpForwarderTest : TestBase
         ipPacket = PacketBuilder.BuildUdp(IPEndPoint.Parse("127.0.0.30:2000"),
             udpEndPoint, Guid.NewGuid().ToByteArray());
         forwarderPool.SendPacketQueued(ipPacket.Clone());
-        await myPacketForwarderCallbacks.WaitForUdpPacket(ipPacket);
+        await myPacketForwarderCallbacks.WaitForUdpPacket(ipPacket, TestCt);
         Assert.AreEqual(2, forwarderPool.ClientCount,
             "New source with a new destination should not create a new worker.");
 
@@ -116,7 +115,7 @@ public class UdpForwarderTest : TestBase
         ipPacket = PacketBuilder.BuildUdp(IPEndPoint.Parse("127.0.0.3:2000"), udpEndPoint2,
             Guid.NewGuid().ToByteArray());
         forwarderPool.SendPacketQueued(ipPacket.Clone());
-        await myPacketForwarderCallbacks.WaitForUdpPacket(ipPacket);
+        await myPacketForwarderCallbacks.WaitForUdpPacket(ipPacket, TestCt);
         Assert.AreEqual(2, forwarderPool.ClientCount,
             "new destination should not create a worker.");
 
@@ -130,16 +129,16 @@ public class UdpForwarderTest : TestBase
             Guid.NewGuid().ToByteArray());
         forwarderPool.PacketReceived += myPacketForwarderCallbacks.PacketReceived;
         forwarderPool.SendPacketQueued(ipPacket.Clone());
-        await myPacketForwarderCallbacks.WaitForUdpPacket(ipPacket);
+        await myPacketForwarderCallbacks.WaitForUdpPacket(ipPacket, TestCt);
         Assert.AreEqual(1, forwarderPool.ClientCount);
-        await VhTestUtil.AssertEqualsWait(0, () => forwarderPool.ClientCount);
+        await VhTestUtil.AssertEqualsWait(0, () => forwarderPool.ClientCount, cancellationToken: TestCt);
 
         // test ip6
         udpEndPoint = TestHelper.WebServer.LocalEps.UdpEchoEndPoint1V6;
         ipPacket = PacketBuilder.BuildUdp(IPEndPoint.Parse("[::1]:2000"), udpEndPoint,
             Guid.NewGuid().ToByteArray());
         forwarderPool.SendPacketQueued(ipPacket.Clone());
-        await myPacketForwarderCallbacks.WaitForUdpPacket(ipPacket);
+        await myPacketForwarderCallbacks.WaitForUdpPacket(ipPacket, TestCt);
     }
 
     [TestMethod]
@@ -157,25 +156,25 @@ public class UdpForwarderTest : TestBase
         // establish the flow and prove the reply path works
         forwarderPool.SendPacketQueued(PacketBuilder.BuildUdp(sourceEndPoint, peerEndPoint,
             Guid.NewGuid().ToByteArray()));
-        var request = await peer.ReceiveAsync().WaitAsync(TimeSpan.FromSeconds(5));
-        await peer.SendAsync(request.Buffer, request.RemoteEndPoint);
+        var request = await peer.ReceiveAsync(TestCt).AsTask().WaitAsync(TimeSpan.FromSeconds(5), TestCt);
+        await peer.SendAsync(request.Buffer, request.RemoteEndPoint, TestCt);
         await myPacketForwarderCallbacks.WaitForUdpPacket(p =>
-            p.ExtractUdp().Payload.Span.SequenceEqual(request.Buffer));
+            p.ExtractUdp().Payload.Span.SequenceEqual(request.Buffer), TestCt);
 
         // blast a stray datagram at the worker from a foreign socket; the worker must drop it
         // and keep receiving for the flows that share its socket
         using var stray = new UdpClient(AddressFamily.InterNetwork);
-        await stray.SendAsync(Guid.NewGuid().ToByteArray(), request.RemoteEndPoint);
-        await Task.Delay(500); // let the worker process the stray packet
+        await stray.SendAsync(Guid.NewGuid().ToByteArray(), request.RemoteEndPoint, TestCt);
+        await Task.Delay(500, TestCt); // let the worker process the stray packet
 
         // the same flow must still receive replies
         forwarderPool.SendPacketQueued(PacketBuilder.BuildUdp(sourceEndPoint, peerEndPoint,
             Guid.NewGuid().ToByteArray()));
-        var request2 = await peer.ReceiveAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        var request2 = await peer.ReceiveAsync(TestCt).AsTask().WaitAsync(TimeSpan.FromSeconds(5), TestCt);
         var reply = Guid.NewGuid().ToByteArray();
-        await peer.SendAsync(reply, request2.RemoteEndPoint);
+        await peer.SendAsync(reply, request2.RemoteEndPoint, TestCt);
         await myPacketForwarderCallbacks.WaitForUdpPacket(p =>
-            p.ExtractUdp().Payload.Span.SequenceEqual(reply));
+            p.ExtractUdp().Payload.Span.SequenceEqual(reply), TestCt);
 
         forwarderPool.Dispose();
     }
@@ -200,17 +199,17 @@ public class UdpForwarderTest : TestBase
         for (var i = 0; i < 16; i++) {
             forwarderPool.SendPacketQueued(PacketBuilder.BuildUdp(sourceEndPoint, peerEndPoint,
                 Guid.NewGuid().ToByteArray()));
-            await Task.Delay(200);
+            await Task.Delay(200, TestCt);
         }
 
         // the peer finally replies; the packet must still reach the source
-        var request = await peer.ReceiveAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        var request = await peer.ReceiveAsync(TestCt).AsTask().WaitAsync(TimeSpan.FromSeconds(5), TestCt);
         var reply = Guid.NewGuid().ToByteArray();
-        await peer.SendAsync(reply, request.RemoteEndPoint);
+        await peer.SendAsync(reply, request.RemoteEndPoint, TestCt);
         await myPacketForwarderCallbacks.WaitForUdpPacket(p =>
             p.DestinationAddress.Equals(sourceEndPoint.Address) &&
             p.ExtractUdp().DestinationPort == sourceEndPoint.Port &&
-            p.ExtractUdp().Payload.Span.SequenceEqual(reply));
+            p.ExtractUdp().Payload.Span.SequenceEqual(reply), TestCt);
 
         forwarderPool.Dispose();
     }
@@ -233,11 +232,11 @@ public class UdpForwarderTest : TestBase
             ((IpV4Packet)ipPacket).DontFragment = dontFragment;
             forwarderPool.SendPacketQueued(ipPacket);
 
-            var request = await peer.ReceiveAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            var request = await peer.ReceiveAsync(TestCt).AsTask().WaitAsync(TimeSpan.FromSeconds(5), TestCt);
             var reply = Guid.NewGuid().ToByteArray();
-            await peer.SendAsync(reply, request.RemoteEndPoint);
+            await peer.SendAsync(reply, request.RemoteEndPoint, TestCt);
             await myPacketForwarderCallbacks.WaitForUdpPacket(p =>
-                p.ExtractUdp().Payload.Span.SequenceEqual(reply));
+                p.ExtractUdp().Payload.Span.SequenceEqual(reply), TestCt);
         }
 
         forwarderPool.Dispose();

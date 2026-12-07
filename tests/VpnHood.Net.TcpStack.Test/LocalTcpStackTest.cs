@@ -1336,12 +1336,12 @@ public sealed class LocalTcpStackTest
                 return;
 
             held.Set();
-            release.Wait(TimeSpan.FromSeconds(10));
+            release.Wait(TimeSpan.FromSeconds(10), TestCt);
         })));
         var firstThread = new Thread(() => tcpStack.ProcessIncoming(firstSyn));
         firstThread.Start();
         try {
-            Assert.IsTrue(held.Wait(TimeSpan.FromSeconds(5)), "the first SYN is held with its slot taken");
+            Assert.IsTrue(held.Wait(TimeSpan.FromSeconds(5), TestCt), "the first SYN is held with its slot taken");
             Assert.AreEqual(1, tcpStack.Diagnostics.ConnectionCount);
 
             // another SYN of the tuple gets the table, and its SYN-ACK, while the first is held

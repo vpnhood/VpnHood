@@ -31,7 +31,7 @@ public partial class PromoteRow : UserControl
         catch (Exception ex) {
             var host = this.FindHost();
             if (host != null)
-                await host.ProcessError(ex);
+                await host.ProcessError(ex, CancellationToken.None);
         }
     }
 }

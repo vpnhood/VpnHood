@@ -250,7 +250,7 @@ public class ClientTunnelTest : TestBase
         // HttpsBlockedUri is faster than HttpsRefusedUri. 
         // In windows HttpsRefusedUri takes 2 seconds to return error
         var ex = await Assert.ThrowsAsync<HttpRequestException>(() =>
-            httpClient.GetStringAsync(MockEps.HttpBlockedServerUri));
+            httpClient.GetStringAsync(MockEps.HttpBlockedServerUri, TestCt));
 
         Assert.AreEqual(HttpRequestError.SecureConnectionError, ex.HttpRequestError);
         Assert.AreEqual(ClientState.Unstable, clientServer.Client.State);

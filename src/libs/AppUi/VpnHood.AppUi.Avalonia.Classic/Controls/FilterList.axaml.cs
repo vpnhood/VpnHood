@@ -119,27 +119,27 @@ public partial class FilterList : UserControl
     private async void OnSelectAllClick(object? sender, RoutedEventArgs e)
     {
         try {
-            await SetAll(true, Strings.Current.SelectAllItems);
+            await SetAll(true, Strings.Current.SelectAllItems, CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
     private async void OnClearAllClick(object? sender, RoutedEventArgs e)
     {
         try {
-            await SetAll(false, Strings.Current.ClearAllItems);
+            await SetAll(false, Strings.Current.ClearAllItems, CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
-    private async Task SetAll(bool isSelected, string title)
+    private async Task SetAll(bool isSelected, string title, CancellationToken cancellationToken)
     {
         var host = this.FindHost();
-        if (host == null || !await host.Confirm(title, Strings.Current.AreYouSure))
+        if (host == null || !await host.Confirm(title, Strings.Current.AreYouSure, cancellationToken))
             return;
 
         foreach (var item in _items)

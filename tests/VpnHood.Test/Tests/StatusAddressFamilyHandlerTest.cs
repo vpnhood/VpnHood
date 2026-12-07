@@ -92,9 +92,9 @@ public class StatusAddressFamilyHandlerTest : TestBase
             await accessManager.Server_UpdateStatus(new ServerStatus(), CancellationToken.None);
     }
 
-    private static async Task AssertIpV6Loopback()
+    private async Task AssertIpV6Loopback()
     {
-        var addresses = await Dns.GetHostAddressesAsync("localhost");
+        var addresses = await Dns.GetHostAddressesAsync("localhost", TestCt);
         if (!Socket.OSSupportsIPv6 || !addresses.Contains(IPAddress.IPv6Loopback))
             Assert.Inconclusive("localhost has no IPv6 loopback on this machine.");
     }

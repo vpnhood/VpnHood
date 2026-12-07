@@ -7,7 +7,8 @@ using VpnHood.AppLogic.Test.Daemon;
 namespace VpnHood.AppLogic.Test.Providers;
 
 // A release's package on a loopback server, for a desktop's download: a range answered as a CDN answers it, unless
-// told to ignore ranges, and a response cut after the bytes given, as a dropped connection cuts it.
+// told to ignore ranges, a response cut after the bytes given, as a dropped connection cuts it, and one that brings a
+// byte now and then after them, as a line that barely moves.
 internal sealed class TestPackageServer : IDisposable
 {
     private readonly TcpListener _listener;
@@ -29,6 +30,9 @@ internal sealed class TestPackageServer : IDisposable
 
     // the next response's body ends after these bytes
     public int? CutAfterBytes { get; set; }
+
+    // the next response's body comes a byte at a time after these bytes, until the client goes
+    public int? TrickleAfterBytes { get; set; }
 
     public bool IsRangeIgnored { get; set; }
 
@@ -54,18 +58,40 @@ internal sealed class TestPackageServer : IDisposable
                 await stream.WriteAsync(Encoding.ASCII.GetBytes(head + "Accept-Ranges: bytes\r\nConnection: close\r\n\r\n"),
                     cancellationToken);
 
+                var start = Math.Min(from, _package.Length);
                 var count = Math.Max(_package.Length - from, 0);
+                if (TrickleAfterBytes is { } trickleAfterBytes) {
+                    TrickleAfterBytes = null;
+                    await Trickle(stream, start, count, trickleAfterBytes, cancellationToken);
+                    continue;
+                }
+
                 if (CutAfterBytes is { } cutAfterBytes) {
                     count = Math.Min(count, cutAfterBytes);
                     CutAfterBytes = null;
                 }
 
-                await stream.WriteAsync(_package.AsMemory(Math.Min(from, _package.Length), count), cancellationToken);
+                await stream.WriteAsync(_package.AsMemory(start, count), cancellationToken);
                 socket.Shutdown(SocketShutdown.Both);
             }
         }
         catch (Exception) when (cancellationToken.IsCancellationRequested) {
             // stopped
+        }
+    }
+
+    private async Task Trickle(Stream stream, int start, int count, int atOnceBytes,
+        CancellationToken cancellationToken)
+    {
+        try {
+            await stream.WriteAsync(_package.AsMemory(start, Math.Min(count, atOnceBytes)), cancellationToken);
+            for (var i = atOnceBytes; i < count; i++) {
+                await Task.Delay(100, cancellationToken);
+                await stream.WriteAsync(_package.AsMemory(start + i, 1), cancellationToken);
+            }
+        }
+        catch (IOException) {
+            // the client went
         }
     }
 

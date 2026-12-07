@@ -41,7 +41,7 @@ public partial class PremiumCodeDialog : DialogBase
             await Activate(CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -51,7 +51,7 @@ public partial class PremiumCodeDialog : DialogBase
             await Activate(CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -68,7 +68,7 @@ public partial class PremiumCodeDialog : DialogBase
         var code = CodeBox.Text?.Trim() ?? "";
         var profileId = VhApp.State.VpnProfile?.VpnProfileId;
         if (profileId == null) {
-            await _host.ShowError(Strings.Current.ProfileIdNotFoundDuringValidationMsg);
+            await _host.ShowError(Strings.Current.ProfileIdNotFoundDuringValidationMsg, cancellationToken);
             return;
         }
 
@@ -93,14 +93,14 @@ public partial class PremiumCodeDialog : DialogBase
         // connect with the new code; a premium session confirms it
         Close(true);
         var pending = new PendingDialog();
-        _ = _host.ShowDialog(pending);
+        _ = _host.ShowDialog(pending, cancellationToken);
         try {
             await _host.ViewModel.ConnectWith(
                 new ConnectRequest(profileId.Value, null, IsPremium: true, ConnectPlanId.Normal, GoToHome: false),
                 cancellationToken);
             pending.Close();
             if (VhApp.IsConnected() && VhApp.IsPremiumUser)
-                await _host.ShowDialog(new PremiumCodeCompleteDialog(_host));
+                await _host.ShowDialog(new PremiumCodeCompleteDialog(_host), cancellationToken);
         }
         finally {
             pending.Close();

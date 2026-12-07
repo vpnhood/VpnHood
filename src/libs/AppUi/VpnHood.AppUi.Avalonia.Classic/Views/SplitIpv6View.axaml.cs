@@ -49,7 +49,7 @@ public partial class SplitIpv6View : UserControl, IPage
             Show();
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, cancellationToken);
         }
     }
 

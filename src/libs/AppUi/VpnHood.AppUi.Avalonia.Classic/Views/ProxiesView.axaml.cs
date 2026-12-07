@@ -163,14 +163,14 @@ public partial class ProxiesView : UserControl, IPage, IDisposable
             }
             catch (Exception ex) {
                 settings.ProxySettings.Mode = previous;
-                await _host.ProcessError(ex);
+                await _host.ProcessError(ex, cancellationToken);
                 return;
             }
             ShowMode();
             _host.ViewModel.Refresh();
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, cancellationToken);
         }
     }
 
@@ -217,7 +217,7 @@ public partial class ProxiesView : UserControl, IPage, IDisposable
             ShowInterval();
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -234,7 +234,7 @@ public partial class ProxiesView : UserControl, IPage, IDisposable
             await ReloadFromUrl(CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -244,7 +244,7 @@ public partial class ProxiesView : UserControl, IPage, IDisposable
             await ReloadFromUrl(CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -269,7 +269,7 @@ public partial class ProxiesView : UserControl, IPage, IDisposable
             await LoadProxies(showLoading: true, cancellationToken);
         }
         catch (Exception ex) {
-            await _host.ProcessError(ex);
+            await _host.ProcessError(ex, cancellationToken);
         }
         finally {
             _isReloadingUrl = false;
@@ -286,7 +286,7 @@ public partial class ProxiesView : UserControl, IPage, IDisposable
             ShowInterval();
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, cancellationToken);
         }
     }
 
@@ -318,7 +318,7 @@ public partial class ProxiesView : UserControl, IPage, IDisposable
             ShowProxies();
         }
         catch (Exception ex) {
-            await _host.ProcessError(ex);
+            await _host.ProcessError(ex, cancellationToken);
         }
         finally {
             _isLoading = false;
@@ -387,7 +387,7 @@ public partial class ProxiesView : UserControl, IPage, IDisposable
         CancellationToken cancellationToken)
     {
         try {
-            if (confirmTitle != null && confirmMessage != null && !await _host.Confirm(confirmTitle, confirmMessage))
+            if (confirmTitle != null && confirmMessage != null && !await _host.Confirm(confirmTitle, confirmMessage, cancellationToken))
                 return;
             _isBusy = true;
             UpdateButtons();
@@ -395,7 +395,7 @@ public partial class ProxiesView : UserControl, IPage, IDisposable
             await RefreshList(cancellationToken);
         }
         catch (Exception ex) {
-            await _host.ProcessError(ex);
+            await _host.ProcessError(ex, cancellationToken);
         }
         finally {
             _isBusy = false;
@@ -412,7 +412,7 @@ public partial class ProxiesView : UserControl, IPage, IDisposable
             else StopPeriodicRefresh();
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, cancellationToken);
         }
     }
 
@@ -436,29 +436,29 @@ public partial class ProxiesView : UserControl, IPage, IDisposable
             await RefreshList(cancellationToken);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, cancellationToken);
         }
     }
 
     private async void OnAddClick(object? sender, RoutedEventArgs e)
     {
         try {
-            if (await _host.ShowDialog(new ProxyEditDialog(_host, ProxySheetKind.Add, null)))
+            if (await _host.ShowDialog(new ProxyEditDialog(_host, ProxySheetKind.Add, null), CancellationToken.None))
                 await RefreshList(CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
     private async void OnAddListClick(object? sender, RoutedEventArgs e)
     {
         try {
-            if (await _host.ShowDialog(new ProxyEditDialog(_host, ProxySheetKind.AddList, null)))
+            if (await _host.ShowDialog(new ProxyEditDialog(_host, ProxySheetKind.AddList, null), CancellationToken.None))
                 await RefreshList(CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -467,11 +467,11 @@ public partial class ProxiesView : UserControl, IPage, IDisposable
         try {
             if (sender is not ProxyListItem item)
                 return;
-            if (await _host.ShowDialog(new ProxyEditDialog(_host, ProxySheetKind.Edit, item.Proxy)))
+            if (await _host.ShowDialog(new ProxyEditDialog(_host, ProxySheetKind.Edit, item.Proxy), CancellationToken.None))
                 await RefreshList(CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -481,7 +481,7 @@ public partial class ProxiesView : UserControl, IPage, IDisposable
             await GoToPage(1, CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
     private async void OnPrevPageClick(object? sender, RoutedEventArgs e)
@@ -490,7 +490,7 @@ public partial class ProxiesView : UserControl, IPage, IDisposable
             await GoToPage(_page - 1, CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
     private async void OnNextPageClick(object? sender, RoutedEventArgs e)
@@ -499,7 +499,7 @@ public partial class ProxiesView : UserControl, IPage, IDisposable
             await GoToPage(_page + 1, CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
     private async void OnLastPageClick(object? sender, RoutedEventArgs e)
@@ -508,7 +508,7 @@ public partial class ProxiesView : UserControl, IPage, IDisposable
             await GoToPage((_totalCount + ItemsPerPage - 1) / ItemsPerPage, CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 

@@ -75,7 +75,7 @@ public partial class LogView : UserControl, IPage
                 await Copy(CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Microsoft.Extensions.Logging;
 using VpnHood.AppLogic.App;
 using VpnHood.AppHosting.Desktop.Daemon.Updaters;
+using VpnHood.AppHosting.Desktop.Linux.Utils;
 using VpnHood.Net.Toolkit.Extensions;
 using VpnHood.Net.Toolkit.Logging;
 
@@ -60,17 +61,16 @@ public sealed class OpenWrtAppUpdaterProvider : DesktopAppUpdaterProvider
 
     /// <summary>Turns cron's runs of the updater on or off, by <c>update.off</c> beside it.</summary>
     /// <param name="isOn"><see langword="true"/> to turn them on.</param>
-    /// <param name="cancellationToken">The token to monitor for cancellation requests. It is not read.</param>
+    /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>A task that represents the asynchronous operation.</returns>
     /// <exception cref="IOException">The file could not be written or deleted.</exception>
-    public override Task SetAutomaticUpdate(bool isOn, CancellationToken cancellationToken)
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    public override async Task SetAutomaticUpdate(bool isOn, CancellationToken cancellationToken)
     {
         if (isOn)
             File.Delete(_offPath);
         else
-            File.WriteAllText(_offPath, string.Empty);
-
-        return Task.CompletedTask;
+            await File.WriteAllTextAsync(_offPath, string.Empty, cancellationToken).Vhc();
     }
 
     /// <summary>Starts a run of the updater now, as cron does, apart from the service; its output goes to the system log.</summary>
@@ -110,9 +110,7 @@ public sealed class OpenWrtAppUpdaterProvider : DesktopAppUpdaterProvider
         if (process.ExitCode == 0)
             return "The updater ended without replacing this version.";
 
-        var message = File.Exists(_logPath)
-            ? File.ReadLines(_logPath).LastOrDefault(line => !string.IsNullOrWhiteSpace(line))?.Trim()
-            : null;
+        var message = await UpdateLog.ReadLastLine(_logPath, cancellationToken).Vhc();
         return string.IsNullOrEmpty(message) ? $"The updater ended with code {process.ExitCode}." : message;
     }
 

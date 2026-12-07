@@ -15,11 +15,11 @@ namespace VpnHood.Test.Tests;
 [TestClass]
 public class VpnAdapterRecoveryTest : TestBase
 {
-    private static VpnAdapterOptions CreateAdapterOptions(int? mtu = null)
+    private static VpnAdapterOptions CreateAdapterOptions(int? mtu = null, string virtualIpNetworkV4 = "10.0.0.1/24")
     {
         return new VpnAdapterOptions {
             SessionName = null,
-            VirtualIpNetworkV4 = IpNetwork.Parse("10.0.0.1/24"),
+            VirtualIpNetworkV4 = IpNetwork.Parse(virtualIpNetworkV4),
             IncludeNetworks = [IpNetwork.AllV4],
             DnsServers = [],
             Mtu = mtu
@@ -31,12 +31,12 @@ public class VpnAdapterRecoveryTest : TestBase
         return PacketBuilder.BuildUdp(IPAddress.Parse("10.0.0.2"), IPAddress.Parse("10.0.0.3"), 1000, 53, new byte[16]);
     }
 
-    private static async Task<Exception> WaitForFailed(TestFaultyVpnAdapter adapter, Func<Task> action)
+    private async Task<Exception> WaitForFailed(TestFaultyVpnAdapter adapter, Func<Task> action)
     {
         var failed = new TaskCompletionSource<Exception>();
         adapter.Failed += (_, ex) => failed.TrySetResult(ex);
         await action();
-        return await failed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        return await failed.Task.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
     }
 
     [TestMethod]
@@ -375,19 +375,185 @@ public class VpnAdapterRecoveryTest : TestBase
     {
         using var adapter = new TestFaultyVpnAdapter(autoRestart: false) { HoldBeforeAdd = true, HoldToItsEnd = true };
 
-        // the start holds in a step its cancel never cuts, as a command that runs to its end, past the owner's stop
-        // and the owner's next start: its cleanup, once the step ends, must leave the run of that start alone
+        // the start holds in a step its cancel never cuts, as a command that runs to its end, past the owner's stop:
+        // the owner's next start waits for its end, and its cleanup then leaves that start's run alone
         var startTask = adapter.Start(CreateAdapterOptions(), TestCt);
         await AssertEqualsWait(true, () => adapter.IsStartHeld);
         await adapter.Stop();
         adapter.HoldBeforeAdd = false;
-        await adapter.Start(CreateAdapterOptions(), TestCt);
+        var nextStartTask = adapter.Start(CreateAdapterOptions(), TestCt);
+        await AssertWaitsForTheStartUnderWay(nextStartTask);
 
         adapter.ReleaseStart();
         await Assert.ThrowsAsync<OperationCanceledException>(() =>
             startTask.WaitAsync(TimeSpan.FromSeconds(10), TestCt));
+        await nextStartTask.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
         Assert.IsTrue(adapter.IsStarted);
         Assert.IsTrue(adapter.IsAdded);
+    }
+
+    [TestMethod]
+    public async Task A_start_the_next_start_overtook_leaves_its_run_alone()
+    {
+        using var adapter = new TestFaultyVpnAdapter(autoRestart: false) { HoldBeforeAdd = true, HoldToItsEnd = true };
+
+        // as above with no stop between, and the next start on another network: the held start, once its step ends,
+        // writes its own gateway, which must not stay as the next run's
+        var startTask = adapter.Start(CreateAdapterOptions(), TestCt);
+        await AssertEqualsWait(true, () => adapter.IsStartHeld);
+        adapter.HoldBeforeAdd = false;
+        var nextStartTask = adapter.Start(CreateAdapterOptions(virtualIpNetworkV4: "10.1.0.1/24"), TestCt);
+        await AssertWaitsForTheStartUnderWay(nextStartTask);
+
+        adapter.ReleaseStart();
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            startTask.WaitAsync(TimeSpan.FromSeconds(10), TestCt));
+        await nextStartTask.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+        Assert.IsTrue(adapter.IsStarted);
+        Assert.IsTrue(adapter.IsAdded);
+        Assert.AreEqual(IPAddress.Parse("10.1.0.1"), adapter.GatewayIpV4);
+    }
+
+    [TestMethod]
+    public async Task A_start_held_before_it_marks_the_adapter_started_leaves_the_next_run_alone()
+    {
+        using var adapter = new TestFaultyVpnAdapter(autoRestart: false) { HoldNatCheck = true };
+        try {
+            // the start holds in its first look at its NAT, before it marks the adapter started, which holds its thread:
+            // the owner's next start, with no stop between, waits for it, and it then ends without marking that run
+            var startTask = Task.Run(() => adapter.Start(new VpnAdapterOptions {
+                SessionName = null,
+                VirtualIpNetworkV4 = IpNetwork.Parse("10.0.0.1/24"),
+                DnsServers = [],
+                UseNat = true
+            }, TestCt), TestCt);
+            await AssertEqualsWait(true, () => adapter.IsNatCheckHeld);
+            var nextStartTask = adapter.Start(CreateAdapterOptions(), TestCt);
+            await AssertWaitsForTheStartUnderWay(nextStartTask);
+
+            adapter.ReleaseNatCheck();
+            await Assert.ThrowsAsync<OperationCanceledException>(() =>
+                startTask.WaitAsync(TimeSpan.FromSeconds(10), TestCt));
+            await nextStartTask.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+            Assert.IsTrue(adapter.IsStarted);
+            Assert.AreEqual(1, adapter.OpenCount);
+        }
+        finally {
+            // an assertion that failed before the hold was released: the adapter's disposal waits for what the hold keeps
+            adapter.ReleaseNatCheck();
+        }
+    }
+
+    [TestMethod]
+    public async Task A_stopped_start_held_in_its_open_starts_no_reader_over_the_next_run()
+    {
+        using var adapter = new TestFaultyVpnAdapter(autoRestart: false) { HoldBeforeOpen = true, HoldToItsEnd = true };
+
+        // the start holds at its open, past the owner's stop: once the open ends, it must end there, where it started
+        // its reader over the run of the owner's next start
+        var startTask = adapter.Start(CreateAdapterOptions(), TestCt);
+        await AssertEqualsWait(true, () => adapter.IsStartHeld);
+        await adapter.Stop();
+        adapter.HoldBeforeOpen = false;
+        var nextStartTask = adapter.Start(CreateAdapterOptions(), TestCt);
+        await AssertWaitsForTheStartUnderWay(nextStartTask);
+
+        adapter.ReleaseStart();
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            startTask.WaitAsync(TimeSpan.FromSeconds(10), TestCt));
+        await nextStartTask.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+        Assert.IsTrue(adapter.IsStarted);
+        await AssertEqualsWait(1, () => adapter.ReadingCount);
+    }
+
+    [TestMethod]
+    public async Task A_start_the_next_start_overtook_in_its_open_ends_there()
+    {
+        using var adapter = new TestFaultyVpnAdapter(autoRestart: false) { HoldBeforeOpen = true, HoldToItsEnd = true };
+
+        // as above with no stop between: once its open ends, the overtaken start ends there, where it started its
+        // reader and reported its run up, for the next start to stop that run at once
+        var startTask = adapter.Start(CreateAdapterOptions(), TestCt);
+        await AssertEqualsWait(true, () => adapter.IsStartHeld);
+        adapter.HoldBeforeOpen = false;
+        var nextStartTask = adapter.Start(CreateAdapterOptions(), TestCt);
+        await AssertWaitsForTheStartUnderWay(nextStartTask);
+
+        adapter.ReleaseStart();
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            startTask.WaitAsync(TimeSpan.FromSeconds(10), TestCt));
+        await nextStartTask.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+        Assert.IsTrue(adapter.IsStarted);
+        await AssertEqualsWait(1, () => adapter.ReadingCount);
+    }
+
+    [TestMethod]
+    public async Task A_start_a_later_start_overtook_as_it_waited_brings_nothing_up()
+    {
+        using var adapter = new TestFaultyVpnAdapter(autoRestart: false) { HoldBeforeAdd = true, HoldToItsEnd = true };
+
+        // Two starts wait for the one under way, and the later one is canceled as it waits. The earlier one, which the
+        // later one overtook, ends as it waits: it came up once the held start ended, and its keeping stayed when the
+        // later one stopped its run, so a restart brought that run back
+        var startTask = adapter.Start(CreateAdapterOptions(), TestCt);
+        await AssertEqualsWait(true, () => adapter.IsStartHeld);
+        adapter.HoldBeforeAdd = false;
+        var nextStartTask = adapter.Start(CreateAdapterOptions(virtualIpNetworkV4: "10.1.0.1/24"), TestCt);
+        using var lastStartCts = CancellationTokenSource.CreateLinkedTokenSource(TestCt);
+        var lastStartTask = adapter.Start(CreateAdapterOptions(virtualIpNetworkV4: "10.2.0.1/24"), lastStartCts.Token);
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            nextStartTask.WaitAsync(TimeSpan.FromSeconds(10), TestCt));
+
+        await lastStartCts.CancelAsync();
+        adapter.ReleaseStart();
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            startTask.WaitAsync(TimeSpan.FromSeconds(10), TestCt));
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            lastStartTask.WaitAsync(TimeSpan.FromSeconds(10), TestCt));
+        await adapter.Restart(TestCt);
+        Assert.IsFalse(adapter.IsStarted);
+        Assert.AreEqual(0, adapter.OpenCount);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task Stop_ends_a_start_that_waits_for_its_turn_at_once(bool dispose)
+    {
+        using var adapter = new TestFaultyVpnAdapter(autoRestart: false) { HoldBeforeAdd = true, HoldToItsEnd = true };
+
+        // The owner's stop, or the disposal, while a start waits for the one under way: that start ends at once, where
+        // it waited for the held start's end, for as long as a step that runs to its end held it, and after a disposal
+        // then went on into the adapter's own code, a look at its NAT
+        var startTask = adapter.Start(CreateAdapterOptions(), TestCt);
+        await AssertEqualsWait(true, () => adapter.IsStartHeld);
+        adapter.HoldBeforeAdd = false;
+        var nextStartTask = adapter.Start(new VpnAdapterOptions {
+            SessionName = null,
+            VirtualIpNetworkV4 = IpNetwork.Parse("10.0.0.1/24"),
+            DnsServers = [],
+            UseNat = true
+        }, TestCt);
+        if (dispose)
+            await adapter.DisposeAsync();
+        else
+            await adapter.Stop();
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            nextStartTask.WaitAsync(TimeSpan.FromSeconds(10), TestCt));
+
+        adapter.ReleaseStart();
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            startTask.WaitAsync(TimeSpan.FromSeconds(10), TestCt));
+        Assert.IsFalse(adapter.IsStarted);
+        Assert.AreEqual(0, adapter.NatCheckCount);
+    }
+
+    // a start that came while another was under way waits for its end: it would otherwise be up in far less
+    private async Task AssertWaitsForTheStartUnderWay(Task startTask)
+    {
+        await Task.Delay(300, TestCt);
+        Assert.IsFalse(startTask.IsCompleted, "The start did not wait for the start under way.");
     }
 
     [TestMethod]
@@ -780,9 +946,10 @@ public class VpnAdapterRecoveryTest : TestBase
         Assert.AreEqual(0, failedCount);
     }
 
-    // The owner's stop lands while its start still waits for what is there to end, before the start has made its own
-    // keeping: the stop canceled the keeping before it, found nothing to stop and returned, and the start then
-    // brought the adapter up after it
+    // The owner's stop lands while its start still waits for what is there to end: the stop ends the start's keeping,
+    // its own from its call, which ends the start's wait at once, and the stop ends what is there itself. Made only
+    // after that wait, the keeping was out of the stop's reach: the stop canceled the one before it, found nothing to
+    // stop and returned, and the start then brought the adapter up after it
     [TestMethod]
     public async Task A_stop_while_a_start_waits_for_what_is_there_ends_the_start()
     {
@@ -795,40 +962,26 @@ public class VpnAdapterRecoveryTest : TestBase
             var checkTask = Task.Run(adapter.HandleNetworkAvailabilityChanged, TestCt);
             await AssertEqualsWait(true, () => adapter.IsInterfaceCheckHeld);
 
-            // with NAT the start looks at its NAT before it marks the adapter started, where the test holds it
-            adapter.HoldNatCheck = true;
-            var startTask = adapter.Start(new VpnAdapterOptions {
-                SessionName = null,
-                VirtualIpNetworkV4 = IpNetwork.Parse("10.0.0.1/24"),
-                DnsServers = [],
-                UseNat = true
-            }, TestCt);
+            var startTask = adapter.Start(CreateAdapterOptions(), TestCt);
 
-            // the stop lands in the start's wait, and waits for the lock behind it; on a thread of its own, whose
-            // state tells that it waits
-            var stopThread = new Thread(() => adapter.Stop().VhWaitSync()) { IsBackground = true };
-            stopThread.Start();
-            await AssertEqualsWait(true,
-                () => (stopThread.ThreadState & System.Threading.ThreadState.WaitSleepJoin) != 0);
-
-            // the look ends: the start takes the lock, ends the run that is there and goes on to its NAT; the stop
-            // then finds nothing to stop, and returns
-            adapter.ReleaseInterfaceCheck();
-            await checkTask.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
-            await AssertEqualsWait(true, () => adapter.IsNatCheckHeld);
-            Assert.IsTrue(stopThread.Join(TimeSpan.FromSeconds(10)));
-
-            // the start ends by the stop it began before
-            adapter.ReleaseNatCheck();
+            // the stop lands in the start's wait: the start ends at once, while the look still holds the lock, and the
+            // stop waits for the lock itself
+            var stopTask = adapter.Stop();
             await Assert.ThrowsAsync<OperationCanceledException>(() =>
                 startTask.WaitAsync(TimeSpan.FromSeconds(10), TestCt));
+            Assert.IsFalse(stopTask.IsCompleted);
+            Assert.IsTrue(adapter.IsStarted);
+
+            // the look ends: the stop ends the run that is there
+            adapter.ReleaseInterfaceCheck();
+            await checkTask.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+            await stopTask.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
             Assert.IsFalse(adapter.IsStarted);
             Assert.AreEqual(1, adapter.OpenCount);
         }
         finally {
-            // an assertion that failed before a hold was released: the adapter's disposal waits for what the hold keeps
+            // an assertion that failed before the hold was released: the adapter's disposal waits for what the hold keeps
             adapter.ReleaseInterfaceCheck();
-            adapter.ReleaseNatCheck();
         }
     }
 
@@ -858,9 +1011,7 @@ public class VpnAdapterRecoveryTest : TestBase
 
         // Failed is raised by a pool task, queued as the adapter stops on its own. The pool is held, so that task
         // still waits when the owner's stop begins: nothing here may await until the pool is released
-        using var poolRelease = new ManualResetEventSlim(false);
-        for (var i = 0; i < 2048; i++)
-            ThreadPool.UnsafeQueueUserWorkItem(release => release.Wait(), poolRelease, preferLocal: false);
+        var poolRelease = HoldThePool();
 
         ThreadStart ownersStop = dispose ? adapter.Dispose : () => adapter.Stop().VhWaitSync();
         var stopThread = new Thread(ownersStop);
@@ -898,9 +1049,7 @@ public class VpnAdapterRecoveryTest : TestBase
         await adapter.Start(CreateAdapterOptions(), TestCt);
 
         // as above: the first run's Failed waits in the held pool, and nothing here may await until it is released
-        using var poolRelease = new ManualResetEventSlim(false);
-        for (var i = 0; i < 2048; i++)
-            ThreadPool.UnsafeQueueUserWorkItem(release => release.Wait(), poolRelease, preferLocal: false);
+        var poolRelease = HoldThePool();
 
         Task restartTask;
         try {
@@ -927,6 +1076,18 @@ public class VpnAdapterRecoveryTest : TestBase
         await restartTask.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
         Assert.IsTrue(adapter.IsStarted);
         Assert.AreEqual(0, failedCount);
+    }
+
+    // Holds every thread of the process's pool until the gate opens, which the test's finally does. Each work item
+    // waits with no token, as a cancel would throw in a raw pool callback and end the test host; and the gate is never
+    // disposed, as a work item still queued when a test fails waits on it
+    private static ManualResetEventSlim HoldThePool()
+    {
+        var release = new ManualResetEventSlim(false);
+        for (var i = 0; i < 2048; i++)
+            ThreadPool.UnsafeQueueUserWorkItem(gate => gate.Wait(), release, preferLocal: false);
+
+        return release;
     }
 
     // what waited in the held pool has run: its queue is empty, and what it ran last has had its moment

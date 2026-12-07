@@ -5,6 +5,9 @@ namespace VpnHood.Test.Tests;
 [TestClass]
 public class FastDateTimeTest
 {
+    public required TestContext TestContext { get; set; }
+    private CancellationToken TestCt => TestContext.CancellationToken;
+
     [TestMethod]
     public void UtcNow_should_be_utc_kind_and_within_precision()
     {
@@ -41,9 +44,9 @@ public class FastDateTimeTest
                         violations = 0;
                     }
                 }
-            });
+            }, TestCt);
 
-        Task.WaitAll(tasks);
+        Task.WaitAll(tasks, TestCt);
     }
 
     [TestMethod]

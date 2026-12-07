@@ -180,7 +180,7 @@ public partial class ProxyEditDialog : DialogBase
             }
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -238,7 +238,7 @@ public partial class ProxyEditDialog : DialogBase
                 Close(true);
             }
             catch (Exception ex) {
-                await _host.ProcessError(ex);
+                await _host.ProcessError(ex, CancellationToken.None);
             }
             finally {
                 _isProcessing = false;
@@ -246,14 +246,14 @@ public partial class ProxyEditDialog : DialogBase
             }
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
     private async void OnRemoveClick(object? sender, RoutedEventArgs e)
     {
         try {
-            if (_oldId == null || !await _host.Confirm(Strings.Current.RemoveProxy, Strings.Current.RemoveProxyMsg))
+            if (_oldId == null || !await _host.Confirm(Strings.Current.RemoveProxy, Strings.Current.RemoveProxyMsg, CancellationToken.None))
                 return;
             _isProcessing = true;
             UpdateSaveButton();
@@ -262,7 +262,7 @@ public partial class ProxyEditDialog : DialogBase
                 Close(true);
             }
             catch (Exception ex) {
-                await _host.ProcessError(ex);
+                await _host.ProcessError(ex, CancellationToken.None);
             }
             finally {
                 _isProcessing = false;
@@ -270,7 +270,7 @@ public partial class ProxyEditDialog : DialogBase
             }
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 

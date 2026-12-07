@@ -26,7 +26,7 @@ public class DesktopUiInstanceTest
         try {
             Assert.AreEqual(1, claims.Count(x => x != null));
             Assert.AreEqual(launchCount - 1, desktopSession.HandForegroundCount);
-            await VhTestUtil.AssertEqualsWait(launchCount - 1, () => ui.BringToFrontCount);
+            await VhTestUtil.AssertEqualsWait(launchCount - 1, () => ui.BringToFrontCount, cancellationToken: TestCt);
         }
         finally {
             foreach (var claim in claims.OfType<DesktopUiInstance>())
@@ -55,7 +55,7 @@ public class DesktopUiInstanceTest
         Assert.IsNull(await DesktopUiInstance.TryClaim(paths, desktopSession, ui, accessKey, isQuickLaunch: false,
             TestCt));
 
-        await VhTestUtil.AssertEqualsWait(1, () => ui.BringToFrontCount);
+        await VhTestUtil.AssertEqualsWait(1, () => ui.BringToFrontCount, cancellationToken: TestCt);
         CollectionAssert.AreEqual(new[] { accessKey }, ui.ImportedAccessKeys.ToArray());
         Assert.AreEqual(0, ui.QuickLaunchCount);
     }
@@ -75,7 +75,7 @@ public class DesktopUiInstanceTest
         Assert.IsNull(await DesktopUiInstance.TryClaim(paths, desktopSession, ui, accessKey: null,
             isQuickLaunch: true, TestCt));
 
-        await VhTestUtil.AssertEqualsWait(1, () => ui.BringToFrontCount);
+        await VhTestUtil.AssertEqualsWait(1, () => ui.BringToFrontCount, cancellationToken: TestCt);
         Assert.AreEqual(1, ui.QuickLaunchCount);
         Assert.AreEqual(0, ui.ImportedAccessKeys.Count);
     }

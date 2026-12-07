@@ -48,7 +48,7 @@ public partial class SplitDnsView : UserControl, IPage
             Show();
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, cancellationToken);
         }
     }
 

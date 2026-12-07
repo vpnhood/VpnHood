@@ -60,7 +60,7 @@ public class TestHttpAccessManagerServer : IDisposable
                 return;
 
             ctx.Response.StatusCode = (int)HttpExceptionStatusCode.Value;
-            await ctx.Response.Send();
+            await ctx.Response.Send(ctx.Token);
         };
 
         server
@@ -73,7 +73,7 @@ public class TestHttpAccessManagerServer : IDisposable
     private static async Task DefaultRoute(HttpContextBase ctx)
     {
         ctx.Response.StatusCode = (int)HttpStatusCode.NotFound;
-        await ctx.Response.Send();
+        await ctx.Response.Send(ctx.Token);
     }
 
     public void Start()
@@ -178,7 +178,7 @@ public class TestHttpAccessManagerServer : IDisposable
         {
             if (httpAccessManagerServer.HttpExceptionStatusCodeAfterApply is { } statusCode) {
                 ctx.Response.StatusCode = (int)statusCode;
-                await ctx.Response.Send();
+                await ctx.Response.Send(ctx.Token);
                 return;
             }
 

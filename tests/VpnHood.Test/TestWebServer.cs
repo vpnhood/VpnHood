@@ -233,41 +233,41 @@ public class TestWebServer : IDisposable
     {
         while (!CancellationToken.IsCancellationRequested) {
             var client = await listener.AcceptTcpClientAsync(CancellationToken);
-            _ = SendTcpData(client);
+            _ = SendTcpData(client, CancellationToken);
         }
     }
 
-    private static async Task SendTcpData(TcpClient client)
+    private static async Task SendTcpData(TcpClient client, CancellationToken cancellationToken)
     {
         using var _ = client;
         var buffer = new byte[2000];
         Random.Shared.NextBytes(buffer);
-        await client.GetStream().WriteAsync(buffer);
+        await client.GetStream().WriteAsync(buffer, cancellationToken);
     }
 
     private async Task AcceptTcpUploadClients(TcpListener listener)
     {
         while (!CancellationToken.IsCancellationRequested) {
             var client = await listener.AcceptTcpClientAsync(CancellationToken);
-            _ = HandleTcpUpload(client);
+            _ = HandleTcpUpload(client, CancellationToken);
         }
     }
 
-    private static async Task HandleTcpUpload(TcpClient client)
+    private static async Task HandleTcpUpload(TcpClient client, CancellationToken cancellationToken)
     {
         using var _ = client;
         var stream = client.GetStream();
 
         // Read 4-byte length prefix (big-endian)
         var lenBuf = new byte[4];
-        await stream.ReadExactlyAsync(lenBuf);
+        await stream.ReadExactlyAsync(lenBuf, cancellationToken);
         var byteCount = (int)(
             (uint)lenBuf[0] << 24 | (uint)lenBuf[1] << 16 |
             (uint)lenBuf[2] << 8 | lenBuf[3]);
 
         // Read exactly byteCount bytes and compute checksum
         var data = new byte[byteCount];
-        await stream.ReadExactlyAsync(data);
+        await stream.ReadExactlyAsync(data, cancellationToken);
         uint checksum = 0;
         foreach (var b in data)
             checksum += b;
@@ -277,25 +277,25 @@ public class TestWebServer : IDisposable
             (byte)(checksum >> 24), (byte)(checksum >> 16),
             (byte)(checksum >> 8), (byte)checksum
         };
-        await stream.WriteAsync(result);
+        await stream.WriteAsync(result, cancellationToken);
     }
 
     private async Task AcceptTcpDownloadClients(TcpListener listener)
     {
         while (!CancellationToken.IsCancellationRequested) {
             var client = await listener.AcceptTcpClientAsync(CancellationToken);
-            _ = HandleTcpDownload(client);
+            _ = HandleTcpDownload(client, CancellationToken);
         }
     }
 
-    private static async Task HandleTcpDownload(TcpClient client)
+    private static async Task HandleTcpDownload(TcpClient client, CancellationToken cancellationToken)
     {
         using var _ = client;
         var stream = client.GetStream();
 
         // Read 4-byte length prefix (big-endian)
         var lenBuf = new byte[4];
-        await stream.ReadExactlyAsync(lenBuf);
+        await stream.ReadExactlyAsync(lenBuf, cancellationToken);
         var byteCount = (int)(
             (uint)lenBuf[0] << 24 | (uint)lenBuf[1] << 16 |
             (uint)lenBuf[2] << 8 | lenBuf[3]);
@@ -308,12 +308,12 @@ public class TestWebServer : IDisposable
             checksum += b;
 
         // Send data followed by 4-byte checksum (big-endian)
-        await stream.WriteAsync(data);
+        await stream.WriteAsync(data, cancellationToken);
         var result = new[] {
             (byte)(checksum >> 24), (byte)(checksum >> 16),
             (byte)(checksum >> 8), (byte)checksum
         };
-        await stream.WriteAsync(result);
+        await stream.WriteAsync(result, cancellationToken);
     }
 
     private void StartQuicEchoServer()
@@ -389,7 +389,7 @@ public class TestWebServer : IDisposable
     private static async Task DefaultRoute(HttpContextBase ctx)
     {
         ctx.Response.StatusCode = (int)HttpStatusCode.NotFound;
-        await ctx.Response.Send();
+        await ctx.Response.Send(ctx.Token);
     }
 
     public void Dispose()

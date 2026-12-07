@@ -3,6 +3,7 @@ using System.Reflection;
 using Microsoft.Extensions.Logging;
 using VpnHood.AppLogic.App;
 using VpnHood.AppHosting.Desktop.Daemon.Updaters;
+using VpnHood.AppHosting.Desktop.Linux.Utils;
 using VpnHood.Net.Toolkit.Extensions;
 using VpnHood.Net.Toolkit.Logging;
 
@@ -140,7 +141,7 @@ public sealed class LinuxAppUpdaterProvider : DesktopAppUpdaterProvider
         if (IsEndedBySignal(process.ExitCode))
             return null;
 
-        var message = ReadLastLogLine() ?? errorTask.Result.Trim();
+        var message = await UpdateLog.ReadLastLine(_logPath, cancellationToken).Vhc() ?? errorTask.Result.Trim();
         return string.IsNullOrEmpty(message) ? $"The updater ended with code {process.ExitCode}." : message;
     }
 
@@ -150,12 +151,5 @@ public sealed class LinuxAppUpdaterProvider : DesktopAppUpdaterProvider
     internal static bool IsEndedBySignal(int exitCode)
     {
         return exitCode is 128 + 15 or 128 + 9;
-    }
-
-    private string? ReadLastLogLine()
-    {
-        return File.Exists(_logPath)
-            ? File.ReadLines(_logPath).LastOrDefault(line => !string.IsNullOrWhiteSpace(line))?.Trim()
-            : null;
     }
 }

@@ -156,11 +156,11 @@ public partial class SignInDialog : DialogBase
                 await _host.ViewModel.SignIn(onPurchase: false, CancellationToken.None);
             }
             catch (Exception ex) {
-                await _host.ProcessError(ex);
+                await _host.ProcessError(ex, CancellationToken.None);
             }
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -200,7 +200,7 @@ public partial class SignInDialog : DialogBase
             await SubmitPassword(CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -212,7 +212,7 @@ public partial class SignInDialog : DialogBase
             await SubmitChallenge(CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -222,7 +222,7 @@ public partial class SignInDialog : DialogBase
             await SubmitPassword(CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -232,7 +232,7 @@ public partial class SignInDialog : DialogBase
             await SubmitChallenge(CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -243,7 +243,7 @@ public partial class SignInDialog : DialogBase
                 await _host.OpenLink(url, Strings.Current.ForgotPassword, CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 

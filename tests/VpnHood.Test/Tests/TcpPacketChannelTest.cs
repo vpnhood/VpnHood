@@ -30,11 +30,11 @@ public class TcpPacketChannelTest : TestBase
         var tcpEndPoint = VhUtils.GetFreeTcpEndPoint(IPAddress.Loopback);
         var tcpListener = new TcpListener(tcpEndPoint);
         tcpListener.Start();
-        var listenerTask = tcpListener.AcceptTcpClientAsync();
+        var listenerTask = tcpListener.AcceptTcpClientAsync(TestCt).AsTask();
 
         // create tcp client and connect
         using var tcpClient = new TcpClient();
-        var connectTask = tcpClient.ConnectAsync(tcpEndPoint);
+        var connectTask = tcpClient.ConnectAsync(tcpEndPoint, TestCt).AsTask();
         await Task.WhenAll(listenerTask, connectTask);
 
         // create server channel
@@ -78,8 +78,8 @@ public class TcpPacketChannelTest : TestBase
         clientTunnel.SendPacketQueued(testPacket.Clone());
         await VhTestUtil.AssertEqualsWait(true, () =>
             lastServerReceivedPacket != null &&
-            testPacket.Buffer.Span.SequenceEqual(lastServerReceivedPacket.Buffer.Span));
-        await VhTestUtil.AssertEqualsWait(0, () => clientTunnel.PacketChannelCount);
-        await VhTestUtil.AssertEqualsWait(0, () => serverTunnel.PacketChannelCount);
+            testPacket.Buffer.Span.SequenceEqual(lastServerReceivedPacket.Buffer.Span), cancellationToken: TestCt);
+        await VhTestUtil.AssertEqualsWait(0, () => clientTunnel.PacketChannelCount, cancellationToken: TestCt);
+        await VhTestUtil.AssertEqualsWait(0, () => serverTunnel.PacketChannelCount, cancellationToken: TestCt);
     }
 }

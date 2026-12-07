@@ -220,7 +220,7 @@ public class AdTest : TestAppBase
             var ex = await Assert.ThrowsExactlyAsync<SessionException>(() =>
                 app.Api.App.ExtendByRewardedAd(TestCt));
             Assert.AreEqual(SessionErrorCode.RewardedAdRejected, ex.SessionResponse.ErrorCode);
-            await Task.Delay(500);
+            await Task.Delay(500, TestCt);
             await app.WaitForState(AppConnectionState.Connected, TestCt);
         }
     }
@@ -879,7 +879,7 @@ public class AdTest : TestAppBase
         var appOptions = TestAppHelper.CreateAppOptions();
         appOptions.AdOptions.LoadAdTimeout = TimeSpan.FromSeconds(1);
         await using var appDom = await AppClientServerDom.Create(TestAppHelper, appOptions: appOptions);
-        appDom.TestAdProvider.LoadAdCallback = () => Task.Delay(TimeSpan.FromSeconds(3));
+        appDom.TestAdProvider.LoadAdCallback = () => Task.Delay(TimeSpan.FromSeconds(3), TestCt);
 
         await appDom.Connect(ConnectPlanId.PremiumByRewardedAd);
         Assert.AreEqual(1, appDom.TestAdProvider.LoadAdCount);
@@ -894,7 +894,7 @@ public class AdTest : TestAppBase
         appOptions.AdOptions.LoadAdTimeout = TimeSpan.FromSeconds(1);
         await using var appDom = await AppClientServerDom.Create(TestAppHelper,
             adProviderAdType: AdType.InterstitialAd, appOptions: appOptions);
-        appDom.TestAdProvider.LoadAdCallback = () => Task.Delay(TimeSpan.FromSeconds(10));
+        appDom.TestAdProvider.LoadAdCallback = () => Task.Delay(TimeSpan.FromSeconds(10), TestCt);
 
         var token = await appDom.AccessManager.CreateToken(TestCt, adRequirement: AdRequirement.Flexible);
         var vpnProfile = appDom.App.VpnProfileService.ImportAccessKey(token.ToAccessKey());

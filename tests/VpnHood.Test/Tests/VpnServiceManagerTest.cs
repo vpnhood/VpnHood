@@ -119,7 +119,7 @@ public class VpnServiceManagerTest : TestBase
         var adapterRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var device = new TestDevice(TestHelper, _ => {
             adapterAsked.TrySetResult();
-            adapterRelease.Task.Wait(TimeSpan.FromSeconds(30));
+            adapterRelease.Task.Wait(TimeSpan.FromSeconds(30), TestCt);
             return new TestNullVpnAdapter();
         });
         using var manager = new VpnServiceManager(device, eventWatcherInterval: null);
@@ -316,7 +316,7 @@ public class VpnServiceManagerTest : TestBase
         using var device = new TestDevice(TestHelper, _ => new TestNullVpnAdapter()) {
             ClientCreated = client => client.StateChanged += (_, _) => {
                 if (client.State is ClientState.Disconnecting or ClientState.Disposed)
-                    release.Task.Wait();
+                    release.Task.Wait(TestCt);
             }
         };
         using var manager = new VpnServiceManager(device, eventWatcherInterval: null, IdleJobRunner);

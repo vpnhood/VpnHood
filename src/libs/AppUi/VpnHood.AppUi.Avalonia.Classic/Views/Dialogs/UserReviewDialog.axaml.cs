@@ -64,7 +64,7 @@ public partial class UserReviewDialog : DialogBase
             await Submit(null, CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -89,7 +89,7 @@ public partial class UserReviewDialog : DialogBase
             ReviewBox.LandFocus();
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -99,7 +99,7 @@ public partial class UserReviewDialog : DialogBase
             await Submit(ReviewBox.Text, CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 

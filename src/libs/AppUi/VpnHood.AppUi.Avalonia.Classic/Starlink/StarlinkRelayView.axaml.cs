@@ -105,7 +105,7 @@ public partial class StarlinkRelayView : UserControl, IPage
                 await CheckReachable(cancellationToken);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, cancellationToken);
         }
     }
 
@@ -338,7 +338,7 @@ public partial class StarlinkRelayView : UserControl, IPage
             Show();
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, cancellationToken);
         }
     }
 
@@ -423,7 +423,7 @@ public partial class StarlinkRelayView : UserControl, IPage
             return true;
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, cancellationToken);
             return false;
         }
         finally {
@@ -455,7 +455,7 @@ public partial class StarlinkRelayView : UserControl, IPage
             ShowAddress();
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, cancellationToken);
         }
         finally {
             _isFinding = false;
@@ -485,7 +485,7 @@ public partial class StarlinkRelayView : UserControl, IPage
             return;
 
         var dialog = new StarlinkRouterDialog(routers, pickedRouter);
-        if (await _host.ShowDialog(dialog) && dialog.SelectedRouter is { } router)
+        if (await _host.ShowDialog(dialog, cancellationToken) && dialog.SelectedRouter is { } router)
             await Update(x => x.Router = router, cancellationToken);
     }
 

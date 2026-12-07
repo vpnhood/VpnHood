@@ -39,7 +39,7 @@ public partial class AccountView : UserControl, IPage
             Fill();
         }
         catch (Exception ex) {
-            await _host.ProcessError(ex);
+            await _host.ProcessError(ex, cancellationToken);
         }
     }
 
@@ -164,7 +164,7 @@ public partial class AccountView : UserControl, IPage
                 await ShowCode(CancellationToken.None);
             }
             catch (Exception ex) {
-                await this.ReportError(ex);
+                await this.ReportError(ex, CancellationToken.None);
             }
         };
         Grid.SetColumn(show, 1);
@@ -176,17 +176,17 @@ public partial class AccountView : UserControl, IPage
     private async Task ShowCode(CancellationToken cancellationToken)
     {
         if (VhApp.VpnProfileId is not { } profileId) {
-            await _host.ShowError(Strings.Current.CouldNotGetVpnProfileId);
+            await _host.ShowError(Strings.Current.CouldNotGetVpnProfileId, cancellationToken);
             return;
         }
 
         var code = await VhApp.Api.VpnProfiles.GetAccessCode(profileId, cancellationToken);
         if (string.IsNullOrEmpty(code)) {
-            await _host.ShowError(Strings.Current.CouldNotGetPremiumCode);
+            await _host.ShowError(Strings.Current.CouldNotGetPremiumCode, cancellationToken);
             return;
         }
 
-        await _host.ShowDialog(new ViewPremiumCodeDialog(code));
+        await _host.ShowDialog(new ViewPremiumCodeDialog(code), cancellationToken);
     }
 
     // a label and a value, zebra-striped
@@ -222,18 +222,18 @@ public partial class AccountView : UserControl, IPage
             await _host.ViewModel.SignOut(CancellationToken.None);
         }
         catch (Exception ex) {
-            await _host.ProcessError(ex);
+            await _host.ProcessError(ex, CancellationToken.None);
         }
     }
 
     private async void OnChangeCodeClick(object? sender, RoutedEventArgs e)
     {
         try {
-            await _host.ShowDialog(new PremiumCodeDialog(_host));
+            await _host.ShowDialog(new PremiumCodeDialog(_host), CancellationToken.None);
             Fill();
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -241,13 +241,13 @@ public partial class AccountView : UserControl, IPage
     private async void OnRemoveCodeClick(object? sender, RoutedEventArgs e)
     {
         try {
-            if (!await _host.Confirm(Strings.Current.ConfirmRemovePremiumCode, Strings.Current.ConfirmRemovePremiumCodeDesc))
+            if (!await _host.Confirm(Strings.Current.ConfirmRemovePremiumCode, Strings.Current.ConfirmRemovePremiumCodeDesc, CancellationToken.None))
                 return;
             _host.GoHome();
             await _host.ViewModel.RemovePremiumCode(CancellationToken.None);
         }
         catch (Exception ex) {
-            await _host.ProcessError(ex);
+            await _host.ProcessError(ex, CancellationToken.None);
         }
     }
 
@@ -262,14 +262,14 @@ public partial class AccountView : UserControl, IPage
                 await VhApp.Api.Billing.OpenSubscriptionManagement(CancellationToken.None);
             }
             catch (Exception ex) {
-                await _host.ProcessError(ex);
+                await _host.ProcessError(ex, CancellationToken.None);
             }
             finally {
                 ManageButton.IsEnabled = true;
             }
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -286,12 +286,12 @@ public partial class AccountView : UserControl, IPage
     private async void OnDeleteClick(object? sender, RoutedEventArgs e)
     {
         try {
-            if (!await _host.ShowDialog(new DeleteAccountDialog()))
+            if (!await _host.ShowDialog(new DeleteAccountDialog(), CancellationToken.None))
                 return;
             await _host.ViewModel.DeleteAccount(CancellationToken.None);
         }
         catch (Exception ex) {
-            await _host.ProcessError(ex);
+            await _host.ProcessError(ex, CancellationToken.None);
         }
     }
 }

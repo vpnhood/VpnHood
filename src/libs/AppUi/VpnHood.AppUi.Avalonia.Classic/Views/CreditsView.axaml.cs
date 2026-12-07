@@ -33,7 +33,7 @@ public partial class CreditsView : UserControl, IPage
             await _host.OpenLink(new Uri(DrawerView.EngineUrl), Strings.Current.VpnhoodEngine, CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -43,7 +43,7 @@ public partial class CreditsView : UserControl, IPage
             await _host.OpenLink(new Uri("https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html"), "GNU LGPL 2.1", CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -53,7 +53,7 @@ public partial class CreditsView : UserControl, IPage
             await _host.OpenLink(new Uri("https://www.ip2location.com"), "IP2Location", CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -63,7 +63,7 @@ public partial class CreditsView : UserControl, IPage
             await _host.OpenLink(new Uri("https://creativecommons.org/licenses/by-sa/4.0/"), "CC BY-SA 4.0", CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 }

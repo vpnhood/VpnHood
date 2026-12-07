@@ -7,6 +7,9 @@ namespace VpnHood.AppLogic.Test.Tests;
 [TestClass]
 public class RemoteAccessCommandTest
 {
+    public required TestContext TestContext { get; set; }
+    private CancellationToken TestCt => TestContext.CancellationToken;
+
     [TestMethod]
     [DataRow(true, 0, true, 0)]
     [DataRow(false, 0, true, 0)]
@@ -18,8 +21,8 @@ public class RemoteAccessCommandTest
         Directory.CreateDirectory(paths.StoragePath);
         var passwordPath = RemoteAccessPassword.GetPath(paths.StoragePath);
         try {
-            await File.WriteAllTextAsync(passwordPath, "existing password file");
-            await File.WriteAllTextAsync(passwordPath + ".new", "unfinished change");
+            await File.WriteAllTextAsync(passwordPath, "existing password file", TestCt);
+            await File.WriteAllTextAsync(passwordPath + ".new", "unfinished change", TestCt);
             var fileExistedAtStart = false;
             var instance = new TestInstanceController {
                 Running = isRunning,
@@ -33,7 +36,7 @@ public class RemoteAccessCommandTest
             };
 
             var command = RemoteAccessCommand.Create(platform);
-            var result = await command.Parse(["reset-password"]).InvokeAsync();
+            var result = await command.Parse(["reset-password"]).InvokeAsync(cancellationToken: TestCt);
 
             Assert.AreEqual(expectedExitCode, result);
             Assert.AreEqual(expectedExitCode != 0, File.Exists(passwordPath));
@@ -58,8 +61,9 @@ public class RemoteAccessCommandTest
         var passwordPath = RemoteAccessPassword.GetPath(paths.StoragePath);
         try {
             using var serviceLock = platform.TakeServiceLock();
-            await File.WriteAllTextAsync(passwordPath, "existing password file");
-            var result = await RemoteAccessCommand.Create(platform).Parse(["reset-password"]).InvokeAsync();
+            await File.WriteAllTextAsync(passwordPath, "existing password file", TestCt);
+            var result = await RemoteAccessCommand.Create(platform).Parse(["reset-password"])
+                .InvokeAsync(cancellationToken: TestCt);
             Assert.AreEqual(1, result);
             Assert.IsTrue(File.Exists(passwordPath));
         }
@@ -78,8 +82,9 @@ public class RemoteAccessCommandTest
         try {
             using var maintenance = File.Open(Path.Combine(paths.StoragePath, "service-maintenance.lock"),
                 FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
-            await File.WriteAllTextAsync(passwordPath, "existing password file");
-            var result = await RemoteAccessCommand.Create(platform).Parse(["reset-password"]).InvokeAsync();
+            await File.WriteAllTextAsync(passwordPath, "existing password file", TestCt);
+            var result = await RemoteAccessCommand.Create(platform).Parse(["reset-password"])
+                .InvokeAsync(cancellationToken: TestCt);
             Assert.AreEqual(1, result);
             Assert.IsTrue(File.Exists(passwordPath));
         }
@@ -100,13 +105,14 @@ public class RemoteAccessCommandTest
         var passwordPath = RemoteAccessPassword.GetPath(paths.StoragePath);
         try {
             using var serviceLock = platform.TakeServiceLock();
-            await File.WriteAllTextAsync(passwordPath, "existing password file");
-            var reset = RemoteAccessCommand.Create(platform).Parse(["reset-password"]).InvokeAsync();
-            await platform.ServiceLockRefused.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await File.WriteAllTextAsync(passwordPath, "existing password file", TestCt);
+            var reset = RemoteAccessCommand.Create(platform).Parse(["reset-password"])
+                .InvokeAsync(cancellationToken: TestCt);
+            await platform.ServiceLockRefused.Task.WaitAsync(TimeSpan.FromSeconds(5), TestCt);
             Assert.IsFalse(reset.IsCompleted);
             Assert.IsTrue(File.Exists(passwordPath), "The password went while the old process held the lock.");
             serviceLock.Dispose();
-            Assert.AreEqual(0, await reset.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.AreEqual(0, await reset.WaitAsync(TimeSpan.FromSeconds(5), TestCt));
             Assert.IsFalse(File.Exists(passwordPath));
             Assert.IsTrue(instance.Running);
         }
@@ -124,11 +130,12 @@ public class RemoteAccessCommandTest
         Directory.CreateDirectory(paths.StoragePath);
         var passwordPath = RemoteAccessPassword.GetPath(paths.StoragePath);
         try {
-            await File.WriteAllTextAsync(passwordPath, "existing password file");
+            await File.WriteAllTextAsync(passwordPath, "existing password file", TestCt);
             var instance = new TestInstanceController { Running = true, IsRunningFails = () => !File.Exists(passwordPath) };
             var platform = new TestDesktopPlatform { Paths = paths, Instance = instance };
 
-            var result = await RemoteAccessCommand.Create(platform).Parse(["reset-password"]).InvokeAsync();
+            var result = await RemoteAccessCommand.Create(platform).Parse(["reset-password"])
+                .InvokeAsync(cancellationToken: TestCt);
 
             Assert.AreEqual(1, result, "A start the manager could not confirm was reported as done.");
             Assert.IsFalse(File.Exists(passwordPath));
@@ -149,7 +156,8 @@ public class RemoteAccessCommandTest
         var platform = new TestDesktopPlatform { Paths = paths, Instance = instance };
         Assert.IsFalse(Directory.Exists(paths.StoragePath));
 
-        var result = await RemoteAccessCommand.Create(platform).Parse(["reset-password"]).InvokeAsync();
+        var result = await RemoteAccessCommand.Create(platform).Parse(["reset-password"])
+            .InvokeAsync(cancellationToken: TestCt);
 
         Assert.AreEqual(0, result);
         Assert.IsFalse(Directory.Exists(paths.StoragePath), "The reset made the service's storage.");

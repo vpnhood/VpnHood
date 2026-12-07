@@ -76,7 +76,7 @@ public partial class SplitCountriesView : UserControl, IPage, ILeaveGuard
         }
         catch (Exception ex) {
             _isListLoaded = false;
-            await _host.ProcessError(ex);
+            await _host.ProcessError(ex, cancellationToken);
         }
         finally {
             List.IsLoading = false;
@@ -94,7 +94,7 @@ public partial class SplitCountriesView : UserControl, IPage, ILeaveGuard
             _host.ViewModel.Refresh();
         }
         catch (Exception ex) {
-            await _host.ProcessError(ex);
+            await _host.ProcessError(ex, cancellationToken);
         }
     }
 
@@ -121,7 +121,7 @@ public partial class SplitCountriesView : UserControl, IPage, ILeaveGuard
     public async Task<bool> CanLeave(CancellationToken cancellationToken)
     {
         if (IsListMode && Split.Countries.Count >= AppText.AllCountriesCount) {
-            await _host.ShowError(Strings.Current.AllCountriesExcludedErrorMsg);
+            await _host.ShowError(Strings.Current.AllCountriesExcludedErrorMsg, cancellationToken);
             return false;
         }
 
@@ -131,7 +131,7 @@ public partial class SplitCountriesView : UserControl, IPage, ILeaveGuard
             return true;
         }
         catch (Exception ex) {
-            await _host.ProcessError(ex);
+            await _host.ProcessError(ex, cancellationToken);
             return false;
         }
     }

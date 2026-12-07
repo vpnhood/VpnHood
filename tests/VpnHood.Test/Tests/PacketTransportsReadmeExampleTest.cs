@@ -10,6 +10,9 @@ namespace VpnHood.Test.Tests;
 [TestClass]
 public class PacketTransportsReadmeExampleTest
 {
+    public required TestContext TestContext { get; set; }
+    private CancellationToken TestCt => TestContext.CancellationToken;
+
     #region Snippet:PacketTransportDevice
     // A transport over your own device: the queue, its sending loop and the packet ownership come from the base.
     public sealed class DeviceTransport() : PacketTransport(new PacketTransportOptions {
@@ -55,7 +58,7 @@ public class PacketTransportsReadmeExampleTest
         #endregion
 
         while (transport.Written.Count == 0)
-            await Task.Delay(10);
+            await Task.Delay(10, TestCt);
         Assert.AreEqual(1, transport.Written.Count);
 
         transport.OnDeviceRead(PacketBuilder.BuildUdp(

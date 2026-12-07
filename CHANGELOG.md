@@ -1,3 +1,9 @@
+# Latest
+
+* Fix: On Windows, Linux and OpenWrt, an update whose install never ends no longer keeps the app from connecting: after 30 minutes you can connect again, and an update you started shows as failed #windows #linux #openwrt
+* Fix: On Windows, Linux and OpenWrt, an update's download that barely moves no longer holds the update until the computer restarts: after 2 hours it stops, and the next try goes on from where it stopped #windows #linux #openwrt
+* Fix: On Android, the Go Premium page and a purchase no longer wait for good when the app cannot connect to Google Play: they stop after 30 seconds and say so #android
+
 # v9.1.885
 
 * Feature: The app runs on OpenWrt 25.12 routers, x86-64 and ARM64, as the VPN of every device on the router's network: installing its package makes the router the network's VPN, then you set it up from a browser on a phone or computer on that network. `gateway off` and `gateway on` give the network its ordinary internet back and take it through the VPN again, and a router setting that would let devices around the VPN, such as flow offloading, stops the connect and the page says what to change #linux #openwrt

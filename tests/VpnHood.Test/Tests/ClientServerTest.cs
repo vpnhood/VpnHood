@@ -410,7 +410,7 @@ public class ClientServerTest : TestBase
         var adapterDisposing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         vpnAdapter.Disposed += (_, _) => {
             adapterDisposing.TrySetResult();
-            adapterRelease.Wait(TimeSpan.FromSeconds(10));
+            adapterRelease.Wait(TimeSpan.FromSeconds(10), TestCt);
         };
         await using var client = await TestHelper.CreateClient(
             vpnAdapter: vpnAdapter, clientOptions: TestHelper.CreateClientOptions(token), autoConnect: false);
@@ -440,7 +440,7 @@ public class ClientServerTest : TestBase
         var adapterDisposing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         vpnAdapter.Disposed += (_, _) => {
             adapterDisposing.TrySetResult();
-            adapterRelease.Wait(TimeSpan.FromSeconds(10));
+            adapterRelease.Wait(TimeSpan.FromSeconds(10), TestCt);
         };
         await using var client = await TestHelper.CreateClient(vpnAdapter: vpnAdapter, token: token);
         var session = (ClientSession)client.RequiredSession;
@@ -494,7 +494,7 @@ public class ClientServerTest : TestBase
         // failed
         Log("Waiting for client to be disposed.");
         await Assert.ThrowsAsync<Exception>(() => TestHelper.Test_Https());
-        await Task.Delay(1000); // wait to finish session time after first error
+        await Task.Delay(1000, TestCt); // wait to finish session time after first error
         await Assert.ThrowsAsync<Exception>(() => TestHelper.Test_Https());
 
         await client.WaitForState(ClientState.Disposed, TestCt);
@@ -536,7 +536,7 @@ public class ClientServerTest : TestBase
                     return;
             }
 
-            isAnswered = session.UpdateStatus(TestCt).Wait(TimeSpan.FromSeconds(10));
+            isAnswered = session.UpdateStatus(TestCt).Wait(TimeSpan.FromSeconds(10), TestCt);
         };
 
         await client.DisposeAsync();
@@ -728,7 +728,8 @@ public class ClientServerTest : TestBase
         await client.WaitForState(ClientState.WaitingForAd, TestCt);
 
         // the start's packet channel is in first: its request, still under way, would find out instead
-        await VhTestUtil.AssertEqualsWait(1, () => client.RequiredSession.Status.ActivePacketChannelCount);
+        await VhTestUtil.AssertEqualsWait(1, () => client.RequiredSession.Status.ActivePacketChannelCount,
+            cancellationToken: TestCt);
 
         // the server closes the session meanwhile, and the client's next request finds out
         await server.SessionManager.CloseSession(client.SessionId, TestCt);
@@ -1136,8 +1137,8 @@ public class ClientServerTest : TestBase
         // net two connection should use shared connection
         using (var tcpClient4 = new TcpClient())
         using (var tcpClient5 = new TcpClient()) {
-            await tcpClient4.ConnectAsync(MockEps.HttpsV4EndPoint1);
-            await tcpClient5.ConnectAsync(MockEps.HttpsV4EndPoint2);
+            await tcpClient4.ConnectAsync(MockEps.HttpsV4EndPoint1, TestCt);
+            await tcpClient5.ConnectAsync(MockEps.HttpsV4EndPoint2, TestCt);
             tcpClient4.GetStream().WriteByte(1);
             tcpClient5.GetStream().WriteByte(1);
             await AssertEqualsWait(lastCreatedConnectionCount,

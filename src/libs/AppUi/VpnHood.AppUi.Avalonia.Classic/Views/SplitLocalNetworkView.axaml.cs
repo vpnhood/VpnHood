@@ -34,7 +34,7 @@ public partial class SplitLocalNetworkView : UserControl, IPage
             await VhApp.SaveUserSettings(settings, CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 }

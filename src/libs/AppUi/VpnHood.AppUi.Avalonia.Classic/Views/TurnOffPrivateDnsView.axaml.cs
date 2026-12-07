@@ -41,7 +41,7 @@ public partial class TurnOffPrivateDnsView : UserControl, IPage
             await VhApp.Api.Intents.OpenSettings(CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 }

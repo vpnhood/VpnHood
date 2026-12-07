@@ -7,6 +7,9 @@ namespace VpnHood.Test.Tests;
 [TestClass]
 public class TimeoutDictionaryTest
 {
+    public required TestContext TestContext { get; set; }
+    private CancellationToken TestCt => TestContext.CancellationToken;
+
     private static readonly TimeSpan LongTimeout = TimeSpan.FromMinutes(10);
 
     // dispose counting uses Interlocked and the timestamp uses volatile ticks, so the stress
@@ -87,7 +90,7 @@ public class TimeoutDictionaryTest
             dictionary.GetOrAdd(key, _ => new TrackedItem(), out var added);
             if (added)
                 Interlocked.Increment(ref addCounts[key]);
-        }));
+        }), TestCt);
 
         Assert.AreEqual(0, addCounts.Count(x => x != 1), "some keys were added by no call or by more than one");
     }
@@ -265,7 +268,7 @@ public class TimeoutDictionaryTest
         item.LastUsedTime = FastDateTime.UtcNow -TimeSpan.FromHours(1);
 
         for (var i = 0; i < 300 && dictionary.Count > 0; i++)
-            await Task.Delay(10);
+            await Task.Delay(10, TestCt);
 
         Assert.AreEqual(0, dictionary.Count);
         Assert.AreEqual(1, item.DisposeCount);
@@ -453,9 +456,9 @@ public class TimeoutDictionaryTest
             }
         });
 
-        disposeSignal.Wait(TimeSpan.FromSeconds(30));
+        disposeSignal.Wait(TimeSpan.FromSeconds(30), TestCt);
         dictionary.Dispose();
-        Task.WaitAll(threads);
+        Task.WaitAll(threads, TestCt);
 
         Assert.AreEqual(0, dictionary.Count);
         AssertAllDisposedExactlyOnce(ledger);
@@ -517,11 +520,11 @@ public class TimeoutDictionaryTest
     {
         using var value = new SlowDisposable();
         var item = new TimeoutItem<SlowDisposable>(value, autoDispose: true);
-        var first = Task.Run(item.Dispose);
-        Assert.IsTrue(value.Entered.Wait(TimeSpan.FromSeconds(5)));
+        var first = Task.Run(item.Dispose, TestCt);
+        Assert.IsTrue(value.Entered.Wait(TimeSpan.FromSeconds(5), TestCt));
 
         // the second caller comes while the first is inside the value's disposal: it returns, or disposes it again
-        var second = Task.Run(item.Dispose);
+        var second = Task.Run(item.Dispose, TestCt);
         Assert.IsTrue(SpinWait.SpinUntil(() => second.IsCompleted || value.DisposeCount == 2, TimeSpan.FromSeconds(5)));
         value.Release.Set();
         Task.WaitAll(first, second);
@@ -548,19 +551,19 @@ public class TimeoutDictionaryTest
             Assert.AreEqual(1, item.DisposeCount);
     }
 
-    private static void RunThreads(int threadCount, int iterations, Action action)
+    private void RunThreads(int threadCount, int iterations, Action action)
     {
-        Task.WaitAll(RunThreadsAsync(threadCount, iterations, _ => action()));
+        Task.WaitAll(RunThreadsAsync(threadCount, iterations, _ => action()), TestCt);
     }
 
-    private static Task[] RunThreadsAsync(int threadCount, int iterations, Action<int> action)
+    private Task[] RunThreadsAsync(int threadCount, int iterations, Action<int> action)
     {
         var tasks = new Task[threadCount];
         for (var i = 0; i < threadCount; i++)
             tasks[i] = Task.Run(() => {
                 for (var j = 0; j < iterations; j++)
                     action(j);
-            });
+            }, TestCt);
 
         return tasks;
     }

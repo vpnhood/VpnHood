@@ -123,14 +123,14 @@ public partial class SettingsView : UserControl, IPage
     private async void OnPasswordClick(object? sender, EventArgs e)
     {
         try {
-            if (!await _host.ShowDialog(new RemoteAccessPasswordDialog(VhApp.State.IsRemoteAccessPasswordSet)))
+            if (!await _host.ShowDialog(new RemoteAccessPasswordDialog(VhApp.State.IsRemoteAccessPasswordSet), CancellationToken.None))
                 return;
 
             await _host.ViewModel.ReloadInfo(CancellationToken.None);
             Fill();
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
     private void OnAlwaysOnClick(object? sender, EventArgs e) => _host.Navigate(FeaturePages.AlwaysOn(_host));
@@ -145,7 +145,7 @@ public partial class SettingsView : UserControl, IPage
             AutomaticUpdatesItem.IsDisabled = false;
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, cancellationToken);
         }
     }
 
@@ -157,7 +157,7 @@ public partial class SettingsView : UserControl, IPage
         }
         catch (Exception ex) {
             AutomaticUpdatesItem.IsOn = !AutomaticUpdatesItem.IsOn;
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
         finally {
             AutomaticUpdatesItem.IsDisabled = false;

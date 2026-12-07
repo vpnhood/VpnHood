@@ -11,6 +11,9 @@ namespace VpnHood.AppLogic.Test.Tests;
 [TestClass]
 public class LinuxJournalSocketLoggerTest
 {
+    public required TestContext TestContext { get; set; }
+    private CancellationToken TestCt => TestContext.CancellationToken;
+
     private static readonly TimeSpan JournalWait = TimeSpan.FromSeconds(5);
 
     [TestMethod]
@@ -49,7 +52,7 @@ public class LinuxJournalSocketLoggerTest
 
     // The entries the journal has under the identifier, waited for: journald takes a datagram in its
     // own time.
-    private static async Task<IReadOnlyList<Dictionary<string, JsonElement>>> ReadJournal(string identifier, int count)
+    private async Task<IReadOnlyList<Dictionary<string, JsonElement>>> ReadJournal(string identifier, int count)
     {
         var deadline = DateTime.Now + JournalWait;
         while (true) {
@@ -58,8 +61,8 @@ public class LinuxJournalSocketLoggerTest
             };
             using var process = Process.Start(startInfo) ??
                                 throw new InvalidOperationException("Could not run journalctl.");
-            var output = await process.StandardOutput.ReadToEndAsync();
-            await process.WaitForExitAsync();
+            var output = await process.StandardOutput.ReadToEndAsync(TestCt);
+            await process.WaitForExitAsync(TestCt);
 
             var entries = output.Split('\n', StringSplitOptions.RemoveEmptyEntries)
                 .Select(line => JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(line) ??
@@ -68,7 +71,7 @@ public class LinuxJournalSocketLoggerTest
             if (entries.Length >= count || DateTime.Now > deadline)
                 return entries;
 
-            await Task.Delay(TimeSpan.FromMilliseconds(200));
+            await Task.Delay(TimeSpan.FromMilliseconds(200), TestCt);
         }
     }
 }

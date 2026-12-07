@@ -73,12 +73,13 @@ public partial class InternalAdView : UserControl, IPage, ILeaveGuard, IDisposab
             return true;
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, cancellationToken);
             return false;
         }
     }
 
-    private void Tick()
+    // the countdown's second; a test runs it, as Avalonia's headless session has no clock for the timer
+    internal void Tick()
     {
         if (_remaining > 0)
             _remaining--;
@@ -101,7 +102,7 @@ public partial class InternalAdView : UserControl, IPage, ILeaveGuard, IDisposab
             await Dismiss(learnMore: false, CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -111,7 +112,7 @@ public partial class InternalAdView : UserControl, IPage, ILeaveGuard, IDisposab
             await Dismiss(learnMore: true, CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 

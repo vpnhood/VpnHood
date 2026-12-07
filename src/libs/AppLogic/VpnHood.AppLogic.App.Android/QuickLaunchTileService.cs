@@ -303,13 +303,18 @@ public class QuickLaunchTileService : TileService
 
     /// <summary>Asks the person to add the tile to Quick Settings.</summary>
     /// <param name="context">The context to ask from.</param>
+    /// <param name="cancellationToken">The token to monitor for cancellation requests: a cancel ends the wait, never
+    /// the system's prompt, which has no cancel.</param>
     /// <returns>
     /// A task whose result is the system's answer code, or 0 where the system has no status bar service or main executor.
     /// </returns>
     /// <remarks>Where the app has started, it marks the prompt as asked in the app's settings, so the app does not ask again.</remarks>
     /// <exception cref="ArgumentNullException">The context has no resources, package manager or package name.</exception>
-    internal static Task<int> RequestAddTile(Context context)
+    /// <exception cref="System.OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    internal static Task<int> RequestAddTile(Context context, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         // the user is being prompted right now; do not prompt again later. This runs in the app
         // process — the tile process never touches app settings
         if (VpnHoodApp.IsInit && !VpnHoodApp.Instance.Settings.UserSettings.IsQuickLaunchPrompted) {
@@ -345,6 +350,6 @@ public class QuickLaunchTileService : TileService
             context.MainExecutor!,
             new AddTileServiceHandler(taskCompletionSource));
 
-        return taskCompletionSource.Task;
+        return taskCompletionSource.Task.WaitAsync(cancellationToken);
     }
 }

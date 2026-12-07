@@ -40,12 +40,12 @@ public class DaemonConnectionTest
             instance ?? new TestInstanceController(), new TestDesktopPaths(), TestCt);
     }
 
-    private static async Task WaitForChange(DaemonConnection connection, Func<Task> change)
+    private async Task WaitForChange(DaemonConnection connection, Func<Task> change)
     {
         var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         connection.ApiUrlProvider.Changed += (_, _) => changed.TrySetResult();
         await change();
-        await changed.Task.WaitAsync(Wait);
+        await changed.Task.WaitAsync(Wait, TestCt);
     }
 
     [TestMethod]
@@ -257,10 +257,10 @@ public class DaemonConnectionTest
     }
 
     // Whether the other end closed the connection in time, by an end of stream or a reset.
-    private static async Task<bool> IsClosed(Stream stream, TimeSpan timeout)
+    private async Task<bool> IsClosed(Stream stream, TimeSpan timeout)
     {
         try {
-            return await stream.ReadAsync(new byte[1]).AsTask().WaitAsync(timeout) == 0;
+            return await stream.ReadAsync(new byte[1], TestCt).AsTask().WaitAsync(timeout, TestCt) == 0;
         }
         catch (IOException) {
             return true;

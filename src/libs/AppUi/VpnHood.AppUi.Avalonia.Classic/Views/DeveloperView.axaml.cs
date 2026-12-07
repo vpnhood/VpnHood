@@ -75,7 +75,7 @@ public partial class DeveloperView : UserControl, IPage, IDisposable
             _host.Navigate(new LogView());
         }
         catch (Exception ex) {
-            await _host.ProcessError(ex);
+            await _host.ProcessError(ex, CancellationToken.None);
         }
     }
 

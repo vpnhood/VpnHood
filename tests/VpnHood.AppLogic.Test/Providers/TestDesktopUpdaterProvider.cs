@@ -23,7 +23,7 @@ internal sealed class TestDesktopUpdaterProvider(string folderPath)
     public Exception? RunError { get; set; }
 
     // The platform's installer, under way until the test ends it: with null, an install that stops the service; with
-    // a message, one that installed nothing.
+    // a message, one that installed nothing. A cancel ends the wait for it, never the installer, as on a platform.
     public TaskCompletionSource<string?> InstallerEnd { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public int InstallerRuns => _installerRuns;
     private int _installerRuns;
@@ -67,6 +67,6 @@ internal sealed class TestDesktopUpdaterProvider(string folderPath)
     protected override Task<string?> RunInstaller(string packagePath, CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref _installerRuns);
-        return InstallerEnd.Task;
+        return InstallerEnd.Task.WaitAsync(cancellationToken);
     }
 }

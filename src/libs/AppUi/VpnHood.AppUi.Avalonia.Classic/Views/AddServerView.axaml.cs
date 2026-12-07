@@ -43,7 +43,7 @@ public partial class AddServerView : UserControl, IPage
             await Add(CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 

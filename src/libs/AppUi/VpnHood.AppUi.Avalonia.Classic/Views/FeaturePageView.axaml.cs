@@ -121,11 +121,11 @@ public partial class FeaturePageView : UserControl, IPage
                 await _action(CancellationToken.None);
             }
             catch (Exception ex) {
-                await _host.ProcessError(ex);
+                await _host.ProcessError(ex, CancellationToken.None);
             }
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -136,7 +136,7 @@ public partial class FeaturePageView : UserControl, IPage
             await Toggle(SwitchItem, _switchAction, CancellationToken.None);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, CancellationToken.None);
         }
     }
 
@@ -148,7 +148,7 @@ public partial class FeaturePageView : UserControl, IPage
                 await choice.Action(cancellationToken);
             }
             catch (Exception ex) {
-                await _host.ProcessError(ex);
+                await _host.ProcessError(ex, cancellationToken);
                 return;
             }
 
@@ -156,7 +156,7 @@ public partial class FeaturePageView : UserControl, IPage
                 row.IsChecked = ReferenceEquals(rowChoice, choice);
         }
         catch (Exception ex) {
-            await this.ReportError(ex);
+            await this.ReportError(ex, cancellationToken);
         }
     }
 
@@ -170,7 +170,7 @@ public partial class FeaturePageView : UserControl, IPage
         }
         catch (Exception ex) {
             switchItem.IsOn = !switchItem.IsOn;
-            await _host.ProcessError(ex);
+            await _host.ProcessError(ex, cancellationToken);
         }
     }
 

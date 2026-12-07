@@ -36,7 +36,10 @@ param(
 	# Follow the triggered client run in the console until it finishes.
 	[switch]$watch,
 	# Skip the final confirmation prompt (for non-interactive use).
-	[switch]$yes
+	[switch]$yes,
+	# A commit of the monorepo already bumped to the version to release (e.g. the other app's release just bumped it):
+	# builds it without a bump, so both apps ship one version. Its channel must be the one -bump names.
+	[string]$ref
 );
 
 $ErrorActionPreference = "Stop";
@@ -48,6 +51,7 @@ $ErrorActionPreference = "Stop";
 # version, unlike Common.ps1, so it is safe to dot-source here).
 . "$PSScriptRoot/../lib/Resolve-PublishRepo.ps1";
 . "$PSScriptRoot/../lib/Start-DeveloperSiteBuild.ps1";
+. "$PSScriptRoot/../lib/Invoke-GithubBump.ps1";
 if ([string]::IsNullOrWhiteSpace($monoRepo)) { $monoRepo = Resolve-PublishRepoSlug; }
 if ([string]::IsNullOrWhiteSpace($monoRepo)) {
 	throw "Could not resolve the monorepo. Set -monoRepo owner/name or VH_PUBLISH_REPO.";
@@ -105,27 +109,25 @@ if (-not $yes) {
 }
 
 # --- Step 1: bump the monorepo (nuget OFF), then wait for it to finish --------------------------
-Write-Host "Dispatching bump on $monoRepo ..." -ForegroundColor Cyan;
-gh workflow run bump.yml `
-	--repo $monoRepo `
-	--ref develop `
-	-f "prerelease=$($prerelease.ToString().ToLower())" `
-	-f "then_publish_nugets=false";
-if ($LASTEXITCODE -ne 0) { throw "Failed to dispatch bump.yml on $monoRepo."; }
-
-Start-Sleep -Seconds 6;
-$bumpRun = (gh run list --repo $monoRepo --workflow bump.yml -L 1 --json databaseId --jq '.[0].databaseId');
-if ([string]::IsNullOrWhiteSpace($bumpRun)) { throw "Could not find the queued bump run; check the Actions tab."; }
-Write-Host "Waiting for the bump run ($bumpRun) to finish ..." -ForegroundColor Cyan;
-gh run watch $bumpRun --repo $monoRepo --exit-status;
-if ($LASTEXITCODE -ne 0) { throw "The bump run failed; the client was NOT dispatched. Fix the bump, then retry."; }
+if ([string]::IsNullOrWhiteSpace($ref)) {
+	$ref = (Invoke-GithubBump -monoRepo $monoRepo -prerelease $prerelease).Sha;
+}
+else {
+	$sha = (gh api "repos/$monoRepo/commits/$ref" --jq .sha);
+	if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($sha)) { throw "$monoRepo has no commit $ref."; }
+	# the channel the commit's version file gives, before anything reaches a store: the listing goes before the build
+	$pub = Get-GithubPubVersion -monoRepo $monoRepo -sha $sha;
+	if ("$($pub.Prerelease)" -ne "$prerelease") { throw "$ref is $($pub.Version) with Prerelease=$($pub.Prerelease), where a $releaseType was asked for."; }
+	$ref = $sha;
+	Write-Host "Building $ref without a bump." -ForegroundColor Cyan;
+}
 
 # --- Step 2: dispatch the client release (build from the freshly bumped develop) ----------------
 Write-Host "Dispatching client release on $clientRepo ..." -ForegroundColor Cyan;
 gh workflow run publish_client.yml `
 	--repo $clientRepo `
 	--ref main `
-	-f "ref=develop" `
+	-f "ref=$ref" `
 	-f "release_type=$releaseType" `
 	-f "build_android=true" `
 	-f "publish_play=true" `

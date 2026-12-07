@@ -1,0 +1,90 @@
+name: Publish App Store review (reusable)
+
+# The App Store leg's last step on a stable release: the versions publish_app.yml's upload made (the iPhone's and
+# the Apple TV's), with their builds attached and What's New from the caller's compiled release notes, sent to
+# App Review (tools/StoreListing/store-asc-submit.mjs). The brand repo's publish workflow calls it after the app's
+# publish and the App Store listing push, so one dispatch takes a release to review. A platform whose submission
+# is in review is left alone, as anything sent then replaces it; the step then warns and stays green.
+#
+# Like the other reusable workflows it runs in the caller's context: a bare checkout lands on the brand repo, whose
+# fastlane/metadata/ios/<locale>/release_notes.txt holds the notes. Absent App Store credentials skip it with a
+# warning (a fork without the App Store).
+
+on:
+  workflow_call:
+    inputs:
+      app_identifier:
+        description: "iOS bundle identifier of the app (e.g. com.vpnhood.connect.ios)."
+        type: string
+        required: true
+      code_ref:
+        description: "vpnhood/VpnHood ref the release was built from: its pub/PubVersion.json names the version."
+        type: string
+        required: false
+        default: ""
+      platforms:
+        description: "The platforms the release uploaded: IOS, or IOS,TV_OS. Each must have its version."
+        type: string
+        required: false
+        default: IOS
+      tools_ref:
+        description: "vpnhood/VpnHood ref supplying the store tooling (an older release commit may predate it)."
+        type: string
+        required: false
+        default: develop
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    # Apple processes an upload in minutes to an hour; the tool waits up to 90 minutes for each platform's build.
+    timeout-minutes: 200
+    env:
+      APPSTORE_CONNECT_API_KEY: ${{ secrets.APPSTORE_CONNECT_API_KEY }}
+      APPSTORE_CONNECT_API_KEY_ID: ${{ secrets.APPSTORE_CONNECT_API_KEY_ID }}
+      APPSTORE_CONNECT_ISSUER_ID: ${{ secrets.APPSTORE_CONNECT_ISSUER_ID }}
+    steps:
+      - name: Skip if this fork has no App Store credentials
+        if: env.APPSTORE_CONNECT_API_KEY == ''
+        run: echo "::warning title=App Store review skipped::APPSTORE_CONNECT_API_KEY is not set; nothing was sent to App Review."
+      - name: Checkout the store assets (caller repo)
+        if: env.APPSTORE_CONNECT_API_KEY != ''
+        uses: actions/checkout@v7
+      - name: Checkout the version file (the release's commit)
+        if: env.APPSTORE_CONNECT_API_KEY != ''
+        uses: actions/checkout@v7
+        with:
+          repository: vpnhood/VpnHood
+          ref: ${{ inputs.code_ref }}
+          path: .code
+          sparse-checkout: pub/PubVersion.json
+          sparse-checkout-cone-mode: false
+      - name: Checkout the store tooling
+        if: env.APPSTORE_CONNECT_API_KEY != ''
+        uses: actions/checkout@v7
+        with:
+          repository: vpnhood/VpnHood
+          ref: ${{ inputs.tools_ref }}
+          path: .vh
+          sparse-checkout: tools/StoreListing
+          sparse-checkout-cone-mode: false
+      - name: Set up Node.js
+        if: env.APPSTORE_CONNECT_API_KEY != ''
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: Send the release to App Review
+        if: env.APPSTORE_CONNECT_API_KEY != ''
+        shell: bash
+        env:
+          BUNDLE_ID: ${{ inputs.app_identifier }}
+          PLATFORMS: ${{ inputs.platforms }}
+        run: |
+          set -e
+          VERSION=$(jq -r .Version .code/pub/PubVersion.json)
+          PRERELEASE=$(jq -r .Prerelease .code/pub/PubVersion.json)
+          if [ "$PRERELEASE" = "true" ] || [ "$PRERELEASE" = "True" ]; then
+            echo "::notice title=No App Review for a prerelease::$VERSION is a prerelease: it went to TestFlight."
+            exit 0
+          fi
+          node .vh/tools/StoreListing/store-asc-submit.mjs --bundle-id "$BUNDLE_ID" \
+            --root "$GITHUB_WORKSPACE" --version "$VERSION" --platforms "$PLATFORMS"

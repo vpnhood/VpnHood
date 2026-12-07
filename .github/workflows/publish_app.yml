@@ -86,6 +86,15 @@ on:
         type: string
         required: false
         default: ""
+    # What reached App Store Connect's App Store track, for the caller's listing and App Review steps: they follow the
+    # upload itself, not the run as a whole, so another store's failure does not hold them back.
+    outputs:
+      appstore_uploaded:
+        description: "true when the iPhone's build was uploaded for the App Store (a stable release)"
+        value: ${{ jobs.publish-appstore-ios.outputs.appstore_uploaded }}
+      appletv_uploaded:
+        description: "true when the Apple TV's build was uploaded for the App Store too"
+        value: ${{ jobs.publish-appstore-ios.outputs.appletv_uploaded }}
 
 env:
   CODE_REPO: vpnhood/VpnHood
@@ -343,6 +352,9 @@ jobs:
     # cancelled the upload ("not acquired by Runner of type hosted"), while xcode-27 gave the
     # builds one at once.
     runs-on: xcode-27
+    outputs:
+      appstore_uploaded: ${{ steps.upload.outputs.appstore_uploaded }}
+      appletv_uploaded: ${{ steps.upload.outputs.appletv_uploaded }}
     env:
       APPSTORE_CONNECT_API_KEY: ${{ secrets.APPSTORE_CONNECT_API_KEY }}
       APPSTORE_CONNECT_API_KEY_ID: ${{ secrets.APPSTORE_CONNECT_API_KEY_ID }}
@@ -406,6 +418,7 @@ jobs:
           jq -n --arg kid "$APPSTORE_CONNECT_API_KEY_ID" --arg iss "$APPSTORE_CONNECT_ISSUER_ID" --arg key "$APPSTORE_CONNECT_API_KEY" \
             '{key_id:$kid, issuer_id:$iss, key:$key, in_house:false}' > asc/api_key.json
       - name: Upload to TestFlight / App Store (Fastlane)
+        id: upload
         if: env.APPSTORE_CONNECT_API_KEY != '' && env.IPA_PATH != ''
         run: |
           if [ "$LANE" = "testflight" ]; then
@@ -427,12 +440,14 @@ jobs:
               echo "::error title=App Store upload failed::Fastlane deliver could not upload the .ipa. Verify signing and that CFBundleVersion is higher than the last build."
               exit 1
             fi
+            echo "appstore_uploaded=true" >> "$GITHUB_OUTPUT"
             if [ -n "$TV_IPA_PATH" ]; then
               echo "Uploading $TV_IPA_PATH to App Store Connect (App Store track, Apple TV)"
               if ! fastlane run upload_to_app_store ipa:"$TV_IPA_PATH" platform:appletvos api_key_path:asc/api_key.json skip_metadata:true skip_screenshots:true submit_for_review:false force:true precheck_include_in_app_purchases:false; then
                 echo "::error title=App Store upload failed (Apple TV)::Fastlane deliver could not upload the Apple TV .ipa. Check that the app's App Store record has the tvOS platform."
                 exit 1
               fi
+              echo "appletv_uploaded=true" >> "$GITHUB_OUTPUT"
             fi
           fi
 

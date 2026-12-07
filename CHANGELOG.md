@@ -5,12 +5,12 @@
 * Feature: On OpenWrt, the app updates itself: it downloads a new version when the router has room for it and for its install, installs it while the VPN is disconnected, or when you choose Install on its page, and deletes the download once it is installed. `update` installs it at once #openwrt
 * Update: On Windows and Linux, Update first checks there is room for the download and its install, and says how much it needs where there is not #windows #linux
 * Fix: On a computer with no region set, as a router, `status` shows no country, where it named an "Invariant Country" #linux #openwrt
-* Feature: The menu has a Credits page, which credits VpnHood! ENGINE, the open-source engine the app is built on, and IP2Location, for the country data the app uses
+* Feature: The menu has a Credits page, which credits VpnHood! ENGINE, the open-source engine the app is built on, and IP2Location, for the country data the app uses #store
 * Feature: On Linux and Windows, the `remote-access on` command lets a phone or computer on the same network open the app in its browser and drive it, as a phone drives the app on a TV, so a computer with no screen can be set up without the command line; on Windows it also prints the command that lets them through the firewall #linux #windows
 * Fix: Back on a page that asks before it closes is no longer ignored after another such page was left for the home page while it asked
 * Feature: On Windows, while you are connected, the home page tells you when Windows has a proxy set, as apps that use it may connect through it instead of the VPN #windows
 * Update: Where the app's icon is too small for its name to be read, as in the tray, the taskbar or a small menu, it shows without the ribbon that carries the name #windows #linux
-* Fix: While you are not connected, a change that makes the app prepare your split tunneling again no longer shows the app as starting, which hid why the last connection failed
+* Fix: While you are not connected, a change that makes the app prepare your split tunneling again no longer shows the app as starting, which hid why the last connection failed #store
 * Feature: In the Galaxy Store app, Premium is bought through Galaxy Store's own checkout, with the payment methods of your Samsung account, and managed in Galaxy Store #android
 * Feature: In the Galaxy Store app, you can sign in with your Google account, as in the Google Play app, and a new phone that takes your apps from the old one signs you back in by itself #android
 * Fix: When the store offers none of the Premium plans, the Go Premium page now says online purchase is not available, with Try again, instead of showing no plans and no word

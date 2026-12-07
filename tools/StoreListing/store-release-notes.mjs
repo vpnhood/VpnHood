@@ -10,6 +10,7 @@
  *   #client / #connect                 product: untagged lines ship with both apps, tagged lines
  *                                      only with the named product(s)
  *   #android #ios #windows #linux     platforms, INCLUSIVE: no platform tag = every platform;
+ *   #openwrt                           (#openwrt: the router's package, which no store carries)
  *                                      tagged = only the platforms listed (`#android #ios` ships
  *                                      to both stores and is dropped for desktop)
  *   #store                             marks the line for Google Play's short per-release note
@@ -78,7 +79,7 @@ const PRODUCTS = ['client', 'connect'];
 const product = argValue('--product', null);
 if (!PRODUCTS.includes(product)) throw new Error(`--product must be one of: ${PRODUCTS.join(', ')}.`);
 const skipIos = args.includes('--no-ios');
-const PLATFORMS = ['android', 'ios', 'windows', 'linux'];
+const PLATFORMS = ['android', 'ios', 'windows', 'linux', 'openwrt'];
 const KNOWN_TAGS = new Set([...PRODUCTS, ...PLATFORMS, 'store', 'nostore']);
 
 /** Store limits count characters, not code units; a trailing newline is layout, not content. */

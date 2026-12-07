@@ -297,8 +297,13 @@ what would change. It does not hold the GitHub release back. Set `publish_galaxy
 ### iOS (Client and Connect)
 `publish_client.yml` (in `Vpnhood.App.Client`) and `connect_publish.yml` (in `Vpnhood.App.Connect`) each drive a
 `build-ios` → `publish-appstore-ios` pair (mirroring Android → Play); the secrets resolve from whichever app repo
-dispatches the run. Like every store leg it is **skip-with-warning** when its secrets are absent, but note two hard
-prerequisites:
+dispatches the run. On a stable release the brand repo's workflow then pushes the App Store listing to the version the
+upload made (`publish_listing.yml`, `stores: appstore`) and sends that version to App Review
+(`publish_appstore_review.yml`, the same `APPSTORE_CONNECT_*` secrets): it waits for each platform's build to be
+processed, sets What's New from the caller's `fastlane/metadata/ios/<locale>/release_notes.txt`, attaches the build and
+submits, the iPhone's and the Apple TV's apart; a platform with a submission in review is left alone with a warning.
+Play's listing goes before the AAB in the same run (`stores: play`). Like every store leg it is **skip-with-warning**
+when its secrets are absent, but note two hard prerequisites:
 
 - **Runner.** The project targets `net11.0-ios` and needs the .NET 11 SDK + `ios` workload and **the exact
   Xcode that workload names** (27.2 for .NET 11's 27.2.11039). `build-ios` runs on GitHub's hosted **`xcode-27`** image and

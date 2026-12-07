@@ -110,8 +110,8 @@ Considered and not adopted. Revisit one only if its pain grows.
 2. Maintain the CHANGELOG **by hand**: put the next release's notes under a leading `# Latest`
    heading in `CHANGELOG.md` (server notes go in `CHANGELOG.Server.md`, and what an app built on the
    NuGet packages must change in `CHANGELOG.Packages.md`). Lines route themselves with
-   **trailing tags**: `#client` / `#connect` pick the product; `#android #ios #windows #linux` limit
-   platforms (inclusive — no platform tag = every platform, `#android #ios` ships to both); `#store`
+   **trailing tags**: `#client` / `#connect` pick the product; `#android #ios #windows #linux #openwrt`
+   limit platforms (inclusive — no platform tag = every platform, `#android #ios` ships to both); `#store`
    marks the few lines for Google Play's short per-release note (Play caps it at 500 characters);
    `#nostore` keeps a line out of every store's note, so a section longer than the App Store's 4,000
    characters, in every language, chooses what the stores show (the GitHub release keeps it).
@@ -124,10 +124,15 @@ Considered and not adopted. Revisit one only if its pain grows.
    run it after editing the section, before publishing. Update the `# Latest` section yourself each
    cycle. Commit + push as normal work.
 3. Run `pub/Client/PublishByGithub.ps1` (or `pub/Connect/PublishByGithub.ps1`). It prompts for the
-   channel and the Play audience ratio, dispatches **Bump Version** (`bump.yml`) here, waits for it,
-   then dispatches that app's publish workflow — which lives in its brand repo — against the freshly
-   bumped `develop`. A failed bump means nothing is published. Last, it starts the build of developer.vpnhood.com
-   in vpnhood/VpnHood.Developer with the same login, so the site documents the released code.
+   channel and the Play audience ratio, dispatches **Bump Version** (`bump.yml`) here, waits for its
+   commit on `develop` (not for a run id: GitHub's run list can lag and hand back an old run), then
+   dispatches that app's publish workflow — which lives in its brand repo — against that commit. A failed
+   bump means nothing is published. To ship the other app at the same version, run its script with
+   `-ref <the bump commit>`: it builds that commit without a bump. Last, it starts the build of
+   developer.vpnhood.com in vpnhood/VpnHood.Developer with the same login, so the site documents the
+   released code. A stable release is then one run per app to every store: Play's listing, the builds,
+   the stores and the GitHub release, the App Store's listing, and App Review
+   ([tools/StoreListing/README.md](../tools/StoreListing/README.md)).
 4. To bump without publishing, run `bump.yml` directly. Choose `prerelease` on/off and optionally
    tick `then_publish_nugets`. It bumps the version once (`PubVersion.json` + `Directory.Build.props`)
    and pushes `develop` (a stable bump also fast-forwards `main`; a prerelease bump does not). It does

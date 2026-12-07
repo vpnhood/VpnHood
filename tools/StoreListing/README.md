@@ -43,6 +43,21 @@ Binaries are a separate, parallel path: `publish_client.yml` / `connect_publish.
 `publish_app.yml` → build modules → TestFlight / Play / GitHub release. A release uploads the
 binary and its changelog and **never** the listing (see the `playstore` lane comments).
 
+A stable release is still one dispatch: the brand repo's publish workflow runs the listing around the binaries,
+as siblings (reusable workflows nest four levels at most):
+
+```
+listing-play      publish_listing.yml stores=play      Play's listing BEFORE the AAB: an upload during
+                                                       Play's review of the listing would restart it
+publish           publish_app.yml                      every build, store upload and the GitHub release
+listing-appstore  publish_listing.yml stores=appstore  the App Store listing on the version the upload made
+appstore-review   publish_appstore_review.yml          store-asc-submit.mjs: What's New, build, App Review
+```
+
+Each listing pass records what it sent (the gate and the record read the branch's tip, so the second pass sees
+the first one's record), so an unchanged listing sends nothing. `publish_listing` and `submit_appstore` (both on)
+leave either part out; a prerelease runs neither.
+
 **Galaxy Store is the exception**: Samsung reviews any change, text or binary, as one update, so its listing
 rides with the release. `publish_app.yml`'s `publish-galaxystore` job (`pub/lib/publish-galaxystore.mjs`) takes
 each language's title, description, What's new and phone screenshots from the Play tree this pipeline compiles,
@@ -54,7 +69,7 @@ CHANGELOG.md — and their own refresh workflow, but ride the same translation a
 
 ```
 vpnhood/VpnHood CHANGELOG.md    first H1 section ("# Latest"), hand-written EN, line tags:
-        │                       #client/#connect (product) · #android #ios #windows #linux
+        │                       #client/#connect (product) · #android #ios #windows #linux #openwrt
         │                       (platforms, inclusive; none = all) · #store (Play's short note)
         │                       · #nostore (the GitHub release only, never extracted)
         ▼ store-release-notes.mjs extract     runs in update-release-notes.yml (store repo)
@@ -78,6 +93,7 @@ them checks out this one folder. Every one takes the store repo as `--root`; a w
 | `store-release-notes.mjs` | Release notes from the monorepo CHANGELOG: `extract` (first H1 section → per-line store-i18n source + routing map) and `compile` (translations → iOS `release_notes.txt`, cap 4000, 2.3.10-linted; Play `changelogs/default.txt` from the `#store` lines, cap 500). `--product client\|connect` picks the `#client`/`#connect` lines, and `--no-ios` deletes the iOS files (Apple rejects a FIRST App Store version that carries "What's New"). Missing map = not adopted, warn + skip; anything else wrong = red. |
 | `store-publish-state.mjs` | Fingerprints what a publish would send; compares with `fastlane/publish-state.json` in the store repo. Text hashed as LF (CRLF checkouts must fingerprint identically to CI). Record only after a **verified** publish. |
 | `store-asc-screenshots.mjs` | Checksum-sync of App Store screenshots (the Play `sync_image_upload` equivalent). Replaces deliver's delete-all mode. Phased against Apple's ghost-delete 500s — the file header documents the observed evidence. `--check` reports drift. |
+| `store-asc-submit.mjs` | A stable release's last App Store step, per platform (iPhone, Apple TV): waits for the version's build to be VALID, sets each language's What's New from `fastlane/metadata/ios/<locale>/release_notes.txt` (a new version copies the old text; the Apple TV gets none from the listing push), attaches the build and sends one review submission. Leaves a platform alone while a submission of it is waiting for or in review, as anything sent then replaces it. `--check` reports and writes nothing. |
 | `store-icon.mjs` | Strips alpha from iOS appiconsets (ITMS-90717). Refuses genuinely translucent pixels. Run by hand. |
 | `store-subscriptions.mjs` | Pushes subscription texts (group name, per-product name + description) from `store-i18n/*/subscriptions.json` straight to App Store Connect. Not part of the listing publish: fastlane has no in-app-purchase localization path, so `deliver` cannot carry these and the API is the only route. Keys are product ids, so a fork edits the JSON and no code — same choice `asc-iap.mjs` makes with `--products`. Enforces Apple's limits (name 30, description 45) before sending, and prints each product's state afterwards because editing a `READY_TO_SUBMIT` product can move it. Idempotent; `--check` reports drift. Play needs no equivalent — Google takes subscription texts from the Play Console only. |
 
@@ -178,6 +194,9 @@ node tools/StoreListing/store-asc-screenshots.mjs --bundle-id com.vpnhood.client
 # the same for the Apple TV's version: add --platform TV_OS (reads fastlane/screenshots/appletv);
 # without --check it syncs them. publish_listing.yml has no Apple TV pass yet.
 
+# what the release's App Review step would do for a version (state, build, What's New), writing nothing
+node tools/StoreListing/store-asc-submit.mjs --bundle-id com.vpnhood.client.ios   --root ../Vpnhood.App.Client --version 9.1.885 --keys-dir <your keys> --check
+
 # full pipeline, CI: dispatch and watch (vh-ref = the VpnHood ref the shipped app was built from,
 # whose Avalonia UI draws the screens and whose tools compile the texts)
 gh workflow run publish_listing.yml -R vpnhood/Vpnhood.App.Client
@@ -211,7 +230,7 @@ forced run (`-f force=true`) must yield all jobs green with the App Store leg ~1
   English. `ios.keywords` over 100 in German stopped CLIENT's runs twice (2026-12-03) until its English list
   was 62 characters; leave out the words the App Store name and subtitle already give, as Apple asks.
 - **Update release notes for a release**: edit the monorepo CHANGELOG's `# Latest` section
-  (tags: `#client`/`#connect`, `#android #ios #windows #linux`, `#store` for Play's 500-char
+  (tags: `#client`/`#connect`, `#android #ios #windows #linux #openwrt`, `#store` for Play's 500-char
   note, `#nostore` for a line the stores leave out when the section is past iOS's 4000 characters
   in some language — all trailing, per line), then run `update-release-notes.yml` in each store repo. iOS
   notes ship with the next listing publish; the Play note ships with the next release's AAB.

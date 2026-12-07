@@ -12,6 +12,7 @@ public class TestAdProvider(TestAccessManager accessManager, AdType adType = AdT
     : IAdProvider
 {
     public bool FailShow { get; set; }
+    public Exception? ShowAdError { get; set; } // the error the show ends with, as a network's own
     public bool FailLoad { get; set; }
     public string NetworkName => "UnitTestNetwork";
     public AdType AdType => adType;
@@ -35,10 +36,11 @@ public class TestAdProvider(TestAccessManager accessManager, AdType adType = AdT
 
         // as a real network's, the load ends when the app stops waiting for it
         await LoadAdCallback.Invoke().WaitAsync(cancellationToken);
-
-        AdLoadedTime = DateTime.Now;
         if (LoadAdCompletionSource != null)
-            await LoadAdCompletionSource.Task;
+            await LoadAdCompletionSource.Task.WaitAsync(cancellationToken);
+
+        // once loaded, and in UTC as the contract says: the app ages the ad by it
+        AdLoadedTime = DateTime.UtcNow;
     }
 
     public Task<ShowAdResult> ShowAd(IUiContext uiContext,
@@ -52,10 +54,13 @@ public class TestAdProvider(TestAccessManager accessManager, AdType adType = AdT
             if (FailShow)
                 throw new ShowAdException("Show Ad failed by test.");
 
+            if (ShowAdError != null)
+                throw ShowAdError;
+
             if (!string.IsNullOrEmpty(customData))
                 accessManager.AddAdData(customData);
 
-            return ShowAdCompletionSource?.Task ?? Task.FromResult(ShowAdResult.Closed);
+            return ShowAdCompletionSource?.Task.WaitAsync(cancellationToken) ?? Task.FromResult(ShowAdResult.Closed);
         }
         finally {
             AdLoadedTime = null;

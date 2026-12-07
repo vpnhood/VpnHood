@@ -35,7 +35,8 @@ public sealed class TestPortalServer : IDisposable
         "POST /auth/sessions",
         "POST /auth/restore-credentials/assertion-options",
         "GET /auth/password-reset",
-        "GET /billing/products"
+        "GET /billing/products",
+        "GET /billing/plans" // a session, where one comes, prices the plans in its client's currency
     ];
 
     public sealed class RecordedRequest

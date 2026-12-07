@@ -30,6 +30,10 @@ internal static class AppExceptionConverter
         if (apiError.Is<LoadAdException>())
             exception = new LoadAdException(apiError.Message);
 
+        // an ad the person closed before its reward, which the session now ends on, as its own failure
+        if (apiError.Is<RewardNotEarnedException>())
+            exception = new RewardNotEarnedException(apiError.Message);
+
         if (apiError.Is<AdBlockerException>())
             exception = new AdBlockerException(apiError.Message);
 

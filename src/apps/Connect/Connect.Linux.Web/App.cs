@@ -51,7 +51,8 @@ internal static class App
 
             // the web-distribution store: plans priced by the portal, checkout in the browser of the
             // person at the window, which the window's own process opens
-            var webBillingProvider = new PortalWebBillingProvider(appConfigs.PortalBaseUri, context.AppId);
+            var webBillingProvider = new PortalWebBillingProvider(appConfigs.PortalBaseUri, context.AppId,
+                authenticationProvider: portalAuthenticationProvider);
 
             return new PortalAccountProvider(portalAuthenticationProvider, billingProvider: webBillingProvider,
                 portalBaseUrl: appConfigs.PortalBaseUri, packageName: context.AppId);

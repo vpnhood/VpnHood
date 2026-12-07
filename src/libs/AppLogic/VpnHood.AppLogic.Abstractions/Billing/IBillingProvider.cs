@@ -34,6 +34,7 @@ public interface IBillingProvider : IDisposable
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>A task that completes once the store's surface is shown.</returns>
     /// <exception cref="NotSupportedException">The store has no such surface here, as the web store's.</exception>
+    /// <exception cref="BillingException">The store failed to show its surface.</exception>
     /// <exception cref="VpnHood.Core.Common.Exceptions.UiContextNotAvailableException">
     /// <paramref name="uiContext"/> is <see langword="null"/>, and the store needs a window.
     /// </exception>

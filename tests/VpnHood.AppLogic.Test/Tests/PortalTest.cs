@@ -843,23 +843,104 @@ public class PortalTest
         Assert.AreEqual(2, _portal.Requests.Count(x => x.Route == RestoreOptionsRoute));
     }
 
+    private static TestPortalServer.ErrorScript RestoreRefusal()
+    {
+        return new TestPortalServer.ErrorScript {
+            Code = "invalid_restore_credential", Detail = "The restore credential is not valid.", StatusCode = 401
+        };
+    }
+
+    // refused, and refused again with fresh options: final, as for a retired key
     [TestMethod]
     [DoNotParallelize]
     public async Task Zero_tap_restoration_stops_once_the_portal_refuses_the_key()
     {
         AppUiContext.Context = new TestUiContext();
         _portal.Enqueue(RestoreOptionsRoute, new { requestJson = "{}" });
-        _portal.Enqueue(SignInRoute, new TestPortalServer.ErrorScript {
-            Code = "invalid_restore_credential", Detail = "The restore credential is not valid.", StatusCode = 401
-        });
+        _portal.Enqueue(SignInRoute, RestoreRefusal());
+        _portal.Enqueue(RestoreOptionsRoute, new { requestJson = "{}" });
+        _portal.Enqueue(SignInRoute, RestoreRefusal());
 
         using var firstProcess = CreateRestoringProvider(assertionResponseJson: """{"id":"key-1"}""");
         Assert.IsNull(await firstProcess.GetAccessToken(TestCt));
         using var secondProcess = CreateRestoringProvider(assertionResponseJson: """{"id":"key-1"}""");
         Assert.IsNull(await secondProcess.GetAccessToken(TestCt));
 
-        Assert.ContainsSingle(_portal.Requests.Where(x => x.Route == RestoreOptionsRoute));
-        Assert.ContainsSingle(_portal.Requests.Where(x => x.Route == SignInRoute));
+        Assert.AreEqual(2, _portal.Requests.Count(x => x.Route == RestoreOptionsRoute));
+        Assert.AreEqual(2, _portal.Requests.Count(x => x.Route == SignInRoute));
+    }
+
+    // A challenge past its ten minutes, as after a suspended app, gets the same 401 as a retired key: the restore asks
+    // once more with fresh options, where it took the first refusal as final and never asked again
+    [TestMethod]
+    [DoNotParallelize]
+    public async Task Zero_tap_restoration_asks_once_more_after_a_refusal()
+    {
+        AppUiContext.Context = new TestUiContext();
+        _portal.Enqueue(RestoreOptionsRoute, new { requestJson = "{}" });
+        _portal.Enqueue(SignInRoute, RestoreRefusal());
+        _portal.Enqueue(RestoreOptionsRoute, new { requestJson = "{}" });
+        _portal.Enqueue(SignInRoute, SignInData());
+
+        using var authenticationProvider = CreateRestoringProvider(assertionResponseJson: """{"id":"key-1"}""");
+        Assert.AreEqual("session-token-1", await authenticationProvider.GetAccessToken(TestCt));
+        Assert.AreEqual(2, _portal.Requests.Count(x => x.Route == RestoreOptionsRoute));
+    }
+
+    // A restore key the portal fails to retire left the session alive at the portal: the sign-out's two revokes went in
+    // one try, and the first one's failure skipped the second
+    [TestMethod]
+    [DoNotParallelize]
+    public async Task SignOut_revokes_the_session_when_the_restore_key_is_not_retired()
+    {
+        // a zero-tap restore, which enrolls the device's key, so the session has one to retire
+        AppUiContext.Context = new TestUiContext();
+        _portal.Enqueue(RestoreOptionsRoute, new { requestJson = "{}" });
+        _portal.Enqueue(SignInRoute, SignInData());
+        _portal.Enqueue("POST /auth/restore-credentials/registration-options", new { requestJson = "{}" });
+        _portal.Enqueue("POST /auth/restore-credentials", new { credentialId = "key-1" });
+        using var authenticationProvider = CreateRestoringProvider(assertionResponseJson: """{"id":"key-1"}""");
+        Assert.AreEqual("session-token-1", await authenticationProvider.GetAccessToken(TestCt));
+
+        _portal.Enqueue("DELETE /auth/restore-credentials", new TestPortalServer.ErrorScript {
+            Code = "internal_error", Detail = "The portal could not retire the key.", StatusCode = 500
+        });
+        _portal.Enqueue(SignOutRoute, TestPortalServer.NoContent);
+        await authenticationProvider.SignOut(new TestUiContext(), TestCt);
+
+        var signOut = _portal.Requests.Single(x => x.Route == SignOutRoute);
+        Assert.AreEqual("Bearer session-token-1", signOut.Authorization);
+        Assert.IsNull(authenticationProvider.UserId);
+    }
+
+    // The web plans in the signed-in person's own currency: asked with the session, by which the portal prices its
+    // client, where they were always asked without one, so in the portal's default currency
+    [TestMethod]
+    public async Task Web_plans_are_asked_with_the_session_of_the_person_signed_in()
+    {
+        var planData = new {
+            planId = "premium_1m", billingPeriod = "P1M", priceAmount = "4.99", priceCurrency = "EUR",
+            priceCurrencySymbol = "€", purchaseUrl = "https://portal.example/checkout?plan=premium_1m"
+        };
+
+        _portal.Enqueue("GET /billing/plans", new[] { planData });
+        _portal.Enqueue(SignInRoute, SignInData());
+        _portal.Enqueue("GET /billing/plans", new[] { planData });
+
+        using var authenticationProvider = CreateAuthenticationProvider();
+        using var billingProvider = new PortalWebBillingProvider(_portal.BaseUrl, PackageName,
+            authenticationProvider: authenticationProvider);
+
+        // nobody signed in: no session to ask with; then the person's
+        await billingProvider.GetSubscriptionPlans(["premium_1m"], TestCt);
+        await authenticationProvider.SignIn(new TestUiContext(), new SignInOptions { ProviderId = AuthProviders.Google },
+            TestCt);
+        var plans = await billingProvider.GetSubscriptionPlans(["premium_1m"], TestCt);
+
+        var requests = _portal.Requests.Where(x => x.Route == "GET /billing/plans").ToArray();
+        Assert.IsNull(requests[0].Authorization);
+        Assert.AreEqual("Bearer session-token-1", requests[1].Authorization);
+        Assert.AreEqual("EUR", plans.Single().CurrencyCode);
     }
 
     [TestMethod]

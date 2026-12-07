@@ -23,7 +23,12 @@ internal static class AdMobConsent
     private static readonly Lock GatherLock = new();
     private static Task? _updateTask;
     private static Task? _gatherTask;
-    private static Activity? _gatherActivity;
+
+    // the gathering's window, weakly: held for good by this static field, the last window outlived its end
+    private static WeakReference<Activity>? _gatherActivity;
+
+    // ends the wait of a gathering whose window went before the person answered, which no answer ever ends
+    private static CancellationTokenSource _gatherLostCts = new();
 
     // Google's word on whether a form is due, asked once a run and shared like the gathering below
     public static Task Update(Activity activity, CancellationToken cancellationToken)
@@ -38,18 +43,32 @@ internal static class AdMobConsent
 
     // One gathering at a time, shared by every ad waiting for it, so a caller that gives up does not
     // take away a form the person is reading; one that failed is tried again by the next ad, and so is
-    // one whose window was destroyed, as no answer may ever come to end it.
+    // one whose window was destroyed, as no answer may ever come to end it: its waiters hear of that,
+    // where they waited on for good.
     public static Task Gather(Activity activity, CancellationToken cancellationToken)
     {
+        CancellationTokenSource? lostCts = null;
+        Task gatherTask;
         lock (GatherLock) {
             if (_gatherTask is null or { IsFaulted: true } or { IsCanceled: true } ||
-                (!_gatherTask.IsCompleted && _gatherActivity?.IsDestroyed == true)) {
-                _gatherActivity = activity;
-                _gatherTask = GatherCore(activity, CancellationToken.None);
+                (!_gatherTask.IsCompleted && !IsAlive(_gatherActivity))) {
+                lostCts = _gatherLostCts;
+                _gatherLostCts = new CancellationTokenSource();
+                _gatherActivity = new WeakReference<Activity>(activity);
+                _gatherTask = GatherCore(activity, _gatherLostCts.Token);
             }
 
-            return _gatherTask.WaitAsync(cancellationToken);
+            gatherTask = _gatherTask;
         }
+
+        // after the lock, as a cancel runs what waits on its token
+        lostCts?.Cancel();
+        return gatherTask.WaitAsync(cancellationToken);
+    }
+
+    private static bool IsAlive(WeakReference<Activity>? activity)
+    {
+        return activity != null && activity.TryGetTarget(out var target) && !target.IsDestroyed;
     }
 
     // The gathering, its failure logged: Google's rule is that an answer from an earlier run still
@@ -77,21 +96,23 @@ internal static class AdMobConsent
         UserMessagingPlatform.GetConsentInformation(Application.Context).ConsentStatus ==
         ConsentInformationConsentStatus.Obtained;
 
-    // the person has answered a form that Google requires a way back to
-    public static bool IsPrivacyOptionsRequired {
-        get {
-            var consentInformation = UserMessagingPlatform.GetConsentInformation(Application.Context);
-            return consentInformation.ConsentStatus == ConsentInformationConsentStatus.Obtained &&
-                   consentInformation.PrivacyOptionsRequirementStatus
-                       .Equals(ConsentInformationPrivacyOptionsRequirementStatus.Required);
-        }
-    }
+    // Google's status alone says whether the way back to its form is due, as its guide reads it; the person's
+    // answer is not part of it
+    public static bool IsPrivacyOptionsRequired =>
+        UserMessagingPlatform.GetConsentInformation(Application.Context).PrivacyOptionsRequirementStatus
+            .Equals(ConsentInformationPrivacyOptionsRequirementStatus.Required);
 
     public static async Task ShowPrivacyOptions(Activity activity, CancellationToken cancellationToken)
     {
+        // not once the caller has given up, as the form would then open with no one waiting for it
         var dismissedListener = new FormDismissedListener();
         await AndroidUtils
-            .RunOnUiThread(activity, () => UserMessagingPlatform.ShowPrivacyOptionsForm(activity, dismissedListener))
+            .RunOnUiThread(activity, () => {
+                if (cancellationToken.IsCancellationRequested)
+                    return;
+
+                UserMessagingPlatform.ShowPrivacyOptionsForm(activity, dismissedListener);
+            })
             .WaitAsync(cancellationToken)
             .Vhc();
 
@@ -103,25 +124,50 @@ internal static class AdMobConsent
         var consentInformation = UserMessagingPlatform.GetConsentInformation(activity);
         var updateListener = new InfoUpdateListener();
         var requestParameters = new ConsentRequestParameters.Builder().Build();
-        await AndroidUtils
-            .RunOnUiThread(activity, () => consentInformation.RequestConsentInfoUpdate(
-                activity, requestParameters, updateListener, updateListener))
-            .Vhc();
 
-        await updateListener.Task.WaitAsync(InfoUpdateTimeout).Vhc();
+        // the limit from the request's dispatch on: a UI thread that never ran it held every waiter for good
+        using var timeoutCancellationTokenSource = new CancellationTokenSource(InfoUpdateTimeout);
+        var timeoutToken = timeoutCancellationTokenSource.Token;
+        try {
+            await AndroidUtils
+                .RunOnUiThread(activity, () => {
+                    // not past the limit, as the next ad's update then runs beside it
+                    if (!timeoutToken.IsCancellationRequested)
+                        consentInformation.RequestConsentInfoUpdate(
+                            activity, requestParameters, updateListener, updateListener);
+                })
+                .WaitAsync(timeoutToken)
+                .Vhc();
+
+            await updateListener.Task.WaitAsync(timeoutToken).Vhc();
+        }
+        catch (OperationCanceledException ex) when (timeoutToken.IsCancellationRequested) {
+            throw new TimeoutException("Google did not tell in time whether an ad consent is due.", ex);
+        }
     }
 
-    private static async Task GatherCore(Activity activity, CancellationToken cancellationToken)
+    // A gathering whose window went, which the next one ends (lostToken), stops at whatever it waits for, and never
+    // shows the form on the window that went, where it ended only its wait for the answer
+    private static async Task GatherCore(Activity activity, CancellationToken lostToken)
     {
-        await Update(activity, cancellationToken).Vhc();
+        try {
+            await Update(activity, lostToken).Vhc();
 
-        // the SDK shows the form only where one is due and not answered yet
-        var dismissedListener = new FormDismissedListener();
-        await AndroidUtils
-            .RunOnUiThread(activity, () => UserMessagingPlatform.LoadAndShowConsentFormIfRequired(activity, dismissedListener))
-            .Vhc();
+            // the SDK shows the form only where one is due and not answered yet
+            var dismissedListener = new FormDismissedListener();
+            await AndroidUtils
+                .RunOnUiThread(activity, () => {
+                    if (!lostToken.IsCancellationRequested)
+                        UserMessagingPlatform.LoadAndShowConsentFormIfRequired(activity, dismissedListener);
+                })
+                .WaitAsync(lostToken)
+                .Vhc();
 
-        await dismissedListener.Task.Vhc();
+            await dismissedListener.Task.WaitAsync(lostToken).Vhc();
+        }
+        catch (OperationCanceledException) when (lostToken.IsCancellationRequested) {
+            throw new AdException("The ad consent form's window went before the person answered it.");
+        }
     }
 
     private class InfoUpdateListener : Java.Lang.Object,

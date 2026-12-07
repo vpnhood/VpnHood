@@ -30,15 +30,29 @@ public sealed class MicrosoftStoreContext
 
     /// <summary>Creates the context for the app's window.</summary>
     /// <param name="uiContext">The app's UI context, which must give its window's handle.</param>
+    /// <param name="cancellationToken">Ends the wait for the window's handle.</param>
     /// <returns>The context, its dialogs owned by that window.</returns>
     /// <exception cref="NotSupportedException">The UI context has no window.</exception>
-    public static async Task<MicrosoftStoreContext> Create(IUiContext uiContext)
+    public static async Task<MicrosoftStoreContext> Create(IUiContext uiContext, CancellationToken cancellationToken)
     {
         var windowUiContext = uiContext as IWindowHandleUiContext ??
                               throw new NotSupportedException("The Microsoft Store needs a window to own its dialogs.");
+        var windowHandle = await windowUiContext.GetWindowHandle().WaitAsync(cancellationToken).Vhc();
         var storeContext = StoreContext.GetDefault();
-        InitializeWithWindow.Initialize(storeContext, await windowUiContext.GetWindowHandle().Vhc());
+        InitializeWithWindow.Initialize(storeContext, windowHandle);
         return new MicrosoftStoreContext(windowUiContext, storeContext);
+    }
+
+    // On the window's thread, where the Store's calls must run; and not once the caller has given up, as a dialog would
+    // then open with no one waiting for it. A call that never runs, its window gone, ends with the caller's token
+    private async Task<T> RunOnUiThread<T>(Func<Task<T>> startOperation, CancellationToken cancellationToken)
+    {
+        var operationTask = await _uiContext.RunOnUiThread(() => cancellationToken.IsCancellationRequested
+                ? Task.FromCanceled<T>(cancellationToken)
+                : startOperation())
+            .WaitAsync(cancellationToken).Vhc();
+
+        return await operationTask.Vhc();
     }
 
     /// <summary>Gets the Store's updates for the app and its optional packages.</summary>
@@ -46,10 +60,10 @@ public sealed class MicrosoftStoreContext
     /// <returns>The updates, none when the app is current.</returns>
     public async Task<IReadOnlyList<StorePackageUpdate>> GetUpdates(CancellationToken cancellationToken)
     {
-        var updatesTask = await _uiContext.RunOnUiThread(() =>
-                _storeContext.GetAppAndOptionalStorePackageUpdatesAsync().AsTask(cancellationToken))
-            .WaitAsync(cancellationToken).Vhc();
-        var updates = await updatesTask.Vhc();
+        var updates = await RunOnUiThread(
+            () => _storeContext.GetAppAndOptionalStorePackageUpdatesAsync().AsTask(cancellationToken),
+            cancellationToken).Vhc();
+
         return updates.ToArray();
     }
 
@@ -60,10 +74,9 @@ public sealed class MicrosoftStoreContext
     public async Task<StorePackageUpdateResult> RequestDownloadAndInstall(IReadOnlyList<StorePackageUpdate> updates,
         CancellationToken cancellationToken)
     {
-        var resultTask = await _uiContext.RunOnUiThread(() =>
-                _storeContext.RequestDownloadAndInstallStorePackageUpdatesAsync(updates).AsTask(cancellationToken))
-            .WaitAsync(cancellationToken).Vhc();
-        return await resultTask.Vhc();
+        return await RunOnUiThread(
+            () => _storeContext.RequestDownloadAndInstallStorePackageUpdatesAsync(updates).AsTask(cancellationToken),
+            cancellationToken).Vhc();
     }
 
     /// <summary>Opens the Store's rate-and-review dialog for the app.</summary>
@@ -71,10 +84,9 @@ public sealed class MicrosoftStoreContext
     /// <returns>The Store's result.</returns>
     public async Task<StoreRateAndReviewResult> RequestRateAndReview(CancellationToken cancellationToken)
     {
-        var resultTask = await _uiContext.RunOnUiThread(() =>
-                _storeContext.RequestRateAndReviewAppAsync().AsTask(cancellationToken))
-            .WaitAsync(cancellationToken).Vhc();
-        return await resultTask.Vhc();
+        return await RunOnUiThread(
+            () => _storeContext.RequestRateAndReviewAppAsync().AsTask(cancellationToken),
+            cancellationToken).Vhc();
     }
 
     /// <summary>Gets the app's Durable add-ons with the given Store IDs, priced for the person.</summary>
@@ -88,10 +100,9 @@ public sealed class MicrosoftStoreContext
     public async Task<StoreProductQueryResult> GetDurableProducts(IReadOnlyList<string> storeIds,
         CancellationToken cancellationToken)
     {
-        var resultTask = await _uiContext.RunOnUiThread(() =>
-                _storeContext.GetStoreProductsAsync(["Durable"], storeIds).AsTask(cancellationToken))
-            .WaitAsync(cancellationToken).Vhc();
-        return await resultTask.Vhc();
+        return await RunOnUiThread(
+            () => _storeContext.GetStoreProductsAsync(["Durable"], storeIds).AsTask(cancellationToken),
+            cancellationToken).Vhc();
     }
 
     /// <summary>Opens the Store's purchase dialog for an add-on.</summary>
@@ -100,10 +111,9 @@ public sealed class MicrosoftStoreContext
     /// <returns>The Store's result.</returns>
     public async Task<StorePurchaseResult> RequestPurchase(string storeId, CancellationToken cancellationToken)
     {
-        var resultTask = await _uiContext.RunOnUiThread(() =>
-                _storeContext.RequestPurchaseAsync(storeId).AsTask(cancellationToken))
-            .WaitAsync(cancellationToken).Vhc();
-        return await resultTask.Vhc();
+        return await RunOnUiThread(
+            () => _storeContext.RequestPurchaseAsync(storeId).AsTask(cancellationToken),
+            cancellationToken).Vhc();
     }
 
     /// <summary>Gets the app's license, with the add-ons the person holds.</summary>
@@ -111,10 +121,9 @@ public sealed class MicrosoftStoreContext
     /// <returns>The license.</returns>
     public async Task<StoreAppLicense> GetAppLicense(CancellationToken cancellationToken)
     {
-        var resultTask = await _uiContext.RunOnUiThread(() =>
-                _storeContext.GetAppLicenseAsync().AsTask(cancellationToken))
-            .WaitAsync(cancellationToken).Vhc();
-        return await resultTask.Vhc();
+        return await RunOnUiThread(
+            () => _storeContext.GetAppLicenseAsync().AsTask(cancellationToken),
+            cancellationToken).Vhc();
     }
 
     /// <summary>
@@ -128,9 +137,8 @@ public sealed class MicrosoftStoreContext
     public async Task<string> GetCustomerPurchaseId(string serviceTicket, string publisherUserId,
         CancellationToken cancellationToken)
     {
-        var resultTask = await _uiContext.RunOnUiThread(() =>
-                _storeContext.GetCustomerPurchaseIdAsync(serviceTicket, publisherUserId).AsTask(cancellationToken))
-            .WaitAsync(cancellationToken).Vhc();
-        return await resultTask.Vhc();
+        return await RunOnUiThread(
+            () => _storeContext.GetCustomerPurchaseIdAsync(serviceTicket, publisherUserId).AsTask(cancellationToken),
+            cancellationToken).Vhc();
     }
 }

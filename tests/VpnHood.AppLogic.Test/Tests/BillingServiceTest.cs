@@ -172,7 +172,11 @@ public class BillingServiceTest : TestAppBase
         await using var app = CreateAppWithAccount(accountProvider);
         var accountService = GetAccountService(app);
         var billingService = GetBillingService(app);
-        await SignIn(accountService);
+
+        // Signed in at the provider: the service's own sign-in starts a store restore it does not wait for, which on a
+        // loaded machine took the store after the purchase, and the state read below was that restore's (Started)
+        await accountProvider.TestAuthenticationProvider.SignIn(AppUiContext.RequiredContext,
+            new SignInOptions { ProviderId = AuthProviders.Google }, TestCt);
 
         // the store's sheet outlives the session that opened it: someone signs out mid-purchase.
         // Whoever is signed in when the store finally answers is not who bought, so the proof must
@@ -189,6 +193,81 @@ public class BillingServiceTest : TestAppBase
         Assert.IsEmpty(accountProvider.TestBillingProvider.FinishedPurchases,
             "an unredeemed purchase stays open at the store");
         Assert.AreEqual(PurchaseState.None, billingService.PurchaseState);
+    }
+
+    // No subscription is nothing for a store to manage: a stale page that still asked for a free account was handed to
+    // the store, which the contract says is only ever asked for a subscription it billed
+    [TestMethod]
+    public async Task OpenSubscriptionManagement_is_refused_for_an_account_with_no_subscription()
+    {
+        var accountProvider = new TestAccountProvider {
+            Account = new Account { UserId = Guid.Empty.ToString() }
+        };
+
+        await using var app = CreateAppWithAccount(accountProvider);
+        await GetAccountService(app).AuthenticationService.SignIn(AppUiContext.RequiredContext,
+            new SignInOptions { ProviderId = AuthProviders.Google }, TestCt);
+
+        await Assert.ThrowsExactlyAsync<NotSupportedException>(() =>
+            GetBillingService(app).OpenSubscriptionManagement(AppUiContext.RequiredContext, TestCt));
+
+        Assert.IsFalse(accountProvider.TestBillingProvider.WasSubscriptionManagementOpened);
+    }
+
+    // The caller's cancel is no store error: it came back as a store that could not sell, with its retry card
+    [TestMethod]
+    public async Task GetStoreInfo_passes_the_callers_cancel_through()
+    {
+        var accountProvider = new TestAccountProvider();
+        await using var app = CreateAppWithAccount(accountProvider);
+        var billingService = GetBillingService(app);
+
+        using var cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(TestCt);
+        await cancellationTokenSource.CancelAsync();
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            billingService.GetStoreInfo(cancellationTokenSource.Token));
+    }
+
+    // A backend that cannot be asked is no answer to whether the account is served: the free account held here went on
+    // to the store, though it may have been served since on another device, and its person paid twice
+    [TestMethod]
+    public async Task Purchase_stops_before_the_store_when_the_backend_cannot_be_asked()
+    {
+        var accountProvider = new TestAccountProvider {
+            Account = new Account { UserId = Guid.Empty.ToString() }
+        };
+
+        await using var app = CreateAppWithAccount(accountProvider);
+        await SignIn(GetAccountService(app));
+        accountProvider.GetAccountException = new HttpRequestException("Test: the backend cannot be reached.");
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => GetBillingService(app).Purchase(
+            AppUiContext.RequiredContext, new PurchaseParams { PlanToken = "test_plan_1m" }, TestCt));
+
+        Assert.IsNull(accountProvider.TestBillingProvider.LastPurchaseParams, "the store must never be asked");
+    }
+
+    // The money has moved once the store answers: a caller that gives up then no longer cuts the redemption short,
+    // which left the person charged and not served until a Restore
+    [TestMethod]
+    public async Task A_purchase_the_store_completed_is_redeemed_though_the_caller_gave_up()
+    {
+        var accountProvider = new TestAccountProvider();
+        await using var app = CreateAppWithAccount(accountProvider);
+        var billingService = GetBillingService(app);
+        await accountProvider.TestAuthenticationProvider.SignIn(AppUiContext.RequiredContext,
+            new SignInOptions { ProviderId = AuthProviders.Google }, TestCt);
+
+        using var cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(TestCt);
+        accountProvider.TestBillingProvider.WhileStoreIsAnswering = () => {
+            cancellationTokenSource.Cancel();
+            return Task.CompletedTask;
+        };
+
+        await billingService.Purchase(AppUiContext.RequiredContext, new PurchaseParams { PlanToken = "test_plan_1m" },
+            cancellationTokenSource.Token);
+
+        Assert.HasCount(1, accountProvider.TestOrderProcessor.CompletedOrders);
     }
 
     [TestMethod]
@@ -208,6 +287,29 @@ public class BillingServiceTest : TestAppBase
 
         Assert.IsFalse(accountProvider.TestBillingProvider.WasSubscriptionManagementOpened,
             "the store must never be asked once the app has said it cannot show it");
+    }
+
+    [TestMethod]
+    public async Task OpenSubscriptionManagement_is_refused_for_a_subscription_another_store_billed()
+    {
+        // Bought in another store, as on an iPhone and now signed in on Android: this store's surface shows nothing of
+        // it, so a stale page that still asks is refused before any store is
+        var accountProvider = new TestAccountProvider {
+            Account = new Account {
+                UserId = Guid.Empty.ToString(),
+                Subscription = new Subscription { StoreId = StoreIds.AppStore }
+            }
+        };
+
+        await using var app = CreateAppWithAccount(accountProvider);
+        await GetAccountService(app).AuthenticationService.SignIn(AppUiContext.RequiredContext,
+            new SignInOptions { ProviderId = AuthProviders.Google }, TestCt);
+
+        var billingService = GetBillingService(app);
+        await Assert.ThrowsExactlyAsync<NotSupportedException>(() =>
+            billingService.OpenSubscriptionManagement(AppUiContext.RequiredContext, TestCt));
+
+        Assert.IsFalse(accountProvider.TestBillingProvider.WasSubscriptionManagementOpened);
     }
 
     [TestMethod]
@@ -404,14 +506,17 @@ public class BillingServiceTest : TestAppBase
     [TestMethod]
     public async Task Cancelled_subscription_stays_premium_until_the_expiry_date()
     {
-        var accountProvider = new TestAccountProvider();
+        // The buyer cancelled in the store: auto-renew is off, but the paid period has NOT run out. The account is the
+        // backend's before the sign-in: the sign-in's store restore, which it does not wait for, then finds the
+        // subscription and asks nothing, where its own account read landed among the reads counted below
+        var expirationTime = DateTime.UtcNow.AddDays(12);
+        var accountProvider = new TestAccountProvider {
+            Account = CreateSubscribedAccount(expirationTime, isAutoRenew: false)
+        };
+
         await using var app = CreateAppWithAccount(accountProvider);
         var accountService = GetAccountService(app);
         await SignIn(accountService);
-
-        // the buyer cancelled in the store: auto-renew is off, but the paid period has NOT run out
-        var expirationTime = DateTime.UtcNow.AddDays(12);
-        accountProvider.Account = CreateSubscribedAccount(expirationTime, isAutoRenew: false);
 
         Assert.IsTrue(await accountService.HasSubscription(useCache: false, TestCt),
             "a cancelled subscription is still paid for until it expires");
@@ -428,7 +533,7 @@ public class BillingServiceTest : TestAppBase
 
         // ...and it survives an unreachable backend: the cache is trusted while its own expiry is ahead
         var callsBefore = accountProvider.GetAccountCalls;
-        accountProvider.Account = null;
+        accountProvider.GetAccountException = new HttpRequestException("Test: the backend cannot be reached.");
         Assert.IsTrue(await accountService.HasSubscription(useCache: true, TestCt));
         Assert.AreEqual(callsBefore, accountProvider.GetAccountCalls,
             "an unexpired account must not need the network to stay premium");
@@ -598,13 +703,16 @@ public class BillingServiceTest : TestAppBase
     [TestMethod]
     public async Task Purchase_is_refused_while_a_cancelled_subscription_has_not_expired()
     {
-        var accountProvider = new TestAccountProvider();
+        // the account is the backend's before the sign-in, as in the expiry test: the sign-in's store restore, which it
+        // does not wait for, then finds the subscription and takes no store lock that the state read below could see
+        var accountProvider = new TestAccountProvider {
+            Account = CreateSubscribedAccount(DateTime.UtcNow.AddDays(12), isAutoRenew: false)
+        };
+
         await using var app = CreateAppWithAccount(accountProvider);
         var accountService = GetAccountService(app);
         var billingService = GetBillingService(app);
         await SignIn(accountService);
-
-        accountProvider.Account = CreateSubscribedAccount(DateTime.UtcNow.AddDays(12), isAutoRenew: false);
 
         // the period is still running, so the store would refuse a second subscription anyway
         await Assert.ThrowsExactlyAsync<AlreadyExistsException>(() =>

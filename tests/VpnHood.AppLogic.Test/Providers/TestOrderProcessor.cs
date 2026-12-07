@@ -21,6 +21,8 @@ internal class TestOrderProcessor : IOrderProcessor
 
     public async Task CompleteOrder(PurchaseProof purchaseProof, CancellationToken cancellationToken)
     {
+        // as the portal's call, which a canceled token ends
+        cancellationToken.ThrowIfCancellationRequested();
         CompletedOrders.Add(purchaseProof);
         if (OnCompleteOrder != null)
             await OnCompleteOrder(purchaseProof);

@@ -1,14 +1,18 @@
 using System.Globalization;
+using System.Net;
+using VpnHood.AppLogic.Abstractions.Accounts;
 using VpnHood.AppLogic.Abstractions.Billing;
+using VpnHood.AppLogic.Portal.Dto;
 using VpnHood.Core.Client.Devices.Abstractions.UiContexts;
+using VpnHood.Net.Toolkit.ApiClients;
 using VpnHood.Net.Toolkit.Extensions;
 
 namespace VpnHood.AppLogic.Portal;
 
 /// <summary>
 /// The web-distribution channel's billing provider: the portal IS the store. Plans and prices come
-/// from GET /billing/plans — the rows the checkout bills, priced in the portal's default currency,
-/// which each checkout URL names. Each plan carries its checkout
+/// from GET /billing/plans — the rows the checkout bills, priced in the signed-in person's currency,
+/// or the portal's default one, which each checkout URL names. Each plan carries its checkout
 /// page (<see cref="SubscriptionPlan.CheckoutUrl" />), which the UI opens as it opens any link — on
 /// a TV, as a QR code for the phone — so nothing is bought in the app: delivery arrives through the
 /// signed-in account like every web purchase.
@@ -17,19 +21,39 @@ public class PortalWebBillingProvider : IBillingProvider
 {
     private readonly HttpClient _httpClient;
     private readonly string _packageName;
+    private readonly IAuthenticationProvider? _authenticationProvider;
 
     /// <summary>Initializes a new instance of the <see cref="PortalWebBillingProvider"/> class.</summary>
     /// <param name="portalBaseUrl">The portal the plans are listed from and the checkout opens on.</param>
     /// <param name="packageName">The app the plans are listed for, as the portal names it.</param>
     /// <param name="ignoreSslVerification">Accepts any server certificate: a development portal's.</param>
-    public PortalWebBillingProvider(Uri portalBaseUrl, string packageName, bool ignoreSslVerification = false)
+    /// <param name="authenticationProvider">
+    /// The portal's sign-in, whose session the plans are asked with, so they come in the person's own currency; or
+    /// <see langword="null"/>, for the portal's default currency.
+    /// </param>
+    public PortalWebBillingProvider(Uri portalBaseUrl, string packageName, bool ignoreSslVerification = false,
+        IAuthenticationProvider? authenticationProvider = null)
     {
         _packageName = packageName;
+        _authenticationProvider = authenticationProvider;
 
         // this provider owns its transport, like PortalAccountProvider and for the same reason
         var handler = new HttpClientHandler();
         if (ignoreSslVerification) handler.ServerCertificateCustomValidationCallback = (_, _, _, _) => true;
         _httpClient = new HttpClient(handler) { BaseAddress = portalBaseUrl };
+    }
+
+    /// <summary>Initializes a new instance of the <see cref="PortalWebBillingProvider"/> class, its plans asked with no session.</summary>
+    /// <param name="portalBaseUrl">The portal the plans are listed from and the checkout opens on.</param>
+    /// <param name="packageName">The app the plans are listed for, as the portal names it.</param>
+    /// <param name="ignoreSslVerification">Accepts any server certificate: a development portal's.</param>
+    /// <remarks>
+    /// Compatibility (2026-12): apps built against this package before the constructor above took the portal's
+    /// sign-in; drop at the next major version.
+    /// </remarks>
+    public PortalWebBillingProvider(Uri portalBaseUrl, string packageName, bool ignoreSslVerification)
+        : this(portalBaseUrl, packageName, ignoreSslVerification, authenticationProvider: null)
+    {
     }
 
     /// <inheritdoc/>
@@ -59,15 +83,24 @@ public class PortalWebBillingProvider : IBillingProvider
 
     /// <inheritdoc/>
     /// <remarks>
-    /// The portal lists the app's web plans for a request without a session, so in its default currency, and each
-    /// plan's checkout page (<see cref="SubscriptionPlan.CheckoutUrl"/>) names that currency; only the given products
-    /// are kept.
+    /// The portal lists the app's web plans in the signed-in person's currency, or in its default one where nobody is
+    /// signed in or the portal refuses the session, and each plan's checkout page
+    /// (<see cref="SubscriptionPlan.CheckoutUrl"/>) names that currency; only the given products are kept.
     /// </remarks>
     public async Task<IReadOnlyList<SubscriptionPlan>> GetSubscriptionPlans(IReadOnlyList<string> productIds,
         CancellationToken cancellationToken)
     {
-        var apiClient = new PortalApiClient(_httpClient);
-        var plans = await apiClient.ListPlans(StoreIds.Web, _packageName, cancellationToken).Vhc();
+        IReadOnlyList<PortalPlan> plans;
+        try {
+            // by the session, where the portal prices its client in the client's own currency
+            var apiClient = new PortalApiClient(_httpClient, _authenticationProvider);
+            plans = await apiClient.ListPlans(StoreIds.Web, _packageName, cancellationToken).Vhc();
+        }
+        catch (ApiException ex) when (ex.StatusCode == (int)HttpStatusCode.Unauthorized) {
+            // a session the portal refuses is gone (the client dropped it): the plans as for nobody
+            plans = await new PortalApiClient(_httpClient).ListPlans(StoreIds.Web, _packageName, cancellationToken)
+                .Vhc();
+        }
 
         // like every store: price exactly what the backend says is sellable, nothing more
         plans = plans.Where(plan => productIds.Contains(plan.PlanId)).ToArray();

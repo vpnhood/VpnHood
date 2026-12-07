@@ -73,12 +73,21 @@ internal class AuthenticationService(
         }
     }
 
+    // the refresh after a sign-out reads no account, as nobody is signed in: seconds, kept apart from the caller's wait
+    private static readonly TimeSpan SignOutRefreshTimeout = TimeSpan.FromSeconds(30);
+
     public async Task SignOut(IUiContext? uiContext, CancellationToken cancellationToken)
     {
-        await accountProvider.SignOut(uiContext, cancellationToken).Vhc();
-
-        // the refresh finds no account and takes the account-sourced access code with it
-        await accountService.Refresh(cancellationToken).Vhc();
+        try {
+            await accountProvider.SignOut(uiContext, cancellationToken).Vhc();
+        }
+        finally {
+            // The refresh finds no account and takes the account-sourced access code with it: to its end, on a limit of
+            // its own, also after a canceled sign-out, whose provider has forgotten the session by then. On the caller's
+            // token it was cut short, and the device kept using the account's premium code
+            using var refreshCancellationTokenSource = new CancellationTokenSource(SignOutRefreshTimeout);
+            await accountService.Refresh(refreshCancellationTokenSource.Token).Vhc();
+        }
     }
 
     public void Dispose()

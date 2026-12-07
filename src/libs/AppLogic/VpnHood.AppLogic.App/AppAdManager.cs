@@ -40,10 +40,15 @@ internal class AppAdManager(
     // page: where a form is due, the first ad the person waits for asks.
     public async Task PreloadAd(IUiContext uiContext, CancellationToken cancellationToken)
     {
+        // The ad network's word on its consent, at each window, preload or not: the way back to the person's answer,
+        // which the settings offer only where the network requires it, reads unknown until the run's first word, which
+        // came only with the first ad
+        var canRequestAds = consentProvider == null ||
+                            await consentProvider.CanRequestAds(uiContext, cancellationToken).Vhc();
         if (!isPreloadAdEnabled)
             return;
 
-        if (consentProvider != null && !await consentProvider.CanRequestAds(uiContext, cancellationToken).Vhc()) {
+        if (!canRequestAds) {
             VhLogger.Instance.LogInformation("No ad is preloaded before the person answers the ad consent form.");
             return;
         }
@@ -166,16 +171,23 @@ internal class AppAdManager(
             // the session keeps waiting, for a window to show it in
             throw;
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+            // the caller's cancel, as a disconnect's: no failure of the ad's to tell the session
+            throw;
+        }
         catch (Exception ex) {
-            // an ad blocker the app refuses fails every route: a stop, which ends a connect too
-            var adBlockerException = GetAdBlockerException();
+            // An ad blocker the app refuses fails every route: a stop, which ends a connect too. Not for an ad the
+            // person watched and closed before its reward, which no blocker kept away
+            var adBlockerException = ex is RewardNotEarnedException ? null : GetAdBlockerException();
             if (adBlockerException != null) {
                 await vpnServiceManager.SetAdFailed(adBlockerException, tryNextRoute: false, cancellationToken).Vhc();
                 return adBlockerException;
             }
 
+            // a rewarded ad the person closed before its reward ends the wait: another route would show them another
             VhLogger.Instance.LogDebug(ex, "Could not show an ad on its route. Route: {Route}", route);
-            await vpnServiceManager.SetAdFailed(ex, tryNextRoute: true, cancellationToken).Vhc();
+            await vpnServiceManager.SetAdFailed(ex, tryNextRoute: ex is not RewardNotEarnedException, cancellationToken)
+                .Vhc();
             return ex;
         }
     }
@@ -223,6 +235,9 @@ internal class AppAdManager(
                 cancellationToken).Vhc();
 
             return null;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+            throw; // the caller's cancel, no refusal of the session's
         }
         catch (Exception ex) {
             VhLogger.Instance.LogDebug(ex, "The session refused an ad that showed.");

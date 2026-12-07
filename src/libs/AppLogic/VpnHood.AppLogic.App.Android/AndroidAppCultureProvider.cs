@@ -1,6 +1,5 @@
 ﻿using Android.Content;
 using Android.OS;
-using Java.Util;
 using VpnHood.AppLogic.Abstractions;
 
 namespace VpnHood.AppLogic.App.Android;
@@ -26,7 +25,7 @@ internal class AndroidAppCultureProvider : IAppCultureProvider
     private static LocaleManager GetLocalManager()
     {
         return Application.Context.GetSystemService(Context.LocaleService) as LocaleManager
-               ?? throw new Exception("Could not acquire LocaleManager.");
+               ?? throw new InvalidOperationException("Could not acquire LocaleManager.");
     }
 
     public string[] SystemCultures {
@@ -58,8 +57,9 @@ internal class AndroidAppCultureProvider : IAppCultureProvider
             return string.IsNullOrEmpty(languageTags) ? [] : languageTags.Split(',');
         }
         set {
+            // by the whole tag, as a region or a script is a part of it: Locale's constructor takes a language alone
             var localeManager = GetLocalManager();
-            localeManager.ApplicationLocales = new LocaleList(value.Select(x => new Locale(x)).ToArray());
+            localeManager.ApplicationLocales = LocaleList.ForLanguageTags(string.Join(",", value));
         }
     }
 }

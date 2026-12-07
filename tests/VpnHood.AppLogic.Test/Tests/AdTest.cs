@@ -566,6 +566,29 @@ public class AdTest : TestAppBase
         Assert.AreEqual(1, nextProvider.LoadAdCount);
     }
 
+    // A preloaded ad serves the connect: it was loaded again where the test network gave its load time in local time,
+    // which on a host west of UTC read as long past
+    [TestMethod]
+    public async Task A_preloaded_ad_serves_the_connect_without_a_second_load()
+    {
+        using var accessManager = await TestHelper.CreateAccessManager();
+        await using var server = await TestHelper.CreateServer(accessManager);
+        var accessToken = await accessManager.AccessTokenService.Create(TestCt, adRequirement: AdRequirement.Flexible);
+        var adProvider = new TestAdProvider(accessManager, AdType.InterstitialAd);
+        var appOptions = TestAppHelper.CreateAppOptions();
+        appOptions.AdOptions.PreloadAd = true;
+        appOptions.AdProviderItems = [new AppAdProviderItem { AdProvider = adProvider }];
+
+        await using var app = TestAppHelper.CreateClientApp(appOptions: appOptions);
+        await app.AdManager.PreloadAd(AppUiContext.RequiredContext, TestCt);
+        Assert.AreEqual(1, adProvider.LoadAdCount);
+        Assert.AreEqual(DateTimeKind.Utc, adProvider.AdLoadedTime?.Kind, "the contract's load time is in UTC");
+
+        var vpnProfile = app.VpnProfileService.ImportAccessKey(accessManager.GetToken(accessToken).ToAccessKey());
+        await app.Connect(vpnProfile.VpnProfileId, cancellationToken: TestCt);
+        Assert.AreEqual(1, adProvider.LoadAdCount);
+    }
+
     // The internal ad, listed before a paid network, took the last try before it
     [TestMethod]
     public async Task The_internal_ad_comes_after_the_paid_networks_wherever_the_head_lists_it()
@@ -674,6 +697,41 @@ public class AdTest : TestAppBase
 
         Assert.AreEqual(SessionErrorCode.AdError, ex.SessionResponse.ErrorCode);
         Assert.AreEqual(1, appDom.TestAdProvider.LoadAdCount);
+    }
+
+    // A rewarded ad the person closed before its reward ends the wait for it: it read as the network's failure, and
+    // the next network, then the next route, showed them another rewarded ad
+    [TestMethod]
+    public async Task A_rewarded_ad_closed_before_its_reward_asks_for_no_second_ad()
+    {
+        await using var appDom = await AppClientServerDom.Create(TestAppHelper);
+        appDom.AccessManager.CanExtendPremiumByAd = true;
+        appDom.TestAdProvider.ShowAdError = new RewardNotEarnedException("Test: the ad closed before its reward.");
+
+        var ex = await Assert.ThrowsAsync<Exception>(() => appDom.Connect(ConnectPlanId.NormalByRewardedAd));
+        Assert.IsInstanceOfType<RewardNotEarnedException>(ex, ex.ToString());
+        Assert.AreEqual(1, appDom.TestAdProvider.LoadAdCount);
+    }
+
+    // A cancel the network answers with an error of its own is the caller's cancel: it read as the load's failure
+    [TestMethod]
+    public async Task A_cancel_a_network_answers_with_its_own_error_stays_a_cancel()
+    {
+        using var accessManager = await TestHelper.CreateAccessManager();
+        var adProvider = new TestAdProvider(accessManager, AdType.InterstitialAd);
+        var appOptions = TestAppHelper.CreateAppOptions();
+        appOptions.AdOptions.PreloadAd = false; // the app's own preload, at its window, would have loaded it first
+        appOptions.AdProviderItems = [new AppAdProviderItem { AdProvider = adProvider }];
+        await using var app = TestAppHelper.CreateClientApp(appOptions: appOptions);
+
+        using var cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(TestCt);
+        adProvider.LoadAdCallback = () => {
+            cancellationTokenSource.Cancel();
+            throw new LoadAdException("Test: the network's own error, as the caller gave up.");
+        };
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            app.AdManager.AdService.LoadInterstitialAd(AppUiContext.RequiredContext, cancellationTokenSource.Token));
     }
 
     // A rewarded connect's ad that failed before the VPN made the app disconnect, while the session went on to try it

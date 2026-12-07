@@ -247,6 +247,30 @@ public class AccountAccessCodeTest : TestAppBase
             "signing out must take the account's code with it — leaving it would carry premium into whatever account signs in next");
     }
 
+    // A sign-out whose caller gave up still takes the account's code off the device: its refresh ran on the caller's
+    // token, which ended it before it read that nobody is signed in, and the device kept using the account's code
+    [TestMethod]
+    public async Task A_canceled_sign_out_still_takes_the_applied_code_off_the_device()
+    {
+        var accountProvider = new TestAccountProvider { Account = CreateFreeAccount(TestAppHelper.BuildAccessCode()) };
+        await using var app = CreateAppWithAccount(accountProvider);
+        var accountService = GetAccountService(app);
+        await SignIn(accountService);
+        Assert.IsNotNull(app.CurrentVpnProfileInfo?.AccessCode);
+
+        using var cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(TestCt);
+        await cancellationTokenSource.CancelAsync();
+        try {
+            await accountService.AuthenticationService.SignOut(AppUiContext.RequiredContext,
+                cancellationTokenSource.Token);
+        }
+        catch (OperationCanceledException) {
+            // the caller's cancel may come back, after the sign-out's local part
+        }
+
+        Assert.IsNull(app.CurrentVpnProfileInfo?.AccessCode);
+    }
+
     [TestMethod]
     public async Task A_code_typed_into_the_profile_reaches_the_account_slot()
     {

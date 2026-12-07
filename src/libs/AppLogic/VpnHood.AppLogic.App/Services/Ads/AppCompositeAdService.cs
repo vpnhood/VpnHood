@@ -158,14 +158,14 @@ internal class AppCompositeAdService
             _progressMonitor = null;
         }
 
+        // a cancel the last network answered with an error of its own is still the caller's cancel
+        cancellationToken.ThrowIfCancellationRequested();
+
         var providerMessages = failures.Count > 0
             ? string.Join(", ", failures.Select(x => $"{x.Key.Name}:{x.Value.Message}"))
             : "There is no provider for this route and country";
 
-        throw new LoadAdException(
-            $"Could not load any Ad. " +
-            $"Message: {providerMessages}. " +
-            $"Cancelled: {cancellationToken.IsCancellationRequested}.");
+        throw new LoadAdException($"Could not load any Ad. Message: {providerMessages}.");
     }
 
     // Loads and shows the route's first network that does both, the internal ad last: a network whose ad loaded but did
@@ -195,7 +195,7 @@ internal class AppCompositeAdService
     {
         var adProviderItem = _loadedAdProviderItem ?? throw new LoadAdException("There is no loaded ad.");
         try {
-            return await ShowLoadedAd(uiContext, customData, cancellationToken).Vhc();
+            return await ShowLoadedAd(adProviderItem, uiContext, customData, cancellationToken).Vhc();
         }
         catch (ShowAdException ex) when (!cancellationToken.IsCancellationRequested) {
             if (_tracker != null)
@@ -214,37 +214,43 @@ internal class AppCompositeAdService
         }
     }
 
-    private async Task<ShowLoadedAdResult> ShowLoadedAd(IUiContext uiContext, string? customData,
-        CancellationToken cancellationToken)
+    // The loaded item's show: the item this show took, as a load during its await may replace the field, which this
+    // show then leaves to that load
+    private async Task<ShowLoadedAdResult> ShowLoadedAd(AppAdProviderItem adProviderItem, IUiContext uiContext,
+        string? customData, CancellationToken cancellationToken)
     {
-        if (_loadedAdProviderItem == null)
-            throw new LoadAdException("There is no loaded ad.");
-
-        // show the ad
         try {
-            VhLogger.Instance.LogInformation("Trying to show ad. ItemName: {ItemName}", _loadedAdProviderItem.Name);
-            var showAdResult = await _loadedAdProviderItem.AdProvider.ShowAd(uiContext, customData, cancellationToken)
-                .Vhc();
-            VhLogger.Instance.LogDebug("Showing ad has been completed. {ItemName}", _loadedAdProviderItem.Name);
-            return new ShowLoadedAdResult(_loadedAdProviderItem.Name, showAdResult);
+            VhLogger.Instance.LogInformation("Trying to show ad. ItemName: {ItemName}", adProviderItem.Name);
+            var showAdResult = await adProviderItem.AdProvider.ShowAd(uiContext, customData, cancellationToken).Vhc();
+            VhLogger.Instance.LogDebug("Showing ad has been completed. {ItemName}", adProviderItem.Name);
+            return new ShowLoadedAdResult(adProviderItem.Name, showAdResult);
         }
         catch (UiContextNotAvailableException) {
             throw new ShowAdNoUiException {
-                AdNetworkName = _loadedAdProviderItem.Name
+                AdNetworkName = adProviderItem.Name
             };
         }
         catch (ShowAdNoUiException ex) {
-            ex.AdNetworkName = _loadedAdProviderItem.Name;
+            ex.AdNetworkName = adProviderItem.Name;
             throw;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
             throw; // the caller's cancel, as a disconnect's: no failure of the network's
         }
+        catch (RewardNotEarnedException) {
+            // the ad showed, and the person closed it before its reward: no failure of the network's, and no next ad
+            throw;
+        }
+        catch (Exception ex) when (cancellationToken.IsCancellationRequested) {
+            // a network's own error as the caller gave up is still the caller's cancel, as at the load
+            throw new OperationCanceledException("The ad's show was canceled.", ex, cancellationToken);
+        }
         catch (Exception ex) {
-            throw new ShowAdException("Could not show any ad.", ex) { AdNetworkName = _loadedAdProviderItem.Name };
+            throw new ShowAdException("Could not show any ad.", ex) { AdNetworkName = adProviderItem.Name };
         }
         finally {
-            _loadedAdProviderItem = null;
+            if (_loadedAdProviderItem == adProviderItem)
+                _loadedAdProviderItem = null;
         }
     }
 }

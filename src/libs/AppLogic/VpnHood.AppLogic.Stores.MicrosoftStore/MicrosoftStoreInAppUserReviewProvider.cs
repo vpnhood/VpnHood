@@ -22,7 +22,7 @@ public class MicrosoftStoreInAppUserReviewProvider : IAppUserReviewProvider
     public async Task RequestReview(IUiContext uiContext, CancellationToken cancellationToken)
     {
         VhLogger.Instance.LogDebug("Requesting Microsoft Store rating and review.");
-        var storeContext = await MicrosoftStoreContext.Create(uiContext).Vhc();
+        var storeContext = await MicrosoftStoreContext.Create(uiContext, cancellationToken).Vhc();
         var result = await storeContext.RequestRateAndReview(cancellationToken).Vhc();
         if (result.Status is not (StoreRateAndReviewStatus.Succeeded or StoreRateAndReviewStatus.CanceledByUser))
             throw new InvalidOperationException(

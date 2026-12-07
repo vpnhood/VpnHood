@@ -127,8 +127,9 @@ internal class AppAdService
                 adNetwork: adNetwork, errorMessage: ex.Message, countryCode: countryCode,
                 isPreload: appCompositeAdService.IsPreload), cancellationToken).Vhc();
 
-            // convert it to ShowAdNoUiException
-            if (ex is not ShowAdNoUiException &&
+            // Convert it to ShowAdNoUiException; not a rewarded ad the person closed before its reward, which the window
+            // showed: the session would wait for a window to show another
+            if (ex is not (ShowAdNoUiException or RewardNotEarnedException) &&
                 !await AppAdUtils.IsActiveUi(uiContext, cancellationToken: cancellationToken).Vhc()) {
                 var noUiException = new ShowAdNoUiException();
                 await _tracker.TryTrack(AppTrackerBuilder.BuildShowAdFailed(

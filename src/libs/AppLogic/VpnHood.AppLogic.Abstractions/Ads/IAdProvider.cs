@@ -27,10 +27,11 @@ public interface IAdProvider : IDisposable
     /// <exception cref="AdExceptions.LoadAdException">
     /// No ad could be loaded, as where the consent the network needs is missing.
     /// </exception>
-    /// <exception cref="AdExceptions.AdException">The network's SDK could not start, as AdMob's with no ad adapter.</exception>
+    /// <exception cref="AdExceptions.AdException">
+    /// The network's SDK could not start, as AdMob's with no ad adapter, or did not start its initialization.
+    /// </exception>
     /// <exception cref="NotSupportedException">The network's SDK does not run on this Android version.</exception>
     /// <exception cref="TimeoutException">The network's SDK did not start in time.</exception>
-    /// <exception cref="InvalidOperationException">The network's SDK did not start its initialization.</exception>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
     Task LoadAd(IUiContext uiContext, CancellationToken cancellationToken);
 

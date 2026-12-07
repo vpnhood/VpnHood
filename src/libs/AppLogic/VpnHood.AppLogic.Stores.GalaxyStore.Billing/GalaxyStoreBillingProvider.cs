@@ -21,6 +21,9 @@ namespace VpnHood.AppLogic.Stores.GalaxyStore.Billing;
 /// </remarks>
 public class GalaxyStoreBillingProvider : IBillingProvider
 {
+    // the person's time on Samsung's payment window, which answers as it closes
+    private static readonly TimeSpan PaymentWindowTimeout = TimeSpan.FromMinutes(30);
+
     private const string GalaxyStorePackageName = "com.sec.android.app.samsungapps";
     private const string SubscriptionDetailLink = "samsungapps://SubscriptionDetail?purchaseId=";
     private const string StorePageLink = "samsungapps://ProductDetail/";
@@ -226,8 +229,9 @@ public class GalaxyStoreBillingProvider : IBillingProvider
     /// The account's ID goes to Samsung as the obfuscated account ID, which Samsung's server API gives back with the
     /// purchase, and the proof is Samsung's purchase ID. Samsung reports a purchase to the call that started it, and
     /// this provider tracks one at a time: one that finds an unfinished flow throws
-    /// <see cref="InvalidOperationException"/>. A token canceled before the call opens no payment window; one canceled
-    /// while the window is open ends the wait, not the window.
+    /// <see cref="InvalidOperationException"/>. A token canceled before the call opens no payment window; once the
+    /// window is open the person may still pay, so the wait is for Samsung's answer, past the caller's cancel, up to 30
+    /// minutes, with a <see cref="TimeoutException"/> past them.
     /// </remarks>
     public async Task<PurchaseProof> Purchase(IUiContext? uiContext, PurchaseParams purchaseParams,
         PurchaseAttribution attribution, CancellationToken cancellationToken)
@@ -258,9 +262,10 @@ public class GalaxyStoreBillingProvider : IBillingProvider
             if (!StartPayment(purchaseParams.PlanToken, attribution.UserId, listener))
                 throw new BillingException(BillingErrorCode.Unknown, "Galaxy Store did not start the payment.");
 
-            // a flow Samsung opened stays the open one until Samsung answers it, even past a caller that gave up:
-            // the sheet is still on screen, and a payment made there comes back by restore
-            return await listener.Task.WaitAsync(cancellationToken).Vhc();
+            // A flow Samsung opened stays the open one until Samsung answers it, even past a caller that gave up: the
+            // window is still on screen, and a payment made there, which the caller's cancel left for a Restore, is
+            // redeemed now, as Play's
+            return await listener.Task.WaitAsync(PaymentWindowTimeout).Vhc();
         }
         catch (Exception ex) when (ex is not OperationCanceledException) {
             VhLogger.Instance.LogError(ex, "Could not complete the Galaxy Store payment.");

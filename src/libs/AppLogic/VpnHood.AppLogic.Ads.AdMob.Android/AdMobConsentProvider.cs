@@ -48,7 +48,7 @@ public class AdMobConsentProvider : IAdConsentProvider
     }
 
     /// <inheritdoc/>
-    /// <remarks>It is <see langword="true"/> where the person answered a form Google requires a way back to.</remarks>
+    /// <remarks>It is <see langword="true"/> where Google's consent status requires a way back to its form.</remarks>
     public bool IsPrivacyOptionsRequired => AdMobConsent.IsPrivacyOptionsRequired;
 
     /// <inheritdoc/>

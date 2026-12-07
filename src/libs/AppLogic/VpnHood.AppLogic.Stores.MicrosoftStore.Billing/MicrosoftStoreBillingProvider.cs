@@ -22,6 +22,12 @@ namespace VpnHood.AppLogic.Stores.MicrosoftStore.Billing;
 /// </remarks>
 public class MicrosoftStoreBillingProvider : IBillingProvider
 {
+    // the Store ID key's own limit, once the purchase has gone through: the Store answers it in seconds
+    private static readonly TimeSpan ProofTimeout = TimeSpan.FromMinutes(1);
+
+    // the person's time in the Store's purchase dialog, which answers as it closes
+    private static readonly TimeSpan PaymentDialogTimeout = TimeSpan.FromMinutes(30);
+
     // Where a Microsoft account manages its subscriptions: the Store has no in-app surface for it.
     private static readonly Uri SubscriptionManagementUrl = new("https://account.microsoft.com/services");
 
@@ -52,7 +58,7 @@ public class MicrosoftStoreBillingProvider : IBillingProvider
     public async Task<IReadOnlyList<SubscriptionPlan>> GetSubscriptionPlans(IReadOnlyList<string> productIds,
         CancellationToken cancellationToken)
     {
-        var storeContext = await MicrosoftStoreContext.Create(AppUiContext.RequiredContext).Vhc();
+        var storeContext = await MicrosoftStoreContext.Create(AppUiContext.RequiredContext, cancellationToken).Vhc();
         var result = await storeContext.GetDurableProducts(productIds, cancellationToken).Vhc();
         if (result.ExtendedError != null)
             throw new BillingException(BillingErrorCode.Unavailable, "The Microsoft Store could not price the subscriptions.",
@@ -82,8 +88,21 @@ public class MicrosoftStoreBillingProvider : IBillingProvider
 
         PurchaseState = PurchaseState.Started;
         try {
-            var storeContext = await MicrosoftStoreContext.Create(uiContext).Vhc();
-            var result = await storeContext.RequestPurchase(purchaseParams.PlanToken, cancellationToken).Vhc();
+            // The caller's cancel ends the purchase before the Store's dialog; once it is up the person may still pay,
+            // so its wait is the purchase's own: one a caller left ended with the payment made and no proof
+            var storeContext = await MicrosoftStoreContext.Create(uiContext, cancellationToken).Vhc();
+            cancellationToken.ThrowIfCancellationRequested();
+            StorePurchaseResult result;
+            using (var dialogCancellationTokenSource = new CancellationTokenSource(PaymentDialogTimeout)) {
+                try {
+                    result = await storeContext.RequestPurchase(purchaseParams.PlanToken,
+                        dialogCancellationTokenSource.Token).Vhc();
+                }
+                catch (OperationCanceledException ex) when (dialogCancellationTokenSource.IsCancellationRequested) {
+                    throw new TimeoutException("The Microsoft Store's purchase dialog did not answer in 30 minutes.", ex);
+                }
+            }
+
             switch (result.Status) {
                 case StorePurchaseStatus.Succeeded:
                 case StorePurchaseStatus.AlreadyPurchased:
@@ -98,9 +117,17 @@ public class MicrosoftStoreBillingProvider : IBillingProvider
                         $"The Microsoft Store refused the purchase. Status: {result.Status}", result.ExtendedError);
             }
 
-            // the key names the buyer, not the purchase: the product says which of their subscriptions it is
-            return await MakeProof(storeContext, serviceTicket, attribution.UserId, purchaseParams.PlanToken,
-                cancellationToken).Vhc();
+            // The key names the buyer, not the purchase: the product says which of their subscriptions it is. On a
+            // deadline of its own: the money has moved, and a caller that left now would leave the proof unmade
+            using var proofCancellationTokenSource = new CancellationTokenSource(ProofTimeout);
+            try {
+                return await MakeProof(storeContext, serviceTicket, attribution.UserId, purchaseParams.PlanToken,
+                    proofCancellationTokenSource.Token).Vhc();
+            }
+            catch (OperationCanceledException ex) when (proofCancellationTokenSource.IsCancellationRequested) {
+                throw new TimeoutException(
+                    "The purchase was made, but the Microsoft Store made no key for it in time. Restore completes it.", ex);
+            }
         }
         finally {
             PurchaseState = PurchaseState.None;
@@ -123,7 +150,7 @@ public class MicrosoftStoreBillingProvider : IBillingProvider
         var serviceTicket = attribution.ServiceTicket
             ?? throw new InvalidOperationException("The Microsoft Store needs the account backend's service ticket.");
 
-        var storeContext = await MicrosoftStoreContext.Create(uiContext).Vhc();
+        var storeContext = await MicrosoftStoreContext.Create(uiContext, cancellationToken).Vhc();
         var license = await storeContext.GetAppLicense(cancellationToken).Vhc();
         if (!license.AddOnLicenses.Values.Any(addOn => addOn.IsActive))
             return null;

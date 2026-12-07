@@ -39,8 +39,14 @@ internal class PortalOrderProcessor(
 
     public async Task CompleteOrder(PurchaseProof purchaseProof, CancellationToken cancellationToken)
     {
+        // each try under the buyer's own session: the retry after a pending answer took whoever was signed in by then
+        var buyer = authenticationProvider.UserId;
         var apiClient = new PortalApiClient(httpClient, authenticationProvider);
         for (var counter = 0; ; counter++) {
+            if (authenticationProvider.UserId != buyer)
+                throw new InvalidOperationException(
+                    "The signed-in account changed while the purchase was being redeemed; Restore completes it.");
+
             var state = await apiClient
                 .CreatePurchase(storeId, packageName, purchaseProof, cancellationToken).Vhc();
 

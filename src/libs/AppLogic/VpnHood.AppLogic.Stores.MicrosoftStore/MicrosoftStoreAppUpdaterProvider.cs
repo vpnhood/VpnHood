@@ -33,14 +33,14 @@ public class MicrosoftStoreAppUpdaterProvider : IAppUpdaterProvider
 
     /// <inheritdoc/>
     /// <remarks>
-    /// It asks the Store for its updates of the app: the query has 15 seconds, while making the Store's context for the
-    /// window has no limit. The Store tells no date it has known an update since.
+    /// It asks the Store for its updates of the app: making the Store's context for the window has 15 seconds, and the
+    /// query 15 more. The Store tells no date it has known an update since.
     /// </remarks>
     /// <exception cref="InvalidOperationException">The window has no native handle.</exception>
     public async Task<AppUpdateState> Check(AppRelease? feedRelease, IUiContext? uiContext,
         CancellationToken cancellationToken)
     {
-        var storeContext = await MicrosoftStoreContext.Create(uiContext ?? throw new UiContextNotAvailableException()).Vhc();
+        var storeContext = await CreateStoreContext(uiContext, cancellationToken).Vhc();
         var updates = await GetUpdates(storeContext, cancellationToken).Vhc();
         VhLogger.Instance.LogDebug("Microsoft Store updates: {Count}", updates.Count);
 
@@ -66,7 +66,7 @@ public class MicrosoftStoreAppUpdaterProvider : IAppUpdaterProvider
     /// </exception>
     public async Task StartUpdate(AppRelease? feedRelease, IUiContext? uiContext, CancellationToken cancellationToken)
     {
-        var storeContext = await MicrosoftStoreContext.Create(uiContext ?? throw new UiContextNotAvailableException()).Vhc();
+        var storeContext = await CreateStoreContext(uiContext, cancellationToken).Vhc();
         var updates = await GetUpdates(storeContext, cancellationToken).Vhc();
         if (updates.Count == 0)
             throw new InvalidOperationException("The Microsoft Store has no update to show.");
@@ -110,10 +110,36 @@ public class MicrosoftStoreAppUpdaterProvider : IAppUpdaterProvider
         throw new NotSupportedException("The Microsoft Store keeps its own automatic update setting.");
     }
 
+    // The Store's context for the window, within a limit of its own: the window's handle comes from the UI thread,
+    // which a busy app may hold. A TimeoutException is a failed check, as the query's below
+    private static Task<MicrosoftStoreContext> CreateStoreContext(IUiContext? uiContext,
+        CancellationToken cancellationToken)
+    {
+        var windowUiContext = uiContext ?? throw new UiContextNotAvailableException();
+        return WithQueryTimeout(token => MicrosoftStoreContext.Create(windowUiContext, token), cancellationToken);
+    }
+
     // a TimeoutException is a failed check, which the service takes as the Store's "none"
     private static Task<IReadOnlyList<StorePackageUpdate>> GetUpdates(MicrosoftStoreContext storeContext,
         CancellationToken cancellationToken)
     {
-        return storeContext.GetUpdates(cancellationToken).WaitAsync(QueryTimeout, cancellationToken);
+        return WithQueryTimeout(storeContext.GetUpdates, cancellationToken);
+    }
+
+    // The limit ends the work too, not just the wait: a busy window would otherwise start the Store's query after the
+    // check that asked for it had ended. Its expiry is a TimeoutException, the caller's cancel a cancel
+    private static async Task<T> WithQueryTimeout<T>(Func<CancellationToken, Task<T>> work,
+        CancellationToken cancellationToken)
+    {
+        using var timeoutCancellationTokenSource = new CancellationTokenSource(QueryTimeout);
+        using var linkedCancellationTokenSource =
+            CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCancellationTokenSource.Token);
+        try {
+            return await work(linkedCancellationTokenSource.Token).Vhc();
+        }
+        catch (OperationCanceledException ex) when (timeoutCancellationTokenSource.IsCancellationRequested &&
+                                                    !cancellationToken.IsCancellationRequested) {
+            throw new TimeoutException($"The Microsoft Store did not answer in {QueryTimeout.TotalSeconds} seconds.", ex);
+        }
     }
 }

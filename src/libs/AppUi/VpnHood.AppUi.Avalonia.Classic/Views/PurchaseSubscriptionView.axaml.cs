@@ -25,6 +25,7 @@ public partial class PurchaseSubscriptionView : UserControl, IPage
     private readonly Guid? _vpnProfileId;
     private readonly List<(SubscriptionPlan Plan, ChoiceButton Button)> _planButtons = [];
     private AppPurchaseOptions? _options;
+    private string? _optionsUserId; // whose prices the options are: a web plan's follow the signed-in person's currency
     private SubscriptionPlan? _selectedPlan;
     private double _basePrice;
 
@@ -78,7 +79,9 @@ public partial class PurchaseSubscriptionView : UserControl, IPage
         OptionsPanel.IsVisible = false;
         try {
             var profileId = _vpnProfileId ?? VhApp.VpnProfileId ?? throw new InvalidOperationException("VPN profile id is required.");
+            var userId = VhApp.Account?.UserId;
             _options = await VhApp.Api.VpnProfiles.GetPurchaseOptions(profileId, cancellationToken);
+            _optionsUserId = userId;
             ShowOptions(_options);
         }
         catch (Exception ex) {
@@ -101,6 +104,29 @@ public partial class PurchaseSubscriptionView : UserControl, IPage
         if (options.IsStoreAvailable)
             ShowPlans(options.SubscriptionPlans);
         FocusDefault();
+    }
+
+    // The options again, as the person signed in since sees them, with the plan they chose selected; null where it is
+    // gone, or the load failed, which the load has shown, its options then the ones before it
+    private async Task<SubscriptionPlan?> ReloadPlan(SubscriptionPlan plan, CancellationToken cancellationToken)
+    {
+        var options = _options;
+        await LoadOptions(cancellationToken);
+        if (ReferenceEquals(_options, options)) {
+            // the load failed, which it has shown: the plans as they were, with their retry, not a blank page
+            if (options != null)
+                ShowOptions(options);
+
+            return null;
+        }
+
+        var reloadedPlan = _options?.SubscriptionPlans.FirstOrDefault(x => x.PlanToken == plan.PlanToken);
+        if (reloadedPlan == null)
+            return null;
+
+        _selectedPlan = reloadedPlan;
+        ShowSelection();
+        return reloadedPlan;
     }
 
     // PurchaseByStore: the monthly plan is the base the others are discounted against
@@ -245,6 +271,26 @@ public partial class PurchaseSubscriptionView : UserControl, IPage
                         await _host.ShowError(Strings.Current.HaveActiveSubscription, CancellationToken.None);
                         return;
                     }
+
+                }
+
+                // A web plan's price and checkout follow the signed-in person's currency: a plan read for another, as
+                // before a sign-in here or through Restore, opened a checkout in the portal's default one. A load that
+                // failed, which it has shown, or a plan gone from it opens nothing: the person sees the plans as they
+                // stand
+                if (plan.CheckoutUrl != null && VhApp.Account?.UserId != _optionsUserId) {
+                    if (await ReloadPlan(plan, CancellationToken.None) is not { } reloadedPlan)
+                        return;
+
+                    plan = reloadedPlan;
+                }
+
+                // A web plan's checkout is the portal's, which nothing here stops from charging a second time: an account
+                // served already, as after a Restore on this page, goes to its account page, as at a sign-in above
+                if (plan.CheckoutUrl != null && IsAccountServed()) {
+                    _host.Replace(new AccountView(_host));
+                    await _host.ShowError(Strings.Current.HaveActiveSubscription, CancellationToken.None);
+                    return;
                 }
 
                 // a plan sold on the web: its page, opened as any link is - a QR code for the phone on a TV
@@ -329,6 +375,10 @@ public partial class PurchaseSubscriptionView : UserControl, IPage
                 && await VhApp.Api.Billing.RestorePurchase(cancellationToken);
             await VhApp.LoadAccount(false, cancellationToken);
             await _host.ViewModel.ReloadInfo(cancellationToken);
+
+            // the cards in the signed-in person's currency, as a web plan's checkout will be
+            if (VhApp.Account?.UserId != _optionsUserId)
+                await LoadOptions(cancellationToken);
 
             // "am I premium again?" is the question, and the refreshed account the only witness;
             // the wait is over before the answer is shown

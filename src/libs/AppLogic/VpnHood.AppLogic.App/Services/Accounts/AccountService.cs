@@ -55,19 +55,21 @@ internal class AccountService
     /// asked, because its home store's subscription outranks the code (lifecycle §8).</summary>
     internal async Task<bool> HasSubscription(bool useCache, CancellationToken cancellationToken)
     {
-        var account = await GetAccount(useCache, cancellationToken).Vhc();
+        var account = await GetAccount(useCache, isFreshRequired: false, cancellationToken).Vhc();
         return account?.Subscription != null;
     }
 
     /// <summary>
     /// Is the account already served (lifecycle §8) — a delivered store subscription or the account's
-    /// chosen access code, either channel? This is the purchase-prevention question, and it must be
-    /// asked fresh (useCache false) before the store's payment sheet opens: after the sheet there
-    /// is no undo, and on at least one store no refund we can trigger.
+    /// chosen access code, either channel? This is the purchase-prevention question, asked of the
+    /// backend itself before the store's payment sheet opens: after the sheet there is no undo, and on
+    /// at least one store no refund we can trigger. A backend that cannot be asked is no answer: the
+    /// account held here may be a free one served since on another device, whose person would pay
+    /// twice; nor could a payment be redeemed now.
     /// </summary>
-    internal async Task<bool> IsServed(bool useCache, CancellationToken cancellationToken)
+    internal async Task<bool> IsServed(CancellationToken cancellationToken)
     {
-        var account = await GetAccount(useCache, cancellationToken).Vhc();
+        var account = await GetAccount(useCache: false, isFreshRequired: true, cancellationToken).Vhc();
         return account?.Subscription != null || account?.AccessCodeInfo != null;
     }
 
@@ -87,12 +89,30 @@ internal class AccountService
         AccountTime = now > AccountTime ? now : AccountTime.AddTicks(1);
     }
 
-    internal Task<Account?> GetAccount(CancellationToken cancellationToken)
+    // The account as held here, from its file where need be, never refreshed: what a page shows, which asks the portal
+    // nothing, as on a network that cannot reach it
+    internal async Task<Account?> GetHeldAccount(CancellationToken cancellationToken)
     {
-        return GetAccount(useCache: true, cancellationToken);
+        if (AuthenticationService.UserId == null)
+            return null;
+
+        if (_account == null) {
+            using var fileLock = await _fileLock.LockAsync(cancellationToken).Vhc();
+            _account ??= await JsonUtils.TryDeserializeFileAsync<Account>(_accountFilePath, cancellationToken).Vhc();
+        }
+
+        // the person signed in now: one held from before a sign-in whose refresh is still under way is another's
+        var userId = AuthenticationService.UserId;
+        return _account?.UserId == userId ? _account : null;
     }
 
-    private async Task<Account?> GetAccount(bool useCache, CancellationToken cancellationToken)
+    internal Task<Account?> GetAccount(CancellationToken cancellationToken)
+    {
+        return GetAccount(useCache: true, isFreshRequired: false, cancellationToken);
+    }
+
+    // isFreshRequired: a refresh that fails throws, where the account held here would otherwise stand
+    private async Task<Account?> GetAccount(bool useCache, bool isFreshRequired, CancellationToken cancellationToken)
     {
         if (AuthenticationService.UserId == null &&
             !await AuthenticationService.TryRestoreSession(cancellationToken).Vhc()) {
@@ -133,7 +153,7 @@ internal class AccountService
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
             throw;
         }
-        catch (Exception ex) when (_account != null) {
+        catch (Exception ex) when (_account != null && !isFreshRequired) {
             // A rejected session is not an outage. The authentication provider has already dropped
             // it, so the account held here belongs to someone the server no longer knows — serving
             // the cache is what used to keep a deleted person on screen for good.

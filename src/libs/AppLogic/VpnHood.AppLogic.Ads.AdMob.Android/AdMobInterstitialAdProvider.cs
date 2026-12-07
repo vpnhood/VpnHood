@@ -42,7 +42,8 @@ public class AdMobInterstitialAdProvider(string adUnitId, bool personalizationRe
     /// <inheritdoc/>
     /// <remarks>
     /// It gathers the person's consent where one is due and starts AdMob's SDK, then loads the ad on the UI thread. A
-    /// load that gets that far drops the ad loaded before; one that fails earlier, as for a destroyed activity, keeps it.
+    /// load that gets that far drops the ad loaded before; one that fails earlier, as for a destroyed activity or a
+    /// cancel before it asks AdMob, keeps it.
     /// </remarks>
     /// <exception cref="LoadAdException">
     /// The activity is destroyed, the consent AdMob needs is missing, or AdMob could not load an ad.
@@ -57,6 +58,9 @@ public class AdMobInterstitialAdProvider(string adUnitId, bool personalizationRe
         // initialize (AdMob do it for first time, so its will throw better exception)
         await AdMobUtil.Initialize(activity, cancellationToken).ConfigureAwait(false);
 
+        // not once the caller has given up: the ad loaded before stays, and no request goes out
+        cancellationToken.ThrowIfCancellationRequested();
+
         // reset the last loaded ad
         AdLoadedTime = null;
         _loadedAd = null;
@@ -66,7 +70,10 @@ public class AdMobInterstitialAdProvider(string adUnitId, bool personalizationRe
 
         // AdMob load ad must call from main thread
         await AndroidUtils.RunOnUiThread(activity,
-                () => InterstitialAd.Load(activity, adUnitId, adRequest, adLoadCallback))
+                () => {
+                    if (!cancellationToken.IsCancellationRequested)
+                        InterstitialAd.Load(activity, adUnitId, adRequest, adLoadCallback);
+                })
             .WaitAsync(cancellationToken)
             .ConfigureAwait(false);
 
@@ -94,15 +101,19 @@ public class AdMobInterstitialAdProvider(string adUnitId, bool personalizationRe
         if (activity.IsDestroyed)
             throw new ShowAdException("MainActivity has been destroyed before showing the ad.");
 
-        if (_loadedAd == null)
-            throw new ShowAdException($"The {AdType} has not been loaded.");
+        var loadedAd = _loadedAd ?? throw new ShowAdException($"The {AdType} has not been loaded.");
 
         try {
             var fullScreenContentCallback = new AdMobFullScreenContentCallback();
+            // The ad this show took, not the field, which a cancel's cleanup may have cleared by the time the UI thread
+            // runs this; and not once the caller has given up, as the ad would then show with no one waiting for it
             await AndroidUtils
                 .RunOnUiThread(activity, () => {
-                    _loadedAd.FullScreenContentCallback = fullScreenContentCallback;
-                    _loadedAd.Show(activity);
+                    if (cancellationToken.IsCancellationRequested)
+                        return;
+
+                    loadedAd.FullScreenContentCallback = fullScreenContentCallback;
+                    loadedAd.Show(activity);
                 })
                 .WaitAsync(cancellationToken)
                 .ConfigureAwait(false);
@@ -115,8 +126,11 @@ public class AdMobInterstitialAdProvider(string adUnitId, bool personalizationRe
             return result;
         }
         finally {
-            _loadedAd = null;
-            AdLoadedTime = null;
+            // this show's ad alone: one loaded since is that load's
+            if (ReferenceEquals(_loadedAd, loadedAd)) {
+                _loadedAd = null;
+                AdLoadedTime = null;
+            }
         }
     }
 
@@ -132,11 +146,7 @@ public class AdMobInterstitialAdProvider(string adUnitId, bool personalizationRe
 
         public override void OnAdFailedToLoad(LoadAdError adError)
         {
-            var message = string.IsNullOrWhiteSpace(adError.Message) ? "AdMob load empty message." : adError.Message;
-            _loadedCompletionSource.TrySetException(
-                adError.Message.Contains("No fill.", StringComparison.OrdinalIgnoreCase)
-                    ? new NoFillAdException(message)
-                    : new LoadAdException(message));
+            _loadedCompletionSource.TrySetException(AdMobUtil.CreateLoadAdException(adError));
         }
     }
 

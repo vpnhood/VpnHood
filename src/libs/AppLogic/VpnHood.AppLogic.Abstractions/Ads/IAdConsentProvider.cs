@@ -31,7 +31,10 @@ public interface IAdConsentProvider
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
     Task<bool> CanRequestAds(IUiContext uiContext, CancellationToken cancellationToken);
 
-    /// <summary>Gets a value indicating whether the person was asked, so they must be able to change their answer.</summary>
+    /// <summary>
+    /// Gets a value indicating whether the network requires a way back to its form, for the person to change their
+    /// answer.
+    /// </summary>
     bool IsPrivacyOptionsRequired { get; }
 
     /// <summary>Shows the network's form again, for the person to change their answer.</summary>

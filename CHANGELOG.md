@@ -1,3 +1,14 @@
+# Latest
+
+* Fix: A payment you finish in the store after leaving the purchase page still makes you Premium, and on Android a Google Play purchase that could not start no longer keeps the next ones from starting #store
+* Fix: A rewarded ad you close before it rewards you now says it gave no reward, where another ad came right after #store
+* Fix: On Android 14 and later, a language you choose in the app with a region or script, as Português (Brasil), now applies #android #store
+* Fix: When the app cannot reach our server, Go Premium stops before the store asks you to pay, where an account already Premium on another device could pay twice
+* Fix: On Android, where Google asks for your consent to ads, the settings offer to change your answer from the app's start, not only after its first ad #android
+* Fix: On Android, an update from our website that fails after you confirm it says why, and one that could not start no longer stays at Installing #android #nostore
+* Fix: In the app from our website, the Premium plans show in your own currency once you are signed in, and Buy no longer opens the website's checkout for an account that is already Premium #nostore
+* Fix: On a Mac, the iPhone and iPad app no longer offers to manage your subscription, which Apple does not show there #ios
+
 # v9.1.888
 
 * Fix: On OpenWrt, the router installs new versions by itself, where its twice-daily check could not download them and a new version waited for you to choose Update on the app's page. A router with 9.1.885 needs that Update once #openwrt

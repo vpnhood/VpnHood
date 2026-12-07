@@ -73,7 +73,8 @@ public class App(IntPtr javaReference, JniHandleOwnership transfer)
                 appConfigs.PortalBaseUri, context.AppId, []);
 
             // the web-distribution store: plans priced by the portal, checkout in the browser
-            var webBillingProvider = new PortalWebBillingProvider(appConfigs.PortalBaseUri, context.AppId);
+            var webBillingProvider = new PortalWebBillingProvider(appConfigs.PortalBaseUri, context.AppId,
+                authenticationProvider: portalAuthenticationProvider);
 
             return new PortalAccountProvider(portalAuthenticationProvider, billingProvider: webBillingProvider,
                 portalBaseUrl: appConfigs.PortalBaseUri, packageName: context.AppId);

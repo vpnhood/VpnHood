@@ -34,6 +34,7 @@ internal class PortalApiClient : ApiClientBase
     private const string ApiVersion = "v1";
 
     private readonly IAuthenticationProvider? _authenticationProvider;
+    private readonly string? _accessToken;
 
     /// <param name="httpClient">The HTTP client used to make requests to the portal API.</param>
     /// <param name="authenticationProvider">
@@ -52,6 +53,22 @@ internal class PortalApiClient : ApiClientBase
             ?? throw new InvalidOperationException("The portal base address has not been set.");
         DefaultBaseAddress = new Uri($"{baseAddress.AbsoluteUri.TrimEnd('/')}/{ApiVersion}/");
         Logger = VhLogger.Instance;
+    }
+
+    /// <summary>
+    /// Creates a client of one session: every call carries that session's credential, whatever session is current by
+    /// the time it is sent.
+    /// </summary>
+    /// <param name="httpClient">The HTTP client used to make requests to the portal API.</param>
+    /// <param name="accessToken">The session's credential.</param>
+    /// <remarks>
+    /// A refusal invalidates nothing: the session is ending, as at a sign-out, whose revokes must not reach a session
+    /// signed in meanwhile, nor ask for one where the portal refused the first.
+    /// </remarks>
+    public PortalApiClient(HttpClient httpClient, string accessToken)
+        : this(httpClient)
+    {
+        _accessToken = accessToken;
     }
 
     /// <summary>POST /auth/sessions — sign in with a provider id token; returns the opaque session.</summary>
@@ -299,21 +316,30 @@ internal class PortalApiClient : ApiClientBase
         if (language != "")
             request.Headers.AcceptLanguage.Add(new StringWithQualityHeaderValue(language));
 
+        if (_accessToken != null) {
+            SetAccessToken(request, _accessToken);
+            return await base.HttpClientSendAsync(client, request, responseHeadersRead, cancellationToken).Vhc();
+        }
+
         var authenticationProvider = _authenticationProvider;
         if (authenticationProvider == null)
             return await base.HttpClientSendAsync(client, request, responseHeadersRead, cancellationToken).Vhc();
 
         var accessToken = await authenticationProvider.GetAccessToken(cancellationToken).Vhc();
-        if (accessToken != null) {
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-            request.Headers.Remove("X-Portal-Token");
-            request.Headers.Add("X-Portal-Token", accessToken);
-        }
+        if (accessToken != null)
+            SetAccessToken(request, accessToken);
 
         var response = await base.HttpClientSendAsync(client, request, responseHeadersRead, cancellationToken).Vhc();
         if (accessToken != null && response.StatusCode == HttpStatusCode.Unauthorized)
             authenticationProvider.InvalidateAccessToken(accessToken);
 
         return response;
+    }
+
+    private static void SetAccessToken(HttpRequestMessage request, string accessToken)
+    {
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        request.Headers.Remove("X-Portal-Token");
+        request.Headers.Add("X-Portal-Token", accessToken);
     }
 }

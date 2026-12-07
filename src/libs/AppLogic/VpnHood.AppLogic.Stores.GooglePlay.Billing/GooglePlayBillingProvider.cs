@@ -25,11 +25,16 @@ public class GooglePlayBillingProvider : IBillingProvider
     // the connection under way, which every caller joins: a caller's cancel ends its own wait, never the connection
     private readonly Lock _connectionLock = new();
     private Task<BillingResult>? _connectionTask;
-    private TaskCompletionSource<PurchaseProof>? _taskCompletionSource;
+    private readonly Lock _purchaseLock = new();
+    private TaskCompletionSource<PurchaseProof>? _purchaseCompletionSource; // the flow Play answers, until its answer
+    private bool _isPurchaseAbandoned; // the flow's wait ended at its limit: Play's late answer is redeemed by no one
 
     // Play answers a connection in a moment; each caller's wait ends here, so one Play never answers holds no caller
     // for good. The connection itself has no cancel, so a later caller joins it again
     private static readonly TimeSpan ConnectionTimeout = TimeSpan.FromSeconds(30);
+
+    // the person's time on Play's payment sheet, which shows only with the app in front, and Play answers as it closes
+    private static readonly TimeSpan PaymentSheetTimeout = TimeSpan.FromMinutes(30);
 
     /// <inheritdoc/>
     public PurchaseState PurchaseState { get; private set; }
@@ -114,14 +119,26 @@ public class GooglePlayBillingProvider : IBillingProvider
     // Ok outcomes below are named here explicitly rather than routed through it.
     private void PurchasesUpdatedListener(BillingResult billingResult, IList<Purchase>? purchases)
     {
+        TaskCompletionSource<PurchaseProof>? purchaseCompletionSource;
+        bool isPurchaseAbandoned;
+        lock (_purchaseLock) {
+            purchaseCompletionSource = _purchaseCompletionSource;
+            isPurchaseAbandoned = _isPurchaseAbandoned;
+        }
+
+        if (isPurchaseAbandoned)
+            VhLogger.Instance.LogWarning(
+                "Google Play answered a purchase the app no longer waited for; a Restore delivers a payment made. " +
+                "ResponseCode: {ResponseCode}", billingResult.ResponseCode);
+
         if (billingResult.ResponseCode != BillingResponseCode.Ok) {
-            _taskCompletionSource?.TrySetException(GoogleBillingErrors.Create(billingResult));
+            purchaseCompletionSource?.TrySetException(GoogleBillingErrors.Create(billingResult));
             return;
         }
 
         var purchasedItem = purchases?.FirstOrDefault();
         if (purchasedItem == null) {
-            _taskCompletionSource?.TrySetException(new BillingException(BillingErrorCode.Unknown,
+            purchaseCompletionSource?.TrySetException(new BillingException(BillingErrorCode.Unknown,
                 "Google Play returned OK without a purchase."));
             return;
         }
@@ -130,7 +147,7 @@ public class GooglePlayBillingProvider : IBillingProvider
         // tell the two apart, so the order id stays the pending probe even though only the
         // token travels onward
         if (purchasedItem.OrderId != null) {
-            _taskCompletionSource?.TrySetResult(new PurchaseProof { Value = purchasedItem.PurchaseToken });
+            purchaseCompletionSource?.TrySetResult(new PurchaseProof { Value = purchasedItem.PurchaseToken });
             return;
         }
 
@@ -138,7 +155,7 @@ public class GooglePlayBillingProvider : IBillingProvider
         // The pending state must be handled in the UI to let the user know their subscription will be
         // available when Google accepts payment and changes the purchase state to PURCHASED.
         // Any other order-less purchase is a state Play does not document; it must not throw on us.
-        _taskCompletionSource?.TrySetException(
+        purchaseCompletionSource?.TrySetException(
             purchasedItem.PurchaseState == Android.BillingClient.Api.PurchaseState.Pending
                 ? GoogleBillingErrors.Create(billingResult, purchasedItem.PurchaseState)
                 : new BillingException(BillingErrorCode.Unknown,
@@ -255,6 +272,10 @@ public class GooglePlayBillingProvider : IBillingProvider
             .WaitAsync(cancellationToken)
             .Vhc();
 
+        // Play's own error, where its empty list read as products it does not know
+        if (productDetailsResult.Result.ResponseCode != BillingResponseCode.Ok)
+            throw GoogleBillingErrors.Create(productDetailsResult.Result);
+
         // productDetailsResult.ProductDetailsList is obsolete and return null
         return [.. productDetailsResult.ProductDetails];
     }
@@ -263,8 +284,10 @@ public class GooglePlayBillingProvider : IBillingProvider
     /// <remarks>
     /// The account's ID goes to Play as the obfuscated account ID, and the proof is Play's purchase token. Play reports
     /// every purchase to one listener, so callers must not run two purchases at once; one that finds an unfinished flow
-    /// throws <see cref="InvalidOperationException"/>. Play's calls take no token: a cancel ends the wait for each, the
-    /// payment flow's too, and the wait for its connection ends at 30 seconds with a <see cref="TimeoutException"/>.
+    /// throws <see cref="InvalidOperationException"/>. The sheet opens on the UI thread, never after a cancel. Play's
+    /// calls take no token: a cancel ends the wait for each but the sheet's, as the person may still pay, which Play's
+    /// answer ends, or 30 minutes with a <see cref="TimeoutException"/>; the wait for its connection ends at 30 seconds
+    /// with a <see cref="TimeoutException"/>.
     /// </remarks>
     /// <exception cref="System.Text.Json.JsonException">
     /// The plan token is malformed JSON, or cannot be read as a plan token.
@@ -298,36 +321,59 @@ public class GooglePlayBillingProvider : IBillingProvider
             .SetProductDetailsParamsList([productParam])
             .Build();
 
+        // Play reports every purchase to ONE listener, so this provider tracks one flow at a time: a second would
+        // leave the first caller waiting on a source nothing completes. The app serializes store calls, so this is the
+        // fail-loud backstop for a caller that does not. Taken under the lock and before any state of the purchase's,
+        // so a refused call leaves the other's alone. Completed from Android's main thread by the listener: whatever
+        // awaits the purchase must not resume inside that callback frame
+        var purchaseCompletionSource =
+            new TaskCompletionSource<PurchaseProof>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_purchaseLock) {
+            if (_purchaseCompletionSource is { Task.IsCompleted: false })
+                throw new InvalidOperationException("A purchase is already in progress.");
+
+            _purchaseCompletionSource = purchaseCompletionSource;
+            _isPurchaseAbandoned = false;
+        }
+
+        var isLaunched = false;
         try {
             PurchaseState = PurchaseState.Started;
 
-            // Play reports every purchase to ONE listener, so this provider can only track one flow
-            // at a time: starting a second would leave the first caller waiting on a source nothing
-            // completes. The app serializes store calls, so this is the fail-loud backstop for a
-            // caller that does not.
-            if (_taskCompletionSource is { Task.IsCompleted: false })
-                throw new InvalidOperationException("A purchase is already in progress.");
-
-            // completed from the Android main thread by the purchases listener; whatever awaits the
-            // purchase must not resume inside that callback frame
-            _taskCompletionSource = new TaskCompletionSource<PurchaseProof>(
-                TaskCreationOptions.RunContinuationsAsynchronously);
-            var billingResult = billingClient.LaunchBillingFlow(appUiContext.Activity, billingFlowParams);
+            // On the UI thread, as Play asks; and not once the caller has given up, as Play's sheet would then open
+            // with no one waiting for it. Awaited whole: a launch is quick, and a wait cut short might free the flow
+            // while the sheet it opened is up, for the next purchase to take its answer
+            var activity = appUiContext.Activity;
+            var billingResult = await AndroidUtils.RunOnUiThread(activity, () => {
+                cancellationToken.ThrowIfCancellationRequested();
+                return billingClient.LaunchBillingFlow(activity, billingFlowParams);
+            }).Vhc();
 
             if (billingResult.ResponseCode != BillingResponseCode.Ok)
                 throw GoogleBillingErrors.Create(billingResult);
 
-            return await _taskCompletionSource.Task.WaitAsync(cancellationToken).Vhc();
+            // Play's sheet is up: only its answer ends the flow, which the caller's cancel no longer cuts short, as the
+            // person may still pay, and a proof nobody waited for was never redeemed; so no second flow starts under it
+            isLaunched = true;
+            try {
+                return await purchaseCompletionSource.Task.WaitAsync(PaymentSheetTimeout).Vhc();
+            }
+            catch (TimeoutException) {
+                lock (_purchaseLock)
+                    _isPurchaseAbandoned = true;
+
+                throw;
+            }
         }
-        catch (TaskCanceledException ex) {
-            VhLogger.Instance.LogError(ex, "The google play purchase task was canceled by the user");
-            throw new OperationCanceledException();
-        }
-        catch (Exception ex) {
-            VhLogger.Instance.LogError(ex, "Could not get order id from google play LaunchBillingFlow.");
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested) {
+            VhLogger.Instance.LogError(ex, "Could not complete the Google Play purchase.");
             throw;
         }
         finally {
+            // a flow that never launched frees the next purchase, as no answer of Play's ever ends it
+            if (!isLaunched)
+                purchaseCompletionSource.TrySetCanceled(CancellationToken.None);
+
             PurchaseState = PurchaseState.None;
         }
     }

@@ -55,6 +55,10 @@ internal class BillingService(
                 StoreError = null
             };
         }
+        // the caller's cancel is no store error
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+            throw;
+        }
         catch (Exception ex) {
             return new StoreInfo {
                 SubscriptionPlans = [],
@@ -62,6 +66,9 @@ internal class BillingService(
             };
         }
     }
+
+    // The redemption's own limit, once the money has moved: the portal's pending retries take seconds
+    private static readonly TimeSpan RedeemTimeout = TimeSpan.FromMinutes(2);
 
     public async Task Purchase(IUiContext? uiContext, PurchaseParams purchaseParams,
         CancellationToken cancellationToken)
@@ -71,19 +78,41 @@ internal class BillingService(
         // Prevention, not refusal (lifecycle §8): the one moment this can be stopped is BEFORE the
         // store's payment sheet — after it the money has moved, and no store refunds on our behalf.
         // Served means served on any channel: a store subscription or the account's chosen code.
-        // Inside the lock, so the answer cannot go stale between the asking and the sheet.
-        if (await accountService.IsServed(useCache: false, cancellationToken).Vhc())
+        // Inside the lock, so the answer cannot go stale between the asking and the sheet. Of the
+        // buyer as the purchase began: a sign-in during the asking would be served by another's answer. The run's
+        // first ask may sign in by the zero-tap restore, which is done before the buyer is named
+        await accountService.AuthenticationService.TryRestoreSession(cancellationToken).Vhc();
+        var buyer = accountService.AuthenticationService.UserId;
+        if (await accountService.IsServed(cancellationToken).Vhc())
             throw new AlreadyExistsException("This account is already premium.");
+
+        if (accountService.AuthenticationService.UserId != buyer)
+            throw new InvalidOperationException("The signed-in account changed while the purchase was being prepared.");
 
         try {
             _purchaseState = PurchaseState.Started;
-            var buyer = accountService.AuthenticationService.UserId;
             var attribution = await _orderProcessor.PreparePurchase(cancellationToken).Vhc();
+
+            // the preparation awaits the backend too, as the Microsoft Store's ticket: a sign-in meanwhile would open the
+            // store's sheet for one account and refuse its redemption for another, after the payment
+            if (accountService.AuthenticationService.UserId != buyer)
+                throw new InvalidOperationException(
+                    "The signed-in account changed while the purchase was being prepared.");
             var purchaseProof = await _billingProvider
                 .Purchase(uiContext, purchaseParams, attribution, cancellationToken).Vhc();
 
+            // The money has moved: the redemption is no longer the caller's to cut short, as one that left now left
+            // the person charged and not served until a Restore, and Play refunds a purchase nobody acknowledges
             _purchaseState = PurchaseState.Processing;
-            await CompleteOrderFor(buyer, purchaseProof, cancellationToken).Vhc();
+            using var redeemCancellationTokenSource = new CancellationTokenSource(RedeemTimeout);
+            try {
+                await CompleteOrderFor(buyer, purchaseProof, redeemCancellationTokenSource.Token).Vhc();
+            }
+            // on its own token, so any cancel there is a limit's, the portal's HTTP limit inside it too
+            catch (OperationCanceledException ex) {
+                throw new TimeoutException(
+                    "The purchase was made, but the account could not take it in time. Restore completes it.", ex);
+            }
         }
         finally {
             _purchaseState = PurchaseState.None;
@@ -120,14 +149,21 @@ internal class BillingService(
                 _billingProvider.ProviderId);
         }
 
-        await accountService.Refresh(cancellationToken).Vhc();
+        // The account has the purchase by now: a refresh that fails is no failure of the purchase, and the next one shows
+        // it, where it read as a purchase the account could not take
+        try {
+            await accountService.Refresh(cancellationToken).Vhc();
+        }
+        catch (Exception ex) {
+            VhLogger.Instance.LogWarning(ex, "The purchase is redeemed, but the account could not be refreshed yet.");
+        }
     }
 
     /// <summary>
     /// Hands the user to the store's own manage-subscriptions surface. The store does it natively;
     /// no URL reaches the UI, so no UI can open the wrong store or need a browser to exist.
     /// </summary>
-    public Task OpenSubscriptionManagement(IUiContext? uiContext, CancellationToken cancellationToken)
+    public async Task OpenSubscriptionManagement(IUiContext? uiContext, CancellationToken cancellationToken)
     {
         // The UI decides whether to OFFER this; here is where it is decided whether to DO it. A
         // caller that asks anyway — a stale page, a fork's own UI, a subscription billed by another
@@ -135,7 +171,13 @@ internal class BillingService(
         if (!_billingProvider.IsSubscriptionManagementSupported)
             throw new NotSupportedException("This device cannot show the store's subscription management.");
 
-        return _billingProvider.OpenSubscriptionManagement(uiContext, cancellationToken);
+        // the account as known, as the page that asked showed it: only a subscription this store billed is managed in
+        // it, another store's where it was bought, and no subscription has nothing to manage
+        var account = await accountService.GetHeldAccount(cancellationToken).Vhc();
+        if (account?.Subscription?.StoreId != _billingProvider.ProviderId)
+            throw new NotSupportedException("There is no subscription of this store to manage here.");
+
+        await _billingProvider.OpenSubscriptionManagement(uiContext, cancellationToken).Vhc();
     }
 
     public async Task<bool> RestorePurchase(IUiContext? uiContext, CancellationToken cancellationToken)

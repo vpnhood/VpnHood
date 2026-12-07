@@ -13,10 +13,7 @@ using Xamarin.Google.Android.Play.Core.AppUpdate.Install.Model;
 namespace VpnHood.AppLogic.Stores.GooglePlay;
 
 /// <summary>Provides Google Play's update, which Play shows on its own screen, where the person decides.</summary>
-/// <remarks>
-/// A failed query throws. The update flow's own result is not read, so a flow Play ends with a failure completes as one
-/// that ended.
-/// </remarks>
+/// <remarks>A failed query throws, and so does an update flow Play ends with a failure.</remarks>
 public class GooglePlayAppUpdaterProvider : IAppUpdaterProvider
 {
     // with Google out of reach Play answers "none" only after minutes, holding the check, and the check
@@ -76,10 +73,10 @@ public class GooglePlayAppUpdaterProvider : IAppUpdaterProvider
 
     /// <inheritdoc/>
     /// <remarks>
-    /// It starts Play's immediate update flow over the window, and completes once the flow has ended, installed,
-    /// dismissed or failed: its completing does not tell that the update was installed.
+    /// It starts Play's immediate update flow over the window, and completes once the flow has ended, installed or
+    /// dismissed: its completing does not tell that the update was installed.
     /// </remarks>
-    /// <exception cref="InvalidOperationException">Play has no update to show.</exception>
+    /// <exception cref="InvalidOperationException">Play has no update to show, or its update flow failed.</exception>
     public async Task StartUpdate(AppRelease? feedRelease, IUiContext? uiContext,
         CancellationToken cancellationToken)
     {
@@ -151,16 +148,26 @@ public class GooglePlayAppUpdaterProvider : IAppUpdaterProvider
         // would run as async-void: unawaited and crashing the UI thread on error).
         VhLogger.Instance.LogDebug("Google Play update is available, starting update flow...");
 
-        // flexible update requires much more handling
+        // flexible update requires much more handling; not once the caller has given up, as Play's screen would open
+        // with no one waiting for it
         // ReSharper disable AccessToDisposedClosure
-        var updateFlowPlayTask = await AndroidUtils.RunOnUiThread(appUiContext.Activity, () =>
-            appUpdateManager.StartUpdateFlow(appUpdateInfo, appUiContext.Activity,
-                AppUpdateOptions.NewBuilder(AppUpdateType.Immediate).Build())).ConfigureAwait(false);
+        var updateFlowPlayTask = await AndroidUtils.RunOnUiThread(appUiContext.Activity, () => {
+                cancellationToken.ThrowIfCancellationRequested();
+                return appUpdateManager.StartUpdateFlow(appUpdateInfo, appUiContext.Activity,
+                    AppUpdateOptions.NewBuilder(AppUpdateType.Immediate).Build());
+            }).ConfigureAwait(false) ??
+            throw new InvalidOperationException("Google Play did not start its update flow.");
         // ReSharper restore AccessToDisposedClosure
 
-        // no time limit: the flow lasts as long as Play's screen, which shows only with the app in front
-        if (updateFlowPlayTask != null)
-            await updateFlowPlayTask.AsAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
+        // No time limit: the flow lasts as long as Play's screen, which shows only with the app in front. Its result
+        // tells a failure apart from an install or a dismissal, each of which ends the flow
+        var result = await updateFlowPlayTask.AsAsync<Java.Lang.Integer>().WaitAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var resultCode = result?.IntValue();
+        if (resultCode != (int)Result.Ok && resultCode != (int)Result.Canceled)
+            throw new InvalidOperationException(resultCode == ActivityResult.ResultInAppUpdateFailed
+                ? "Google Play's update failed."
+                : $"Google Play's update flow ended with an unknown result. ResultCode: {resultCode}");
 
         return true;
     }

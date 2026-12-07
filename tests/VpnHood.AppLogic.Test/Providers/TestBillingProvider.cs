@@ -32,6 +32,7 @@ internal class TestBillingProvider : IBillingProvider
         CancellationToken cancellationToken)
     {
         LastRequestedProductIds = productIds;
+        cancellationToken.ThrowIfCancellationRequested(); // as a store's call, which a cancel ends
         if (SubscriptionPlanException != null)
             throw SubscriptionPlanException;
 

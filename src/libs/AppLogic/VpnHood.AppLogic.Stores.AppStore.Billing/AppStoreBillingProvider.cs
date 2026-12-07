@@ -1,4 +1,5 @@
 ﻿using System.Runtime.Versioning;
+using Foundation;
 using Microsoft.Extensions.Logging;
 using VpnHood.AppLogic.Abstractions.Billing;
 using VpnHood.AppLogic.Stores.AppStore.Billing.Exceptions;
@@ -23,6 +24,9 @@ namespace VpnHood.AppLogic.Stores.AppStore.Billing;
 public class AppStoreBillingProvider(IStoreKitBridge? bridge = null)
     : IBillingProvider
 {
+    // the person's time on Apple's payment sheet, which answers as it closes
+    private static readonly TimeSpan PaymentSheetTimeout = TimeSpan.FromMinutes(30);
+
     private readonly IStoreKitBridge _bridge = bridge ?? new NativeStoreKitBridge();
 
     /// <inheritdoc/>
@@ -36,24 +40,24 @@ public class AppStoreBillingProvider(IStoreKitBridge? bridge = null)
     /// <remarks>
     /// StoreKit shows Apple's own sheet in the app, so the person never leaves it. tvOS has no such sheet, so it is
     /// <see langword="false"/> there: a TV's subscriptions are managed in its Settings or from another of the person's
-    /// devices.
+    /// devices. Nor on a Mac that runs the iPhone or iPad app, where Apple says not to offer it.
     /// </remarks>
-    public bool IsSubscriptionManagementSupported => !OperatingSystem.IsTvOS();
+    public bool IsSubscriptionManagementSupported =>
+        !OperatingSystem.IsTvOS() && !NSProcessInfo.ProcessInfo.IsiOSApplicationOnMac;
 
     /// <inheritdoc/>
     /// <remarks>StoreKit's manage-subscriptions sheet shows over the window.</remarks>
     /// <returns>A task that completes once the person has closed the sheet.</returns>
-    /// <exception cref="InvalidOperationException">
-    /// StoreKit failed to show the sheet; the error comes as StoreKit's, not as a <see cref="BillingException"/>.
-    /// </exception>
+    /// <exception cref="BillingException">StoreKit failed to show the sheet, its message attached.</exception>
     [UnsupportedOSPlatform("tvos")]
-    public Task OpenSubscriptionManagement(IUiContext? uiContext, CancellationToken cancellationToken)
+    public async Task OpenSubscriptionManagement(IUiContext? uiContext, CancellationToken cancellationToken)
     {
         // Apple's sheet shows over the window
         if (uiContext is null)
             throw new UiContextNotAvailableException();
 
-        return _bridge.ShowManageSubscriptions(cancellationToken);
+        // as every call of the bridge: its failure is the billing contract's, not StoreKit's own
+        await CallBridge(() => _bridge.ShowManageSubscriptions(cancellationToken), cancellationToken).Vhc();
     }
 
     /// <inheritdoc/>
@@ -118,11 +122,15 @@ public class AppStoreBillingProvider(IStoreKitBridge? bridge = null)
             throw new InvalidOperationException(
                 $"The App Store needs the account id as a UUID. UserId: {attribution.UserId}");
 
+        // The caller's cancel ends the purchase before Apple's sheet; once it is up the person may still pay, so its
+        // wait is the purchase's own: one a caller left ended with the payment made and nothing redeemed
+        cancellationToken.ThrowIfCancellationRequested();
         PurchaseState = PurchaseState.Started;
+        using var sheetCancellationTokenSource = new CancellationTokenSource(PaymentSheetTimeout);
+        var sheetToken = sheetCancellationTokenSource.Token;
         try {
             var purchase = await CallBridge(
-                () => _bridge.Purchase(purchaseParams.PlanToken, appAccountToken, cancellationToken),
-                cancellationToken).Vhc();
+                () => _bridge.Purchase(purchaseParams.PlanToken, appAccountToken, sheetToken), sheetToken).Vhc();
 
             return purchase.State switch {
                 StoreKitPurchase.StatePurchased => ToPurchaseProof(purchase.Transaction
@@ -130,6 +138,9 @@ public class AppStoreBillingProvider(IStoreKitBridge? bridge = null)
                 StoreKitPurchase.StateCancelled => throw AppStoreBillingErrors.Cancelled(),
                 _ => throw AppStoreBillingErrors.Pending()
             };
+        }
+        catch (OperationCanceledException ex) when (sheetToken.IsCancellationRequested) {
+            throw new TimeoutException("Apple's payment sheet did not answer in 30 minutes.", ex);
         }
         finally {
             PurchaseState = PurchaseState.None;
@@ -180,6 +191,19 @@ public class AppStoreBillingProvider(IStoreKitBridge? bridge = null)
     {
         try {
             return await action().Vhc();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+            throw;
+        }
+        catch (Exception ex) when (ex is not BillingException) {
+            throw AppStoreBillingErrors.Wrap(ex);
+        }
+    }
+
+    private static async Task CallBridge(Func<Task> action, CancellationToken cancellationToken)
+    {
+        try {
+            await action().Vhc();
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
             throw;

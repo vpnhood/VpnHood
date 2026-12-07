@@ -37,11 +37,17 @@ public class AndroidWebAppUpdaterProvider : IAppUpdaterProvider
     private const string FileExtension = ".apk";
     private const string ApkMimeType = "application/vnd.android.package-archive";
     private const string InstallStatusAction = "VpnHood.AppLogic.Stores.AndroidWeb.INSTALL_STATUS";
+    private const int NoSessionId = -1;
 
     private readonly Lock _lock = new();
     private readonly Lazy<bool> _isSupported = new(CalcIsSupported);
     private InstallStatusReceiver? _installStatusReceiver;
     private Version? _installingVersion;
+
+    // The install session handed to Android's installer, and its version, until its last answer: a failure after the
+    // person's confirmation is still this version's, where the version was forgotten at the confirmation
+    private int _installSessionId = NoSessionId;
+    private Version? _installSessionVersion;
     private Version? _failedVersion;
     private string? _failedMessage;
 
@@ -199,8 +205,8 @@ public class AndroidWebAppUpdaterProvider : IAppUpdaterProvider
     /// <inheritdoc/>
     /// <remarks>
     /// Android's DownloadManager downloads the release's package, with its own notification, and the task completes once
-    /// the download is queued; while one of the release is under way, or its install, it does nothing. It does not
-    /// watch the cancellation token.
+    /// the download is queued; while one of the release is under way, or its install, it does nothing. A canceled call
+    /// queues nothing; a queued download is DownloadManager's.
     /// </remarks>
     /// <exception cref="InvalidOperationException">
     /// <paramref name="feedRelease"/> is <see langword="null"/>, the device has no DownloadManager, the app has no package
@@ -214,6 +220,7 @@ public class AndroidWebAppUpdaterProvider : IAppUpdaterProvider
     public Task StartUpdate(AppRelease? feedRelease, IUiContext? uiContext, CancellationToken cancellationToken)
     {
         var release = feedRelease ?? throw new InvalidOperationException("There is no newer version to download.");
+        cancellationToken.ThrowIfCancellationRequested();
         EnsureSupported();
         if (!IsAllowedPackageUrl(release.PackageUrl))
             throw new NotSupportedException($"The package must come over https. PackageUrl: {release.PackageUrl}");
@@ -253,8 +260,8 @@ public class AndroidWebAppUpdaterProvider : IAppUpdaterProvider
     /// <remarks>
     /// Where Android must first let the app install apps ("Install unknown apps"), it opens that page and returns, and the
     /// person's next Install installs; otherwise it hands the package to Android's installer, whose own screen asks the
-    /// person, and returns once the package is handed over. It watches the cancellation token only while it copies the
-    /// package.
+    /// person, and returns once the package is handed over. A canceled call starts nothing, and a cancel ends the copy of
+    /// the package, or the install before Android's screen asks the person; one that installs is Android's.
     /// </remarks>
     /// <exception cref="InvalidOperationException">
     /// <paramref name="feedRelease"/> is <see langword="null"/>, its update is not downloaded, or a step of the install
@@ -269,6 +276,7 @@ public class AndroidWebAppUpdaterProvider : IAppUpdaterProvider
     {
         var version = feedRelease?.Version ??
                       throw new InvalidOperationException("There is no newer version to install.");
+        cancellationToken.ThrowIfCancellationRequested();
         EnsureSupported();
         var activity = (uiContext as AndroidUiContext ?? throw new UiContextNotAvailableException()).Activity;
         var packageManager = activity.PackageManager ??
@@ -286,6 +294,9 @@ public class AndroidWebAppUpdaterProvider : IAppUpdaterProvider
             return;
         }
 
+        // before the mark below, which only the cleanup after it ends
+        var packageInstaller = packageManager.PackageInstaller;
+
         string filePath;
         lock (_lock) {
             // a second press while the first one hands the package over
@@ -299,16 +310,22 @@ public class AndroidWebAppUpdaterProvider : IAppUpdaterProvider
             filePath = QueryDownloads().First(x => x.Version == version).FilePath ??
                        throw new InvalidOperationException("The update's file is not where it was downloaded.");
             _installingVersion = version;
+
+            // An earlier session, its screen still up, is this press's to replace from here: its late answer, coming
+            // while this one copies, cleared this mark and removed the package being copied
+            _installSessionId = NoSessionId;
+            _installSessionVersion = null;
         }
 
-        // a session, not ACTION_VIEW on the file, which tells nothing back: the notice shows how the install
-        // ended, a failure with its reason (ACTION_INSTALL_PACKAGE is deprecated too)
-        EnsureInstallStatusReceiver();
-        var packageInstaller = packageManager.PackageInstaller;
-        using var sessionParams = new PackageInstaller.SessionParams(PackageInstallMode.FullInstall);
-        sessionParams.SetAppPackageName(packageName);
-        var sessionId = packageInstaller.CreateSession(sessionParams);
+        // A session, not ACTION_VIEW on the file, which tells nothing back: the notice shows how the install
+        // ended, a failure with its reason (ACTION_INSTALL_PACKAGE is deprecated too). From the mark above, every step
+        // has the cleanup: a setup that failed outside it left the version Installing, refusing every later Install
+        var sessionId = NoSessionId;
         try {
+            EnsureInstallStatusReceiver();
+            using var sessionParams = new PackageInstaller.SessionParams(PackageInstallMode.FullInstall);
+            sessionParams.SetAppPackageName(packageName);
+            sessionId = packageInstaller.CreateSession(sessionParams);
             using var session = packageInstaller.OpenSession(sessionId);
             await using (var input = File.OpenRead(filePath))
             await using (var output = session.OpenWrite("package", 0, input.Length)) {
@@ -316,20 +333,50 @@ public class AndroidWebAppUpdaterProvider : IAppUpdaterProvider
                 session.Fsync(output);
             }
 
+            // not once the caller has given up: Android's screen would ask the person with no one waiting for it
+            cancellationToken.ThrowIfCancellationRequested();
+
             // mutable: the installer writes its answer into it
             using var statusIntent = new Intent(InstallStatusAction).SetPackage(packageName);
             var pendingIntent = PendingIntent.GetBroadcast(activity, sessionId, statusIntent,
                                     PendingIntentFlags.UpdateCurrent | PendingIntentFlags.Mutable) ??
                                 throw new InvalidOperationException("Could not create the install's status intent.");
+
+            // named before the commit, whose answers may come at once
+            lock (_lock) {
+                _installSessionId = sessionId;
+                _installSessionVersion = version;
+            }
+
             session.Commit(pendingIntent.IntentSender);
             VhLogger.Instance.LogInformation("The update's install session is committed. Version: {Version}", version);
         }
         catch {
-            lock (_lock)
+            lock (_lock) {
                 _installingVersion = null;
+                if (_installSessionId == sessionId) {
+                    _installSessionId = NoSessionId;
+                    _installSessionVersion = null;
+                }
+            }
 
-            packageInstaller.AbandonSession(sessionId);
+            if (sessionId != NoSessionId)
+                TryAbandonSession(packageInstaller, sessionId);
+
             throw;
+        }
+    }
+
+    // An abandon that fails is logged: the caller has the install's own failure, and Android expires a session left
+    // open
+    private static void TryAbandonSession(PackageInstaller packageInstaller, int sessionId)
+    {
+        try {
+            packageInstaller.AbandonSession(sessionId);
+        }
+        catch (Exception ex) {
+            VhLogger.Instance.LogWarning(ex, "Could not abandon the update's install session. SessionId: {SessionId}",
+                sessionId);
         }
     }
 
@@ -365,14 +412,27 @@ public class AndroidWebAppUpdaterProvider : IAppUpdaterProvider
         var status = (PackageInstallStatus)intent.GetIntExtra(PackageInstaller.ExtraStatus,
             (int)PackageInstallStatus.Failure);
         var message = intent.GetStringExtra(PackageInstaller.ExtraStatusMessage);
-        VhLogger.Instance.LogInformation("The installer answered. Status: {Status}, Message: {Message}",
-            status, message);
+        var sessionId = intent.GetIntExtra(PackageInstaller.ExtraSessionId, NoSessionId);
+        VhLogger.Instance.LogInformation(
+            "The installer answered. Status: {Status}, Message: {Message}, SessionId: {SessionId}",
+            status, message, sessionId);
 
         lock (_lock) {
+            // an older session's late answer, after a newer Install, is no longer anyone's, nor one that names no
+            // session, as another app may send before Android 13, where the receiver cannot be kept to the installer
+            if (sessionId == NoSessionId || sessionId != _installSessionId)
+                return;
+
             // Installing lasts only while the package is handed over: with Android's screen up the notice is
-            // back at Install, so a screen that never answers leaves nothing stuck
-            var version = _installingVersion;
+            // back at Install, so a screen that never answers leaves nothing stuck. The session's version stays
+            // until its last answer, which may be a failure after the person confirmed
+            var version = _installSessionVersion;
             _installingVersion = null;
+            if (status != PackageInstallStatus.PendingUserAction) {
+                _installSessionId = NoSessionId;
+                _installSessionVersion = null;
+            }
+
             switch (status) {
                 // Android's own screen asks the person; the app is in front, since they just pressed
                 case PackageInstallStatus.PendingUserAction:

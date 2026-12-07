@@ -225,9 +225,13 @@ if (!flag('no-binary')) {
   const add = { contentId, filekey: fileKey, gms, ...(old[0] ? { binarySeqForDeviceInfo: String(old[0].binarySeq) } : {}) };
   // Samsung reads the JSON body (a field it misses answers "[<field>] : may not be blank"); its answer is the one to
   // report: the 9.1.885 release reported only the query form's, which reads no body and so missed every field
-  const r = await call('POST', '/seller/v2/content/binary', add);
-  if (!r.ok) throw new Error(`Adding the binary failed (HTTP ${r.status}): ${JSON.stringify(r.json).slice(0, 400)}`);
-  console.log(`Binary ${versionCode} added.`);
+  // a run stopped after the add (a removal failed) finds it there and goes on with the removals
+  if ((draft.binaryList || []).some(b => Number(b.versionCode) === versionCode)) console.log(`Binary ${versionCode} is in the draft already.`);
+  else {
+    const r = await call('POST', '/seller/v2/content/binary', add);
+    if (!r.ok) throw new Error(`Adding the binary failed (HTTP ${r.status}): ${JSON.stringify(r.json).slice(0, 400)}`);
+    console.log(`Binary ${versionCode} added.`);
+  }
   for (const b of old) {
     const del = { contentId, binarySeq: String(b.binarySeq) };
     const d = await call('DELETE', '/seller/v2/content/binary', del);

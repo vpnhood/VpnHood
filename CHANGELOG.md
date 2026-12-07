@@ -1,4 +1,4 @@
-# Latest
+# v9.1.888
 
 * Fix: On OpenWrt, the router installs new versions by itself, where its twice-daily check could not download them and a new version waited for you to choose Update on the app's page. A router with 9.1.885 needs that Update once #openwrt
 * Fix: On Windows, Linux and OpenWrt, an update whose install never ends no longer keeps the app from connecting: after 30 minutes you can connect again, and an update you started shows as failed #windows #linux #openwrt

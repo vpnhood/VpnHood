@@ -13,6 +13,7 @@
 #   ./PublishByGithub.ps1                       # prompts for both, then bumps + releases Connect
 #   ./PublishByGithub.ps1 -bump 1 -rollout 20   # stable release staged to 20% on Google Play
 #   ./PublishByGithub.ps1 -bump 2               # prerelease (alpha; rollout not asked)
+#   ./PublishByGithub.ps1 -bump 1 -githubOnly   # stable release on GitHub alone: no store's leg runs
 #   ./PublishByGithub.ps1 -watch                # follow the Connect run to completion
 
 param(
@@ -28,6 +29,10 @@ param(
 	[switch]$watch,
 	# Skip the final confirmation prompt (for non-interactive use).
 	[switch]$yes,
+	# GitHub's release alone, with every store's leg off (Play, the App Store, the Microsoft Store, Galaxy Store and
+	# the listings): a release made for what only GitHub carries, as the OpenWrt packages, reaches no store, so no
+	# store's review restarts. Android still builds, for the release's APKs.
+	[switch]$githubOnly,
 	# A commit of the monorepo already bumped to the version to release (e.g. the other app's release just bumped it):
 	# builds it without a bump, so both apps ship one version. Its channel must be the one -bump names.
 	[string]$ref
@@ -56,7 +61,7 @@ if ($bump -notin @(1, 2)) {
 $prerelease = ($bump -eq 2);
 
 # --- Mandatory prompt 2: Google Play audience ratio (release only) -----------------------------
-if ($prerelease) {
+if ($prerelease -or $githubOnly) {
 	$rollout = 100;
 }
 elseif ($rollout -lt 1 -or $rollout -gt 100) {
@@ -76,6 +81,10 @@ if ($LASTEXITCODE -ne 0) { throw "GitHub has not indexed 'connect_publish.yml' o
 $releaseType = if ($prerelease) { "prerelease" } else { "release" };
 $releaseKind = if ($prerelease) { "prerelease (alpha)" } else { "release (stable/production)" };
 $rolloutText = if ($prerelease) { "n/a (alpha ships complete)" } else { "$rollout%" };
+if ($githubOnly) {
+	$releaseKind = "$releaseType on GitHub alone (no store)";
+	$rolloutText = "n/a (no store)";
+}
 
 Write-Host "";
 Write-Host "*** Release Connect via GitHub Actions" -BackgroundColor Blue;
@@ -109,17 +118,24 @@ else {
 
 # --- Step 2: dispatch the Connect release (build from the freshly bumped develop) -----------
 Write-Host "Dispatching Connect release on $connectRepo ..." -ForegroundColor Cyan;
+# -githubOnly turns every store's leg off; without it, every store's leg runs as before
+$store = if ($githubOnly) { "false" } else { "true" };
+$githubOnlyInputs = if ($githubOnly) {
+	@("-f", "publish_listing=false", "-f", "submit_appstore=false", "-f", "build_winstore=false",
+		"-f", "publish_msstore=false", "-f", "publish_galaxystore=false")
+} else { @() };
 gh workflow run connect_publish.yml `
 	--repo $connectRepo `
 	--ref main `
 	-f "ref=$ref" `
 	-f "release_type=$releaseType" `
 	-f "build_android=true" `
-	-f "publish_play=true" `
-	-f "build_ios=true" `
-	-f "publish_appstore=true" `
+	-f "publish_play=$store" `
+	-f "build_ios=$store" `
+	-f "publish_appstore=$store" `
 	-f "publish_release=true" `
-	-f "rollout=$rollout";
+	-f "rollout=$rollout" `
+	@githubOnlyInputs;
 if ($LASTEXITCODE -ne 0) { throw "Failed to dispatch connect_publish.yml on $connectRepo."; }
 Write-Host "Dispatched. View runs: https://github.com/$connectRepo/actions/workflows/connect_publish.yml" -ForegroundColor Green;
 

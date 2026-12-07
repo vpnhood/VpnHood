@@ -132,7 +132,11 @@ Considered and not adopted. Revisit one only if its pain grows.
    developer.vpnhood.com in vpnhood/VpnHood.Developer with the same login, so the site documents the
    released code. A stable release is then one run per app to every store: Play's listing, the builds,
    the stores and the GitHub release, the App Store's listing, and App Review
-   ([tools/StoreListing/README.md](../tools/StoreListing/README.md)).
+   ([tools/StoreListing/README.md](../tools/StoreListing/README.md)). A release for what GitHub alone
+   carries, as a fix to the OpenWrt packages while a store still reviews the last version, takes
+   `-githubOnly`: no store's leg runs, listings included, and the GitHub release goes out with every
+   asset but the Play build's AAB and feed, as the Play build reads that feed for its update notice and
+   Play does not have the version.
 4. To bump without publishing, run `bump.yml` directly. Choose `prerelease` on/off and optionally
    tick `then_publish_nugets`. It bumps the version once (`PubVersion.json` + `Directory.Build.props`)
    and pushes `develop` (a stable bump also fast-forwards `main`; a prerelease bump does not). It does
@@ -143,7 +147,8 @@ Considered and not adopted. Revisit one only if its pain grows.
 push).
 
 To try the whole pipeline on GitHub without a release, dispatch the brand repo's publish workflow by
-hand with `publish_release`, `publish_play`, `publish_appstore` and `publish_appletv` off, and
+hand with `publish_release`, `publish_play`, `publish_appstore`, `publish_appletv`, `publish_msstore` and
+`publish_galaxystore` off, and
 `release_type` as `PubVersion.json` says: every build runs at the version the file holds, and nothing
 is uploaded. Delete the run's artifacts after it: a public repo's are open to anyone signed in to
 GitHub, and only the `release` job, skipped here, deletes them otherwise.

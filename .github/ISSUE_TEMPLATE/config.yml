@@ -1,0 +1,3 @@
+# Every VpnHood issue is tracked here. This file keeps blank issues open in this repo; without it, the
+# org-wide default in vpnhood/.github, which sends other repos' issues here, would apply here too.
+blank_issues_enabled: true

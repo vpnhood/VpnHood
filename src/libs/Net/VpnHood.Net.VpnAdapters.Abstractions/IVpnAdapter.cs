@@ -46,10 +46,11 @@ public interface IVpnAdapter : IPacketTransport, IAsyncDisposable
     /// </summary>
     /// <remarks>
     /// It is raised on a thread-pool task, after the failure. A stop, a disposal or a new start by the owner that
-    /// begins before that task runs cancels it; one that begins while a handler runs does not interrupt the
-    /// handler. It is not raised with <see cref="VpnAdapterSettings.AutoRestart"/>, where the adapter retries
-    /// instead. The owner's stop or disposal does not raise it, nor does a failed owner's start, whose caller gets
-    /// the exception.
+    /// begins before that task runs cancels it; one that begins while a handler runs, that handler's own included,
+    /// does not interrupt the handler, and the handlers after it are not told. A handler that throws does not keep
+    /// the notice from the rest. It is not raised with <see cref="VpnAdapterSettings.AutoRestart"/>, where the adapter
+    /// retries instead. The owner's stop or disposal does not raise it, nor does a failed owner's start, whose caller
+    /// gets the exception.
     /// </remarks>
     event EventHandler<Exception>? Failed;
 

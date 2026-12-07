@@ -573,12 +573,14 @@ public abstract class TunVpnAdapter : PacketTransport, IVpnAdapter
     // What is there ends before the owner's next start, as by its Stop. Left to run, a restart in its pause would
     // start over the owner's new run with the old options, and stop that run if its own start failed; a run that is
     // up would keep its reader and its gateways under the new one. A teardown that fails is logged: the start's own
-    // steps clear a leftover. The owner's next call ends the wait, as the start lock's, as it takes what is there
-    // over; the teardown runs to its end
+    // steps clear a leftover. The owner's next call ends the waits, as the start lock's, as it takes what is there
+    // over, a teardown that holds the stop lock included; the teardown, once begun, runs to its end. No later start
+    // publishes its keeping meanwhile, as this one holds the start lock
     private async Task StopBeforeStart(CancellationToken keepStartedToken)
     {
         using var restartLock = await _restartLock.LockAsync(keepStartedToken).Vhc();
-        await Stop(throwException: false, isByOwnersCall: true).Vhc();
+        using var stopLock = await _stopLock.LockAsync(keepStartedToken).Vhc();
+        await StopUnderLock(throwException: false, NoRunId, NoRunId, isBySender: false).Vhc();
     }
 
     // Each owner's call - a start, a stop, a disposal - makes the keeping anew, and the caller cancels the last one it
@@ -959,33 +961,32 @@ public abstract class TunVpnAdapter : PacketTransport, IVpnAdapter
     }
 
     // The owner's stop and the disposal's. A restart runs on a task of its own and would go on making what the stop
-    // removes, so the stop waits for it
+    // removes, so the stop waits for it. No token: a teardown is never cut short, and what it waits for ends by itself.
+    // readerRunId: the run whose reader's thread the caller is on, read before any await of its, or none.
     private async Task StopAfterRestart(bool throwException, int readerRunId)
     {
         using var restartLock = await _restartLock.LockAsync(CancellationToken.None).Vhc();
-        await Stop(throwException, readerRunId, isByOwnersCall: true).Vhc();
+        using var stopLock = await _stopLock.LockAsync(CancellationToken.None).Vhc();
+
+        // a start that has published its keeping since owns what is there: the owner has started the adapter again
+        if (!_keepStarted)
+            await StopUnderLock(throwException, NoRunId, readerRunId, isBySender: false).Vhc();
     }
 
     // The run whose reader this is, which a stop made on its thread must not wait for (see _isTeardownByReader): the
     // reader's task id is its run's (StartReadingPackets), and any other caller's is no run's
     private static int CallerReaderRunId => Task.CurrentId ?? NoRunId;
 
-    // Returns whether this call stopped it: not when it was not started, or another call is stopping it; a run's own
-    // failure stops that run alone (StopFailedRun).
+    // The stop of a failed start's run, or a restart's of the run before it. Returns whether this call stopped it: not
+    // when it was not started, or another call is stopping it. The owner's calls stop what is there by their own
+    // (StopBeforeStart, StopAfterRestart), and a run's own failure that run alone (StopFailedRun).
     // The call that passes the guard owns the stop: the adapter counts as stopped whatever its teardown
     // did, as the next start removes a leftover, and a stop that went unnoticed would be the worse.
-    // readerRunId: the run whose reader's thread the caller is on, read before any await of its, or none.
-    // isByOwnersCall: the teardown of the owner's stop, disposal or start, whose call replaced the keeping as it came.
-    private async Task<bool> Stop(bool throwException, int readerRunId = NoRunId, bool isByOwnersCall = false)
+    private async Task<bool> Stop(bool throwException)
     {
         // no token: a teardown is never cut short, and what it waits for ends by itself
         using var lockResult = await _stopLock.LockAsync(CancellationToken.None).Vhc();
-
-        // a start that has published its keeping since owns what is there: the owner has started the adapter again
-        if (isByOwnersCall && _keepStarted)
-            return false;
-
-        return await StopUnderLock(throwException, NoRunId, readerRunId, isBySender: false).Vhc();
+        return await StopUnderLock(throwException, NoRunId, NoRunId, isBySender: false).Vhc();
     }
 
     private async Task<bool> StopUnderLock(bool throwException, int runId, int readerRunId, bool isBySender)
@@ -1947,14 +1948,19 @@ public abstract class TunVpnAdapter : PacketTransport, IVpnAdapter
 
     // The task runs later than the failure: an owner that has stopped or disposed the adapter since must not hear
     // of it after its own stop, and one that has started it again has another run, whatever its state by now. Nor
-    // one whose start has failed since: its caller has that start's exception, and nothing is kept started.
+    // one whose start has failed since: its caller has that start's exception, and nothing is kept started. Looked at
+    // before each handler, as a handler may do any of it; and each handler by itself, as Started's: a failed one must
+    // not keep the notice from the rest.
     private void RaiseFailed(EventHandler<Exception>? failed, Exception ex, CancellationTokenSource keepStartedCts)
     {
-        if (keepStartedCts.IsCancellationRequested || keepStartedCts != _keepStartedCts || !_keepStarted || IsStarted ||
-            IsDisposing || IsDisposed)
-            return;
+        foreach (var handler in failed?.GetInvocationList() ?? []) {
+            if (keepStartedCts.IsCancellationRequested || keepStartedCts != _keepStartedCts || !_keepStarted ||
+                IsStarted || IsDisposing || IsDisposed)
+                return;
 
-        VhInvoker.TryInvoke("raise the adapter's Failed event", LogLevel.Error, () => failed?.Invoke(this, ex));
+            VhInvoker.TryInvoke("raise the adapter's Failed event", LogLevel.Error,
+                () => ((EventHandler<Exception>)handler)(this, ex));
+        }
     }
 
     // A restart on a task of its own. Its failure is logged and answered by Restart.

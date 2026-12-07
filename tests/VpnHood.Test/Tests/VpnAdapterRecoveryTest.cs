@@ -549,6 +549,46 @@ public class VpnAdapterRecoveryTest : TestBase
         Assert.AreEqual(0, adapter.NatCheckCount);
     }
 
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task Stop_ends_a_start_that_waits_for_a_teardown_at_once(bool dispose)
+    {
+        using var adapter = new TestFaultyVpnAdapter(autoRestart: false) {
+            ReaderWaitTimeout = TimeSpan.FromSeconds(30)
+        };
+
+        await adapter.Start(CreateAdapterOptions(), TestCt);
+
+        // a failure's teardown holds the stop lock while its close waits for the held reader
+        adapter.HoldReader = true;
+        await AssertEqualsWait(true, () => adapter.IsReaderHeld);
+        var failTask = adapter.FailRun(new InvalidOperationException("Test: the adapter cannot go on."));
+        try {
+            await AssertEqualsWait(0, () => adapter.CurrentRunId);
+
+            // The next start waits for that lock, to stop what is there. The owner's stop, or the disposal, ends that
+            // start at once, where it waited for the teardown's end, and then waits for the teardown itself
+            var startTask = adapter.Start(CreateAdapterOptions(), TestCt);
+            await Task.Delay(300, TestCt);
+            Assert.IsFalse(startTask.IsCompleted);
+            var stopTask = dispose ? adapter.DisposeAsync().AsTask() : adapter.Stop();
+            await Assert.ThrowsAsync<OperationCanceledException>(() =>
+                startTask.WaitAsync(TimeSpan.FromSeconds(10), TestCt));
+            Assert.IsFalse(stopTask.IsCompleted);
+
+            // the reader leaves: the teardown ends, and the stop after it finds nothing more to stop
+            adapter.ReleaseReader();
+            await failTask.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+            await stopTask.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+            Assert.IsFalse(adapter.IsStarted);
+            Assert.AreEqual(1, adapter.OpenCount);
+        }
+        finally {
+            adapter.ReleaseReader();
+        }
+    }
+
     // a start that came while another was under way waits for its end: it would otherwise be up in far less
     private async Task AssertWaitsForTheStartUnderWay(Task startTask)
     {
@@ -806,6 +846,37 @@ public class VpnAdapterRecoveryTest : TestBase
         await adapter.Start(CreateAdapterOptions(), TestCt);
         Assert.AreEqual(1, startedCount);
         Assert.IsTrue(adapter.IsStarted);
+    }
+
+    [TestMethod]
+    public async Task A_failed_Failed_handler_does_not_keep_the_notice_from_the_next()
+    {
+        using var adapter = new TestFaultyVpnAdapter(autoRestart: false);
+        adapter.Failed += (_, _) => throw new InvalidOperationException("Test: the handler failed.");
+        await adapter.Start(CreateAdapterOptions(), TestCt);
+
+        // the handler's failure is logged, and the next handler hears of the adapter's all the same
+        var failure = new InvalidOperationException("Test: the adapter cannot go on.");
+        var ex = await WaitForFailed(adapter, () => adapter.FailRun(failure));
+        Assert.AreSame(failure, ex);
+    }
+
+    [TestMethod]
+    public async Task The_Failed_handlers_after_one_that_stops_the_adapter_are_not_told()
+    {
+        using var adapter = new TestFaultyVpnAdapter(autoRestart: false);
+        var stopped = new TaskCompletionSource<Task>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var failedCount = 0;
+        adapter.Failed += (_, _) => stopped.TrySetResult(adapter.Stop());
+        adapter.Failed += (_, _) => Interlocked.Increment(ref failedCount);
+        await adapter.Start(CreateAdapterOptions(), TestCt);
+
+        // the first handler's stop answers the failure: the next one must not hear of a run its owner has stopped
+        await adapter.FailRun(new InvalidOperationException("Test: the adapter cannot go on."));
+        var stopTask = await stopped.Task.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+        await stopTask.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+        await Task.Delay(300, TestCt);
+        Assert.AreEqual(0, failedCount);
     }
 
     [TestMethod]

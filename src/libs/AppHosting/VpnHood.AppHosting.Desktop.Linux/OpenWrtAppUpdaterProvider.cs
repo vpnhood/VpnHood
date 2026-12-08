@@ -13,15 +13,19 @@ namespace VpnHood.AppHosting.Desktop.Linux;
 /// vhupdate, which is the automatic update too, and installs through apk.
 /// </summary>
 /// <remarks>
-/// Cron runs vhupdate twice a day; Automatic Updates turns its runs into nothing, by a file beside it, which an upgrade
-/// keeps. The runs here are started apart from the service, which an install stops: the notice's Install's output goes
-/// to <c>update.log</c> in the storage folder, the others' to the system log. A download leaves the flash room for its
-/// install, as apk writes the new files beside the old ones before it replaces them.
+/// Cron runs vhupdate each night, which installs a newer version though the VPN is in use, and connects it again after;
+/// Automatic Updates turns its runs into nothing, by a file beside it, which an upgrade keeps. The runs here are started
+/// apart from the service, which an install stops: the notice's Install's output goes to <c>update.log</c> in the
+/// storage folder, the others' to the system log. A download leaves the flash room for its install, as apk writes the
+/// new files beside the old ones before it replaces them.
 /// </remarks>
 public sealed class OpenWrtAppUpdaterProvider : DesktopAppUpdaterProvider
 {
     // what an install leaves free on the flash, beyond what apk takes, as vhupdate's reserveKb
     private const long ReserveBytes = 16 * 1024 * 1024;
+
+    // the hour of cron's line, as vhupdate's schedule writes it
+    private static readonly TimeOnly NightRunTime = new(4, 0);
 
     private readonly string _updaterPath;
     private readonly string _offPath;
@@ -51,6 +55,10 @@ public sealed class OpenWrtAppUpdaterProvider : DesktopAppUpdaterProvider
         return new OpenWrtAppUpdaterProvider(installPath, context.StoragePath, updateInfoUrl, context.AppVersion);
     }
 
+    /// <inheritdoc/>
+    /// <remarks>It is 4:00, by the router's clock: cron's run, at a minute drawn at install.</remarks>
+    public override TimeOnly? AutomaticUpdateTime => NightRunTime;
+
     /// <summary>Gets whether cron's runs of the updater install, as the package left them or the person set them.</summary>
     /// <param name="cancellationToken">The token to monitor for cancellation requests. It is not read.</param>
     /// <returns>A task whose result is <see langword="true"/> where there is no <c>update.off</c> beside the updater.</returns>
@@ -73,14 +81,18 @@ public sealed class OpenWrtAppUpdaterProvider : DesktopAppUpdaterProvider
             await File.WriteAllTextAsync(_offPath, string.Empty, cancellationToken).Vhc();
     }
 
-    /// <summary>Starts a run of the updater now, as cron does, apart from the service; its output goes to the system log.</summary>
+    /// <summary>
+    /// Starts a run of the updater now, apart from the service, which installs only while the VPN is idle; its output
+    /// goes to the system log.
+    /// </summary>
     /// <param name="cancellationToken">The token to monitor for cancellation requests. It is not read: the run is started
     /// at once, and goes on by itself.</param>
     /// <returns>A task that completes once the run has started.</returns>
     /// <exception cref="InvalidOperationException">The run could not be started.</exception>
     protected override Task RunUpdater(CancellationToken cancellationToken)
     {
-        // the run logs itself and ends by itself; the runtime reaps it
+        // the run logs itself and ends by itself; the runtime reaps it. Not cron's night run: this one comes at a
+        // connect, which its install would drop
         using var process = StartApart("exec </dev/null >/dev/null 2>&1; \"$@\" 2>&1 | logger -t \"$0\"",
             [_logTag, _updaterPath, "-waitForIdle"]);
         return Task.CompletedTask;

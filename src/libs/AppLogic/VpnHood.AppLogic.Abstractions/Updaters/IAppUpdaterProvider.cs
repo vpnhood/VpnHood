@@ -112,6 +112,14 @@ public interface IAppUpdaterProvider
     bool IsAutomaticUpdateSupported { get; }
 
     /// <summary>
+    /// Gets the time of day, by the device's clock, at which the automatic update installs a newer version even while the
+    /// VPN is in use, and connects the VPN again after; <see langword="null"/> by default, where it installs only while the
+    /// VPN is idle, or a store updates the app.
+    /// </summary>
+    /// <remarks>The run that installs starts within the hour after it.</remarks>
+    TimeOnly? AutomaticUpdateTime => null;
+
+    /// <summary>
     /// Gets whether the automatic update is on, read where the platform keeps it each time, as its installer and its own
     /// tools change it too.
     /// </summary>

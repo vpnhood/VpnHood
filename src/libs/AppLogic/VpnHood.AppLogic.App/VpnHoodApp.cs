@@ -369,6 +369,9 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             IsKillSwitchSupported = killSwitch != null,
             KillSwitchOffScriptPath = killSwitch != null ? options.KillSwitchOffScriptPath : null,
             IsAutomaticUpdateSupported = options.UpdaterOptions?.UpdaterProvider?.IsAutomaticUpdateSupported == true,
+            AutomaticUpdateTime = options.UpdaterOptions?.UpdaterProvider is { IsAutomaticUpdateSupported: true } updater
+                ? updater.AutomaticUpdateTime
+                : null,
             IsSplitCountrySupported = options.IpLocationZipAsset != null,
             IsUserReviewSupported = options.UserReviewProvider != null,
             IsAnonymousTrackerSupported = trackerService.IsSupported,

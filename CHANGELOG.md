@@ -8,6 +8,7 @@
 * Fix: On Android, an update from our website that fails after you confirm it says why, and one that could not start no longer stays at Installing #android #nostore
 * Fix: In the app from our website, the Premium plans show in your own currency once you are signed in, and Buy no longer opens the website's checkout for an account that is already Premium #nostore
 * Fix: On a Mac, the iPhone and iPad app no longer offers to manage your subscription, which Apple does not show there #ios
+* Update: On OpenWrt, the router installs new versions each night at about 4 a.m. by its clock, even while the VPN is connected: the VPN connects again after, and your network waits for it meanwhile rather than using the internet without it. The app's settings say when #openwrt
 
 # v9.1.888
 

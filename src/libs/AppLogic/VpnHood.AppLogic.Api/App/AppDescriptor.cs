@@ -105,6 +105,14 @@ public class AppDescriptor
     public required bool IsAutomaticUpdateSupported { get; init; }
 
     /// <summary>
+    /// Gets the time of day, by the device's clock, at which the automatic update installs a newer version even while the
+    /// VPN is in use, and connects the VPN again after, as a router's does; <see langword="null"/> where it installs only
+    /// while the VPN is idle, or the app has no automatic update of its own.
+    /// </summary>
+    /// <remarks>The run that installs starts within the hour after it.</remarks>
+    public required TimeOnly? AutomaticUpdateTime { get; init; }
+
+    /// <summary>
     /// Gets a value indicating whether this build has the IP-location data a split by country needs; without it, a
     /// country mode fails the connect, so the UI hides it.
     /// </summary>

@@ -66,6 +66,7 @@ internal static class KillSwitchCommand
             await api.App.SetUserSettings(userSettings, cancellationToken).Vhc();
         }
 
+        // OpenWrt's updater reads this line, and the earlier release's updater the next one's: keep its words
         var name = Levels.Single(x => x.Mode == userSettings.KillSwitch).Name;
         await CliPrinter.Line($"Kill switch: {name}", cancellationToken).Vhc();
         return 0;

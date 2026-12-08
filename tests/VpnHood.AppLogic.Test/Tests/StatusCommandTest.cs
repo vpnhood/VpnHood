@@ -27,6 +27,21 @@ public class StatusCommandTest
             Describe(AppUpdateStage.Failed, errorMessage: "No space left."));
     }
 
+    // a router's update installs at its night's run, which downloads the release too, or once its VPN is disconnected
+    [TestMethod]
+    public void The_update_line_names_the_nights_install_where_there_is_one()
+    {
+        var time = new TimeOnly(4, 0);
+        Assert.AreEqual($"9.0.950 available, installs around {time:t}",
+            Describe(AppUpdateStage.Available, automaticUpdateTime: time));
+        Assert.AreEqual($"9.0.950 downloaded, installs around {time:t} or once the VPN is disconnected",
+            Describe(AppUpdateStage.Downloaded, automaticUpdateTime: time));
+        Assert.AreEqual("9.0.950 available; automatic updates are off",
+            Describe(AppUpdateStage.Available, isAutomaticUpdateOn: false, automaticUpdateTime: time));
+        Assert.AreEqual("9.0.950 downloaded; automatic updates are off",
+            Describe(AppUpdateStage.Downloaded, isAutomaticUpdateOn: false, automaticUpdateTime: time));
+    }
+
     [TestMethod]
     public void The_state_line_says_the_windows_words()
     {
@@ -58,9 +73,9 @@ public class StatusCommandTest
     [TestMethod]
     public void No_newer_version_has_no_line()
     {
-        Assert.IsNull(StatusCommand.Describe(null, isAutomaticUpdateOn: true));
+        Assert.IsNull(StatusCommand.Describe(null, isAutomaticUpdateOn: true, automaticUpdateTime: null));
         Assert.IsNull(StatusCommand.Describe(CreateStatus(VersionStatus.Latest, publishInfo: null, updateState: null),
-            isAutomaticUpdateOn: true));
+            isAutomaticUpdateOn: true, automaticUpdateTime: null));
     }
 
     [TestMethod]
@@ -76,11 +91,11 @@ public class StatusCommandTest
 
         Assert.AreEqual("9.0.950 available",
             StatusCommand.Describe(CreateStatus(VersionStatus.Old, publishInfo, updateState: null),
-                isAutomaticUpdateOn: false));
+                isAutomaticUpdateOn: false, automaticUpdateTime: null));
     }
 
     private static string? Describe(AppUpdateStage stage, bool isAutomaticUpdateOn = true, long downloadedBytes = 0,
-        long? totalBytes = null, string? errorMessage = null)
+        long? totalBytes = null, string? errorMessage = null, TimeOnly? automaticUpdateTime = null)
     {
         var updateState = new AppUpdateState {
             Version = NewVersion,
@@ -91,7 +106,7 @@ public class StatusCommandTest
         };
 
         return StatusCommand.Describe(CreateStatus(VersionStatus.Old, publishInfo: null, updateState),
-            isAutomaticUpdateOn);
+            isAutomaticUpdateOn, automaticUpdateTime);
     }
 
     private static AppUpdaterStatus CreateStatus(VersionStatus versionStatus, PublishInfo? publishInfo,

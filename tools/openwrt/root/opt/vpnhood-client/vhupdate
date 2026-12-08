@@ -5,14 +5,16 @@
 # database stays true and the removal still takes everything. Nothing is installed without room for it on the flash,
 # and each package goes once apk has had it, installed or not: a router has little room to spare. The server's package
 # carries it too, with its names (build-apk.sh).
-#   -waitForIdle         a gateway's runs, cron's twice a day: a newer release is downloaded into the storage's updates
-#                        folder, where the app finds it too, and installed only where that disconnects nothing: the VPN
-#                        idle, or the service not answering, as a broken release would not. Else it waits there, and the
-#                        service installs it after the next disconnect, or from its notice's Install.
-#   -scheduled           the server's runs, cron's twice a day: a newer release is downloaded and installed at once,
-#                        which restarts the server, as its Linux updater does.
+#   -scheduled           cron's runs: a newer release is downloaded and installed at once. A gateway's run is the night's,
+#                        whose install a VPN in use comes through: it is connected again after, the Kill Switch on
+#                        meanwhile. A server's runs twice a day, and the install restarts the server, as its Linux
+#                        updater does.
+#   -waitForIdle         the service's run after a connect, where cron's last one could not reach the feed: a newer
+#                        release is downloaded into the storage's updates folder, where the app finds it too, and
+#                        installed only where the service says its VPN is idle. Else it waits there for the night's run,
+#                        the next disconnect, or the notice's Install.
 #   -packageFile <file>  a package the app downloaded: the notice's Install, or the service's hand-back.
-#   -schedule            the package's hooks: puts cron's line in, at a time drawn the first time, and starts cron.
+#   -schedule            the package's hooks: puts cron's line in, at a minute drawn the first time, and starts cron.
 #   -unschedule          the package's removal: takes cron's line away.
 #   (none)               by hand: downloads a newer release and installs it at once.
 # The Automatic Updates switch is update.off in this folder: there, cron's runs do nothing. A gateway's page sets it
@@ -25,7 +27,12 @@ resume=/var/run/$package-apk-resume # the hooks' own: a service before-replace s
 updatesDir=$curDir/storage/updates
 missedFile=$curDir/update.missed
 offFile=$curDir/update.off
+raisedFile=$curDir/kill-switch.raised # a Kill Switch a night's run set on, until it is set back, a restart too
 cronTag="# $package updater"
+
+# a server has no VPN of its own to wait for or to connect again
+gateway=y
+[ "$package" != vpnhood-server ] || gateway=""
 
 # the room an install leaves free on the flash, beyond what apk itself takes
 reserveKb=16384
@@ -50,26 +57,48 @@ for arg in "$@"; do
 	lastArg=$arg
 done
 
-# The line's time is drawn once, at the first install, so the routers spread their reads of the feed over the day;
-# an upgrade keeps it. A package built with no feed has no publish.json, and nothing to run. Cron starts only where
-# some crontab exists, so it starts once there is this one: as installed, where cron is enabled. A server has no VPN of
-# its own to wait for.
+# root's crontab, read once: one that is there but cannot be read is never written over, which would lose the admin's
+# own lines
+read_crontab() {
+	crontabs=""
+	[ ! -f /etc/crontabs/root ] || crontabs=$(crontab -l)
+}
+
+# Cron's line, its minute drawn once, at the first install, so the routers spread their reads of the feed, and a
+# gateway its reconnects; an upgrade keeps it. A gateway's runs at 4 each night by the router's clock, past the hour
+# daylight saving moves: one line of that form is kept, and any other of ours goes, as an earlier release's twice-a-day
+# line. A server's runs twice a day. A package built with no feed has no publish.json, and nothing to run. Cron starts
+# only where some crontab exists, so it starts once there is this one: as installed, where cron is enabled.
 schedule() {
 	[ -f "$curDir/publish.json" ] || return 0
-	if ! crontab -l 2>/dev/null | grep -qF "$cronTag"; then
-		run=-waitForIdle
-		[ "$package" != vpnhood-server ] || run=-scheduled
+	read_crontab || return 1
+	ours=$(printf '%s\n' "$crontabs" | grep -F "$cronTag")
+	line=""
+	if [ "$gateway" = y ]; then
+		run=" 4 * * * $curDir/vhupdate -scheduled"
+		keep=""
+		if [ "$(printf '%s\n' "$ours" | grep -c .)" -eq 1 ]; then
+			case "$ours" in [0-9]"$run "* | [1-5][0-9]"$run "*) keep=y ;; esac
+		fi
+		[ -n "$keep" ] || line="$(awk 'BEGIN { srand(); print int(rand() * 60) }')$run"
+	elif [ -z "$ours" ]; then
 		minutes=$(awk 'BEGIN { srand(); print int(rand() * 720) }')
-		line="$((minutes % 60)) $((minutes / 60)),$((minutes / 60 + 12)) * * * $curDir/vhupdate $run 2>&1 | logger -t $package-update $cronTag"
-		{ crontab -l 2>/dev/null; echo "$line"; } | crontab - || return 1
+		line="$((minutes % 60)) $((minutes / 60)),$((minutes / 60 + 12)) * * * $curDir/vhupdate -scheduled"
+	fi
+	if [ -n "$line" ]; then
+		{
+			[ -z "$crontabs" ] || printf '%s\n' "$crontabs" | grep -vF "$cronTag"
+			echo "$line 2>&1 | logger -t $package-update $cronTag"
+		} | crontab - || return 1
 	fi
 	if /etc/init.d/cron enabled; then /etc/init.d/cron start; fi
 }
 
 # the admin's own lines stay; a crontab left empty goes
 unschedule() {
-	crontab -l 2>/dev/null | grep -qF "$cronTag" || return 0
-	rest=$(crontab -l | grep -vF "$cronTag")
+	read_crontab || return 1
+	printf '%s\n' "$crontabs" | grep -qF "$cronTag" || return 0
+	rest=$(printf '%s\n' "$crontabs" | grep -vF "$cronTag")
 	if [ -n "$rest" ]; then printf '%s\n' "$rest" | crontab -; else crontab -r; fi
 }
 
@@ -78,19 +107,15 @@ case "${action:-}" in
 	-unschedule) unschedule; exit ;;
 esac
 
-# cron's runs while Automatic Updates is off
-if [ "$scheduled" = y ] && [ "$packageFile" = "" ] && [ -f "$offFile" ]; then
-	exit 0
-fi
-
 # One updater at a time, cron's, the service's or one by hand, each reading the install only once the one before has
-# ended: a run that waited finds the update done, at the version check below.
-exec 8>>"/var/run/$package-update.lock" && flock 8
+# ended: a run that waited finds the update done, at the version check below. -schedule takes no lock: apk's hook runs
+# it under the run that installs.
+exec 8>>"/var/run/$package-update.lock" && flock 8 || { echo "Could not take the updater's lock."; exit 1; }
 
-# A run of cron's that cannot reach the feed or the package leaves update.missed, for the service to run it again once
-# its VPN connects, through the tunnel, where a filtered network may let it through; one that reaches them takes it
-# away.
-missed() { [ "$waitForIdle" = y ] && [ "$packageFile" = "" ] && touch "$missedFile"; }
+# A gateway's run, cron's or the service's, that cannot reach the feed or the package leaves update.missed, for the
+# service to run it again once its VPN connects, through the tunnel, where a filtered network may let it through; one
+# that reaches them takes it away.
+missed() { [ "$scheduled" = y ] && [ "$gateway" = y ] && touch "$missedFile"; }
 reached() { rm -f -- "$missedFile"; }
 
 json() { jsonfilter -s "$1" -e "@.$2" 2>/dev/null; }
@@ -140,6 +165,7 @@ install_package() {
 	fi
 
 	echo "Installing $(basename "$packageFile")..."
+	apkRan=y
 	apk add --allow-untrusted "$packageFile"
 	code=$?
 	rm -f -- "$packageFile"
@@ -151,6 +177,128 @@ install_package() {
 	[ "$code" -eq 0 ] || echo "The update was not installed: apk ended with code $code."
 	return "$code"
 }
+
+# A command of the app's, killed after $1 seconds, as OpenWrt has no timeout command: a service that hangs must not hold
+# the updater, which is how the release that fixes it arrives. Neither it nor its watcher takes the lock along (fd 8):
+# a sleep left from the watcher would hold it past this run. Its code is the command's, or the kill's.
+run_limited() {
+	limit=$1
+	shift
+	"$@" 8>&- &
+	limitedPid=$!
+	( sleep "$limit"; kill -9 "$limitedPid" 2>/dev/null ) 8>&- >/dev/null 2>&1 &
+	limitWatcher=$!
+	wait "$limitedPid"
+	limitedCode=$?
+	kill "$limitWatcher" 2>/dev/null
+	return "$limitedCode"
+}
+
+# What the service says of its VPN: status exits 0 for connected and 3 for any other state, which it names; anything
+# else is no answer, as from a service that is down, broken or hung. In use is connected, or on the way to it.
+read_state() {
+	stateJson=$(run_limited 30 "$app" status --json 2>/dev/null)
+	stateCode=$?
+	connectionState=$(json "$stateJson" connectionState)
+	[ -n "$connectionState" ] && { [ "$stateCode" -eq 0 ] || [ "$stateCode" -eq 3 ]; } && return 0
+	connectionState="" # a command cut off after its line is no answer
+	return 1
+}
+# three tries: one slow start of the app's command line, as on a flash busy with a download, is no dead service
+read_state_patiently() { read_state || { sleep 5 && read_state; } || { sleep 5 && read_state; }; }
+is_in_use() { case "$connectionState" in None | Disconnecting) return 1 ;; esac; }
+
+# A VPN in use before the night's install is connected again after it, as nobody may be there to: by the app's own
+# start where always on is on, whose retries and stops stand, else by its connect, which takes the profile and the
+# location the page left. A service that does not answer within two minutes is left to the log.
+reconnect() {
+	deadline=$(($(date +%s) + 120))
+	until read_state; do
+		if [ "$(date +%s)" -ge "$deadline" ]; then
+			echo "The service does not answer after the update, so the VPN is not connected again: connect it on the router's page."
+			return 1
+		fi
+		sleep 5
+	done
+
+	case "$connectionState" in
+		None) ;;
+		Connected | Unstable) echo "The VPN is connected again."; return 0 ;;
+		Disconnecting) echo "The VPN is disconnecting after the update, left to the app."; return 0 ;;
+		*) echo "The VPN is on its way, as the app's start began it ($connectionState)."; return 0 ;;
+	esac
+	# null where the app has no always on; a state that names no status is no word that it is off
+	if [ -n "$(json "$stateJson" alwaysOnState)" ]; then
+		alwaysOn=$(json "$stateJson" alwaysOnState.status)
+		if [ "$alwaysOn" != Off ]; then
+			echo "The VPN is left to always on, which is ${alwaysOn:-unknown}."
+			return 0
+		fi
+	fi
+	echo "Connecting the VPN again, as it was in use before the update..."
+	run_limited 180 "$app" connect
+	connectCode=$?
+	[ "$connectCode" -eq 0 ] || echo "The VPN did not connect again: the app's connect ended with code $connectCode."
+	return "$connectCode"
+}
+
+# The Kill Switch's level as the app has it, into level: off, until-disconnect or lockdown; a failure where the app
+# does not answer or names none of them.
+kill_switch_level() {
+	level=$(run_limited 30 "$app" kill-switch 2>/dev/null) || { level=""; return 1; }
+	level=${level#Kill switch: }
+	case "$level" in off | until-disconnect | lockdown) ;; *) level=""; return 1 ;; esac
+}
+
+# the Kill Switch's block, up on the router within 10 s: a table every app built on VpnHood shares (kill-switch-off)
+wait_for_block() {
+	waited=0
+	until nft list table inet vpnhood_kill_switch >/dev/null 2>&1; do
+		[ "$waited" -lt 10 ] || return 1
+		sleep 1
+		waited=$((waited + 1))
+	done
+}
+
+# The Kill Switch until-disconnect for a night's install, and its block up: the app raises the session's at once. The
+# record comes first, so a change cut after the app saved it still goes back.
+raise_kill_switch() {
+	: > "$raisedFile"
+	run_limited 30 "$app" kill-switch until-disconnect >/dev/null 2>&1 && wait_for_block
+}
+
+# The Kill Switch this run or an earlier one set on, back off, where it is still that level and the app answers: a
+# person may have chosen another since. The record goes only once the app says off. Where the app does not answer, as
+# under a release that does not start, the block stays: that is what it guards against. The record waits for a run
+# whose app answers, and kill-switch-off is the person's way out meanwhile.
+restore_kill_switch() {
+	[ -f "$raisedFile" ] || return 0
+	if read_state_patiently && kill_switch_level; then
+		if [ "$level" != until-disconnect ]; then
+			echo "The Kill Switch was set to $level meanwhile, and stays so."
+			rm -f -- "$raisedFile"
+			return 0
+		fi
+		if run_limited 30 "$app" kill-switch off >/dev/null 2>&1 && kill_switch_level && [ "$level" = off ]; then
+			echo "The Kill Switch is off again, as it was."
+			rm -f -- "$raisedFile"
+			return 0
+		fi
+	fi
+	echo "The Kill Switch stays on, as the app did not set it back off: a later run of the updater does, once the app answers. $curDir/kill-switch-off lifts its block meanwhile."
+	return 1
+}
+
+# A Kill Switch an earlier run set on and could not set back, as under a release that did not answer: first, so that
+# Automatic Updates turned off does not keep it on. One that stays goes back after this run's install, where that
+# brings a release that answers.
+pending=""
+[ ! -f "$raisedFile" ] || restore_kill_switch || pending=y
+
+# cron's runs while Automatic Updates is off
+if [ "$scheduled" = y ] && [ "$packageFile" = "" ] && [ -f "$offFile" ]; then
+	exit 0
+fi
 
 localJson=$(cat "$curDir/publish.json" 2>/dev/null)
 if [ "$localJson" = "" ]; then
@@ -195,6 +343,13 @@ if [ "$(version "$localVersion")" -ge "$(version "$onlineVersion")" ]; then
 	exit 0
 fi
 
+# The app's own install already under way, the page's Install, goes first, so its package does not go with the
+# overtaken downloads below. Asked only where there is a newer release, as each answer starts the app's command line.
+if [ "$gateway" = y ] && [ "$scheduled" = y ] && read_state && [ "$connectionState" = Updating ]; then
+	echo "The app is installing an update itself."
+	exit 0
+fi
+
 # https alone, as the app's own download takes it (DesktopAppUpdaterProvider), or a test feed on this router
 case "$packageUrl" in
 	https://* | http://127.0.0.1[:/]* | http://localhost[:/]*) ;;
@@ -236,17 +391,123 @@ if [ ! -f "$packageFile" ]; then
 	mv -f -- "$downloadFile" "$packageFile" || exit 1
 fi
 
-# what the service says of its VPN: 0 and "connected", 3 and its state, any other code no answer. A connect made in the
-# seconds between this answer and the install's stop is dropped at the stop: the service's own hand-back, which waits
-# for the VPN to stay idle (IdleUpdateInstaller) and refuses connects meanwhile, has no gap
-if [ "$waitForIdle" = y ]; then
-	stateJson=$("$app" status --json 2>/dev/null)
-	stateCode=$?
-	connectionState=$(json "$stateJson" connectionState)
-	if [ "$stateCode" -eq 0 ] || { [ "$stateCode" -eq 3 ] && [ "$connectionState" != "None" ]; }; then
-		echo "The VPN is in use ($connectionState): $onlineVersion is installed after it disconnects."
+# A gateway's VPN, read once the package is here. A connect made in the seconds between this read and the install's
+# stop is dropped at the stop: the service's own hand-back, which waits for the VPN to stay idle (IdleUpdateInstaller)
+# and refuses connects meanwhile, has no gap. The service's run after a connect installs only an idle it can see; the
+# night's installs a release whose service does not answer too, as a broken one would not.
+wasInUse=""
+noAnswer=""
+raisedNow=""
+if [ "$gateway" = y ] && [ "$scheduled" = y ]; then
+	if ! read_state_patiently; then
+		if [ "$waitForIdle" = y ]; then
+			echo "The service does not answer: $onlineVersion is installed at the night's update."
+			exit 0
+		fi
+		if [ "$pending" = y ]; then
+			echo "The service does not answer: $onlineVersion is installed, then the VPN is connected again, as the Kill Switch an earlier install left on waits for it."
+		else
+			echo "The service does not answer: $onlineVersion is installed, and the VPN is left to the new version's start."
+		fi
+		noAnswer=y
+	elif [ "$connectionState" = Updating ]; then
+		echo "The app is installing an update itself."
 		exit 0
+	elif is_in_use; then
+		if [ "$waitForIdle" = y ]; then
+			echo "The VPN is in use ($connectionState): $onlineVersion is installed at the night's update, or after it disconnects."
+			exit 0
+		fi
+		wasInUse=y
 	fi
 fi
 
-install_package
+# A VPN in use goes through the install only connected and with the Kill Switch's block up on the router, so the LAN
+# waits while the service restarts rather than going out around the tunnel; else the package waits for the next
+# night. A VPN still on its way to connecting has no session block yet. A Kill Switch the person has off is set to
+# until-disconnect for the install, and off again after.
+if [ "$wasInUse" = y ]; then
+	case "$connectionState" in
+		Connected | Unstable) ;;
+		*) echo "The VPN is not connected yet ($connectionState): $onlineVersion waits for the next night."; exit 0 ;;
+	esac
+	if ! kill_switch_level; then
+		echo "The Kill Switch's level cannot be read: $onlineVersion waits for the next night."
+		exit 1
+	fi
+	if [ "$level" != off ]; then
+		if ! wait_for_block; then
+			echo "The Kill Switch is $level, but its block is not up: $onlineVersion waits for the next night."
+			exit 1
+		fi
+	elif [ -f "$offFile" ]; then
+		echo "Automatic updates are off: $onlineVersion is not installed."
+		exit 0
+	elif raisedNow=y && ! raise_kill_switch; then
+		echo "Could not turn the Kill Switch on for the install: $onlineVersion waits for the next night."
+		restore_kill_switch
+		exit 1
+	else
+		echo "The Kill Switch is on for the install, so the LAN waits for the VPN."
+	fi
+fi
+
+# A run by hand reads the service only where an earlier run left the Kill Switch on: one that does not answer is taken
+# as a release that does not start, as the night's run takes it
+if [ "$scheduled" != y ] && [ "$pending" = y ] && ! read_state_patiently; then
+	echo "The service does not answer: $onlineVersion is installed, then the VPN is connected again, as the Kill Switch an earlier install left on waits for it."
+	noAnswer=y
+fi
+
+# Automatic Updates turned off while this run waited, downloaded or read the state: the package waits for Install on
+# the page, and the Kill Switch goes back below
+installing=y
+if [ "$scheduled" = y ] && [ -f "$offFile" ]; then
+	echo "Automatic updates are off: $onlineVersion is not installed."
+	installing=""
+fi
+
+# apk's hooks stop the service, even where the install then fails: a VPN that was in use is connected again either way,
+# and a reconnect that fails fails the run.
+apkRan=""
+reconnecting=""
+code=0
+if [ "$installing" = y ]; then
+	install_package
+	code=$?
+	# A release that crashed at its start is no longer running, so the hooks do not start the one that replaces it; a
+	# gateway turned off is disabled, and stays off.
+	if [ "$noAnswer" = y ] && [ "$code" -eq 0 ] && "$service" enabled && ! "$service" start; then
+		echo "Could not start the updated service: $service start"
+		code=1
+	fi
+	# a VPN in use before this install, or before an earlier one whose release did not answer and left the Kill Switch
+	# on: the release that answers connects it again
+	if [ "$apkRan" = y ] && { [ "$wasInUse" = y ] || { [ "$noAnswer" = y ] && [ "$pending" = y ]; }; }; then
+		reconnecting=y
+		reconnect || [ "$code" -ne 0 ] || code=1
+	fi
+fi
+
+# A VPN the install stopped is waited for, up to two minutes, and one not connected again fails the run. The Kill Switch
+# set on for an install goes back off whatever came of it, once the VPN is connected: off sooner, while a connect is
+# still on its way, would let the LAN out until it ends; after the two minutes the LAN is the person's to have without
+# the VPN, as they set it, but never while the app does not answer (restore_kill_switch).
+if [ "$reconnecting" = y ] || [ "$raisedNow" = y ]; then
+	deadline=$(($(date +%s) + 120))
+	until { read_state && case "$connectionState" in Connected | Unstable) true ;; *) false ;; esac; } ||
+		[ "$(date +%s)" -ge "$deadline" ]; do
+		sleep 3
+	done
+	case "$connectionState" in
+		Connected | Unstable) ;;
+		*)
+			echo "The VPN is not connected again (${connectionState:-no answer})."
+			[ "$code" -ne 0 ] || code=1
+			;;
+	esac
+fi
+if [ "$raisedNow" = y ] || [ "$pending" = y ]; then
+	restore_kill_switch || [ "$code" -ne 0 ] || code=1
+fi
+exit "$code"

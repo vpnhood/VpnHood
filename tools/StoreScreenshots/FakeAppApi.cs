@@ -43,7 +43,8 @@ internal sealed class FakeAppApi(StoreFixture fixture) : IAppApi
     public Task VersionCheckPostpone(CancellationToken cancellationToken) => Task.CompletedTask;
     public Task StartUpdate(CancellationToken cancellationToken) => throw UnmockedCalls.Record("App.StartUpdate");
     public Task CompleteUpdate(CancellationToken cancellationToken) => throw UnmockedCalls.Record("App.CompleteUpdate");
-    public Task<bool> GetAutomaticUpdate(CancellationToken cancellationToken) => throw UnmockedCalls.Record("App.GetAutomaticUpdate");
+    // on, as an install leaves it: the Settings row reads it where the descriptor has automatic updates
+    public Task<bool> GetAutomaticUpdate(CancellationToken cancellationToken) => Task.FromResult(true);
     public Task SetAutomaticUpdate(bool value, CancellationToken cancellationToken) => throw UnmockedCalls.Record("App.SetAutomaticUpdate");
 
     // the split lists, empty as on a new install unless the fixture fills them (StoreFixture)

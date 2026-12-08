@@ -12,7 +12,9 @@ namespace VpnHood.AppHosting.Desktop.Daemon.Commands;
 // answer for a script that would rather branch than parse: 0 connected, 3 not.
 //
 // --json prints the app's own AppState, untouched. Everything the UI reads is in it, so a script
-// that outgrows these few lines does not outgrow the command.
+// that outgrows these few lines does not outgrow the command. The updaters read its exit codes,
+// connectionState and alwaysOnState.status, an earlier release's updater the next release's
+// words: keep those names.
 internal static class StatusCommand
 {
     private const int NotConnectedExitCode = 3;
@@ -43,11 +45,16 @@ internal static class StatusCommand
             if (json)
                 await CliPrinter.Json(state, cancellationToken).Vhc();
             else {
-                // asked only where the update's line depends on it: whether it comes by itself
+                // asked only where the update's line depends on them: whether it comes by itself, and when
                 var isAutomaticUpdateOn = state.UpdaterStatus?.UpdateState?.Stage is AppUpdateStage.Available
                                               or AppUpdateStage.Downloaded &&
                                           await api.App.GetAutomaticUpdate(cancellationToken).Vhc();
-                await CliPrinter.Fields(Describe(state, isAutomaticUpdateOn), cancellationToken).Vhc();
+                var automaticUpdateTime = isAutomaticUpdateOn
+                    ? await GetAutomaticUpdateTime(api, cancellationToken).Vhc()
+                    : null;
+
+                await CliPrinter.Fields(Describe(state, isAutomaticUpdateOn, automaticUpdateTime), cancellationToken)
+                    .Vhc();
             }
 
             if (!watch)
@@ -60,7 +67,14 @@ internal static class StatusCommand
         }
     }
 
-    private static IReadOnlyList<(string, string)> Describe(AppState state, bool isAutomaticUpdateOn)
+    private static async Task<TimeOnly?> GetAutomaticUpdateTime(VpnHoodApi api, CancellationToken cancellationToken)
+    {
+        var info = await api.App.GetInfo(cancellationToken).Vhc();
+        return info.Descriptor.AutomaticUpdateTime;
+    }
+
+    private static IReadOnlyList<(string, string)> Describe(AppState state, bool isAutomaticUpdateOn,
+        TimeOnly? automaticUpdateTime)
     {
         var fields = new List<(string, string)> {
             ("State", StateText(state.ConnectionState)),
@@ -88,7 +102,7 @@ internal static class StatusCommand
         if (state.IsKillSwitchBlocking)
             fields.Add(("Kill switch", "blocking the internet"));
 
-        if (Describe(state.UpdaterStatus, isAutomaticUpdateOn) is { } update)
+        if (Describe(state.UpdaterStatus, isAutomaticUpdateOn, automaticUpdateTime) is { } update)
             fields.Add(("Update", update));
 
         return fields;
@@ -120,8 +134,9 @@ internal static class StatusCommand
     // The newer version and how far its update has come, as the window's notice shows it; null with none. The install
     // itself is the state's Updating too. The version is the one the service's own check of the feed found - after a
     // connect or a window's start, at most once a day - so a release the updater downloaded before that check shows
-    // only after it.
-    internal static string? Describe(AppUpdaterStatus? updaterStatus, bool isAutomaticUpdateOn)
+    // only after it. Where the automatic update has a time of its own, its run there downloads the release too.
+    internal static string? Describe(AppUpdaterStatus? updaterStatus, bool isAutomaticUpdateOn,
+        TimeOnly? automaticUpdateTime)
     {
         // an app whose updater has no part in the notice still knows the feed's newer version
         if (updaterStatus?.UpdateState is not { } update)
@@ -131,15 +146,19 @@ internal static class StatusCommand
                 : null;
 
         return update.Stage switch {
-            AppUpdateStage.Available => isAutomaticUpdateOn
-                ? $"{update.Version} available"
-                : $"{update.Version} available; automatic updates are off",
+            AppUpdateStage.Available when !isAutomaticUpdateOn =>
+                $"{update.Version} available; automatic updates are off",
+            AppUpdateStage.Available when automaticUpdateTime is { } time =>
+                $"{update.Version} available, installs around {time:t}",
+            AppUpdateStage.Available => $"{update.Version} available",
             AppUpdateStage.Downloading => update.TotalBytes is { } total and > 0
                 ? $"downloading {update.Version}: {update.DownloadedBytes * 100 / total}%"
                 : $"downloading {update.Version}: {CliPrinter.Bytes(update.DownloadedBytes)}",
-            AppUpdateStage.Downloaded => isAutomaticUpdateOn
-                ? $"{update.Version} downloaded, installs while the VPN is disconnected"
-                : $"{update.Version} downloaded; automatic updates are off",
+            AppUpdateStage.Downloaded when !isAutomaticUpdateOn =>
+                $"{update.Version} downloaded; automatic updates are off",
+            AppUpdateStage.Downloaded when automaticUpdateTime is { } time =>
+                $"{update.Version} downloaded, installs around {time:t} or once the VPN is disconnected",
+            AppUpdateStage.Downloaded => $"{update.Version} downloaded, installs while the VPN is disconnected",
             AppUpdateStage.Installing => $"installing {update.Version}",
             AppUpdateStage.Failed => $"updating to {update.Version} failed: {update.ErrorMessage}",
             _ => null

@@ -102,6 +102,10 @@ public abstract class DesktopAppUpdaterProvider(string updatesPath, string misse
     public bool IsAutomaticUpdateSupported => true;
 
     /// <inheritdoc/>
+    /// <remarks>It is <see langword="null"/>: a desktop's update installs while the VPN is idle.</remarks>
+    public virtual TimeOnly? AutomaticUpdateTime => null;
+
+    /// <inheritdoc/>
     /// <remarks>The platform's updater runs by itself where its timer or task is on, as its installer left it.</remarks>
     /// <exception cref="InvalidOperationException">The platform's tool could not be started.</exception>
     public abstract Task<bool> IsAutomaticUpdateOn(CancellationToken cancellationToken);

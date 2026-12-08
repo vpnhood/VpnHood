@@ -1,6 +1,7 @@
 # Latest
 
 * Feature: On OpenWrt, `/opt/vpnhood-server/vhuninstall` removes the server, as on Linux: its settings and access keys stay for a later install unless you add `-purge`
+* Update: On OpenWrt, the server installs new versions each night at about 4 a.m. by the router's clock, where it checked twice a day at any hour, so its restart for an update falls in the night #openwrt
 
 # v9.1.887
 

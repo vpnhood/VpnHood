@@ -66,7 +66,7 @@ A router's own server is how its people reach their home or office from away, so
 
 The server offers IPv6 to its users only where it finds a public IPv6 address of its own, so on a router without IPv6 from its provider the users reach the LAN, and the internet, over IPv4 alone.
 
-The package updates itself as the gateway's does: cron runs `/opt/vpnhood-server/vhupdate -scheduled` twice a day, which reads `VpnHoodServer-openwrt-<arch>.json` in the latest release and, where the flash has room, downloads and installs a newer package at once, restarting the server, as the server's Linux updater does. `/opt/vpnhood-server/vhupdate` updates it at once. `touch /opt/vpnhood-server/update.off` turns cron's runs off, which an upgrade keeps; deleting the file turns them on again.
+The package updates itself as the gateway's does: cron runs `/opt/vpnhood-server/vhupdate -scheduled` each night at 4 and a minute drawn at install, by the router's clock, replacing an earlier release's twice-a-day line, which reads `VpnHoodServer-openwrt-<arch>.json` in the latest release and, where the flash has room, downloads and installs a newer package at once, restarting the server, as the server's Linux updater does. `/opt/vpnhood-server/vhupdate` updates it at once. `touch /opt/vpnhood-server/update.off` turns cron's runs off, which an upgrade keeps; deleting the file turns them on again.
 
 Use `/opt/vpnhood-server/vhuninstall`, as on Linux, to stop and remove the package while retaining configuration and access keys in its storage directory; `-purge` deletes them too.
 

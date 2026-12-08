@@ -741,6 +741,11 @@ public sealed partial class Strings
     /// <summary>Keeps the app up to date by itself. Updates install while the VPN is disconnected.</summary>
     public string AutomaticUpdatesDesc => Get("AUTOMATIC_UPDATES_DESC");
 
+    /// <summary>Keeps the app up to date by itself. Updates install around {time} by the router's clock, and a connected VPN reconnec...</summary>
+    /// <param name="time">The value in place of <c>{time}</c>.</param>
+    /// <returns>The words, with the values in place.</returns>
+    public string AutomaticUpdatesRouterDesc(object time) => Get("AUTOMATIC_UPDATES_ROUTER_DESC", ("time", time));
+
     /// <summary>Always On</summary>
     public string AlwaysOn => Get("ALWAYS_ON");
 

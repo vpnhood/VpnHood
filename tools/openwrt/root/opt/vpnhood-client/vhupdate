@@ -5,10 +5,9 @@
 # database stays true and the removal still takes everything. Nothing is installed without room for it on the flash,
 # and each package goes once apk has had it, installed or not: a router has little room to spare. The server's package
 # carries it too, with its names (build-apk.sh).
-#   -scheduled           cron's runs: a newer release is downloaded and installed at once. A gateway's run is the night's,
-#                        whose install a VPN in use comes through: it is connected again after, the Kill Switch on
-#                        meanwhile. A server's runs twice a day, and the install restarts the server, as its Linux
-#                        updater does.
+#   -scheduled           cron's run each night: a newer release is downloaded and installed at once. A gateway's install
+#                        a VPN in use comes through: it is connected again after, the Kill Switch on meanwhile. A
+#                        server's install restarts the server, as its Linux updater does.
 #   -waitForIdle         the service's run after a connect, where cron's last one could not reach the feed: a newer
 #                        release is downloaded into the storage's updates folder, where the app finds it too, and
 #                        installed only where the service says its VPN is idle. Else it waits there for the night's run,
@@ -64,27 +63,23 @@ read_crontab() {
 	[ ! -f /etc/crontabs/root ] || crontabs=$(crontab -l)
 }
 
-# Cron's line, its minute drawn once, at the first install, so the routers spread their reads of the feed, and a
-# gateway its reconnects; an upgrade keeps it. A gateway's runs at 4 each night by the router's clock, past the hour
-# daylight saving moves: one line of that form is kept, and any other of ours goes, as an earlier release's twice-a-day
-# line. A server's runs twice a day. A package built with no feed has no publish.json, and nothing to run. Cron starts
-# only where some crontab exists, so it starts once there is this one: as installed, where cron is enabled.
+# Cron's line, its minute drawn once, at the first install, so the routers spread their reads of the feed, and their
+# reconnects; an upgrade keeps it. It runs at 4 each night by the router's clock, past the hour daylight saving moves,
+# a gateway's and a server's alike, whose install restarts the server for its users: one line of that form is kept, and
+# any other of ours goes, as an earlier release's twice-a-day line. A package built with no feed has no publish.json,
+# and nothing to run. Cron starts only where some crontab exists, so it starts once there is this one: as installed,
+# where cron is enabled.
 schedule() {
 	[ -f "$curDir/publish.json" ] || return 0
 	read_crontab || return 1
 	ours=$(printf '%s\n' "$crontabs" | grep -F "$cronTag")
-	line=""
-	if [ "$gateway" = y ]; then
-		run=" 4 * * * $curDir/vhupdate -scheduled"
-		keep=""
-		if [ "$(printf '%s\n' "$ours" | grep -c .)" -eq 1 ]; then
-			case "$ours" in [0-9]"$run "* | [1-5][0-9]"$run "*) keep=y ;; esac
-		fi
-		[ -n "$keep" ] || line="$(awk 'BEGIN { srand(); print int(rand() * 60) }')$run"
-	elif [ -z "$ours" ]; then
-		minutes=$(awk 'BEGIN { srand(); print int(rand() * 720) }')
-		line="$((minutes % 60)) $((minutes / 60)),$((minutes / 60 + 12)) * * * $curDir/vhupdate -scheduled"
+	run=" 4 * * * $curDir/vhupdate -scheduled"
+	keep=""
+	if [ "$(printf '%s\n' "$ours" | grep -c .)" -eq 1 ]; then
+		case "$ours" in [0-9]"$run "* | [1-5][0-9]"$run "*) keep=y ;; esac
 	fi
+	line=""
+	[ -n "$keep" ] || line="$(awk 'BEGIN { srand(); print int(rand() * 60) }')$run"
 	if [ -n "$line" ]; then
 		{
 			[ -z "$crontabs" ] || printf '%s\n' "$crontabs" | grep -vF "$cronTag"

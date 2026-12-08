@@ -53,7 +53,10 @@ public partial class SettingsView : UserControl, IPage
         QuickLaunchItem.IsVisible = intents.IsQuickLaunchSupported;
 
         AutomaticUpdatesItem.Title = s.AutomaticUpdates;
-        AutomaticUpdatesItem.Description = s.AutomaticUpdatesDesc;
+        AutomaticUpdatesItem.Description = VhApp.Descriptor.AutomaticUpdateTime is { } updateTime
+            ? s.AutomaticUpdatesRouterDesc(Format.TimeOfDay(updateTime))
+            : s.AutomaticUpdatesDesc;
+
         AutomaticUpdatesItem.IsVisible = VhApp.Descriptor.IsAutomaticUpdateSupported;
         AppSection.IsVisible = true;
 

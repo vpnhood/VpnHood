@@ -31,6 +31,14 @@ public static class Format
         return date == null ? "-" : date.Value.ToLocalTime().ToString("d", CultureInfo.CurrentCulture);
     }
 
+    /// <summary>Writes a time of day as the device writes times, as "4:00 AM" or "04:00".</summary>
+    /// <param name="time">The time of day.</param>
+    /// <returns>The words.</returns>
+    public static string TimeOfDay(TimeOnly time)
+    {
+        return time.ToString("t", CultureInfo.CurrentCulture);
+    }
+
     /// <summary>Writes how long ago a time was, in the UI's words, as "3 minutes ago", or a dash for none.</summary>
     /// <param name="date">The time, or <see langword="null"/>.</param>
     /// <returns>The words.</returns>

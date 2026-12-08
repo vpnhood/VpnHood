@@ -47,9 +47,11 @@ dotnet add package VpnHood.Net.VpnAdapters.LinuxTun
   of that name instead, with no forwarding rules: an nftables firewall that drops forwarded traffic, as OpenWrt's
   fw4 does, must let the adapter's through itself, as VpnHood's OpenWrt server package has it do. For IPv6 it first
   sets `accept_ra` to 2 on every interface that takes router advertisements now (one that does not forward yet, with
-  `accept_ra` at 1), other than the adapter's own, so the host keeps the IPv6 routes it has from them. A start with
-  `UseNat` removes the chains, or the table, an earlier run left, as after a crash, of both IP versions. There is no
-  app filter.
+  `accept_ra` at 1), other than the adapter's own, so the host keeps the IPv6 routes it has from them. Where the
+  host's first IPv6 default route serves only a source of its own, as OpenWrt's serves the WAN's addresses, the
+  virtual network gets a default route of its own by the same gateway and interface, which the stop removes. A
+  start with `UseNat` removes the chains, or the table, an earlier run left, as after a crash, of both IP versions.
+  There is no app filter.
 - Call `LinuxTunVpnAdapter.RemoveLeftovers` when the app starts: it removes the DNS settings a crashed run left,
   and gives the other interfaces their DNS domains back.
 

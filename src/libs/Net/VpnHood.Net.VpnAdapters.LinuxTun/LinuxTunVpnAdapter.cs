@@ -105,6 +105,9 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
     private bool _isNatAddedV4;
     private bool _isNatAddedV6;
 
+    // the network AddNat gave a default route of its own (AddNatDefaultRoute), which AdapterRemove removes
+    private IpNetwork? _natDefaultRouteNetwork;
+
     // A command that runs to its end (ExecuteCommandToEndAsync) is killed past this, which ends only one that hangs:
     // iptables waits 5 seconds for its lock (-w 5)
     private static readonly TimeSpan CommandToEndTimeout = TimeSpan.FromSeconds(15);
@@ -411,24 +414,24 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
     protected override Task SetDisallowedApps(IEnumerable<string> packageIds, CancellationToken cancellationToken) =>
         throw new NotSupportedException("App filtering is not supported on LinuxTun.");
 
-    // The interface NAT sends an IP version's traffic out by: that of the host's first default route of the version.
-    // Of the network's own version, as a host's IPv6 may leave by another interface than its IPv4, or be all it has.
-    private static async Task<string> GetNatInterfaceName(AddressFamily addressFamily,
-        CancellationToken cancellationToken)
+    // The host's default routes of an IP version, whose first NAT sends that version's traffic out by. Of the network's
+    // own version, as a host's IPv6 may leave by another interface than its IPv4, or be all it has.
+    private static async Task<string> GetDefaultRoutes(AddressFamily addressFamily, CancellationToken cancellationToken)
     {
         // -o: a route a line, the preferred first
         var ipVersion = addressFamily == AddressFamily.InterNetwork ? "-4" : "-6";
-        var routes = await ExecuteCommandAsync($"ip {ipVersion} -o route show default", cancellationToken).Vhc();
-        return ParseDefaultRouteInterface(routes);
+        return await ExecuteCommandAsync($"ip {ipVersion} -o route show default", cancellationToken).Vhc();
     }
+
+    private static string[] GetFirstRouteWords(string routes) =>
+        routes.Split('\n')[0].Split([' ', '\t', '\\'], StringSplitOptions.RemoveEmptyEntries);
 
     // The word after "dev", as a route with no gateway has no "via" before it (default dev ppp0 scope link). NAT puts
     // the name in root's commands and covers that one interface, so an invalid name and a multipath route are
     // refused.
     internal static string ParseDefaultRouteInterface(string routes)
     {
-        var route = routes.Split('\n')[0];
-        var words = route.Split([' ', '\t', '\\'], StringSplitOptions.RemoveEmptyEntries);
+        var words = GetFirstRouteWords(routes);
         var devIndex = Array.IndexOf(words, "dev");
         var mainInterface = devIndex >= 0 && devIndex < words.Length - 1 ? words[devIndex + 1] : "";
         if (words.Contains("nexthop"))
@@ -638,6 +641,13 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
             _isNatAddedV6 = false;
             await TryRemoveNat(AddressFamily.InterNetworkV6, cancellationToken).Vhc();
         }
+
+        // on the host's interface, which outlives the tun
+        if (_natDefaultRouteNetwork != null) {
+            var natDefaultRouteNetwork = _natDefaultRouteNetwork;
+            _natDefaultRouteNetwork = null;
+            await TryRemoveNatDefaultRoute(natDefaultRouteNetwork, cancellationToken).Vhc();
+        }
     }
 
     /// <inheritdoc/>
@@ -755,13 +765,15 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
     /// for the xtables lock another tool may hold. Where the host has no <c>iptables</c>, or no <c>ip6tables</c> for
     /// IPv6, as OpenWrt, it makes a table of the adapter's own with <c>nft</c> instead, of the network's family and of
     /// the chains' name, with the masquerade alone: a table's accept cannot pass what another table drops, so a
-    /// firewall that drops what the host forwards must let the tunnel's traffic through itself. A canceled start stops
+    /// firewall that drops what the host forwards must let the tunnel's traffic through itself. Where the host's first
+    /// IPv6 default route serves only a source of its own, as OpenWrt's serves the WAN's addresses, it gives the
+    /// network a default route of its own the same way out, which the adapter's removal removes. A canceled start stops
     /// waiting for the command that runs and starts none after it; the adapter's removal waits for that command (see
     /// <see cref="AdapterRemove"/>).
     /// </remarks>
     /// <exception cref="InvalidOperationException">
     /// The host has no default route of the network's IP version, or a multipath one, or one whose interface has a name
-    /// not valid here.
+    /// not valid here, or whose gateway is not an address.
     /// </exception>
     /// <exception cref="ExternalException">A command failed.</exception>
     /// <exception cref="IOException">An interface's <c>accept_ra</c> could not be read or set.</exception>
@@ -770,7 +782,12 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
     protected override async Task AddNat(IpNetwork ipNetwork, CancellationToken cancellationToken)
     {
-        var natInterfaceName = await GetNatInterfaceName(ipNetwork.AddressFamily, cancellationToken).Vhc();
+        // one a crashed run left: listed, it would be taken for the host's own
+        if (ipNetwork.IsV6)
+            await TryRemoveNatDefaultRoute(ipNetwork, cancellationToken).Vhc();
+
+        var defaultRoutes = await GetDefaultRoutes(ipNetwork.AddressFamily, cancellationToken).Vhc();
+        var natInterfaceName = ParseDefaultRouteInterface(defaultRoutes);
         var hasIpTables = await HasIpTables(ipNetwork.AddressFamily, cancellationToken).Vhc();
 
         // NAT forwards, and nothing else here does: turned on by every start, a client's too, forwarding stayed on
@@ -787,6 +804,9 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
             _isNatAddedV4 = true;
         else
             _isNatAddedV6 = true;
+
+        if (ipNetwork.IsV6)
+            await AddNatDefaultRoute(ipNetwork, defaultRoutes, cancellationToken).Vhc();
 
         // a start's commands, which a cancel stops waiting for: waited out, -w 5 could hold a canceled start 35 s
         if (!hasIpTables) {
@@ -840,6 +860,48 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
             "Setting accept_ra to 2 on {InterfaceName}, so it keeps its route from router advertisements under IPv6 forwarding.",
             interfaceName);
         await File.WriteAllTextAsync(acceptRaPath, "2", cancellationToken).Vhc();
+    }
+
+    // OpenWrt's IPv6 default route serves the WAN's own addresses alone (netifd's sourcefilter), and the masquerade
+    // gives the users' packets that address only after the route: they had none. Not wan6's sourcefilter off, which
+    // would open the router's routes to every source.
+    private async Task AddNatDefaultRoute(IpNetwork ipNetwork, string defaultRoutes,
+        CancellationToken cancellationToken)
+    {
+        var command = CreateNatDefaultRouteCommand(defaultRoutes, ipNetwork);
+        if (command == null)
+            return;
+
+        // recorded before the route, as the chains are
+        _natDefaultRouteNetwork = ipNetwork;
+        await ExecuteStartCommandAsync(command, cancellationToken).Vhc();
+    }
+
+    // The network's own IPv6 default route by the gateway and interface of the host's first, or none where that one
+    // serves every source. The gateway goes into root's command as an address alone.
+    internal static string? CreateNatDefaultRouteCommand(string defaultRoutes, IpNetwork ipNetwork)
+    {
+        var words = GetFirstRouteWords(defaultRoutes);
+        if (!words.Contains("from"))
+            return null;
+
+        var device = ParseDefaultRouteInterface(defaultRoutes);
+        var viaIndex = Array.IndexOf(words, "via");
+        if (viaIndex < 0)
+            return $"ip -6 route replace default from {ipNetwork} dev {device}";
+
+        var gateway = viaIndex < words.Length - 1 && IPAddress.TryParse(words[viaIndex + 1], out var address)
+            ? address
+            : throw new InvalidOperationException("NAT could not read the gateway of the default route.");
+
+        return $"ip -6 route replace default from {ipNetwork} via {gateway} dev {device}";
+    }
+
+    // Most find none: a route goes with its interface, and a start looks for one a crash left
+    private static async Task TryRemoveNatDefaultRoute(IpNetwork ipNetwork, CancellationToken cancellationToken)
+    {
+        await VhInvoker.TryInvokeAsync("remove the network's own IPv6 default route", LogLevel.Debug, () =>
+            ExecuteCommandToEndAsync($"ip -6 route del default from {ipNetwork}", cancellationToken)).Vhc();
     }
 
     // The adapter's NAT of a network: a chain of its own in each table, filled before the jump that leads to it. In

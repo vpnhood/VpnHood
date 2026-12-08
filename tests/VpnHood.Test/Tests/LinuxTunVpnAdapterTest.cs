@@ -189,4 +189,29 @@ public class LinuxTunVpnAdapterTest
             StringComparison.Ordinal);
         Assert.IsFalse(rulesetV6.Contains('\''));
     }
+
+    [TestMethod]
+    public void NAT_gives_the_network_its_own_IPv6_route_where_the_hosts_serves_its_own_addresses_alone()
+    {
+        var network = IpNetwork.Parse("fd12:2020::/48");
+
+        // OpenWrt's, by its WAN's gateway and interface
+        Assert.AreEqual("ip -6 route replace default from fd12:2020::/48 via fe80::1 dev eth1",
+            LinuxTunVpnAdapter.CreateNatDefaultRouteCommand(
+                "default from 2001:db8:1:2::/64 via fe80::1 dev eth1 proto static metric 512 pref medium\n" +
+                "default from 2001:db8:5::/56 via fe80::1 dev eth1 proto static metric 512 pref medium\n", network));
+
+        // one with no gateway, as PPPoE's
+        Assert.AreEqual("ip -6 route replace default from fd12:2020::/48 dev pppoe-wan",
+            LinuxTunVpnAdapter.CreateNatDefaultRouteCommand(
+                "default from 2001:db8:1:2::/64 dev pppoe-wan proto static metric 512 pref medium\n", network));
+
+        // a route that serves every source needs none
+        Assert.IsNull(LinuxTunVpnAdapter.CreateNatDefaultRouteCommand(
+            "default via fe80::1 dev ens3 proto ra metric 100 expires 1795sec pref medium\n", network));
+
+        // a gateway that no command of root's may carry
+        Assert.ThrowsExactly<InvalidOperationException>(() => LinuxTunVpnAdapter.CreateNatDefaultRouteCommand(
+            "default from 2001:db8:1:2::/64 via fe80::1;reboot dev eth1 proto static\n", network));
+    }
 }

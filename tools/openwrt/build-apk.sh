@@ -60,9 +60,12 @@ cp -R -- "$publish/." "$app/"
 chmod 0755 "$app/$assembly"
 if [ "$product" = server ]; then
 	cp -R -- "$here/server-root/." "$root/"
-	# the gateway's updater, with the server's names, which sees by them that there is no VPN of its own to wait for
-	sed 's/VpnHoodClient/VpnHoodServer/g; s/vpnhood-client/vpnhood-server/g' \
-		"$here/root/opt/vpnhood-client/vhupdate" > "$root/opt/$package/vhupdate"
+	# the gateway's updater and uninstaller, with the server's names; the updater sees by them that there is no VPN of
+	# its own to wait for
+	for tool in vhupdate vhuninstall; do
+		sed 's/VpnHoodClient/VpnHoodServer/g; s/vpnhood-client/vpnhood-server/g' \
+			"$here/root/opt/vpnhood-client/$tool" > "$root/opt/$package/$tool"
+	done
 else
 	cp -R -- "$here/root/." "$root/"
 	chmod 0755 "$app/${assembly}VpnHost"
@@ -70,7 +73,8 @@ else
 		mv "$root/etc/init.d/VpnHoodClient" "$root/etc/init.d/$assembly"
 		mv "$root/usr/sbin/vhclient" "$root/usr/sbin/vhconnect"
 		mv "$root/usr/lib/vpnhood-client" "$root/usr/lib/$package"
-		mv "$root/opt/vpnhood-client/kill-switch-off" "$root/opt/vpnhood-client/vhupdate" "$root/opt/$package/"
+		mv "$root/opt/vpnhood-client/kill-switch-off" "$root/opt/vpnhood-client/vhupdate" \
+			"$root/opt/vpnhood-client/vhuninstall" "$root/opt/$package/"
 		rmdir "$root/opt/vpnhood-client"
 		for event in iface net; do
 			mv "$root/etc/hotplug.d/$event/90-vpnhood-client" "$root/etc/hotplug.d/$event/90-$package"
@@ -78,12 +82,13 @@ else
 		find "$root/etc" "$root/usr" -type f -exec sed -i \
 			's/VpnHoodClient/VpnHoodConnect/g; s/vpnhood-client/vpnhood-connect/g; s/vhclient/vhconnect/g' {} +
 		sed -i 's/vhclient/vhconnect/g' "$root/opt/$package/kill-switch-off"
-		sed -i 's/VpnHoodClient/VpnHoodConnect/g; s/vpnhood-client/vpnhood-connect/g' "$root/opt/$package/vhupdate"
+		sed -i 's/VpnHoodClient/VpnHoodConnect/g; s/vpnhood-client/vpnhood-connect/g' \
+			"$root/opt/$package/vhupdate" "$root/opt/$package/vhuninstall"
 	fi
 	chmod 0755 "$root/opt/$package/kill-switch-off" \
 		"$root/usr/lib/$package/resolvconf" "$root/usr/lib/$package/vpnhood-gateway"
 fi
-chmod 0755 "$root/opt/$package/vhupdate"
+chmod 0755 "$root/opt/$package/vhupdate" "$root/opt/$package/vhuninstall"
 if [ -n "$publish_info" ]; then
 	cp -- "$publish_info" "$root/opt/$package/publish.json"
 	chmod 0644 "$root/opt/$package/publish.json"

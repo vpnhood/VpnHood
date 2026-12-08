@@ -1,0 +1,59 @@
+#!/bin/sh
+# The uninstaller, as the Linux installs' vhuninstall: apk del takes the package away, and its hook first stops the
+# service and undoes what the package set up (the gateway, the firewall rules, the updater's cron line). The storage -
+# settings, profiles, access keys - stays for a later install unless -purge, as on Linux.
+# One function, which the shell reads whole before it runs any of it: apk del deletes this file on the way.
+main() {
+	package=vpnhood-client
+	dir=/opt/$package
+	purge=""
+	for arg in "$@"; do
+		case "$arg" in
+			-purge | --purge) purge=y ;;
+			-h | -help | --help)
+				echo "Usage: $dir/vhuninstall [options]"
+				echo "  -purge                delete the settings and data in $dir/storage too"
+				echo "  -h, -help             this"
+				echo "Options take one dash or two: -purge or --purge."
+				return 0
+				;;
+			*)
+				echo "Unknown argument! argument: $arg (-help lists the options)"
+				return 1
+				;;
+		esac
+	done
+
+	if [ "$(id -u)" != 0 ]; then
+		echo "This uninstaller must run as root."
+		return 1
+	fi
+
+	# The updater's lock: an update under way would put the package back, so this waits for it; one that waits for
+	# this finds no install and stops
+	exec 8>>"/var/run/$package-update.lock"
+	if ! flock -n 8; then
+		echo "An update of $package is running. Waiting for it to finish..."
+		flock 8
+	fi
+
+	if apk info -e "$package" >/dev/null 2>&1; then
+		apk del "$package" || return 1
+	fi
+
+	if [ "$purge" = y ]; then
+		rm -rf -- "$dir"
+	elif [ -d "$dir" ]; then
+		find "$dir" -mindepth 1 -maxdepth 1 ! -name storage -exec rm -rf -- {} +
+		rmdir -- "$dir" 2>/dev/null
+	fi
+
+	echo "$package has been uninstalled."
+	if [ -d "$dir/storage" ]; then
+		echo "  Its settings and data are kept for a later install: $dir/storage"
+		echo "  To remove them too: rm -rf $dir"
+	fi
+}
+
+main "$@"
+exit $?

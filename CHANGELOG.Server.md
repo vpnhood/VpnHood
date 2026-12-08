@@ -1,3 +1,7 @@
+# Latest
+
+* Feature: On OpenWrt, `/opt/vpnhood-server/vhuninstall` removes the server, as on Linux: its settings and access keys stay for a later install unless you add `-purge`
+
 # v9.1.887
 
 * Feature: A package for OpenWrt 25.12 routers, x86-64 and ARM64 (`VpnHoodServer-openwrt-<architecture>.apk`): its first start takes port 443, or 8443 where the router's own web page holds 443, and while it runs the router's firewall lets the internet reach the ports it listens on, never one another program holds, and passes its users' traffic out to the internet. Its users reach the router's own network and the router itself, as at home, unless its settings' NetFilter has IncludeLocalNetwork set to false. It updates itself twice a day, unless `/opt/vpnhood-server/update.off` is there

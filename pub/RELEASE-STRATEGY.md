@@ -130,7 +130,8 @@ Considered and not adopted. Revisit one only if its pain grows.
    bump means nothing is published. To ship the other app at the same version, run its script with
    `-ref <the bump commit>`: it builds that commit without a bump. Last, it starts the build of
    developer.vpnhood.com in vpnhood/VpnHood.Developer with the same login, so the site documents the
-   released code. A stable release is then one run per app to every store: Play's listing, the builds,
+   released code, and, on a stable bump, the NuGet publish (`publish_nugets.yml`) of the bump's commit, so
+   nuget.org carries the version the site documents; a prerelease, or a run with `-ref`, publishes none. A stable release is then one run per app to every store: Play's listing, the builds,
    the stores and the GitHub release, the App Store's listing, and App Review
    ([tools/StoreListing/README.md](../tools/StoreListing/README.md)). A release for what GitHub alone
    carries, as a fix to the OpenWrt packages while a store still reviews the last version, takes
@@ -282,8 +283,9 @@ and `-changelogFileName CHANGELOG.Server.md`), so one release creator serves eve
   Linux packages and the Windows-x64 zip (the server has no Windows-only packaging step, so Windows
   cross-builds on Linux); a second job pushes the multi-arch image (skip-with-warning if the
   `DOCKERHUB_*` secrets are absent).
-- **Trigger.** `pub/Server/PublishByGithub.ps1` bumps this monorepo (its NuGet publish off), waits, then
-  dispatches `server_publish.yml`. `pub/Server/Publish.ps1` is build-only for local smoke tests
+- **Trigger.** `pub/Server/PublishByGithub.ps1` bumps this monorepo (its NuGet publish off), waits for the
+  bump's commit, then dispatches `server_publish.yml` against it, starts the developer site's build, and, on a
+  stable bump, the NuGet publish of that commit, as the apps' scripts do. `pub/Server/Publish.ps1` is build-only for local smoke tests
   (no bump, no distribute, no push) — distribution is CI-only, matching Client/Connect.
 
 Design + validation notes: [docs/cicd/server-publishing.md](../docs/cicd/server-publishing.md).

@@ -28,6 +28,12 @@ public class MicrosoftStoreAppUpdaterProvider : IAppUpdaterProvider
     public bool HasOwnScreen => true;
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// It is <see langword="false"/>: with no network, the Store answers no updates, with no error, as when it has none.
+    /// </remarks>
+    public bool IsNoneAnswer => false;
+
+    /// <inheritdoc/>
     /// <remarks>It is <see langword="false"/>: the Store installs the update, and stops the app itself.</remarks>
     public bool IsInstalling => false;
 

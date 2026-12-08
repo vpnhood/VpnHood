@@ -4,15 +4,17 @@
 # holds NO code and only a `main` branch (a develop line there would be meaningless); the
 # develop -> main prerelease/stable model lives in THIS monorepo via bump.yml.
 #
-# Three steps, one command:
+# Four steps, one command:
 #   1. Bump the MONOREPO in CI (bump.yml) with the nuget publish OFF — so PubVersion.json advances
 #      and is pushed to develop (+ fast-forwarded to main on a STABLE bump). The CHANGELOG is
-#      hand-maintained and never touched here. Waits for it to finish.
+#      hand-maintained and never touched here. Waits for the bump's commit (lib/Invoke-GithubBump.ps1).
 #   2. Dispatch server_publish.yml in the SERVER repo (its own `main`) to build the server from the
-#      freshly bumped monorepo code (ref = develop) and release it there — plus push the multi-arch
+#      bump's commit and release it there — plus push the multi-arch
 #      docker image. No bump and no NuGet happen in the server repo.
 #   3. Start the build of developer.vpnhood.com (vpnhood/VpnHood.Developer), which documents the freshly
 #      bumped develop (lib/Start-DeveloperSiteBuild.ps1).
+#   4. On a stable bump, start the NuGet publish of the bumped commit (lib/Start-NugetPublish.ps1), so nuget.org
+#      carries the version the site documents.
 #
 # Unlike Client/Connect there is NO app store and NO fastlane, so there is no rollout prompt.
 #
@@ -45,6 +47,8 @@ $ErrorActionPreference = "Stop";
 
 . "$PSScriptRoot/../lib/Resolve-PublishRepo.ps1";
 . "$PSScriptRoot/../lib/Start-DeveloperSiteBuild.ps1";
+. "$PSScriptRoot/../lib/Invoke-GithubBump.ps1";
+. "$PSScriptRoot/../lib/Start-NugetPublish.ps1";
 if ([string]::IsNullOrWhiteSpace($monoRepo)) { $monoRepo = Resolve-PublishRepoSlug; }
 if ([string]::IsNullOrWhiteSpace($monoRepo)) {
 	throw "Could not resolve the monorepo. Set -monoRepo owner/name or VH_PUBLISH_REPO.";
@@ -70,8 +74,8 @@ $dockerText = if ($pushDocker) { "yes (Docker Hub)" } else { "no (GitHub release
 
 Write-Host "";
 Write-Host "*** Release the Server via GitHub Actions" -BackgroundColor Blue;
-Write-Host "  1) bump monorepo : $monoRepo   (nuget OFF -> push develop$(if (-not $prerelease) { ' + fast-forward main' }))";
-Write-Host "  2) publish server: $serverRepo   (build from monorepo develop, release there)";
+Write-Host "  1) bump monorepo : $monoRepo   (push develop$(if (-not $prerelease) { ' + fast-forward main; NuGet after' }))";
+Write-Host "  2) publish server: $serverRepo   (build from the bump's commit, release there)";
 Write-Host "  type             : $releaseKind";
 Write-Host "  push docker      : $dockerText";
 Write-Host "";
@@ -84,30 +88,15 @@ if (-not $yes) {
 	}
 }
 
-# --- Step 1: bump the monorepo (nuget OFF), then wait for it to finish --------------------------
-# Inputs must match bump.yml exactly: a dispatch carrying an unknown input is rejected whole
-# (HTTP 422), so a leftover flag fails the release before anything is built.
-Write-Host "Dispatching bump on $monoRepo ..." -ForegroundColor Cyan;
-gh workflow run bump.yml `
-	--repo $monoRepo `
-	--ref develop `
-	-f "prerelease=$($prerelease.ToString().ToLower())" `
-	-f "then_publish_nugets=false";
-if ($LASTEXITCODE -ne 0) { throw "Failed to dispatch bump.yml on $monoRepo."; }
+# --- Step 1: bump the monorepo (nuget OFF), then wait for its commit ------------------------------
+$ref = (Invoke-GithubBump -monoRepo $monoRepo -prerelease $prerelease).Sha;
 
-Start-Sleep -Seconds 6;
-$bumpRun = (gh run list --repo $monoRepo --workflow bump.yml -L 1 --json databaseId --jq '.[0].databaseId');
-if ([string]::IsNullOrWhiteSpace($bumpRun)) { throw "Could not find the queued bump run; check the Actions tab."; }
-Write-Host "Waiting for the bump run ($bumpRun) to finish ..." -ForegroundColor Cyan;
-gh run watch $bumpRun --repo $monoRepo --exit-status;
-if ($LASTEXITCODE -ne 0) { throw "The bump run failed; the server was NOT dispatched. Fix the bump, then retry."; }
-
-# --- Step 2: dispatch the server release (build from the freshly bumped develop) ---------------
+# --- Step 2: dispatch the server release (build from the bump's commit) -------------------------
 Write-Host "Dispatching server release on $serverRepo ..." -ForegroundColor Cyan;
 gh workflow run server_publish.yml `
 	--repo $serverRepo `
 	--ref main `
-	-f "ref=develop" `
+	-f "ref=$ref" `
 	-f "publish_release=true" `
 	-f "push_docker=$($pushDocker.ToString().ToLower())";
 if ($LASTEXITCODE -ne 0) { throw "Failed to dispatch server_publish.yml on $serverRepo."; }
@@ -115,6 +104,9 @@ Write-Host "Dispatched. View runs: https://github.com/$serverRepo/actions/workfl
 
 # --- Step 3: developer.vpnhood.com documents the freshly bumped develop -------------------------
 Start-DeveloperSiteBuild $monoRepo;
+
+# --- Step 4: a stable bump's version goes to NuGet too -------------------------------------------
+if (-not $prerelease) { Start-NugetPublish $monoRepo $ref; }
 
 if ($watch) {
 	Start-Sleep -Seconds 6;

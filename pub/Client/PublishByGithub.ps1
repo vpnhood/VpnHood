@@ -4,13 +4,15 @@
 # — that repo sets VH_PUBLISH_REPO=vpnhood/VpnHood — so every existing download link, README badge and
 # in-app update URL keeps working.
 #
-# Three steps, one command (the same shape as Connect's dispatcher beside this one):
+# Four steps, one command (the same shape as Connect's dispatcher beside this one):
 #   1. Bump the MONOREPO in CI (bump.yml) with the nuget publish OFF — so PubVersion.json advances and
 #      is pushed to develop + main. Waits for it to finish; a failed bump publishes nothing.
 #   2. Dispatch publish_client.yml in the CLIENT repo (ref = develop) to build from the freshly bumped
 #      code. No bump and no NuGet happen in the client repo.
 #   3. Start the build of developer.vpnhood.com (vpnhood/VpnHood.Developer), which documents the freshly
 #      bumped develop (lib/Start-DeveloperSiteBuild.ps1).
+#   4. On a stable bump, start the NuGet publish of the bumped commit (lib/Start-NugetPublish.ps1), so nuget.org
+#      carries the version the site documents.
 #
 # Why two dispatches instead of letting bump.yml chain the publish: bump.yml runs here, and dispatching
 # a workflow in the client repo from there would need a cross-repo `actions: write` credential this
@@ -57,6 +59,7 @@ $ErrorActionPreference = "Stop";
 . "$PSScriptRoot/../lib/Resolve-PublishRepo.ps1";
 . "$PSScriptRoot/../lib/Start-DeveloperSiteBuild.ps1";
 . "$PSScriptRoot/../lib/Invoke-GithubBump.ps1";
+. "$PSScriptRoot/../lib/Start-NugetPublish.ps1";
 if ([string]::IsNullOrWhiteSpace($monoRepo)) { $monoRepo = Resolve-PublishRepoSlug; }
 if ([string]::IsNullOrWhiteSpace($monoRepo)) {
 	throw "Could not resolve the monorepo. Set -monoRepo owner/name or VH_PUBLISH_REPO.";
@@ -102,7 +105,7 @@ if ($githubOnly) {
 
 Write-Host "";
 Write-Host "*** Release VpnHood! CLIENT via GitHub Actions" -BackgroundColor Blue;
-Write-Host "  1) bump monorepo : $monoRepo   (nuget OFF -> push develop + main)";
+Write-Host "  1) bump monorepo : $monoRepo   (push develop + main; a stable bump then publishes NuGet)";
 Write-Host "  2) publish client: $clientRepo   (build from monorepo develop)";
 Write-Host "  GitHub release   : $monoRepo   (per the client repo's VH_PUBLISH_REPO)";
 Write-Host "  type             : $releaseKind";
@@ -118,7 +121,8 @@ if (-not $yes) {
 }
 
 # --- Step 1: bump the monorepo (nuget OFF), then wait for it to finish --------------------------
-if ([string]::IsNullOrWhiteSpace($ref)) {
+$isBumped = [string]::IsNullOrWhiteSpace($ref);
+if ($isBumped) {
 	$ref = (Invoke-GithubBump -monoRepo $monoRepo -prerelease $prerelease).Sha;
 }
 else {
@@ -156,6 +160,9 @@ Write-Host "Dispatched. View runs: https://github.com/$clientRepo/actions/workfl
 
 # --- Step 3: developer.vpnhood.com documents the freshly bumped develop -------------------------
 Start-DeveloperSiteBuild $monoRepo;
+
+# --- Step 4: a stable bump's version goes to NuGet too; a rebuild without a bump has its packages already
+if ($isBumped -and -not $prerelease) { Start-NugetPublish $monoRepo $ref; }
 
 if ($watch) {
 	Start-Sleep -Seconds 6;

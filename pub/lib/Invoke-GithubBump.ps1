@@ -1,5 +1,5 @@
 # Bumps the monorepo's version by its bump.yml and waits for the bump's commit on develop, for the release scripts
-# (pub/Client and pub/Connect PublishByGithub.ps1). It returns that commit, which the app's publish then builds: a branch
+# (pub/Client, pub/Connect and pub/Server PublishByGithub.ps1). It returns that commit, which the app's publish then builds: a branch
 # name would build whatever develop holds when each job checks out, and a rerun of a failed job later still.
 #
 # The wait is for the commit, "Publish v<version>" by the bump, not for a run id: GitHub's run list can lag behind a

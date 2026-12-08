@@ -1,3 +1,13 @@
+# Latest
+
+* Fix: In the Store edition on Windows, the internet comes back as soon as you disconnect, where it was gone for about 3 seconds #windows #store
+* Fix: On Android, opening the app again from the recent apps no longer chooses again the server of the link that first opened it #android
+* Fix: On Android with the QUIC protocol, the last data a connection sends before it closes now reaches the server, where it could be cut off #android
+* Fix: On Linux, while connected with Split DNS on Always use VPN, a rootless Podman container no longer asks a DNS server on your local network, which saw the names it looked up: its DNS goes through the VPN, with the kill switch on too, as a Docker container's does, and so does a lookup that a program you run sends to that server itself; lookups a container or program was already making when you connected stop reaching that server #linux
+* Fix: On Linux, an update whose install was cut off no longer leaves the app installing, and refusing to connect, until it restarts #linux
+* Fix: On Windows, another VPN or your administrator can add its own DNS rules while the app is connected and after, where the app's first connect on a computer that had none made Windows refuse them until a restart #windows
+* Fix: On a network that has no IPv6, a local IPv6 network behind your router stays out of the VPN when your local network does, where it went through the VPN #ios #nostore
+
 # v9.1.890
 
 * Fix: A payment you finish in the store after leaving the purchase page still makes you Premium, and on Android a Google Play purchase that could not start no longer keeps the next ones from starting #store

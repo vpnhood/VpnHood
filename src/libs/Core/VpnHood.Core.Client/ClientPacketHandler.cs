@@ -83,6 +83,15 @@ internal class ClientPacketHandler(
             (ipPacket.IsV6
                 ? UseTcpForwardingIpV6 && IsIpV6SupportedByServer && IsIpV6SupportedByClient
                 : UseTcpForwardingIpV4)) {
+            // An IP block that no name can get past, as the domain rules hold no include and no exclude, drops the
+            // connection at its first packet: never made, it lets the app go on to the name's other addresses, where
+            // one made and ended once its name was read is an error to most browsers. Asked of a connection's first
+            // packet alone, so no other packet pays the lookup
+            if (netFilter.IpFilter != null && ipPacket.ExtractTcp() is { Synchronize: true, Acknowledgment: false } &&
+                domainFilteringService.IsBlockOnly &&
+                netFilter.IpFilter.Process(ipPacket.Protocol, destinationEndPoint) == FilterAction.Block)
+                throw new NetFilterException("A packet has been dropped by the filter.");
+
             IsSecureDnsDetected |= DnsPorts.IsSecureDns(ipPacket.Protocol, destinationEndPoint.Port);
             clientTcpHost.ProcessOutgoingPacket(ipPacket);
             return;

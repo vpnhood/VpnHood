@@ -357,7 +357,7 @@ public class IosVpnService : NEPacketTunnelProvider, IVpnServiceHandler
     /// the adapter opened, is completed with an error first: Apple asks a failed start to say so, and a cancel alone
     /// leaves iOS waiting.
     /// </remarks>
-    public void StopSelf()
+    public void StopSelf(IVpnAdapter? sessionAdapter)
     {
         CompleteStartTunnel(CreateStartError("the connect failed before the tunnel opened."));
         CancelTunnel(null);

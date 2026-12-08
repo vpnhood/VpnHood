@@ -15,6 +15,7 @@ using VpnHood.Core.Client.VpnServices.Abstractions;
 using VpnHood.Core.Client.VpnServices.Abstractions.Messaging;
 using VpnHood.Net.Toolkit.Logging;
 using VpnHood.Net.Toolkit.Extensions;
+using VpnHood.Net.Toolkit.Utils;
 
 namespace VpnHood.Core.Client.Devices.Android;
 
@@ -37,9 +38,12 @@ public class AndroidDevice : IDevice
     /// <summary>The action of the intent that connects the VPN service: <c>connect</c>.</summary>
     public const string VpnServiceActionConnect = "connect";
 
-    private TaskCompletionSource<bool> _grantPermissionTaskSource = new();
+    // The consent dialog's request codes: each request answers under one of its own, across the process, as the answers
+    // come to the activity, which another device on it would share
     private const int RequestVpnPermissionId = 20100;
-    private volatile bool _isWaitingForVpnPermission;
+    private const int RequestVpnPermissionIdCount = 100;
+    private static int _vpnPermissionRequestCount;
+    private int _vpnPermissionWaitCount;
     private readonly AndroidInstalledApps _installedApps = new();
 
     /// <inheritdoc/>
@@ -85,7 +89,7 @@ public class AndroidDevice : IDevice
     public bool IsTv => AndroidUtils.IsTv();
 
     /// <inheritdoc/>
-    public bool IsWaitingForVpnPermission => _isWaitingForVpnPermission;
+    public bool IsWaitingForVpnPermission => Volatile.Read(ref _vpnPermissionWaitCount) > 0;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="AndroidDevice"/> class, in any process but the VPN service's, as
@@ -158,18 +162,35 @@ public class AndroidDevice : IDevice
         if (activityEvent == null)
             throw new Exception("Please open the app and grant VPN permission to proceed.");
 
-        // the answer comes on the UI thread, where the connect's continuation would run inline
-        _grantPermissionTaskSource = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        activityEvent.ActivityResultEvent += Activity_OnActivityResult;
+        // Each request answers under a code of its own, so an earlier one's late answer ends no later wait. The answer
+        // comes on the UI thread, where the connect's continuation would run inline
+        var requestCode = RequestVpnPermissionId +
+                          Interlocked.Increment(ref _vpnPermissionRequestCount) % RequestVpnPermissionIdCount;
+
+        var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        EventHandler<ActivityResultEventArgs> onResult = (_, e) => {
+            if (e.RequestCode == requestCode)
+                answer.TrySetResult(e.ResultCode == Result.Ok);
+        };
+
+        // An activity ended under its dialog takes no answer, and its process may then be frozen past the time limit. The
+        // dialog is closed while the activity can still name it, after the wait is settled
+        EventHandler onDestroy = (_, _) => {
+            answer.TrySetException(new UserCanceledException("The app's window closed before VPN permission was given."));
+            FinishConsentDialog(activityEvent, requestCode);
+        };
+
+        activityEvent.ActivityResultEvent += onResult;
+        activityEvent.DestroyEvent += onDestroy;
+        Interlocked.Increment(ref _vpnPermissionWaitCount);
         try {
             VhLogger.Instance.LogDebug("Requesting user consent...");
-            _isWaitingForVpnPermission = true;
-            activityEvent.Activity.StartActivityForResult(prepareIntent, RequestVpnPermissionId);
+            activityEvent.Activity.StartActivityForResult(prepareIntent, requestCode);
 
             // a cancel stays one: a delay that the cancel ended was taken for the time's end
             bool isGranted;
             try {
-                isGranted = await _grantPermissionTaskSource.Task.WaitAsync(userIntentTimeout, cancellationToken).Vhc();
+                isGranted = await answer.Task.WaitAsync(userIntentTimeout, cancellationToken).Vhc();
             }
             catch (TimeoutException ex) {
                 throw new TimeoutException("Could not grant VPN permission in the given time.", ex);
@@ -179,9 +200,20 @@ public class AndroidDevice : IDevice
                 throw new UserCanceledException("VPN permission has been rejected.");
         }
         finally {
-            _isWaitingForVpnPermission = false;
-            activityEvent.ActivityResultEvent -= Activity_OnActivityResult;
+            Interlocked.Decrement(ref _vpnPermissionWaitCount);
+            activityEvent.ActivityResultEvent -= onResult;
+            activityEvent.DestroyEvent -= onDestroy;
+
+            // the dialog a cancel or the time limit left up goes too; an answered one is gone already
+            FinishConsentDialog(activityEvent, requestCode);
         }
+    }
+
+    // a cleanup: its failure is logged, and neither ends a wait nor replaces its outcome
+    private static void FinishConsentDialog(IActivityEvent activityEvent, int requestCode)
+    {
+        VhInvoker.TryInvoke("close the VPN consent dialog", LogLevel.Debug,
+            () => activityEvent.Activity.FinishActivity(requestCode));
     }
 
     /// <inheritdoc/>
@@ -208,12 +240,6 @@ public class AndroidDevice : IDevice
         return res != null 
             ? Task.CompletedTask 
             : throw new VpnServiceException("Could not start AndroidVpnService.");
-    }
-
-    private void Activity_OnActivityResult(object? sender, ActivityResultEventArgs e)
-    {
-        if (e.RequestCode == RequestVpnPermissionId)
-            _grantPermissionTaskSource.TrySetResult(e.ResultCode == Result.Ok);
     }
 
     /// <inheritdoc/>

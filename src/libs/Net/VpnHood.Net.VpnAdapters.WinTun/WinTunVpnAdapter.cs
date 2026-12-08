@@ -35,7 +35,8 @@ namespace VpnHood.Net.VpnAdapters.WinTun;
 /// Windows asks every adapter's DNS servers at once, whatever the routes, so a start that sets DNS servers also adds a
 /// Name Resolution Policy Table (NRPT) rule that makes the tunnel's servers the only ones, but for the names of a
 /// narrower local rule, as another VPN's for its own domain; an NRPT list of Group Policy overrides it, even an empty
-/// one, which the adapter logs as a warning. It has no app filter, and its NAT translates IPv4 only.
+/// one. Each is logged as a warning, the narrower rules by their namespaces. It has no app filter, and its NAT
+/// translates IPv4 only.
 /// </para>
 /// </remarks>
 /// <exception cref="ArgumentOutOfRangeException">
@@ -476,12 +477,14 @@ public class WinTunVpnAdapter(WinTunVpnAdapterSettings adapterSettings)
     /// <remarks>
     /// For each IP version that has servers, they replace the interface's own, through the IP Helper API from Windows 10
     /// 2004, through PowerShell before it. Then an NRPT rule makes them the only servers Windows asks, but for the
-    /// names of a narrower local rule, as another VPN's for its own domain, and unless Group Policy has an NRPT list
-    /// of its own, which replaces every local rule, an empty list too: Windows then asks every
-    /// adapter's servers at once, each through its own adapter whatever the routes, often a router outside the
-    /// tunnel. That is logged as a warning, and the start goes on. With no servers, the rule is removed, and the
-    /// interface's settings are left as they are; under <see cref="VpnAdapterOptions.UseExclusiveDns"/> the start
-    /// fails then. A list that Group Policy sets once the adapter is up is not looked for.
+    /// names of a narrower local rule, as another VPN's for its own domain, which go to that rule's own servers, and
+    /// unless Group Policy has an NRPT list of its own, which replaces every local rule, an empty list too: Windows then
+    /// asks every adapter's servers at once, each through its own adapter whatever the routes, often a router outside
+    /// the tunnel. Either is logged as a warning, the first with the narrower rules' namespaces, as host names, which an
+    /// anonymous log redacts; rules that cannot be read are left out of it. The start goes on. With no servers, the rule
+    /// is removed, and the interface's settings are left as they are; under
+    /// <see cref="VpnAdapterOptions.UseExclusiveDns"/> the start fails then. A list that Group Policy sets once the
+    /// adapter is up is not looked for, nor a local rule added then.
     /// </remarks>
     /// <exception cref="InvalidOperationException">
     /// There are no servers under <see cref="VpnAdapterOptions.UseExclusiveDns"/>.
@@ -528,11 +531,17 @@ public class WinTunVpnAdapter(WinTunVpnAdapterSettings adapterSettings)
         // Group Policy's NRPT list replaces every local rule, so the adapter's rule does nothing there: Windows goes on
         // asking the other adapters' servers, each through its own adapter. Said, and the start goes on (owner,
         // 2026-11-17): a VPN that says what it could not keep inside serves the user better than one that will not
-        // connect.
+        // connect. Without such a list, a narrower local rule, another VPN's or an administrator's for its own domain,
+        // keeps its names: Windows asks its own servers for them, wherever they are. Said as well, and left as theirs.
         if (NrptRule.IsSetByGroupPolicy)
             VhLogger.Instance.LogWarning(
                 "Group Policy manages the DNS rules (NRPT) of this device, so Windows ignores the VPN's, and asks the " +
                 "other adapters' DNS servers too, outside the VPN.");
+        else if (VhInvoker.TryInvoke("read the local NRPT rules", LogLevel.Debug,
+                     () => NrptRule.GetOtherNamespaces(_adapterGuid)) is { Count: > 0 } namespaces)
+            VhLogger.Instance.LogWarning(
+                "Windows sends the names under {Namespaces} to the DNS servers of their own local rules (NRPT), which " +
+                "may be outside the VPN.", string.Join(", ", namespaces.Select(x => VhLogger.FormatHostName(x))));
 
         // a stop that came during the commands above has removed the rule already, and must not find it back
         cancellationToken.ThrowIfCancellationRequested();

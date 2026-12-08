@@ -158,9 +158,11 @@ public class IosVpnAdapter(
     /// <para>
     /// When the tunnel has an IPv6 address and its IPv6 routes take every global address (<c>2000::/3</c>), while the
     /// adapter found no IPv6 address on the network (<see cref="TunVpnAdapter.IsIpVersionSupported"/>), <c>::/0</c>
-    /// and <c>2000::/3</c> join the routes, as iOS was seen to hold back AAAA lookups otherwise. Routes that take a
-    /// part of the global addresses, as a split tunnel's, bring neither, whatever their lengths, so a split tunnel
-    /// stays split, and iOS may then hold back AAAA lookups on a network with no IPv6.
+    /// and <c>2000::/3</c> join the routes, as iOS was seen to hold back AAAA lookups otherwise, and the unique local
+    /// networks (<c>fc00::/7</c>) the routes leave out are excluded, so that <c>::/0</c> does not take one behind the
+    /// router into the tunnel. Routes that take a part of the global addresses, as a split tunnel's, bring none of
+    /// them, whatever their lengths, so a split tunnel stays split, and iOS may then hold back AAAA lookups on a
+    /// network with no IPv6.
     /// </para>
     /// </remarks>
     /// <exception cref="NSErrorException">iOS refused the settings.</exception>
@@ -224,25 +226,37 @@ public class IosVpnAdapter(
             using (ipv6Settings) {
 
                 // with ::/0 and 2000::/3 where the network has no IPv6 and the routes take all the global addresses
-                // anyway, without which iOS holds back AAAA lookups; a split's routes stay as they are
-                var includes = IosTunRoutes.GetIpV6Routes(_ipv6Routes, IsIpVersionSupported(IpVersion.IPv6));
+                // anyway, without which iOS holds back AAAA lookups, and then with the unique local networks the
+                // routes leave out sent around it; a split's routes stay as they are
+                var isIpV6OnNetwork = IsIpVersionSupported(IpVersion.IPv6);
+                var includes = IosTunRoutes.GetIpV6Routes(_ipv6Routes, isIpV6OnNetwork);
+                var excludes = IosTunRoutes.GetIpV6ExcludedRoutes(_ipv6Routes, isIpV6OnNetwork);
                 var injectGlobalV6 = includes.Count != _ipv6Routes.Count;
 
                 var includedRoutes = includes
                     .Select(r => new NEIPv6Route(r.Prefix.ToString(), r.PrefixLength))
                     .ToArray();
+
+                var excludedRoutes = excludes
+                    .Select(r => new NEIPv6Route(r.Prefix.ToString(), r.PrefixLength))
+                    .ToArray();
+
                 try {
                     ipv6Settings.IncludedRoutes = includedRoutes;
+                    if (excludedRoutes.Length > 0)
+                        ipv6Settings.ExcludedRoutes = excludedRoutes;
+
                     networkSettings.IPv6Settings = ipv6Settings;
                 }
                 finally {
-                    foreach (var route in includedRoutes)
+                    foreach (var route in includedRoutes.Concat(excludedRoutes))
                         route.Dispose();
                 }
 
                 VhLogger.Instance.LogDebug(
-                    "iOS: Configured IPv6 with {Count} routes. GlobalV6RoutesInjected: {GlobalV6RoutesInjected}",
-                    includes.Count, injectGlobalV6);
+                    "iOS: Configured IPv6 with {Count} routes and {ExcludedCount} excluded. " +
+                    "GlobalV6RoutesInjected: {GlobalV6RoutesInjected}",
+                    includes.Count, excludes.Count, injectGlobalV6);
             }
         }
 

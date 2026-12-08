@@ -115,6 +115,13 @@ public sealed class SqliteDomainFilter : IDomainFilter
     /// </value>
     public bool IsEmpty => !HasEntries && (_next?.IsEmpty ?? true);
 
+    /// <inheritdoc/>
+    /// <value>
+    /// <see langword="true"/> while the database's include and exclude sets are empty and the next stage, if any,
+    /// holds no include and no exclude either.
+    /// </value>
+    public bool IsBlockOnly => !_hasIncludes && !_hasExcludes && (_next?.IsBlockOnly ?? true);
+
     private bool HasEntries => _hasIncludes || _hasExcludes || _hasBlocks;
 
     /// <summary>Decides what happens to a flow for a domain name, by the database's sets, then by the next stage.</summary>

@@ -25,8 +25,11 @@ internal sealed class AndroidQuicStream : Stream
     // arrives, within the stream's flow-control window, which then stops the peer.
     private const int ReceiveBufferLimit = 64 * 1024;
 
+    // How long a disposed stream's close waits for its peer to take the end, before it aborts the stream
+    private static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(2);
+
     // Held around every use of the stream's handle outside its callbacks: a send or a resumed receive never uses it
-    // while the disposal closes it, or after. The callbacks the close waits for never take it.
+    // while the close releases it, or after. The callbacks StreamClose may wait for never take it.
     private readonly Lock _handleLock = new();
     private unsafe QUIC_HANDLE* _stream;
     private GCHandle _gch;
@@ -35,18 +38,28 @@ internal sealed class AndroidQuicStream : Stream
     private readonly Pipe _recvPipe = new(new PipeOptions(pauseWriterThreshold: 0, resumeWriterThreshold: 0,
         useSynchronizationContext: false));
     private readonly ConcurrentDictionary<IntPtr, TaskCompletionSource> _pendingSends = new();
-    private readonly TaskCompletionSource? _inboundShutdown;
+
+    // SHUTDOWN_COMPLETE, the stream's last event: StreamClose before it resets the stream, and after it waits for nothing
+    private readonly TaskCompletionSource _shutdownComplete = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    // The end of the close the disposal starts, which DisposeAsync waits for: the handle's close, or the end of the
+    // wait after the abort without MsQuic's report of the shutdown, so it comes within the two waits' limits
+    private readonly TaskCompletionSource _closeEnded = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private long _receiveBufferedBytes; // in the pipe, not read yet
     private int _receivePaused; // 1 while MsQuic holds the receive events back, as a receive took less than it was given
     private bool _disposed;
 
+    // The pipe's reader is the reading side's, and is completed once, so the pipe gives its buffers back: by the
+    // disposal where no read is under way, else by that read once it has copied and advanced
+    private readonly Lock _readLock = new();
+    private bool _isReading;
+    private bool _isReaderCompleted;
+
     // room to take up the receive events again: at half the limit, so a slow reader does not resume them per read
     private bool HasReceiveRoom => Interlocked.Read(ref _receiveBufferedBytes) <= ReceiveBufferLimit / 2;
 
-    private AndroidQuicStream(bool isInbound = false)
+    private AndroidQuicStream()
     {
-        if (isInbound)
-            _inboundShutdown = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
     /// <summary>Opens a new client-initiated bidirectional stream on the given connection.</summary>
@@ -71,7 +84,7 @@ internal sealed class AndroidQuicStream : Stream
     /// <summary>Adopts a peer-initiated stream handle (sets our callback on it).</summary>
     public static unsafe AndroidQuicStream FromInbound(QUIC_HANDLE* handle)
     {
-        var stream = new AndroidQuicStream(isInbound: true) { _stream = handle };
+        var stream = new AndroidQuicStream { _stream = handle };
         stream._gch = GCHandle.Alloc(stream);
         MsQuicApi.Table->SetCallbackHandler(handle,
             (delegate* unmanaged[Cdecl]<QUIC_HANDLE*, void*, QUIC_STREAM_EVENT*, int>)&StreamCallback,
@@ -81,29 +94,19 @@ internal sealed class AndroidQuicStream : Stream
 
     // Only the inbound queue calls this, before ownership passes to an accepting caller. Its atomic
     // disposal guard also prevents a second cleanup from closing the same native handle.
-    public unsafe void Discard()
+    public void Discard()
     {
         if (Interlocked.Exchange(ref _disposed, true))
             return;
 
-        try {
-            if (_inboundShutdown is { Task.IsCompleted: false }) {
-                // MsQuic requires both abort flags with IMMEDIATE, even for a receive-only stream.
-                // This does not wait for the peer, but SHUTDOWN_COMPLETE must precede StreamClose.
-                ThrowIfFailure(MsQuicApi.Table->StreamShutdown(_stream,
-                    QUIC_STREAM_SHUTDOWN_FLAGS.ABORT_SEND | QUIC_STREAM_SHUTDOWN_FLAGS.ABORT_RECEIVE |
-                    QUIC_STREAM_SHUTDOWN_FLAGS.IMMEDIATE, 0));
-            }
-        }
-        catch (Exception ex) {
-            // The queue is closed only during connection shutdown. Its close will complete the
-            // stream shutdown as well if MsQuic could not allocate this separate abort operation.
-            VhLogger.Instance.LogDebug(ex, "Could not abort an unaccepted QUIC stream.");
-        }
+        // The queue is closed only during connection shutdown. Its close will complete the stream shutdown as well if
+        // MsQuic could not allocate this separate abort operation.
+        if (!_shutdownComplete.Task.IsCompleted)
+            Abort();
 
-        // Always leave the native callback before closing. The shutdown event may already have
-        // arrived, so relying on an incomplete await alone would not keep StreamClose off that thread.
-        _ = Task.Run(CloseDiscardedStream);
+        CompleteReaderUnlessReading();
+        StartClose();
+        base.Dispose(true);
     }
 
     public override bool CanRead => true;
@@ -118,32 +121,81 @@ internal sealed class AndroidQuicStream : Stream
 
     public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        var result = await _recvPipe.Reader.ReadAsync(cancellationToken).Vhc();
-        var seq = result.Buffer;
-        if (seq.IsEmpty && result.IsCompleted) {
-            _recvPipe.Reader.AdvanceTo(seq.End);
-            return 0; // EOF
+        BeginRead();
+        try {
+            var result = await _recvPipe.Reader.ReadAsync(cancellationToken).Vhc();
+            var seq = result.Buffer;
+            if (result.IsCanceled) {
+                // the disposal ends a read under way, which takes nothing
+                _recvPipe.Reader.AdvanceTo(seq.Start);
+                throw new ObjectDisposedException(GetType().FullName);
+            }
+
+            if (seq.IsEmpty && result.IsCompleted) {
+                _recvPipe.Reader.AdvanceTo(seq.End);
+                return 0; // EOF
+            }
+
+            var n = (int)Math.Min(seq.Length, buffer.Length);
+            seq.Slice(0, n).CopyTo(buffer.Span);
+            _recvPipe.Reader.AdvanceTo(seq.GetPosition(n));
+
+            // room again for what MsQuic holds back: its receive events go on
+            Interlocked.Add(ref _receiveBufferedBytes, -n);
+            if (HasReceiveRoom && Interlocked.CompareExchange(ref _receivePaused, 0, 1) == 1)
+                ResumeReceive();
+
+            return n;
+        }
+        finally {
+            EndRead();
+        }
+    }
+
+    // One read at a time, as a stream allows: a second one is refused before it takes the reading side, as its end
+    // would give that side up under the first one's copy, and the disposal would complete the reader there
+    private void BeginRead()
+    {
+        lock (_readLock) {
+            ObjectDisposedException.ThrowIf(_disposed || _isReaderCompleted, this);
+            if (_isReading)
+                throw new InvalidOperationException("Another read is under way on this stream.");
+
+            _isReading = true;
+        }
+    }
+
+    private void EndRead()
+    {
+        lock (_readLock) {
+            _isReading = false;
+            if (!_disposed || _isReaderCompleted)
+                return;
+
+            _isReaderCompleted = true;
         }
 
-        var n = (int)Math.Min(seq.Length, buffer.Length);
-        seq.Slice(0, n).CopyTo(buffer.Span);
-        _recvPipe.Reader.AdvanceTo(seq.GetPosition(n));
+        _recvPipe.Reader.Complete();
+    }
 
-        // room again for what MsQuic holds back: its receive events go on
-        Interlocked.Add(ref _receiveBufferedBytes, -n);
-        if (HasReceiveRoom && Interlocked.CompareExchange(ref _receivePaused, 0, 1) == 1)
-            ResumeReceive();
+    private void CompleteReaderUnlessReading()
+    {
+        lock (_readLock) {
+            if (_isReading || _isReaderCompleted)
+                return;
 
-        return n;
+            _isReaderCompleted = true;
+        }
+
+        _recvPipe.Reader.Complete();
     }
 
     private unsafe void ResumeReceive()
     {
         int status;
         lock (_handleLock) {
-            if (_stream == null)
-                return; // closed meanwhile: nothing more to receive
+            if (_disposed || _stream == null)
+                return; // disposed meanwhile: nothing more to receive
 
             status = MsQuicApi.Table->StreamReceiveSetEnabled(_stream, 1);
         }
@@ -165,6 +217,7 @@ internal sealed class AndroidQuicStream : Stream
         if (buffer.IsEmpty)
             return;
 
+        cancellationToken.ThrowIfCancellationRequested();
         var tcs = PostSend(buffer.Span);
         await using var reg = cancellationToken.Register(static state => {
             if (state is TaskCompletionSource completion)
@@ -302,52 +355,133 @@ internal sealed class AndroidQuicStream : Stream
         }
         finally {
             if (evt->Type == QUIC_STREAM_EVENT_TYPE.SHUTDOWN_COMPLETE)
-                self._inboundShutdown?.TrySetResult();
+                self._shutdownComplete.TrySetResult();
         }
     }
 
-    private async Task CloseDiscardedStream()
+    // Off the disposing thread and the native callback: StreamClose blocks until the stream's callbacks have drained,
+    // and the shutdown event may have come already, so an await alone would not keep it off the callback's thread
+    private void StartClose()
     {
-        // Cleanup outlives setup cancellation. After IMMEDIATE, this wait is for native shutdown,
-        // not a network acknowledgement; retaining the GCHandle keeps the final callback valid.
-        if (_inboundShutdown is { } shutdown)
-            await shutdown.Task.Vhc();
+        _ = Task.Run(CloseWhenShutDown);
+    }
+
+    // The handle goes after SHUTDOWN_COMPLETE, then the callbacks' handle, as no callback comes after that event
+    private async Task CloseWhenShutDown()
+    {
         try {
+            // StreamClose before that event would hold this thread for as long as MsQuic's worker holds the stream: a
+            // stream its abort has not ended yet is waited for on no thread, and DisposeAsync waits no longer
+            if (HasHandle() && !await WaitForShutdownOrAbort().Vhc()) {
+                VhLogger.Instance.LogError(
+                    "AndroidQuic: a stream did not shut down after its abort; it is closed once it does.");
+
+                _closeEnded.TrySetResult();
+                await _shutdownComplete.Task.Vhc();
+            }
+
             CloseResources();
-            base.Dispose(true);
         }
         catch (Exception ex) {
-            VhLogger.Instance.LogDebug(ex, "Could not close an unaccepted QUIC stream.");
+            VhLogger.Instance.LogError(ex, "AndroidQuic: could not close a stream.");
         }
+        finally {
+            _closeEnded.TrySetResult();
+        }
+    }
+
+    // the peer's taking of the stream's end within the limit, else MsQuic's abort, whose SHUTDOWN_COMPLETE needs no peer
+    private async Task<bool> WaitForShutdownOrAbort()
+    {
+        if (await WaitForShutdown().Vhc())
+            return true;
+
+        VhLogger.Instance.LogDebug("AndroidQuic: a stream's end was not taken within {Timeout}; aborting it.",
+            ShutdownTimeout);
+
+        Abort();
+        return await WaitForShutdown().Vhc();
+    }
+
+    private async Task<bool> WaitForShutdown()
+    {
+        try {
+            await _shutdownComplete.Task.WaitAsync(ShutdownTimeout).Vhc();
+            return true;
+        }
+        catch (TimeoutException) {
+            return false;
+        }
+    }
+
+    private unsafe bool HasHandle()
+    {
+        lock (_handleLock) {
+            return _stream != null;
+        }
+    }
+
+    // MsQuic's quick discard: SHUTDOWN_COMPLETE comes without waiting for the peer. MsQuic requires both abort flags
+    // with IMMEDIATE, even for a receive-only stream
+    private void Abort()
+    {
+        lock (_handleLock) {
+            Shutdown(QUIC_STREAM_SHUTDOWN_FLAGS.ABORT_SEND | QUIC_STREAM_SHUTDOWN_FLAGS.ABORT_RECEIVE |
+                     QUIC_STREAM_SHUTDOWN_FLAGS.IMMEDIATE);
+        }
+    }
+
+    // under the handle lock
+    private unsafe void Shutdown(QUIC_STREAM_SHUTDOWN_FLAGS flags)
+    {
+        if (_stream == null)
+            return;
+
+        var status = MsQuicApi.Table->StreamShutdown(_stream, flags, 0);
+        if (StatusFailed(status))
+            VhLogger.Instance.LogDebug("AndroidQuic: could not shut a stream down. Flags: {Flags}, Status: 0x{Status:x}",
+                flags, (uint)status);
     }
 
     private unsafe void CloseResources()
     {
         lock (_handleLock) {
             if (_stream != null) {
-                MsQuicApi.Table->StreamClose(_stream); // blocks until callbacks drained
+                MsQuicApi.Table->StreamClose(_stream); // waits for nothing after SHUTDOWN_COMPLETE
                 _stream = null;
             }
         }
 
+        // the reader is the reading side's: a read may still be copying out of the pipe
         try { _recvPipe.Writer.Complete(); } catch { /* ignore */ }
-        try { _recvPipe.Reader.Complete(); } catch { /* ignore */ }
         FailPendingSends();
         if (_gch.IsAllocated) _gch.Free();
     }
 
-    protected override unsafe void Dispose(bool disposing)
+    // The quick close never waits: it ends the stream with its peer as System.Net.Quic's close does, a FIN after what was
+    // written and the peer told to stop sending, ends what waits on the stream, and leaves the handle to its close
+    protected override void Dispose(bool disposing)
     {
         if (Interlocked.Exchange(ref _disposed, true))
             return;
 
         lock (_handleLock) {
-            if (_stream != null) {
-                try { MsQuicApi.Table->StreamShutdown(_stream, QUIC_STREAM_SHUTDOWN_FLAGS.GRACEFUL, 0); } catch { /* ignore */ }
-            }
+            Shutdown(QUIC_STREAM_SHUTDOWN_FLAGS.ABORT_RECEIVE);
+            Shutdown(QUIC_STREAM_SHUTDOWN_FLAGS.GRACEFUL);
         }
 
-        CloseResources();
+        _recvPipe.Reader.CancelPendingRead();
+        CompleteReaderUnlessReading();
+        FailPendingSends();
+        StartClose();
         base.Dispose(disposing);
+    }
+
+    // The waiting close (rule 13): the quick one, then its end, once the peer has taken the stream's end or the stream
+    // was aborted after the limit, so a connection closed after it cuts nothing the stream sent
+    public override async ValueTask DisposeAsync()
+    {
+        Dispose();
+        await _closeEnded.Task.Vhc();
     }
 }

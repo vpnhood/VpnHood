@@ -43,19 +43,6 @@ public class PortalWebBillingProvider : IBillingProvider
         _httpClient = new HttpClient(handler) { BaseAddress = portalBaseUrl };
     }
 
-    /// <summary>Initializes a new instance of the <see cref="PortalWebBillingProvider"/> class, its plans asked with no session.</summary>
-    /// <param name="portalBaseUrl">The portal the plans are listed from and the checkout opens on.</param>
-    /// <param name="packageName">The app the plans are listed for, as the portal names it.</param>
-    /// <param name="ignoreSslVerification">Accepts any server certificate: a development portal's.</param>
-    /// <remarks>
-    /// Compatibility (2026-12): apps built against this package before the constructor above took the portal's
-    /// sign-in; drop at the next major version.
-    /// </remarks>
-    public PortalWebBillingProvider(Uri portalBaseUrl, string packageName, bool ignoreSslVerification)
-        : this(portalBaseUrl, packageName, ignoreSslVerification, authenticationProvider: null)
-    {
-    }
-
     /// <inheritdoc/>
     /// <remarks>It is <see cref="StoreIds.Web"/>.</remarks>
     public string ProviderId => StoreIds.Web;

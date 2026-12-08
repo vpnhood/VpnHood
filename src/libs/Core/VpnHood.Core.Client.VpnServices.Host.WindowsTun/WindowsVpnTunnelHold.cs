@@ -47,8 +47,8 @@ internal sealed class WindowsVpnTunnelHold : IDisposable
     {
         try {
             var tunnelNamespace = OpenNamespace();
-            using var mutex = new Mutex(false, tunnelNamespace.Name(MutexName));
-            using var ask = new EventWaitHandle(false, EventResetMode.AutoReset, tunnelNamespace.Name(AskName));
+            using var mutex = tunnelNamespace.CreateMutex(MutexName);
+            using var ask = tunnelNamespace.CreateEvent(AskName, EventResetMode.AutoReset);
             TakeMutex(mutex, ask);
             try {
                 Hold(ask);

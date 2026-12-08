@@ -75,6 +75,13 @@ public class DomainFilteringService : IDisposable
     public event EventHandler? IsEnabledChanged;
 
     /// <summary>
+    /// Gets a value indicating whether the domain rules hold no include and no exclude, so no name can let a flow past
+    /// an IP rule's block.
+    /// </summary>
+    /// <remarks>It is the domain filter pipe's <see cref="IDomainFilter.IsBlockOnly"/>, read at each call.</remarks>
+    public bool IsBlockOnly => _domainFilter.IsBlockOnly;
+
+    /// <summary>
     /// Gets or sets a value indicating whether the service filters. The default is <see langword="false"/>.
     /// </summary>
     public bool IsEnabled {

@@ -310,11 +310,12 @@ public class VpnHoodServer : IAsyncDisposable, IDisposable
                 serverConfig.ReverseProxyIpRangesValue, cancellationToken).Vhc();
             _unauthenticatedConnections.MaxCount = serverConfig.SessionOptions.MaxUnauthenticatedConnectionCountValue;
             _endPointStatusesSent = false;
+            var tcpEndPoints = GetListenableEndPoints(serverConfig.TcpEndPointsValue);
             var endPointStatuses = await ServerHost.Configure(new ServerHostConfiguration {
                 DnsServers = serverConfig.DnsServersValue,
-                TcpEndPoints = serverConfig.TcpEndPointsValue,
-                UdpEndPoints = serverConfig.UdpEndPointsValue,
-                QuicEndPoints = serverConfig.QuicEndPointsValue,
+                TcpEndPoints = tcpEndPoints,
+                UdpEndPoints = GetListenableEndPoints(serverConfig.UdpEndPointsValue),
+                QuicEndPoints = GetListenableEndPoints(serverConfig.QuicEndPointsValue),
                 Certificates =
                     serverConfig.Certificates.Select(x => X509CertificateLoader.LoadPkcs12(x.RawData, null)).ToArray(),
                 UdpChannelBufferSize = serverConfig.SessionOptions.UdpChannelBufferSizeValue
@@ -326,7 +327,7 @@ public class VpnHoodServer : IAsyncDisposable, IDisposable
             // Reconfigure dns challenge
             _http01ChallengeService.Stop();
             if (serverConfig.EnableHttp01ChallengeValue)
-                _http01ChallengeService.Start(serverConfig.TcpEndPointsValue);
+                _http01ChallengeService.Start(tcpEndPoints);
 
             // set config status
             _lastConfigCode = serverConfig.ConfigCode;
@@ -535,6 +536,22 @@ public class VpnHoodServer : IAsyncDisposable, IDisposable
     private static bool HasWorkingEndPointsStatus(IReadOnlyList<ServerHostEndPointStatus> endPointStatuses)
     {
         return endPointStatuses.Any(x => x is { Protocol: ChannelProtocol.Tcp, Error: null });
+    }
+
+    // [::] listens on every IPv6 address, of which a system without IPv6, as Linux booted with ipv6.disable=1, has
+    // none: neither a listener nor HTTP-01's fails there for it beside another one, as the defaults name it beside
+    // 0.0.0.0. Alone, as an IPv6 address named, it is still listened on, and its failure said in its status
+    private static IReadOnlyList<IPEndPoint> GetListenableEndPoints(IReadOnlyList<IPEndPoint> endPoints)
+    {
+        var listenableEndPoints = endPoints.Where(x => !x.Address.Equals(IPAddress.IPv6Any)).ToArray();
+        if (listenableEndPoints.Length == endPoints.Count || listenableEndPoints.Length == 0 ||
+            IPAddressUtil.IsFamilyInSystem(AddressFamily.InterNetworkV6))
+            return endPoints;
+
+        VhLogger.Instance.LogInformation("The system has no IPv6, so the server does not listen on {EndPoints}.",
+            string.Join(", ", endPoints.Where(x => x.Address.Equals(IPAddress.IPv6Any))));
+
+        return listenableEndPoints;
     }
 
     internal async Task<ServerStatus> GetStatus(CancellationToken cancellationToken)

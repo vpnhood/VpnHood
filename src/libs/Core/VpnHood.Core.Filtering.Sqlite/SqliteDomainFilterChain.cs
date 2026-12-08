@@ -95,6 +95,26 @@ public sealed class SqliteDomainFilterChain : IDomainFilter
         }
     }
 
+    /// <inheritdoc/>
+    /// <value>
+    /// <see langword="true"/> while no database holds an include or an exclude and the next stage, if any, holds none
+    /// either.
+    /// </value>
+    public bool IsBlockOnly {
+        get {
+            _swapLock.EnterReadLock();
+            try {
+                if (_gates is { IsBlockOnly: false })
+                    return false;
+            }
+            finally {
+                _swapLock.ExitReadLock();
+            }
+
+            return _next?.IsBlockOnly ?? true;
+        }
+    }
+
     // domain gates consult their own sets BEFORE next (an include override must not be second-guessed),
     // so the gates run first and next only sees domains they passed as Default. Composition-wise this
     // equals chaining the gates directly over next, but keeping next OUTSIDE the swap unit means a gate

@@ -157,6 +157,24 @@ public class SplitDomainDbTest : TestBase
     }
 
     [TestMethod]
+    [DataRow(FilterAction.Block, true)]
+    [DataRow(FilterAction.Include, false)]
+    [DataRow(FilterAction.Exclude, false)]
+    public async Task A_domain_database_is_block_only_while_it_holds_no_include_or_exclude(FilterAction action,
+        bool isBlockOnly)
+    {
+        var dbPath = await BuildDbAsync($"block-only-{action}", action, "example.com");
+        using var filter = new SqliteDomainFilter(next: null, dbPath);
+        Assert.AreEqual(isBlockOnly, filter.IsBlockOnly);
+
+        // a static stage above it answers as it does, until it holds an exclude or an include of its own
+        using var staticFilter = new StaticDomainFilter(filter, autoDisposeNextFilter: false);
+        Assert.AreEqual(isBlockOnly, staticFilter.IsBlockOnly);
+        staticFilter.Excludes = ["other.example"];
+        Assert.IsFalse(staticFilter.IsBlockOnly);
+    }
+
+    [TestMethod]
     public async Task Filter_include_set_is_the_override_lane()
     {
         var dbPath = await BuildDbAsync("include", FilterAction.Include, "google.com");

@@ -492,7 +492,8 @@ public abstract class TunVpnAdapter : PacketTransport, IVpnAdapter
     /// such address, with options that route no IPv6, as a server's, and where the system blocks such traffic
     /// (<see cref="IsIpVersionWithoutAddressBlocked"/>). A run that goes on because the host has no such address
     /// ends when the host gets one, as by a failure of the adapter's own: a restart with
-    /// <see cref="VpnAdapterSettings.AutoRestart"/>, or <see cref="Failed"/>.
+    /// <see cref="VpnAdapterSettings.AutoRestart"/>, or <see cref="Failed"/>. A system without IPv6, as Linux booted
+    /// with <c>ipv6.disable=1</c>, is not asked for the address: the run goes on without IPv6.
     /// </para>
     /// </remarks>
     /// <param name="options">The options this run uses, which each restart uses again.</param>
@@ -702,6 +703,14 @@ public abstract class TunVpnAdapter : PacketTransport, IVpnAdapter
                 VhLogger.Instance.LogDebug("Adding IPv4 address to adapter ...");
                 GatewayIpV4 = BuildGatewayFromFromNetwork(adapterIpNetworkV4);
                 await AddAddress(adapterIpNetworkV4, cancellationToken).Vhc();
+            }
+
+            // A system without IPv6, as Linux booted with ipv6.disable=1, refuses the address, which is no failure
+            // there: it has no IPv6 of its own to leave beside the tunnel, nor gets any before a boot
+            if (adapterIpNetworkV6 != null && !IsInSystem(AddressFamily.InterNetworkV6)) {
+                VhLogger.Instance.LogInformation("The system has no IPv6, so the VPN adapter takes no IPv6 address.");
+                adapterIpNetworkV6 = null;
+                AdapterIpNetworkV6 = null;
             }
 
             // Set adapter IPv6 address
@@ -1231,7 +1240,7 @@ public abstract class TunVpnAdapter : PacketTransport, IVpnAdapter
     // the adapter's making: it has no address of that version to find
     private static bool IsInSystem(AddressFamily addressFamily)
     {
-        return addressFamily == AddressFamily.InterNetworkV6 ? Socket.OSSupportsIPv6 : Socket.OSSupportsIPv4;
+        return IPAddressUtil.IsFamilyInSystem(addressFamily);
     }
 
     private static IPAddress? DiscoverPrimaryAdapterIp(UdpClient protectedUdpClient)

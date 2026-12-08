@@ -23,9 +23,12 @@ namespace VpnHood.Core.Client.Devices.Linux;
 /// ufw's, firewalld's and Docker's tables, and a drop in any table wins, so ours only adds drops. The output chain lets
 /// out the tunnel's interface by name (first, so a tunnel packet costs one compare, and a name matches a tun made
 /// later), loopback, the service by its cgroup, DHCP and NDP, and an out-of-tunnel plan's resolvers; then it blocks
-/// DNS, a LAN router's too; then it lets out the device-level split and blocks the rest. The kernel runs the table for
-/// every outbound packet while the switch is on, a cost accepted for the switch: eBPF hooks at connect would be more
-/// work and miss unconnected UDP.
+/// DNS, a LAN router's too; then it lets out the device-level split and blocks the rest. DNS that NAT has sent
+/// elsewhere, as the VPN adapter's redirect of a rootless container's lookups to the VPN's server, goes on to the
+/// postrouting chain, which lets it out by the tunnel or loopback, or to an out-of-tunnel plan's resolvers, alone: in
+/// the output hook it still names its first route's interface. The kernel runs the table for every outbound packet
+/// while the switch is on, a cost accepted for the switch: eBPF hooks at connect would be more work and miss
+/// unconnected UDP.
 /// </para>
 /// <para>
 /// A blocked TCP connect is reset, so it fails at once: of a dropped SYN the kernel only sends another, and the app
@@ -57,6 +60,13 @@ public sealed class LinuxVpnKillSwitch(string owner) : IVpnKillSwitch
     // The network's resolver on a gateway, which looks names up for the devices behind it: OpenWrt's dnsmasq, under a
     // user of its own. A gateway without that user has none to hold; its devices' own lookups are forwarded traffic.
     private const string LanResolverUserName = "dnsmasq";
+
+    // DNS that NAT sent elsewhere after its first route, as the VPN adapter's redirect of a rootless container's lookup
+    // to the VPN's server. The output hook still names that route's interface, by which the output chain dropped the
+    // redirect's lookups and let out DNS that NAT moved off the tunnel: it is judged where it leaves, in postrouting.
+    // By the port it was sent to and by the one NAT gave it (AppendNatDnsRules), as a NAT between port 53 and another
+    // leaves it DNS
+    private const string NatDnsMatch = "meta l4proto { tcp, udp } ct direction original ct status dnat";
 
     private static readonly bool IsSystemd = Directory.Exists("/run/systemd/system");
     private static readonly bool IsProcd = !IsSystemd && File.Exists("/sbin/procd");
@@ -247,6 +257,19 @@ public sealed class LinuxVpnKillSwitch(string owner) : IVpnKillSwitch
         AppendReplyRules(builder, passV4.Length > 0, passV6.Length > 0, dnsV4.Length > 0, dnsV6.Length > 0);
         AppendBlockRules(builder);
         builder.Append("  }\n");
+
+        if (!IsGateway) {
+            builder.Append("  chain postrouting {\n");
+            builder.Append("    type filter hook postrouting priority filter; policy accept;\n");
+            builder.Append($"    oifname \"{tunName}\" accept\n");
+            builder.Append("    oifname \"lo\" accept\n");
+
+            // an out-of-tunnel plan's resolvers, where the VPN adapter's redirect sends a container's lookup too
+            AppendDnsAccepts(builder, dnsV4.Length > 0, dnsV6.Length > 0);
+            AppendNatDnsRules(builder, "drop");
+            builder.Append("  }\n");
+        }
+
         builder.Append("}\n");
         return builder.ToString();
     }
@@ -261,9 +284,16 @@ public sealed class LinuxVpnKillSwitch(string owner) : IVpnKillSwitch
         builder.Append("    udp sport 546 udp dport 547 accept\n");
         builder.Append("    icmpv6 type { nd-router-solicit, nd-router-advert, nd-neighbor-solicit, " +
                        "nd-neighbor-advert, nd-redirect } accept\n");
+        AppendNatDnsRules(builder, "accept");
         AppendDnsRules(builder, hasDnsV4, hasDnsV6);
         AppendPassRules(builder, hasPassV4, hasPassV6);
         AppendBlockRules(builder);
+    }
+
+    private static void AppendNatDnsRules(StringBuilder builder, string verdict)
+    {
+        builder.Append($"    {NatDnsMatch} ct original proto-dst 53 {verdict}\n");
+        builder.Append($"    {NatDnsMatch} ct reply proto-src 53 {verdict}\n");
     }
 
     // A gateway's own traffic goes, as it serves its network and needs its clock and its packages; only the network
@@ -291,12 +321,17 @@ public sealed class LinuxVpnKillSwitch(string owner) : IVpnKillSwitch
     // learn every name; ahead of the split, which holds the LAN. Of the traffic that matches the first, where it is given
     private static void AppendDnsRules(StringBuilder builder, bool hasV4, bool hasV6, string match = "")
     {
+        AppendDnsAccepts(builder, hasV4, hasV6, match);
+        builder.Append($"    {match}tcp dport 53 reject with tcp reset\n");
+        builder.Append($"    {match}udp dport 53 drop\n");
+    }
+
+    private static void AppendDnsAccepts(StringBuilder builder, bool hasV4, bool hasV6, string match = "")
+    {
         if (hasV4)
             builder.Append($"    {match}meta l4proto {{ tcp, udp }} th dport 53 ip daddr @dns_v4 accept\n");
         if (hasV6)
             builder.Append($"    {match}meta l4proto {{ tcp, udp }} th dport 53 ip6 daddr @dns_v6 accept\n");
-        builder.Append($"    {match}tcp dport 53 reject with tcp reset\n");
-        builder.Append($"    {match}udp dport 53 drop\n");
     }
 
     private static void AppendBlockRules(StringBuilder builder)
@@ -318,7 +353,8 @@ public sealed class LinuxVpnKillSwitch(string owner) : IVpnKillSwitch
     // plan's resolvers, with those flows' ICMP errors. By the connection's original destination, never the reply's
     // source: a LAN's address is a local network's, which the split passes, so by source every device went out around
     // the block. Never a port forward's (dnat): its original destination is the router's own address, a private one
-    // behind a modem, which the split passes too.
+    // behind a modem, which the split passes too. A resolver's answer by the resolver that gives it, where the block
+    // let the lookup go, which the VPN adapter's redirect of a container's lookup puts in place of the address asked.
     private static void AppendReplyRules(StringBuilder builder, bool hasPassV4, bool hasPassV6, bool hasDnsV4,
         bool hasDnsV6)
     {
@@ -327,9 +363,9 @@ public sealed class LinuxVpnKillSwitch(string owner) : IVpnKillSwitch
         if (hasPassV6)
             builder.Append("    ct direction reply ct status ! dnat ct original ip6 daddr @pass_v6 accept\n");
         if (hasDnsV4)
-            builder.Append("    ct direction reply ct original ip daddr @dns_v4 ct original proto-dst 53 accept\n");
+            builder.Append("    ct direction reply ct reply ip saddr @dns_v4 ct reply proto-src 53 accept\n");
         if (hasDnsV6)
-            builder.Append("    ct direction reply ct original ip6 daddr @dns_v6 ct original proto-dst 53 accept\n");
+            builder.Append("    ct direction reply ct reply ip6 saddr @dns_v6 ct reply proto-src 53 accept\n");
     }
 
     private static string FormatRange(IpRange ipRange)

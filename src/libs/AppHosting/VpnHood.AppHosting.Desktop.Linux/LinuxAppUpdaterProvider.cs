@@ -104,11 +104,12 @@ public sealed class LinuxAppUpdaterProvider : DesktopAppUpdaterProvider
     /// <param name="cancellationToken">The token to monitor for cancellation requests: a cancel ends the wait, never the
     /// installer.</param>
     /// <returns>
-    /// A task whose result is <see langword="null"/> where a signal ended the <c>systemd-run</c> process, taken as the
-    /// install stopping this service; else a diagnostic: the update log's last line that is not blank,
-    /// <c>systemd-run</c>'s error output, or a message with its exit code, as for a unit that systemd could not start.
+    /// A task whose result is <see langword="null"/> where a signal ended the <c>systemd-run</c> process while the
+    /// update's unit still runs, taken as the install stopping this service; else a diagnostic: the update log's last
+    /// line that is not blank, <c>systemd-run</c>'s error output, or a message with its exit code, as for a unit that
+    /// systemd could not start.
     /// </returns>
-    /// <exception cref="InvalidOperationException">systemd-run could not be started.</exception>
+    /// <exception cref="InvalidOperationException">systemd-run or systemctl could not be started.</exception>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
     protected override async Task<string?> RunInstaller(string packagePath, CancellationToken cancellationToken)
     {
@@ -138,16 +139,26 @@ public sealed class LinuxAppUpdaterProvider : DesktopAppUpdaterProvider
         VhLogger.Instance.LogInformation("The update's unit ended. ExitCode: {ExitCode}", process.ExitCode);
 
         // killed by a signal with this service, which the install stops: the update goes on in its own unit
-        if (IsEndedBySignal(process.ExitCode))
+        if (IsEndedBySignal(process.ExitCode) && await IsUnitRunning(unitName, cancellationToken).Vhc())
             return null;
 
         var message = await UpdateLog.ReadLastLine(_logPath, cancellationToken).Vhc() ?? errorTask.Result.Trim();
         return string.IsNullOrEmpty(message) ? $"The updater ended with code {process.ExitCode}." : message;
     }
 
-    // .NET reports a process a signal ended as 128 and the signal: the service's stop ends its children with SIGTERM,
-    // then SIGKILL. Any other code is the unit's own, which systemd-run passes on, as systemd's own statuses for a unit
-    // it could not start, from 200 (203 is EXEC)
+    private static async Task<bool> IsUnitRunning(string unitName, CancellationToken cancellationToken)
+    {
+        var result = await RunTool("systemctl", ["is-active", "--quiet", $"{unitName}.service"], cancellationToken)
+            .Vhc();
+
+        return result.ExitCode == 0;
+    }
+
+    // .NET reports a process a signal ended as 128 and the signal: the service's stop ends systemd-run with SIGTERM,
+    // then SIGKILL, while the update's unit runs on. The unit's own end gives systemd-run its code, 143 or 137 too
+    // where vhupdate passes on an install a signal ended, but only once the unit has ended: a unit still running tells
+    // the two apart (IsUnitRunning). Any other code is the unit's own, as systemd's statuses for a unit it could not
+    // start, from 200 (203 is EXEC)
     internal static bool IsEndedBySignal(int exitCode)
     {
         return exitCode is 128 + 15 or 128 + 9;

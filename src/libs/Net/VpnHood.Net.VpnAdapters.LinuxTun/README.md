@@ -23,8 +23,13 @@ dotnet add package VpnHood.Net.VpnAdapters.LinuxTun
   systemd-resolved, with the routing domain `~.`, which sends them every name no other link has a more specific
   domain for, or else to `resolvconf`; the start fails when `/etc/resolv.conf` would still name another server. While
   they are set, an nftables rule sends them the DNS queries over TCP or UDP port 53 that the host forwards, such as
-  a container's, for the local network or a server systemd-resolved knows; a rule that cannot be loaded, as without
-  nftables, is logged as a warning.
+  a container's, for the local network or a server systemd-resolved knows. With `VpnAdapterOptions.UseExclusiveDns`
+  it sends them those a person's own user (an ID from 1000) sends from the host too, as a rootless container's go
+  through podman's pasta or slirp4netns, through the tunnel with its address, and refuses those to the local link's
+  `fe80::` resolvers; it refuses a flow that conntrack tracked before the rule, a container's or the person's, so its
+  next one goes the same way. DNS to the VPN's own servers and to the host's own addresses is left alone, and so are
+  the lookups of root and of the system's users, as the app's own and systemd-resolved's. A rule that cannot be
+  loaded, as without nftables, is logged as a warning.
 - systemd-resolved sends a name under an interface's own DNS domain, as a network's DHCP gives one, to that
   interface's servers, whatever the routes say. With `VpnAdapterOptions.UseExclusiveDns` the adapter takes the DNS
   domains off the other interfaces while it is up and gives them back when it stops, so those names are asked of

@@ -18,6 +18,7 @@ internal class VpnServiceConnectState(
     private Task _connectEnded = Task.CompletedTask; // the last connect's end, its failure's undoing included
     private Task _connectsEnded = Task.CompletedTask; // every connect's end and replaced client's close so far
     private IVpnAdapter? _vpnAdapter; // the last one registered (SetVpnAdapter), which a revoke takes down at once
+    private int? _vpnAdapterSessionId; // the session that registered it
     private bool _isConnectAsked; // a connect has come, the service's own reconnects aside
 
     // the client the host follows, or null while a connect makes one
@@ -149,9 +150,19 @@ internal class VpnServiceConnectState(
     public void SetVpnAdapter(IVpnAdapter vpnAdapter, int sessionId)
     {
         lock (context.SessionLock) {
-            if (context.SessionId == sessionId)
-                _vpnAdapter = vpnAdapter;
+            if (context.SessionId != sessionId)
+                return;
+
+            _vpnAdapter = vpnAdapter;
+            _vpnAdapterSessionId = sessionId;
         }
+    }
+
+    // the adapter the session registered, or null where it registered none
+    public IVpnAdapter? GetVpnAdapter(int sessionId)
+    {
+        lock (context.SessionLock)
+            return _vpnAdapterSessionId == sessionId ? _vpnAdapter : null;
     }
 
     // Marks a stop and, in the same step, takes what it stops: the connect to cancel, its session and client, and the

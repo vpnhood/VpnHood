@@ -55,6 +55,9 @@ public class TestDevice(
     // the machine's one tunnel, where a test plays a desktop
     public IVpnTunnelLock? TunnelLock { get; init; }
 
+    // a service stopped as soon as its session ends, where a test plays Windows' VPN plug-in
+    public bool StopAtSessionEnd { get; init; }
+
     // the kill switch's block, where a test plays a desktop
     public IVpnKillSwitch? KillSwitch { get; init; }
 
@@ -110,7 +113,7 @@ public class TestDevice(
         // create service
         if (VpnService == null || VpnService.IsDisposed)
             VpnService = new TestVpnService(VpnServiceConfigFolder, testHelper.ClientNetFilter, vpnAdapterFactory,
-                TunnelLock, KillSwitch, ClientCreated, ProxyConnectorFactory);
+                TunnelLock, KillSwitch, ClientCreated, ProxyConnectorFactory, StopAtSessionEnd);
 
         if (ConnectGate is { } connectGate) {
             _connectHeld.TrySetResult();

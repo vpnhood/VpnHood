@@ -179,6 +179,30 @@ public static class IPAddressUtil
     }
 
     /// <summary>
+    /// Determines whether the system has an address family, as Linux booted with <c>ipv6.disable=1</c> has no IPv6.
+    /// </summary>
+    /// <param name="addressFamily">The address family.</param>
+    /// <returns>
+    /// <see langword="true"/> if the system makes a UDP socket of the family; <see langword="false"/> if it refuses the
+    /// family.
+    /// </returns>
+    /// <remarks>
+    /// It asks the system by a socket, where <see cref="Socket.OSSupportsIPv6"/> is also <see langword="false"/> on a
+    /// system that has IPv6 when the process turns IPv6 off (<c>DOTNET_SYSTEM_NET_DISABLEIPV6</c>).
+    /// </remarks>
+    /// <exception cref="SocketException">The socket failed for another reason.</exception>
+    public static bool IsFamilyInSystem(AddressFamily addressFamily)
+    {
+        try {
+            using var socket = new Socket(addressFamily, SocketType.Dgram, ProtocolType.Udp);
+            return true;
+        }
+        catch (SocketException ex) when (ex.SocketErrorCode == SocketError.AddressFamilyNotSupported) {
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Gets this device's public addresses, IPv4 then IPv6, as <see cref="GetPublicIpAddress"/> finds them, with no
     /// app name.
     /// </summary>

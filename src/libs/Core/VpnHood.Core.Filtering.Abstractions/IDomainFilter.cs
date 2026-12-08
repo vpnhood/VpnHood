@@ -45,4 +45,19 @@ public interface IDomainFilter : IDisposable
     /// options force the names to be logged.
     /// </remarks>
     bool IsEmpty { get; }
+
+    /// <summary>
+    /// Gets a value indicating whether the pipe holds no include and no exclude, so it can only block a flow or leave
+    /// it to the IP rules. Read it again when <see cref="Changed"/> occurs.
+    /// </summary>
+    /// <value>
+    /// By default, <see cref="IsEmpty"/>: a stage that does not tell may hold either.
+    /// </value>
+    /// <remarks>
+    /// A name's include or exclude goes past every IP rule, so only where this is <see langword="true"/> does the
+    /// client drop a TCP connection that an IP rule blocks at its first packet, before its name is read: the app
+    /// then sees no connection made, and tries the name's other addresses, where a connection made and then ended
+    /// once its name was read is an error to most apps.
+    /// </remarks>
+    bool IsBlockOnly => IsEmpty;
 }

@@ -304,10 +304,16 @@ public sealed class WindowsVpnPluginDevice : IDevice
         }
     }
 
-    // A profile listed while Windows was taking it out of a connection reads its status through that connection,
-    // which fails once it is gone (0x80070006, the handle is invalid; the app's switch to another server hit it): not
-    // known, so the next list tells.
-    private static VpnManagementConnectionStatus? TryGetConnectionStatus(VpnPlugInProfile profile)
+    /// <summary>
+    /// Gets a VPN profile's connection status as Windows holds it now, which the profile reads through its connection.
+    /// </summary>
+    /// <param name="profile">The profile, as Windows' VPN management agent listed it.</param>
+    /// <returns>
+    /// The status, or <see langword="null"/> where Windows took the profile out of its connection after it was listed:
+    /// the status went with that connection (<c>0x80070006</c>, the handle is invalid), and the next list tells.
+    /// </returns>
+    // the app's switch to another server meets a profile in that moment
+    public static VpnManagementConnectionStatus? TryGetConnectionStatus(VpnPlugInProfile profile)
     {
         try {
             return profile.ConnectionStatus;
@@ -319,13 +325,14 @@ public sealed class WindowsVpnPluginDevice : IDevice
 
     /// <summary>
     /// Gets the package's profiles Windows holds other than disconnected: the app's client asks before it opens the app
-    /// service, and the VPN plug-in before it waits for a connect.
+    /// service, and the VPN plug-in before it waits for a connect and before it asks Windows to disconnect.
     /// </summary>
     /// <param name="cancellationToken">
     /// The token to monitor for cancellation requests, which ends a wait for Windows that stalls.
     /// </param>
     /// <returns>
-    /// A task whose result is the profiles, or <see langword="null"/> where Windows does not say, which it logs.
+    /// A task whose result is the profiles, among them one whose status went with its connection after it was listed
+    /// (<see cref="TryGetConnectionStatus"/>), or <see langword="null"/> where Windows does not say, which it logs.
     /// </returns>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
     public static async Task<VpnPlugInProfile[]?> TryGetLiveProfiles(CancellationToken cancellationToken)
@@ -336,7 +343,7 @@ public sealed class WindowsVpnPluginDevice : IDevice
             return profiles.OfType<VpnPlugInProfile>()
                 .Where(x =>
                     string.Equals(x.VpnPluginPackageFamilyName, packageFamilyName, StringComparison.OrdinalIgnoreCase) &&
-                    x.ConnectionStatus != VpnManagementConnectionStatus.Disconnected)
+                    TryGetConnectionStatus(x) != VpnManagementConnectionStatus.Disconnected)
                 .ToArray();
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {

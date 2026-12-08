@@ -11,6 +11,7 @@ using VpnHood.Core.Tunneling.Exceptions;
 using VpnHood.Core.Tunneling.Forwarding;
 using VpnHood.Core.Tunneling.Sockets;
 using VpnHood.Net.Packets;
+using VpnHood.Net.Packets.Extensions;
 using VpnHood.Net.Toolkit.Net;
 using VpnHood.Net.Toolkit.Sockets;
 using VpnHood.Test.Extensions;
@@ -191,7 +192,8 @@ public class ClientTcpFilteringTest : TestBase
             TestHelper.CreateClientOptions(await TestHelper.CreateAccessToken(server)), netFilter: netFilter);
         await client.WaitForState(ClientState.Connected, TestCt);
 
-        // with a domain rule on, the block is met once the connection's name is read, no longer at its packets
+        // the domain rules hold a block alone, so no name can get past the IP block: the connection is dropped at its
+        // first packet, as with no domain rule on
         Assert.IsFalse(await TestHelper.Test_Https(timeout: TimeSpan.FromSeconds(5), throwError: false));
         Assert.AreEqual(0, client.RequiredSession.Status.StreamTunnelledCount);
         Assert.AreEqual(0, client.RequiredSession.Status.StreamPassthruCount);
@@ -483,6 +485,81 @@ public class ClientTcpFilteringTest : TestBase
         catch (IOException) {
             // ended by a reset
         }
+    }
+
+    [TestMethod]
+    // the domain rules hold blocks alone, or no rule at all, as when they are on for the names' log: no name can get
+    // past the IP block, so the connection's first packet is dropped, and the app goes on to the name's other addresses
+    [DataRow("block", true)]
+    [DataRow("none", true)]
+    // a name's include or exclude goes past every IP rule: the TCP host takes the connection for its name
+    [DataRow("include", false)]
+    [DataRow("exclude", false)]
+    public void A_TCP_connection_an_IP_rule_blocks_is_dropped_at_its_first_packet_where_no_name_can_pass_the_block(
+        string domainRule, bool isDropped)
+    {
+        var address = IPAddress.Parse("198.51.100.1");
+        var domainFilter = new StaticDomainFilter(null);
+        switch (domainRule) {
+            case "block":
+                domainFilter.Blocks = ["a-name-nobody-asks-for.example"];
+                break;
+            case "include":
+                domainFilter.Includes = ["a-name-nobody-asks-for.example"];
+                break;
+            case "exclude":
+                domainFilter.Excludes = ["a-name-nobody-asks-for.example"];
+                break;
+        }
+
+        using var domainFilteringService = new DomainFilteringService(domainFilter, new EventId(), tlsBufferSize: 4096) {
+            IsEnabled = true
+        };
+        var ipFilter = new CountingIpFilter(new StaticIpFilter(null) {
+            BlockedRanges = new[] { address }.ToOrderedIpRanges()
+        });
+        using var netFilter = new NetFilter { IpFilter = ipFilter };
+        using var tunnel = new Tunnel(TestHelper.CreateTunnelOptions());
+        using var forwardingManager = new ForwardingManager(new BindingSocketFactory(new TestSocketFactory()),
+            new ForwardingManagerOptions {
+                IsPingSupported = false,
+                PacketForwarderCallbacks = null,
+                UdpTimeout = TransportDefaults.UdpTimeout,
+                IcmpTimeout = TransportDefaults.IcmpTimeout,
+                MaxUdpClientCount = TransportDefaults.MaxUdpClientCount,
+                MaxPingClientCount = TransportDefaults.MaxPingClientCount,
+                PacketQueueCapacity = TransportDefaults.PacketForwardingQueueCapacity,
+                UdpBufferSize = null,
+                LogScope = null
+            });
+        using var tcpHost = new RecordingTcpHost();
+        var packetHandler = new ClientPacketHandler(tunnel, tcpHost, domainFilteringService, netFilter,
+            forwardingManager, dnsServers: [], isIpV6SupportedByServer: true, SplitDnsMode.DefaultRoute,
+            new PassthroughState()) {
+            UseTcpForwardingIpV4 = true,
+            UseTcpForwardingIpV6 = true,
+            IsIpV6SupportedByClient = true
+        };
+
+        // the connection's first packet
+        using var synPacket = PacketBuilder.BuildTcp(IPAddress.Parse("10.0.0.2"), address,
+            sourcePort: 50000, destinationPort: 443, options: [], payload: []);
+        synPacket.ExtractTcp().Synchronize = true;
+        if (isDropped)
+            Assert.ThrowsExactly<NetFilterException>(() => packetHandler.ProcessOutgoingPacket(synPacket));
+        else
+            packetHandler.ProcessOutgoingPacket(synPacket);
+
+        Assert.HasCount(isDropped ? 0 : 1, tcpHost.Packets);
+
+        // a later packet goes to the TCP host, which keeps or drops it by its connection, with no lookup
+        var lookupCount = ipFilter.LookupCount;
+        using var ackPacket = PacketBuilder.BuildTcp(IPAddress.Parse("10.0.0.2"), address,
+            sourcePort: 50000, destinationPort: 443, options: [], payload: []);
+        ackPacket.ExtractTcp().Acknowledgment = true;
+        packetHandler.ProcessOutgoingPacket(ackPacket);
+        Assert.AreSame(ackPacket, tcpHost.Packets[^1]);
+        Assert.AreEqual(lookupCount, ipFilter.LookupCount);
     }
 
     [TestMethod]

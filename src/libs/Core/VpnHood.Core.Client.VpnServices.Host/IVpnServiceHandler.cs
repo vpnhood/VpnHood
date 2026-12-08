@@ -43,5 +43,10 @@ public interface IVpnServiceHandler
     void StopNotification();
 
     /// <summary>Ends the service itself, once its connection has ended with no other to follow.</summary>
-    void StopSelf();
+    /// <param name="sessionAdapter">
+    /// The adapter the ended session made (<see cref="CreateAdapter"/>), or <see langword="null"/> where it made none.
+    /// The host looks at the session before it calls, so a connect the system began since may come before this stop: a
+    /// handler that keeps a connect's own state, as the Windows VPN plug-in's channel, ends only the ended session's.
+    /// </param>
+    void StopSelf(IVpnAdapter? sessionAdapter);
 }

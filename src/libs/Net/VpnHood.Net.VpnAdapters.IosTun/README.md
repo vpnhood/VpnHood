@@ -20,8 +20,9 @@ dotnet add package VpnHood.Net.VpnAdapters.IosTun
   `SetTunnelNetworkSettings`. iOS hands the packets the device sends in batches, through callbacks; the adapter
   writes in batches of up to 32.
 - When the network seems to have no IPv6, IPv6 routes that take every global address (`2000::/3`) bring `::/0` and
-  `2000::/3` into the tunnel, as iOS was seen to hold back AAAA lookups otherwise. Routes that take a part of them,
-  as a split tunnel's, bring neither, so the split holds.
+  `2000::/3` into the tunnel, as iOS was seen to hold back AAAA lookups otherwise, and the unique local networks
+  (`fc00::/7`) the routes leave out are excluded, so a local network behind the router stays out of the tunnel.
+  Routes that take a part of the global addresses, as a split tunnel's, bring none of them, so the split holds.
 - The adapter cannot protect a socket; the extension's own sockets were seen to go around its tunnel on an Apple TV.
   There is no NAT, no metric, and no app filter, which iOS leaves to device management.
 - `GetPrimaryAdapterDnsServers` gives the network's DNS servers, as last read before an open applied the tunnel's

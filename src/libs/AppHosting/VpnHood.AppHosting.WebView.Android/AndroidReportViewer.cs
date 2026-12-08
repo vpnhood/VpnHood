@@ -3,7 +3,9 @@ using Android.Views;
 using Android.Webkit;
 using Microsoft.Extensions.Logging;
 using VpnHood.AppLogic.App.Android;
+using VpnHood.Core.Client.Devices.Android.ActivityEvents;
 using VpnHood.Net.Toolkit.Logging;
+using VpnHood.Net.Toolkit.Utils;
 using Uri = System.Uri;
 
 using NativeWebView = Android.Webkit.WebView;
@@ -17,6 +19,7 @@ namespace VpnHood.AppHosting.WebView.Android;
 // the API asks for. Uses only framework APIs — no extra dependencies.
 internal sealed class AndroidReportViewer
 {
+    private readonly IActivityEvent _activityEvent;
     private readonly Activity _activity;
     private readonly Uri _reportUri;
     private readonly Dictionary<string, string> _headers;
@@ -24,9 +27,12 @@ internal sealed class AndroidReportViewer
     private readonly Dialog _dialog;
     private readonly TextView _matchCountView;
     private readonly LinearLayout _findBar;
+    private bool _isClosed;
 
-    private AndroidReportViewer(Activity activity, Uri reportUri, string? token)
+    private AndroidReportViewer(IActivityEvent activityEvent, Uri reportUri, string? token)
     {
+        var activity = activityEvent.Activity;
+        _activityEvent = activityEvent;
         _activity = activity;
         _reportUri = reportUri;
         _headers = token != null ? new Dictionary<string, string> { ["Authorization"] = $"Bearer {token}" } : [];
@@ -48,13 +54,48 @@ internal sealed class AndroidReportViewer
         _dialog.RequestWindowFeature((int)WindowFeatures.NoTitle);
         _dialog.SetContentView(root);
         _dialog.Window?.SetLayout(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent);
+        _webView.SetWebViewClient(new AndroidReportViewerClient(Close));
+        _dialog.DismissEvent += (_, _) => Close();
+
+        // a viewer still up at its activity's end is closed with it: Android would take its window away without a
+        // dismissal, and its web view would live on
+        activityEvent.DestroyEvent += ActivityEvent_Destroy;
     }
 
-    public static void Show(Activity activity, Uri reportUri, string? token)
+    // A failed show is logged, not thrown: the page's callback that shows the viewer would end the app with it
+    public static void Show(IActivityEvent activityEvent, Uri reportUri, string? token)
     {
-        var viewer = new AndroidReportViewer(activity, reportUri, token);
-        viewer._webView.LoadUrl(reportUri.ToString(), viewer._headers);
-        viewer._dialog.Show();
+        var viewer = new AndroidReportViewer(activityEvent, reportUri, token);
+        try {
+            viewer._webView.LoadUrl(reportUri.ToString(), viewer._headers);
+            viewer._dialog.Show();
+        }
+        catch (Exception ex) {
+            viewer.Close(); // a viewer that never showed gets no dismissal
+            VhLogger.Instance.LogError(ex, "Could not show the report viewer.");
+        }
+    }
+
+    private void ActivityEvent_Destroy(object? sender, EventArgs e)
+    {
+        Close();
+    }
+
+    // The viewer's one end, run once, by whichever comes first: its dismissal, its render process's end, its activity's
+    // end or a show that failed. A web view lives on with its page until Destroy, which comes after it has left its view
+    // tree. On the UI thread alone
+    private void Close()
+    {
+        if (_isClosed)
+            return;
+
+        _isClosed = true;
+        _activityEvent.DestroyEvent -= ActivityEvent_Destroy;
+
+        // a dismissal throws for a window Android took away, and nothing may throw out of these callbacks
+        VhInvoker.TryInvoke("close the report viewer", LogLevel.Error, _dialog.Dismiss);
+        (_webView.Parent as ViewGroup)?.RemoveView(_webView);
+        _webView.Destroy();
     }
 
     private LinearLayout BuildTopBar()

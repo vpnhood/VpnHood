@@ -913,7 +913,7 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
     // cannot have made either, and whose kernel may have no such family, which would fail the load.
     private async Task TryRemoveNatTable(AddressFamily addressFamily, CancellationToken cancellationToken)
     {
-        if (addressFamily == AddressFamily.InterNetworkV6 && !Socket.OSSupportsIPv6)
+        if (addressFamily == AddressFamily.InterNetworkV6 && !IPAddressUtil.IsFamilyInSystem(addressFamily))
             return;
 
         var family = NftFamily(addressFamily);
@@ -1019,6 +1019,11 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
 
     // What systemd-resolved knows, every link's servers: not its stub, which a container cannot reach
     private const string ResolvedServersPath = "/run/systemd/resolve/resolv.conf";
+
+    // The distributions' first ID of a person's user (login.defs' UID_MIN). Root and the system's users below it keep
+    // their own lookups out of the DNS redirect: systemd-resolved's, and the app's, which asks the network's resolvers
+    // around the tunnel on purpose.
+    private const int FirstRegularUserId = 1000;
 
     // what the adapter took off the other links, kept for the giving back; gone at a boot, when each link gets its
     // domains anew
@@ -1147,11 +1152,17 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
     /// While the servers are set, an nftables rule sends DNS over TCP or UDP port 53 that the host forwards, a
     /// container's, to the VPN's first server of its IP version when it is for a network of the host's primary
     /// interfaces or a server systemd-resolved knows, or refuses it where the VPN has no server of that version. DNS
-    /// that comes in by a primary interface, or is for one of its addresses, is left alone, and the host's own lookups
-    /// never meet the rule. A system with no IPv6 gets the IPv4 part alone. A network change rewrites it, and under
-    /// <see cref="VpnAdapterOptions.UseExclusiveDns"/> so does a change in an interface's DNS settings, by which a
-    /// network may name another server. A rule that cannot be loaded, as without nftables, is logged as a warning, and
-    /// the run goes on.
+    /// that comes in by a primary interface, or is for one of its addresses, is left alone. Under <see
+    /// cref="VpnAdapterOptions.UseExclusiveDns"/> the rule also takes such DNS that a person's own user (an ID from
+    /// 1000) sends from this machine, as a rootless container's goes, through podman's pasta or slirp4netns, and sends
+    /// it through the tunnel with the tunnel's address, or refuses it to the local link's <c>fe80::</c> resolvers; and
+    /// a flow that conntrack tracked before the rule, a container's or the person's, is refused, so its next one goes
+    /// the same way. DNS to the VPN's own servers and to this machine's own addresses is left alone, and the lookups of
+    /// root and of the system's users, as systemd-resolved's and the app's own, never meet the rule. A system with no
+    /// IPv6 gets the IPv4 part alone. A network change rewrites it, and under <see
+    /// cref="VpnAdapterOptions.UseExclusiveDns"/> so does a change in an interface's DNS settings, by which a network
+    /// may name another server. A rule that cannot be loaded, as without nftables, is logged as a warning, and the run
+    /// goes on.
     /// </para>
     /// </remarks>
     /// <exception cref="InvalidOperationException">
@@ -1356,9 +1367,10 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
     // Docker gives a container on its default network every server systemd-resolved knows, the local network's too,
     // and a container started before the connect has only that one. Its lookup is forwarded, past systemd-resolved,
     // and the local network stays off the tunnel, so that server saw every name. While connected, such DNS goes to the
-    // VPN's server. Nothing else changes: a program on this machine never passes prerouting, and what comes in from the
-    // local network or is for this machine is no container's way out, so a DNS server here keeps working. By address:
-    // prerouting is before the route, and nft's fib, which could look it up, is missing from some kernels.
+    // VPN's server, and where DNS must stay in the VPN, a rootless container's too (CreateDnsRedirectRuleset). What
+    // comes in from the local network or is for this machine is no container's way out, so a DNS server here keeps
+    // working. By address: prerouting is before the route, and nft's fib, which could look it up, is missing from some
+    // kernels.
     // nft, not iptables, as a client has it from the installer. Loaded whether the host forwards or not: it may begin
     // to at any time, with no event to tell of it, as Docker does when its daemon starts, and on one interface alone.
     // A rule that cannot be loaded is logged, and the run goes on, as with a domain a link keeps. Never throws but for
@@ -1394,10 +1406,8 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
                         x.GetIPProperties().UnicastAddresses.Any(y => primaryIps.Contains(y.Address)))
             .ToArray();
 
-        // a link's fe80:: is on every link and nothing forwards to it
         var networks = interfaces
             .SelectMany(x => x.GetIPProperties().UnicastAddresses)
-            .Where(x => !x.Address.IsIPv6LinkLocal)
             .Select(x => new IpNetwork(x.Address, x.PrefixLength))
             .ToArray();
 
@@ -1406,7 +1416,7 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
             : [];
 
         return CreateDnsRedirectRuleset(AdapterName, interfaces.Select(x => x.Name), networks, servers, vpnDnsServers,
-            Socket.OSSupportsIPv6);
+            UseExclusiveDns, IPAddressUtil.IsFamilyInSystem(AddressFamily.InterNetworkV6));
     }
 
     // The old tables go in the same load, so no packet meets neither. A table a family, not one inet table, whose NAT
@@ -1415,15 +1425,22 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
     // servers are often IPv4 alone, so a family with none of them is refused instead, in the forward chain, as a NAT
     // chain cannot: the resolver goes on to its next server at once. A system with no IPv6 gets no ip6 table: its
     // kernel may have no such family, which would fail the whole load, and it has no IPv6 DNS to keep in.
+    // A rootless container's lookup leaves by a socket of the host's own, podman's pasta or slirp4netns run as the
+    // person, so it meets neither prerouting nor forward: where DNS must stay in the VPN, a regular user's socket's DNS
+    // goes the same way, in the output hook, and takes the tunnel's address, as the tunnel carries no other.
+    // A NAT chain meets a flow's first packet alone, so where DNS must stay in the VPN, a flow that conntrack tracked
+    // before the rule, where a firewall or Docker has it track, is refused, or it keeps its way to the old resolver;
+    // a resolver's next query, from a new socket, is redirected. One to the VPN's own servers goes: a server may lie in
+    // a network of the host's, where a NAT to its own address leaves no mark of a translation.
     internal static string CreateDnsRedirectRuleset(string adapterName, IEnumerable<string> localInterfaces,
         IReadOnlyCollection<IpNetwork> localNetworks, IEnumerable<string> localServers,
-        IReadOnlyCollection<IPAddress> vpnDnsServers, bool hasIpV6)
+        IReadOnlyCollection<IPAddress> vpnDnsServers, bool useExclusiveDns, bool hasIpV6)
     {
         var interfaces = string.Join(", ", localInterfaces.Select(x => $"\"{x}\""));
         var servers = localServers
             .Select(x => IPAddress.TryParse(x, out var ipAddress) ? ipAddress : null)
             .OfType<IPAddress>()
-            .Where(x => !IPAddress.IsLoopback(x) && !x.IsIPv6LinkLocal && !vpnDnsServers.Contains(x))
+            .Where(x => !IPAddress.IsLoopback(x) && !vpnDnsServers.Contains(x))
             .Select(x => new IpNetwork(x))
             .ToArray();
 
@@ -1432,33 +1449,116 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
             ? new[] { AddressFamily.InterNetwork, AddressFamily.InterNetworkV6 }
             : [AddressFamily.InterNetwork];
         foreach (var addressFamily in addressFamilies) {
+            // A link's fe80:: network is on every link, and a resolver on it, as many a router's, is reached by no
+            // forwarded packet; a socket of this machine reaches it
             var ownNetworks = localNetworks.Where(x => x.AddressFamily == addressFamily).ToArray();
-            var targets = ownNetworks.Concat(servers.Where(x => x.AddressFamily == addressFamily)).SortAndMerge().ToArray();
-            if (targets.Length == 0)
+            var userTargets = ownNetworks.Concat(servers.Where(x => x.AddressFamily == addressFamily))
+                .SortAndMerge().ToArray();
+
+            var targets = userTargets.Where(x => !x.Prefix.IsIPv6LinkLocal).ToArray();
+            var isUserChained = useExclusiveDns && userTargets.Length > 0;
+            if (targets.Length == 0 && !isUserChained)
                 continue;
 
             var family = addressFamily == AddressFamily.InterNetwork ? "ip" : "ip6";
-            var vpnDnsServer = vpnDnsServers.FirstOrDefault(x => x.AddressFamily == addressFamily);
-            var ownAddresses = string.Join(", ", ownNetworks.Select(x => x.Prefix));
+            var familyVpnDnsServers = vpnDnsServers.Where(x => x.AddressFamily == addressFamily).ToArray();
+            var vpnDnsServer = familyVpnDnsServers.FirstOrDefault();
+            var ownAddresses = string.Join(", ",
+                ownNetworks.Where(x => !x.Prefix.IsIPv6LinkLocal).Select(x => x.Prefix));
+
             var targetList = string.Join(", ", targets);
             var udpAction = vpnDnsServer != null ? $"dnat to {vpnDnsServer}" : "reject";
             var tcpAction = vpnDnsServer != null ? $"dnat to {vpnDnsServer}" : "reject with tcp reset";
 
             builder.Append($"table {family} {GetDnsRedirectTable(adapterName)} {{\n");
-            builder.Append("  chain dns {\n");
-            builder.Append(vpnDnsServer != null
-                ? "    type nat hook prerouting priority -100; policy accept;\n"
-                : "    type filter hook forward priority 0; policy accept;\n");
-            if (interfaces.Length > 0)
-                builder.Append($"    iifname {{ {interfaces} }} return\n");
-            if (ownAddresses.Length > 0)
-                builder.Append($"    {family} daddr {{ {ownAddresses} }} return\n");
-            builder.Append($"    {family} daddr {{ {targetList} }} udp dport 53 {udpAction}\n");
-            builder.Append($"    {family} daddr {{ {targetList} }} tcp dport 53 {tcpAction}\n");
-            builder.Append("  }\n}\n");
+            if (targets.Length > 0) {
+                builder.Append("  chain dns {\n");
+                builder.Append(vpnDnsServer != null
+                    ? "    type nat hook prerouting priority -100; policy accept;\n"
+                    : "    type filter hook forward priority 0; policy accept;\n");
+
+                if (interfaces.Length > 0)
+                    builder.Append($"    iifname {{ {interfaces} }} return\n");
+                if (ownAddresses.Length > 0)
+                    builder.Append($"    {family} daddr {{ {ownAddresses} }} return\n");
+                builder.Append($"    {family} daddr {{ {targetList} }} udp dport 53 {udpAction}\n");
+                builder.Append($"    {family} daddr {{ {targetList} }} tcp dport 53 {tcpAction}\n");
+                builder.Append("  }\n");
+            }
+
+            if (useExclusiveDns && vpnDnsServer != null && targets.Length > 0) {
+                builder.Append("  chain dns_tracked {\n");
+                builder.Append("    type filter hook forward priority 0; policy accept;\n");
+                if (interfaces.Length > 0)
+                    builder.Append($"    iifname {{ {interfaces} }} return\n");
+                builder.Append($"    {family} daddr {{ {string.Join(", ", familyVpnDnsServers)} }} return\n");
+                AppendDnsRefusals(builder, "", family, targetList);
+                builder.Append("  }\n");
+            }
+
+            if (isUserChained)
+                AppendUserDnsChains(builder, adapterName, family, targets, userTargets, familyVpnDnsServers);
+
+            builder.Append("}\n");
         }
 
         return builder.ToString();
+    }
+
+    // A person's own sockets' DNS, in the output hook (FirstRegularUserId), but to this machine's own addresses, which
+    // the kernel sends by the loopback, so an fe80:: one of ours is told from a resolver's of that address on another
+    // link. Sent to the VPN's server, or refused where the VPN has none of the family. To an fe80:: resolver it is
+    // refused, never sent: it keeps its fe80:: source, which no answer through the tunnel reaches, and a socket
+    // connected to the link sends it out by the link; refused, the resolver goes on to its next server
+    private static void AppendUserDnsChains(StringBuilder builder, string adapterName, string family,
+        IReadOnlyList<IpNetwork> targets, IReadOnlyList<IpNetwork> userTargets, IReadOnlyList<IPAddress> vpnDnsServers)
+    {
+        var user = $"meta skuid >= {FirstRegularUserId} ";
+        var targetList = string.Join(", ", targets);
+        var userTargetList = string.Join(", ", userTargets);
+        var vpnDnsServer = vpnDnsServers.FirstOrDefault();
+        if (vpnDnsServer == null) {
+            builder.Append("  chain user {\n");
+            builder.Append("    type filter hook output priority 0; policy accept;\n");
+            builder.Append("    oifname \"lo\" return\n");
+            AppendDnsRefusals(builder, user, family, userTargetList);
+            builder.Append("  }\n");
+            return;
+        }
+
+        if (targets.Count > 0) {
+            builder.Append("  chain user {\n");
+            builder.Append("    type nat hook output priority -100; policy accept;\n");
+            builder.Append("    oifname \"lo\" return\n");
+            builder.Append($"    {user}{family} daddr {{ {targetList} }} udp dport 53 dnat to {vpnDnsServer}\n");
+            builder.Append($"    {user}{family} daddr {{ {targetList} }} tcp dport 53 dnat to {vpnDnsServer}\n");
+            builder.Append("  }\n");
+        }
+
+        builder.Append("  chain user_tracked {\n");
+        builder.Append("    type filter hook output priority 0; policy accept;\n");
+        builder.Append("    oifname \"lo\" return\n");
+        builder.Append($"    {family} daddr {{ {string.Join(", ", vpnDnsServers)} }} return\n");
+        AppendDnsRefusals(builder, user, family, userTargetList);
+        builder.Append("  }\n");
+        if (targets.Count == 0)
+            return;
+
+        // The redirected query keeps the local network's source address, which the tunnel does not carry. The
+        // redirect's own translation alone: another of the person's keeps its source
+        var redirected = $"ct status dnat ct original {family} daddr {{ {targetList} }} ct original proto-dst 53 " +
+                         $"ct reply {family} saddr {vpnDnsServer} ct reply proto-src 53";
+
+        builder.Append("  chain user_source {\n");
+        builder.Append("    type nat hook postrouting priority 100; policy accept;\n");
+        builder.Append($"    oifname \"{adapterName}\" {user}{redirected} masquerade\n");
+        builder.Append("  }\n");
+    }
+
+    private static void AppendDnsRefusals(StringBuilder builder, string match, string family, string targetList)
+    {
+        builder.Append($"    {match}{family} daddr {{ {targetList} }} udp dport 53 reject\n");
+        builder.Append($"    {match}{family} daddr {{ {targetList} }} tcp dport 53 reject with tcp reset\n");
     }
 
     private static string GetDnsRedirectTable(string adapterName) => $"vpnhood_dns_{adapterName}";
@@ -1488,10 +1588,11 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested(); // before the command, never in it
+        var removal = CreateDnsRedirectRemoval(adapterName,
+            IPAddressUtil.IsFamilyInSystem(AddressFamily.InterNetworkV6));
+
         return VhInvoker.TryInvokeAsync($"remove the DNS redirect of {adapterName}", failureLevel, () =>
-            ExecuteCommandToEndAsync(
-                $"if command -v nft >/dev/null; then " +
-                $"{LoadNftCommand(CreateDnsRedirectRemoval(adapterName, Socket.OSSupportsIPv6))}; fi",
+            ExecuteCommandToEndAsync($"if command -v nft >/dev/null; then {LoadNftCommand(removal)}; fi",
                 cancellationToken));
     }
 

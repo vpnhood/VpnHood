@@ -2,13 +2,15 @@ using Android.Content;
 using Android.Graphics;
 using Android.Webkit;
 using Microsoft.Extensions.Logging;
+using VpnHood.AppLogic.Api.App;
+using VpnHood.Core.Client.Devices.Android.ActivityEvents;
 using VpnHood.Net.Toolkit.Logging;
 using NativeWebView = Android.Webkit.WebView;
 
 namespace VpnHood.AppHosting.WebView.Android;
 
-// localToken: the token of the address the page came from, which a loopback link it opens asks for.
-internal class AndroidWebViewClient(Func<string?> localToken) : WebViewClient
+// pageUrl: the address the page came from, at its own web server, which carries the token that server asks for.
+internal class AndroidWebViewClient(Func<Uri?> pageUrl) : WebViewClient
 {
     public event EventHandler? PageLoaded;
     public event EventHandler? LoadFailed;
@@ -27,12 +29,13 @@ internal class AndroidWebViewClient(Func<string?> localToken) : WebViewClient
         if (webView == null || url == null || IsMainHost(url))
             return false;
 
-        // The page opens the log/report via window.open at the on-device loopback server. Show it in an in-app
-        // viewer (with find + share) instead of an external browser, which can't reach the loopback server and
-        // kicks the user out of the app. Non-loopback links are real external links → system browser.
-        if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.IsLoopback &&
-            webView.Context is Activity activity) {
-            AndroidReportViewer.Show(activity, uri, localToken());
+        // The page opens the log/report via window.open at its own server, on the device. Show it in an in-app
+        // viewer (with find + share) with the token that server asks for, instead of an external browser, which can't
+        // send it and kicks the user out of the app. Any other link goes to the system browser, another server on the
+        // device too, which the token is not for.
+        if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && pageUrl() is { } page && IsPageServer(uri, page) &&
+            webView.Context is IActivityEvent activityEvent) {
+            AndroidReportViewer.Show(activityEvent, uri, LocalApiToken.Read(page));
             return true;
         }
 
@@ -46,6 +49,13 @@ internal class AndroidWebViewClient(Func<string?> localToken) : WebViewClient
         }
 
         return true;
+    }
+
+    // The page's own server: a loopback one of the same scheme, host and port as the page's address, as an address's
+    // left part names them, with a scheme's default port left out
+    private static bool IsPageServer(Uri uri, Uri page)
+    {
+        return uri.IsLoopback && uri.GetLeftPart(UriPartial.Authority) == page.GetLeftPart(UriPartial.Authority);
     }
 
     // used for Window.Open such as SendReport

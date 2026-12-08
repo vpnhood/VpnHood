@@ -100,8 +100,10 @@ the OS reads - its attributes, its `[Register]` name, its access keys.
 - **Windows** — WebView2 in a Win32 window, no WPF (2026-10-06): `WindowsWebViewUi` run in `dev` on
   the dev machine and the Windows VM shows the page with its focus on each activation, opens the
   log link in a window of its own, comes back when asked, ends on the host's cancel, shows the one message, and fits 1366x768 in landscape. The WPF window it
-  replaced ran over a service (2026-09-23). Still to try: the runtime-missing fallback, a display
-  change, the taskbar badge seen.
+  replaced ran over a service (2026-09-23). WebView2's browser process ended under an open log window (2026-12-07,
+  the Windows 10 VM): the page and the log window come back, also where the first two tries to make the web view
+  again fail; a log window whose load fails, as on an HTTP error, closes, but not one whose slow first load a reload
+  replaces. Still to try: the runtime-missing fallback, a display change, the taskbar badge seen.
 - **Android** — build-verified (adapter + full `Client.Android.Web` app). Still smoke-test on a
   device (content-view swap, hardware back, background→foreground recovery).
 

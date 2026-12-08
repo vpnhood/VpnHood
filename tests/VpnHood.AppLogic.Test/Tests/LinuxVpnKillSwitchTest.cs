@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net;
 using System.Text.RegularExpressions;
 using VpnHood.Core.Client.Devices.Linux;
 using VpnHood.Core.Client.VpnServices.Abstractions;
@@ -56,6 +57,96 @@ public class LinuxVpnKillSwitchTest
             "A reply from the split's ranges was held, or a port forward's went.");
         Assert.IsFalse(gatewayForward.Any(x => x.Contains("saddr", StringComparison.Ordinal)),
             "A device behind the gateway went out by its own local address, or a port forward's answer did.");
+    }
+
+    // DNS that NAT sent elsewhere, as the VPN adapter's redirect of a rootless container's lookup to the VPN's server,
+    // still names its first route's interface in the output hook: the output chain's DNS block dropped the redirect's
+    // lookups, and its tunnel rule let out DNS that NAT moved off the tunnel. It is judged where it leaves instead, by
+    // the port it was sent to and by the one NAT gave it, as a NAT between port 53 and another leaves it DNS.
+    [TestMethod]
+    public void DNS_that_NAT_sent_elsewhere_goes_by_the_tunnel_alone()
+    {
+        var rules = VpnKillSwitchRules.CreateBySettings("VpnHoodClient", IpNetwork.All.ToIpRanges(),
+            splitLocalNetwork: true);
+
+        var ruleset = new LinuxVpnKillSwitch("linux-kill-switch-test") { LanResolverUser = "dnsmasq" }
+            .CreateRuleset(rules, "vhtun", "system.slice/vh.service");
+
+        var output = ReadChain(ruleset, "output");
+        foreach (var port in new[] { "ct original proto-dst 53", "ct reply proto-src 53" }) {
+            var natDns = Array.IndexOf(output,
+                $"meta l4proto {{ tcp, udp }} ct direction original ct status dnat {port} accept");
+
+            Assert.IsGreaterThanOrEqualTo(0, natDns, $"The output chain held DNS that NAT sent elsewhere ({port}).");
+            Assert.IsLessThan(Array.IndexOf(output, "udp dport 53 drop"), natDns,
+                "The output chain's DNS block came first.");
+        }
+
+        CollectionAssert.AreEqual(new[] {
+            "type filter hook postrouting priority filter; policy accept;",
+            "oifname \"vhtun\" accept",
+            "oifname \"lo\" accept",
+            "meta l4proto { tcp, udp } ct direction original ct status dnat ct original proto-dst 53 drop",
+            "meta l4proto { tcp, udp } ct direction original ct status dnat ct reply proto-src 53 drop"
+        }, ReadChain(ruleset, "postrouting"), "DNS that NAT sent elsewhere left by another interface.");
+    }
+
+    // An out-of-tunnel plan's resolvers, on Allow Bypass VPN where a split or the server leaves them out, are where
+    // the VPN adapter's redirect sends a container's lookup: the forward chain lets it out to them, and so must the
+    // postrouting chain
+    [TestMethod]
+    public void DNS_that_NAT_sent_to_an_out_of_tunnel_plans_resolver_leaves()
+    {
+        var bySettings = VpnKillSwitchRules.CreateBySettings("VpnHoodClient", IpNetwork.All.ToIpRanges(),
+            splitLocalNetwork: true);
+
+        var rules = new VpnKillSwitchRules {
+            AdapterName = "VpnHoodClient",
+            PassIpRanges = bySettings.PassIpRanges,
+            DnsServers = [IPAddress.Parse("8.8.8.8"), IPAddress.Parse("2001:4860:4860::8888")]
+        };
+
+        var ruleset = new LinuxVpnKillSwitch("linux-kill-switch-test") { LanResolverUser = "dnsmasq" }
+            .CreateRuleset(rules, "vhtun", "system.slice/vh.service");
+
+        CollectionAssert.AreEqual(new[] {
+            "type filter hook postrouting priority filter; policy accept;",
+            "oifname \"vhtun\" accept",
+            "oifname \"lo\" accept",
+            "meta l4proto { tcp, udp } th dport 53 ip daddr @dns_v4 accept",
+            "meta l4proto { tcp, udp } th dport 53 ip6 daddr @dns_v6 accept",
+            "meta l4proto { tcp, udp } ct direction original ct status dnat ct original proto-dst 53 drop",
+            "meta l4proto { tcp, udp } ct direction original ct status dnat ct reply proto-src 53 drop"
+        }, ReadChain(ruleset, "postrouting"), "DNS that NAT sent to an out-of-tunnel plan's resolver was dropped.");
+    }
+
+    // A container's lookup that the VPN adapter's redirect sent to an out-of-tunnel plan's resolver is answered by that
+    // resolver, not by the address it asked; where the split takes the container's own address into the tunnel, as
+    // with no range passing at all, only the answer's own rule lets it back in
+    [TestMethod]
+    public void An_out_of_tunnel_plans_resolver_answers_a_device_the_split_takes_in()
+    {
+        var bySettings = VpnKillSwitchRules.CreateBySettings("VpnHoodClient", IpNetwork.All.ToIpRanges(),
+            splitLocalNetwork: false);
+
+        var rules = new VpnKillSwitchRules {
+            AdapterName = "VpnHoodClient",
+            PassIpRanges = bySettings.PassIpRanges,
+            DnsServers = [IPAddress.Parse("192.168.1.5"), IPAddress.Parse("fd00::5")]
+        };
+
+        var forward = ReadChain(new LinuxVpnKillSwitch("linux-kill-switch-test")
+            .CreateRuleset(rules, "vhtun", "system.slice/vh.service"), "forward");
+
+        Assert.IsFalse(forward.Any(x => x.Contains("@pass_v", StringComparison.Ordinal)), "A range passed.");
+        foreach (var answer in new[] {
+                     "ct direction reply ct reply ip saddr @dns_v4 ct reply proto-src 53 accept",
+                     "ct direction reply ct reply ip6 saddr @dns_v6 ct reply proto-src 53 accept"
+                 }) {
+            var index = Array.IndexOf(forward, answer);
+            Assert.IsGreaterThanOrEqualTo(0, index, $"The resolver's answer was held ({answer}).");
+            Assert.IsLessThan(Array.IndexOf(forward, "drop"), index, "The block came first.");
+        }
     }
 
     // A chain's rules, each trimmed, its hook line first

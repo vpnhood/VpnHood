@@ -1,6 +1,6 @@
 ﻿using System.Web;
-using VpnHood.AppLogic.Api.App;
 using VpnHood.AppLogic.App;
+using Android.Views;
 using Android.Webkit;
 using VpnHood.AppLogic.App.Android.Activities;
 using VpnHood.AppHosting.Common;
@@ -16,14 +16,16 @@ namespace VpnHood.AppHosting.WebView.Android;
 // WebView, swapping the activity's content between the loading screen and the WebView, and reports
 // the WebView client callbacks to WebViewHost. The WebView-version "please update" redirect is
 // Android-specific, so it lives here (it needs the live WebView).
-internal sealed class AndroidWebView : IWebView
+internal sealed class AndroidWebView : IWebView, IDisposable
 {
     private readonly IActivityEvent _activityEvent;
     private readonly AndroidWebViewMainActivityOptions _options;
     private readonly ThemeColors _colors;
+    private readonly AndroidWebViewWindows _windows = new();
     private NativeWebView? _webView;
     private bool _webViewShown;
-    private string? _localToken;
+    private Uri? _pageUrl; // the address the page came from, at its own server, with the token that server asks for
+    private bool _disposed;
 
     private Activity Activity => _activityEvent.Activity;
 
@@ -53,20 +55,20 @@ internal sealed class AndroidWebView : IWebView
         if (_colors.WindowBackgroundColor is { } backgroundColor)
             _webView.SetBackgroundColor(backgroundColor.ToAndroidColor());
 
-        var webViewClient = new AndroidWebViewClient(() => _localToken);
+        var webViewClient = new AndroidWebViewClient(() => _pageUrl);
         webViewClient.PageLoaded += (_, _) => PageLoaded?.Invoke(this, EventArgs.Empty);
         webViewClient.LoadFailed += OnWebViewLoadFailed;
         webViewClient.RenderProcessGone += OnWebViewRenderProcessGone;
         _webView.SetWebViewClient(webViewClient);
-        _webView.SetWebChromeClient(new AndroidWebChromeClient(() => _localToken));
+        _webView.SetWebChromeClient(new AndroidWebChromeClient(() => _pageUrl, _windows));
         if (VpnHoodApp.Instance.Descriptor.IsDebugMode)
             NativeWebView.SetWebContentsDebuggingEnabled(true);
     }
 
     public void Load(Uri url)
     {
-        // the token the page reads after "#", which a loopback link it opens needs too
-        _localToken = LocalApiToken.Read(url);
+        // the page's own server, and the token the page reads after "#", which a link it opens to that server needs too
+        _pageUrl = url;
         _webView?.LoadUrl(ResolveUrl(url).ToString());
     }
 
@@ -113,6 +115,10 @@ internal sealed class AndroidWebView : IWebView
     // nothing), so it must be destroyed and rebuilt before the host loads the page again.
     private void OnWebViewRenderProcessGone(object? sender, EventArgs e)
     {
+        // nothing is built again for an activity that is gone
+        if (_disposed)
+            return;
+
         var oldWebView = _webView;
         _webView = null;
         HideWebView(); // detaches the dead WebView by swapping the content view to the loader
@@ -199,5 +205,23 @@ internal sealed class AndroidWebView : IWebView
             throw new ArgumentException("Could not extract Chrome version from user agent.");
 
         return parts[1].Split(' ').First();
+    }
+
+    // The activity's end does not free a WebView: it and its page live on in the process until Destroy, which must come
+    // after it has left the view tree
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+
+        _disposed = true;
+        _windows.DestroyAll();
+        var webView = _webView;
+        if (webView == null)
+            return;
+
+        _webView = null;
+        (webView.Parent as ViewGroup)?.RemoveView(webView);
+        webView.Destroy();
     }
 }

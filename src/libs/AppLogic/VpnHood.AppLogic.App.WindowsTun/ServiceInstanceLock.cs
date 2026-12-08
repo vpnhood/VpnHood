@@ -53,10 +53,10 @@ public sealed class ServiceInstanceLock : IDisposable
     {
         Semaphore semaphore;
         try {
-            semaphore = new Semaphore(1, 1, administratorsNamespace.Name(SemaphoreName));
+            semaphore = administratorsNamespace.CreateSemaphore(SemaphoreName, 1, 1);
         }
         catch (UnauthorizedAccessException ex) {
-            // it exists, and belongs to an instance this process may not even open
+            // it exists, and belongs to an instance this process may not even open, as an older version's service
             throw new AnotherInstanceIsRunningException($"Another {appId} instance is already running.", ex);
         }
 

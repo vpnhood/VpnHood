@@ -1,5 +1,6 @@
 # Latest
 
+* Fix: On Linux with IPv6 turned off in the kernel (ipv6.disable=1), the server no longer logs errors for the IPv6 listeners, HTTP-01's too, and the IPv6 address it cannot have: it notes that the system has no IPv6, and serves on IPv4 #linux
 * Update: On OpenWrt, the server installs new versions each night at about 4 a.m. by the router's clock, where it checked twice a day at any hour, so its restart for an update falls in the night #openwrt
 
 # v9.1.890

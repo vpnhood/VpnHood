@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Security.Principal;
 using VpnHood.AppLogic.Api.App;
 using VpnHood.AppLogic.App.Utils;
 using VpnHood.Core.Client.VpnServices.Abstractions.Exceptions;
@@ -121,6 +122,31 @@ public class VpnTunnelLockTest : TestAppBase
         using var cancellationTokenSource = new CancellationTokenSource(TimeSpan.FromSeconds(1));
         await Assert.ThrowsAsync<OperationCanceledException>(() =>
             tunnelLock.Take(new RecordingVpnTunnelHolder(), cancellationTokenSource.Token));
+    }
+
+    // The service's hold, its objects made with the security a Windows service gives by default, which gives
+    // Administrators nothing: an elevated app still asks it for the tunnel, and takes it.
+    [TestMethod]
+    [DoNotParallelize] // the machine's one tunnel
+    public async Task Os_lock_hands_the_services_tunnel_to_an_elevated_app()
+    {
+        if (!OperatingSystem.IsWindows())
+            Assert.Inconclusive("Windows only: the security a service gives its objects is LocalSystem's.");
+
+        var tunnelLock = CreateOsTunnelLock();
+        using var serviceToken = WindowsTestTokens.CreateService();
+        var serviceHolder = new RecordingVpnTunnelHolder();
+        using var serviceHold = await WindowsIdentity.RunImpersonatedAsync(serviceToken,
+                () => tunnelLock.Take(serviceHolder, TestContext.CancellationToken))
+            .WaitAsync(Timeout, TestContext.CancellationToken);
+
+        using var administratorToken = WindowsTestTokens.CreateOtherAdministrator();
+        var appHolder = new RecordingVpnTunnelHolder();
+        using var appHold = await WindowsIdentity.RunImpersonatedAsync(administratorToken,
+                () => tunnelLock.Take(appHolder, TestContext.CancellationToken))
+            .WaitAsync(Timeout, TestContext.CancellationToken);
+
+        Assert.IsTrue(serviceHolder.Asked.IsCompleted);
     }
 
     private static IVpnTunnelLock CreateOsTunnelLock()

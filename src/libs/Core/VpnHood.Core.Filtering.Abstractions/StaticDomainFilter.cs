@@ -57,6 +57,16 @@ public class StaticDomainFilter : IDomainFilter
         Includes.Count == 0 &&
         (_nextFilter?.IsEmpty ?? true);
 
+    /// <inheritdoc/>
+    /// <value>
+    /// <see langword="true"/> while the excluded and included lists are empty and the next stage, if any, holds no
+    /// include and no exclude either.
+    /// </value>
+    public bool IsBlockOnly =>
+        Excludes.Count == 0 &&
+        Includes.Count == 0 &&
+        (_nextFilter?.IsBlockOnly ?? true);
+
     // The setters raise Changed: filling a list later changes verdicts, so the caches above must drop
     // theirs and the endpoints re-check IsEmpty — same contract as a gate swap. They copy the list: kept as the
     // caller's own, a change made to it in place showed in IsEmpty and not in the verdicts

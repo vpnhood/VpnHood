@@ -128,6 +128,8 @@ internal class AndroidWebViewMainActivityHandler(
 
         _host?.Dispose();
         _host = null;
+        _webView?.Dispose();
+        _webView = null;
 
         base.OnDestroy();
     }

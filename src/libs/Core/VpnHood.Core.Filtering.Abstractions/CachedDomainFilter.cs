@@ -84,6 +84,10 @@ public class CachedDomainFilter : IDomainFilter
     /// <value>The next stage's value, or <see langword="true"/> without one: this stage holds no rule.</value>
     public bool IsEmpty => _nextFilter?.IsEmpty ?? true;
 
+    /// <inheritdoc/>
+    /// <value>The next stage's value, or <see langword="true"/> without one: this stage holds no rule.</value>
+    public bool IsBlockOnly => _nextFilter?.IsBlockOnly ?? true;
+
     /// <summary>Drops every remembered verdict, expired or not.</summary>
     /// <remarks>A verdict being looked up at that moment is remembered for no later lookup.</remarks>
     public void ClearCache()

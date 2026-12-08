@@ -62,21 +62,23 @@ public class AndroidAppMainActivityHandler
 
     /// <summary>
     /// Called when the activity is created: it takes the app's UI context, configures the window's insets, and imports an
-    /// access key the intent carries.
+    /// access key the launch's intent carries; an activity Android makes again, from its saved state or from Recents,
+    /// imports none.
     /// </summary>
     /// <param name="savedInstanceState">The state Android saved, or <see langword="null"/>.</param>
     protected virtual void OnCreate(Bundle? savedInstanceState)
     {
-        _ = savedInstanceState;
-
         TakeUiContext();
 
         // initialize the window
         VhInvoker.TryInvoke("configure the window insets", LogLevel.Warning, () =>
             WindowInsetUtils.Configure(ActivityEvent.Activity.Window, false, false, false, _chromeColor));
 
-        // process intent
-        ProcessIntent(ActivityEvent.Activity.Intent);
+        // The launch's own key alone: Android hands the same intent again as it makes the activity again, from Recents
+        // or after the process was ended, where its key's server would be chosen again over the person's later choice
+        var intent = ActivityEvent.Activity.Intent;
+        if (savedInstanceState == null && intent?.Flags.HasFlag(ActivityFlags.LaunchedFromHistory) != true)
+            ProcessIntent(intent);
     }
 
     /// <summary>Called when the activity gets a new intent: it imports an access key the intent carries.</summary>

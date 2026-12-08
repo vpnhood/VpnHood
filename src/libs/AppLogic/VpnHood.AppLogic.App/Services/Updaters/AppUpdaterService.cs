@@ -344,9 +344,9 @@ internal class AppUpdaterService : IAppUpdaterService, IDisposable
         // it has no update to offer, and the feed decides
         None,
 
-        // it said "none" before a connect, which may only mean it could not reach its servers - Play
-        // answers "none" with no connection to Google, and a filtered network reaches the store only
-        // through the tunnel - so the try after the connect asks it again
+        // it failed, or said "none" before a connect where that may only mean it could not reach its
+        // servers - Play answers "none" with no connection to Google, and a filtered network reaches the
+        // store only through the tunnel - so the try after the connect asks it again
         Unconfirmed,
 
         // it has the update in hand: shown, waiting its turn, or put off
@@ -373,7 +373,7 @@ internal class AppUpdaterService : IAppUpdaterService, IDisposable
         }
 
         if (state.Stage == ProviderUpdaters.AppUpdateStage.None)
-            return _isConnected() ? StoreAnswer.None : StoreAnswer.Unconfirmed;
+            return _isConnected() || store.IsNoneAnswer ? StoreAnswer.None : StoreAnswer.Unconfirmed;
 
         // an offer belongs to the version it was made to: an install starts a new one
         var now = FastDateTime.UtcNow;

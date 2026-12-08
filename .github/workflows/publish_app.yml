@@ -619,7 +619,8 @@ jobs:
           path: ${{ env.MODULE_DIR }}/windows-web
       # The Google build's AAB and feed go out with its Play leg alone: the Play build reads that feed for its update
       # notice, so a release that skipped Play (PublishByGithub.ps1 -githubOnly) must not name a version Play lacks.
-      # With no feed at latest/download, the app keeps the one it read before.
+      # Publish-GithubRelease.ps1 then carries the Play build's feed and APK over from the last stable release that
+      # has them, so latest/download still serves the version Play has.
       - uses: actions/download-artifact@v8
         if: needs.build-android.result == 'success' && inputs.publish_play != false
         with:

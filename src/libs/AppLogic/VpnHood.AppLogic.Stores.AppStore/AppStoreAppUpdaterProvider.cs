@@ -31,6 +31,10 @@ public class AppStoreAppUpdaterProvider(Version appVersion) : IAppUpdaterProvide
     public bool HasOwnScreen => true;
 
     /// <inheritdoc/>
+    /// <remarks>It is <see langword="true"/>: a read of the iTunes Lookup API that fails throws.</remarks>
+    public bool IsNoneAnswer => true;
+
+    /// <inheritdoc/>
     /// <remarks>It is <see langword="false"/>: the App Store installs the update, and stops the app itself.</remarks>
     public bool IsInstalling => false;
 

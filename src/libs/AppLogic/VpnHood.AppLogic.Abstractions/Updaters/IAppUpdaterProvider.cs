@@ -15,10 +15,18 @@ public interface IAppUpdaterProvider
     /// <summary>
     /// Gets a value indicating whether a store's own screen shows the update, where the person decides: the check opens
     /// it by itself after a delay, the store's offer keeps the feed's notice away, and its "none" before a connect waits
-    /// for the connect; otherwise, the app's notice offers the update, which starts at the person's press, or by itself
-    /// where the channel's automatic update is on (<see cref="IsAutomaticUpdateSupported"/>).
+    /// for the connect unless it is an answer (<see cref="IsNoneAnswer"/>); otherwise, the app's notice offers the
+    /// update, which starts at the person's press, or by itself where the channel's automatic update is on
+    /// (<see cref="IsAutomaticUpdateSupported"/>).
     /// </summary>
     bool HasOwnScreen { get; }
+
+    /// <summary>
+    /// Gets a value indicating whether the store's "none" is its answer, as it throws where it cannot reach its servers;
+    /// <see langword="false"/> by default, for a store that answers "none" then too, as Google Play's, whose "none"
+    /// before a connect is asked again after it, through the tunnel.
+    /// </summary>
+    bool IsNoneAnswer => false;
 
     /// <summary>Asks the channel for an update now, which may take the network.</summary>
     /// <param name="feedRelease">The feed's newer release, or <see langword="null"/>.</param>

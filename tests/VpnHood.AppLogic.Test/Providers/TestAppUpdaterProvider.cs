@@ -28,6 +28,9 @@ internal class TestAppUpdaterProvider : IAppUpdaterProvider
 
     public bool HasOwnScreen => true;
 
+    // A store whose "none" is an answer (the App Store); false stands for Play.
+    public bool IsNoneAnswer { get; set; }
+
     public bool IsInstalling => false;
 
     public async Task<AppUpdateState> Check(AppRelease? feedRelease, IUiContext? uiContext,

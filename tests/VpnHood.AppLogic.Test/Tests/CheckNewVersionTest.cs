@@ -296,6 +296,27 @@ public class CheckNewVersionTest : TestAppBase
         Assert.IsNotNull(updaterService.Status.CheckedTime);
     }
 
+    // A store whose "none" is an answer, as the App Store's, which throws where it cannot reach its
+    // servers: in a store build, which has no feed, a check before a connect says there is nothing
+    // newer, not that it could not check.
+    [TestMethod]
+    public async Task A_store_none_that_is_an_answer_counts_before_a_connect()
+    {
+        var updaterProvider = new TestAppUpdaterProvider { IsNoneAnswer = true };
+        using var updaterService = new AppUpdaterService(CreateUpdaterFolder(), CurrentAppVersion,
+            new AppUpdaterOptions {
+                UpdaterProvider = updaterProvider
+            }, isConnected: () => false);
+        var uiContext = new TestHelper.TestAppUiContext();
+
+        Assert.AreEqual(VersionCheckResult.Latest, await updaterService.CheckForUpdate(uiContext, force: true, TestCt));
+        Assert.IsNotNull(updaterService.Status.CheckedTime);
+
+        // Play's "none" then may be Play out of reach
+        updaterProvider.IsNoneAnswer = false;
+        Assert.AreEqual(VersionCheckResult.Failed, await updaterService.CheckForUpdate(uiContext, force: true, TestCt));
+    }
+
     // A store out of reach answers "none", so the store's offer keeps the feed's notice away until it
     // has made none for UpdaterOfferPeriod: only then is the feed's notice the way.
     [TestMethod]

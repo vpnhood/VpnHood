@@ -44,6 +44,10 @@ public class GalaxyStoreAppUpdaterProvider(Version appVersion, string packageNam
     public bool HasOwnScreen => true;
 
     /// <inheritdoc/>
+    /// <remarks>It is <see langword="true"/>: a read of Galaxy Store's page data that fails throws.</remarks>
+    public bool IsNoneAnswer => true;
+
+    /// <inheritdoc/>
     /// <remarks>It is <see langword="false"/>: Galaxy Store installs the update, and stops the app itself.</remarks>
     public bool IsInstalling => false;
 

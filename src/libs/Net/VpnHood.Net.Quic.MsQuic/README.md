@@ -16,7 +16,10 @@ dotnet add package VpnHood.Net.Quic.MsQuic
   connections implement `IQuicServerConnection`, and their streams `IQuicStream`. `MsQuicServer.IsSupported`
   tells whether the platform can listen.
 - `MsQuicClientFactory` is the platform's `IQuicClientFactory`, which makes `MsQuicClient`s.
-- The package references `Microsoft.Native.Quic.MsQuic.OpenSSL`, which brings a native MsQuic library.
+- The native MsQuic library comes with the package: Windows' from `Microsoft.Native.Quic.MsQuic.OpenSSL`, and
+  Linux's from `VpnHood.Net.Quic.MsQuic.LinuxNative`, for `linux-x64` and `linux-arm64` (glibc 2.27 and later) and
+  `linux-musl-x64` and `linux-musl-arm64` (musl, as OpenWrt). A publish for one of these runtimes puts it in the
+  app's folder, where `System.Net.Quic` loads it, so nothing has to be installed on the machine.
 
 ## Packages
 

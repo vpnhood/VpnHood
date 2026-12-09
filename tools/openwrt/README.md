@@ -2,7 +2,7 @@
 
 On OpenWrt 25.12, CLIENT or CONNECT can turn the router into a VPN gateway. A phone or computer on the LAN sets it up in a browser using the app's screens. LAN devices then use the tunnel without installing an app. Install one gateway package at a time. The separate SERVER package runs a VPN server on the router.
 
-The x86-64 gateway lab uses a router with 512 MB of RAM. The app and its VPN host used about 280 MB while connected. Choose a package whose filename ends in the result of `apk --print-arch`. The releases include `x86_64`, `aarch64_generic`, `aarch64_cortex-a53`, `aarch64_cortex-a72` (Raspberry Pi 4) and `aarch64_cortex-a76` (Raspberry Pi 5) packages; the ARM64 ones carry the same build. The packages depend on OpenWrt 25.12's own packages, ICU 78 among them, so they install on 25.12.
+The x86-64 gateway lab uses a router with 512 MB of RAM. The app and its VPN host used about 280 MB while connected. Choose a package whose filename ends in the result of `apk --print-arch`. The releases include `x86_64`, `aarch64_generic`, `aarch64_cortex-a53`, `aarch64_cortex-a72` (Raspberry Pi 4) and `aarch64_cortex-a76` (Raspberry Pi 5) packages; the ARM64 ones carry the same build. Each carries MsQuic for its architecture, so the app takes the QUIC channel as on any other Linux. The packages depend on OpenWrt 25.12's own packages, ICU 78 among them, so they install on 25.12.
 
 ## Install and manage the gateway
 

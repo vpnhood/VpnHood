@@ -1,5 +1,6 @@
 # Latest
 
+* Update: On Linux, the server carries its own MsQuic for QUIC, so its installer no longer adds Microsoft's package source and MsQuic's package, nor the Docker image's build MsQuic's, and a server installed without root has MsQuic too, for a QUIC port it may take #linux
 * Fix: On an OpenWrt router with IPv6 from its provider, the server's users now reach IPv6 sites; their IPv6 went nowhere, and sites with IPv6 alone failed. The server adds a route for its users while it runs and changes none of the router's settings #openwrt
 * Fix: On Linux with IPv6 turned off in the kernel (ipv6.disable=1), the server no longer logs an error at each start for its VPN adapter's IPv6 address, which it cannot have there: it notes that the system has no IPv6 #linux
 * Update: On OpenWrt, the server installs new versions each night at about 4 a.m. by the router's clock, where it checked twice a day at any hour, so its restart for an update falls in the night #openwrt

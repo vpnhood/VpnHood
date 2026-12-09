@@ -63,7 +63,7 @@ if ($composeText -notmatch "(?m)^\s+image: $([regex]::Escape($composeImage))$") 
 [IO.File]::WriteAllText($module_yamlFile, $composeText);
 
 # The image's build context, not the source (see the Dockerfile): the release's Linux packages and
-# install scripts, one folder per Docker architecture, beside the two scripts the Dockerfile runs.
+# install scripts, one folder per Docker architecture, beside the supervisor the Dockerfile installs.
 # The packages come first: pub/Server/Publish.ps1 locally, the workflow's build job in CI.
 $contextDir = "$packagesRootDir/$packageServerDirName/docker-context";
 Remove-Item -Path $contextDir -Recurse -Force -ErrorAction Ignore;
@@ -76,7 +76,7 @@ foreach ($arch in @("amd64", "arm64")) {
 	Copy-Item -Path ($packageFile -replace '\.tar\.gz$', '.sh') -Destination "$contextDir/$arch/install.sh";
 }
 # bash in the image reads LF only, whatever line endings the checkout has
-foreach ($script in @("$templateDir/vhsupervisor.sh", "$PSScriptRoot/Linux/install-msquic.sh")) {
+foreach ($script in @("$templateDir/vhsupervisor.sh")) {
 	$text = (Get-Content -Path $script -Raw) -replace "`r`n", "`n";
 	[IO.File]::WriteAllText("$contextDir/$(Split-Path $script -Leaf)", $text);
 }

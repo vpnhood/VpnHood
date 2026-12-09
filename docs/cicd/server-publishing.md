@@ -28,8 +28,7 @@ release in itself.
 ## What a release ships
 
 - **Linux** (`linux-x64`, `linux-arm64`): `.tar.gz`, install `.sh`, update `.json`; from `linux-any`,
-  the install script that picks the architecture (`VpnHoodServer-linux.sh`), the MsQuic installer
-  (`VpnHoodServer-linux-msquic.sh`), the operating-system updates script
+  the install script that picks the architecture (`VpnHoodServer-linux.sh`), the operating-system updates script
   (`VpnHoodServer-linux-os-updates.sh`, which the install script downloads for `-osupdate` or its question),
   and the installer for a user without root (`VpnHoodServer-linux-noroot.sh`, from
   `src/apps/Server/pub/Linux-NoRoot/`; it picks the architecture itself, and its updater downloads it from the

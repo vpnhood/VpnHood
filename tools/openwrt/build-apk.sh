@@ -35,16 +35,24 @@ case "$arch" in
 	*) fail "Unsupported OpenWrt architecture: $arch" ;;
 esac
 
+is_elf_for_machine() {
+	[ -f "$1" ] &&
+		[ "$(od -An -t x1 -N 6 "$1" | tr -d ' \n')" = 7f454c460201 ] &&
+		[ "$(od -An -t u1 -j 18 -N 2 "$1" | xargs)" = "$machine 0" ]
+}
+
 check_executable() {
-	if [ ! -f "$1" ] ||
-		[ "$(od -An -t x1 -N 6 "$1" | tr -d ' \n')" != 7f454c460201 ] ||
-		[ "$(od -An -t u1 -j 18 -N 2 "$1" | xargs)" != "$machine 0" ] ||
-		! grep -aqF "/lib/ld-musl-$musl_arch.so.1" "$1"; then
+	if ! is_elf_for_machine "$1" || ! grep -aqF "/lib/ld-musl-$musl_arch.so.1" "$1"; then
 		fail "Expected a $musl_arch musl executable: $1"
 	fi
 }
 
 check_executable "$publish/$assembly"
+# MsQuic, for QUIC, which the publish takes from the VpnHood.Net.Quic.MsQuic.LinuxNative package: without it the app
+# would run on TCP alone, and nothing would say so
+is_elf_for_machine "$publish/libmsquic.so.2" && grep -aqF "libc.musl-$musl_arch.so.1" "$publish/libmsquic.so.2" &&
+	grep -aqF MsQuicOpenVersion "$publish/libmsquic.so.2" ||
+	fail "Expected the $musl_arch musl MsQuic: $publish/libmsquic.so.2"
 if [ "$product" != server ]; then
 	check_executable "$publish/${assembly}VpnHost"
 	[ -s "$publish/assets/web-root.zip" ] || fail 'The publish has no browser UI (assets/web-root.zip).'

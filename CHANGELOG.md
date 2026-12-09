@@ -1,5 +1,7 @@
 # Latest
 
+* Feature: On OpenWrt, the app connects with the QUIC protocol too, where a router had TCP and UDP alone #openwrt
+* Update: On Linux, the app carries its own MsQuic for the QUIC protocol, so its installer no longer adds Microsoft's package source and MsQuic's package, and the app has QUIC on every distribution it runs on, Amazon Linux among them, where the installer could not add it #linux
 * Feature: When you set the password of the app's page on a router or another device without a screen, an eye in the New password box shows what you type, and the Confirm box goes away while it does #linux #openwrt
 * Fix: In the Store edition on Windows, the internet comes back as soon as you disconnect, where it was gone for about 3 seconds #windows #store
 * Fix: On Android, opening the app again from the recent apps no longer chooses again the server of the link that first opened it #android

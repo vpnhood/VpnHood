@@ -338,7 +338,7 @@ fi
 # ------------------------------------------------------------------
 # The package
 # ------------------------------------------------------------------
-# wget, for the package, MsQuic and the updater. The command that brought this script here also takes curl, as the
+# wget, for the package and the updater. The command that brought this script here also takes curl, as the
 # base systems of Fedora, the Red Hat family, openSUSE and Arch have no wget, and Ubuntu's desktop no curl.
 function install_wget() {
 	if command -v apt-get >/dev/null 2>&1; then
@@ -405,9 +405,9 @@ fi
 # the package the updater of earlier releases left in its working folder, /
 rm -f "/$assemblyName-linux.tar.gz";
 
-# ICU, once the package is in, as MsQuic below: .NET reads its culture data from it and stops at start
-# without it, the service and the commands as well as the window. Most systems have it; a minimal one,
-# Debian 13's cloud image among them, does not. Found by glob, as MsQuic is. Debian and Ubuntu carry
+# ICU, once the package is in: .NET reads its culture data from it and stops at start without it, the
+# service and the commands as well as the window. Most systems have it; a minimal one, Debian 13's cloud
+# image among them, does not. Found by glob, as a library's folder differs. Debian and Ubuntu carry
 # ICU's version in the package's name (libicu76). Arch needs no branch: its pacman cannot run without
 # ICU, so it is there wherever pacman is.
 function icu_found() {
@@ -469,24 +469,10 @@ if ! nft_found; then
 	fi
 fi
 
-# MsQuic, for the QUIC channel, once the package is in: a run that fails before changes nothing else.
-# Optional everywhere: without it the client uses TCP. Where the distribution has no package for it,
-# it goes in the version folder. One try of 30 s at its download: an update installed from its package
-# alone, after a disconnect, may find the server out of reach, and a connect made meanwhile is dropped
-# at the service's stop below. Such a version, where the distribution has none - Arch's - stays without
-# QUIC until an install that reaches the server: left so, as it is rare and TCP still works.
-msquic_url="$releaseUrl/$assemblyName-linux-msquic.sh"
-if ! msquic_script=$(wget -q --timeout=30 --tries=1 -O- "$msquic_url"); then
-	echo "WARNING: Could not download MsQuic installer from: $msquic_url"
-	echo "WARNING: wget failed. Skipping MsQuic installation."
-elif ! bash <(printf '%s' "$msquic_script") "$binDir"; then
-	echo "WARNING: MsQuic installation failed. The client will use TCP."
-fi
-
 # A way to set the VPN's DNS: the adapter fails a connect without one rather than let DNS go around the
 # tunnel, and a minimal system, Ubuntu 24.04's among them, has none. So where there is neither resolvectl
 # nor openresolv, systemd-resolved comes in: Debian's resolvconf refuses the adapter's exclusive entry,
-# and systemd's own is resolvectl under another name. After MsQuic, as the machine's DNS changes here.
+# and systemd's own is resolvectl under another name.
 # One that comes installed and off, as on Arch and AlmaLinux 8, goes on at a new install, or the app could not
 # connect there, and when a person runs this script again, which is what the connect's error tells them to do. Not
 # at an update, run with -q, when someone may have turned it off since; nor where it is masked, which only a person

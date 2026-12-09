@@ -108,6 +108,12 @@ dotnet publish $projectDir `
 
 if ($LASTEXITCODE -gt 0) { Throw "The publish exited with error code: " + $lastexitcode; }
 
+# MsQuic, for QUIC, which the publish takes from VpnHood.Net.Quic.MsQuic.LinuxNative: a Linux package without it would
+# run without QUIC, and nothing would say so
+if ($os -ieq "linux" -and -not (Test-Path "$publishDir/$versionTag/libmsquic.so.2")) {
+    Throw "The $runtime publish has no libmsquic.so.2, which VpnHood.Net.Quic.MsQuic.LinuxNative brings.";
+}
+
 
 # create installation script
 Write-Output "Creating installation script...";

@@ -72,17 +72,9 @@ $installAnyContent = $installAnyContent.Replace('$installerUrl_x64', $installerU
 $installAnyContent = $installAnyContent -replace "`r`n", $lineEnding;
 $installAnyContent | Out-File -FilePath $module_installScriptFile -Encoding ASCII -Force -NoNewline;
 
-# The MsQuic installer, without \r, named after the app as its any-CPU script is: every app's install
-# script downloads <app>-linux-msquic.sh from the app's own release. The copy to latest below takes
-# it along.
-Write-Host "Copying msquic installer..." -ForegroundColor Green
-$msquicSrc = "$solutionDir/src/apps/Server/pub/Linux/install-msquic.sh";
-$msquicDst = "$moduleDir/$assemblyName-$os-msquic.sh";
-New-Item -ItemType Directory -Path (Split-Path $msquicDst -Parent) -Force | Out-Null
-(Get-Content $msquicSrc -Raw) -replace "`r", "" | Out-File -FilePath $msquicDst -Encoding ASCII -Force -NoNewline
-
-# The server's operating-system updates script, the same way: its install script downloads
-# <app>-linux-os-updates.sh from its own release. The clients have no such option.
+# The server's operating-system updates script, without \r, named after the app as its any-CPU script is: its
+# install script downloads <app>-linux-os-updates.sh from its own release. The clients have no such option. The
+# copy to latest below takes it along.
 if ($installTemplate -eq "install") {
     Write-Host "Copying OS updates script..." -ForegroundColor Green
     $osUpdatesSrc = "$solutionDir/src/apps/Server/pub/Linux/install-os-updates.sh";

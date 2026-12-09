@@ -42,15 +42,33 @@ which the device would fetch outside the tunnel.
 Implementations:
 
 - **`VpnHood.Net.Quic.MsQuic`** (Windows / Linux) — `MsQuicClient`, `MsQuicServer`,
-  `MsQuicConnection`, `MsQuicListener`, `MsQuicClientFactory`. Owns the
-  `Microsoft.Native.Quic.MsQuic.OpenSSL` native package. `MsQuicClient.IsSupported` /
-  `MsQuicServer.IsSupported` report platform availability. Client **and** server.
+  `MsQuicConnection`, `MsQuicListener`, `MsQuicClientFactory`. Owns the native packages: Microsoft's
+  `Microsoft.Native.Quic.MsQuic.OpenSSL` for Windows, and VpnHood's own `VpnHood.Net.Quic.MsQuic.LinuxNative` for
+  Linux. `MsQuicClient.IsSupported` / `MsQuicServer.IsSupported` report platform availability. Client **and** server.
 - **`VpnHood.Net.Quic.Ios`** (iOS 15+) — `IosQuicClient`, `IosQuicConnection`, `IosQuicStream`,
   `IosQuicClientFactory`, built on Apple's Network.framework (`NWMultiplexGroup` /
   `NWConnectionGroup` / `NWProtocolQuicOptions`). **Client only** (iOS is never a server).
 - **`VpnHood.Net.Quic.Android`** — `AndroidQuicClient`, `AndroidQuicConnection`, `AndroidQuicStream`,
   `AndroidQuicClientFactory`, over a `libmsquic.so` built for Android (see that project's README).
   **Client only**.
+
+### Where QUIC runs
+
+| Platform | Implementation | Native QUIC |
+|----------|----------------|-------------|
+| Windows | `VpnHood.Net.Quic.MsQuic` | Microsoft's `msquic.dll` (`Microsoft.Native.Quic.MsQuic.OpenSSL`) |
+| Linux, x64 and arm64: glibc 2.27 and later, and musl (OpenWrt, Alpine) | `VpnHood.Net.Quic.MsQuic` | VpnHood's `libmsquic.so.2` (`VpnHood.Net.Quic.MsQuic.LinuxNative`) |
+| Android: arm64-v8a, armeabi-v7a, x86_64 | `VpnHood.Net.Quic.Android` | VpnHood's `libmsquic.so` (`VpnHood.Net.Quic.MsQuic.AndroidNative`) |
+| iOS 15 and later | `VpnHood.Net.Quic.Ios` | Apple's Network.framework |
+
+VpnHood builds MsQuic itself for Linux and Android, in
+[its fork of msquic](https://github.com/vpnhood/VpnHood.Net.Quic.MsQuic.AndroidNative): Microsoft ships no build for
+Android or musl, and for Linux only packages of some distributions, from a package feed of its own that an installer
+had to add as root. Every Linux publish carries the library in the app's folder, where `System.Net.Quic` loads it
+before any copy the system has, so the Linux packages, the OpenWrt packages and the server's Docker image need nothing
+installed, and a server installed without root has QUIC too. Each build is checked before it is published, on x64 and
+arm64, in 14 glibc distributions and Alpine; the fork's `linux/README.md` says why and how, and what it gives up: a fix
+to MsQuic or its OpenSSL reaches the apps with a VpnHood release, not with the system's updates.
 
 ### Client — the QUIC of the client's socket factory
 `IQuicClientFactory` is the platform's QUIC:

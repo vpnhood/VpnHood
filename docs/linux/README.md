@@ -49,10 +49,6 @@ The installer must run as root and will say so rather than half-install. It:
   turns it on where it comes installed and off, as on Arch, keeping the machine's servers as a
   fallback. Not where it is masked or only a resolver on the machine answers: the connect's error
   then says what to do
-- installs MsQuic, for the QUIC channel, from Microsoft's package feed, which it removes again
-  unless it was there before; a distribution built on another, such as Linux Mint, takes that
-  one's feed. Arch has no package for it: there it puts Microsoft's build in the
-  version's folder and installs `numactl`, which MsQuic needs. Without MsQuic the client uses TCP
 - runs one at a time: after its questions, it waits for an install or uninstall already running,
   such as the updater's, which would otherwise undo its choices (`/run/VpnHoodClient-install.lock`)
 
@@ -88,7 +84,8 @@ rm -rf ~/.cache/com.vpnhood.client.linux.web ~/.cache/VpnHoodClient   # the wind
 ```
 
 It stops the service and any open window, and removes the units, `vhclient`, the menu entry and its
-icon, and the program. MsQuic, a system package, stays; on Arch it was in the program's folder.
+icon, and the program, MsQuic with it: the package carries its own, for the QUIC channel, in the
+program's folder. A system package of MsQuic that an earlier release's install put in stays.
 The menu's **Uninstall** needs `pkexec`; the installer leaves it out where there is none.
 
 ---

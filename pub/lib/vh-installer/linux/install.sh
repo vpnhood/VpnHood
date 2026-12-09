@@ -232,7 +232,7 @@ fi
 osUpdatesUrl="$releaseUrl/$assemblyName-linux-os-updates.sh";
 osUpdatesScript="";
 osUpdatesState="";
-# A script of this release, for a part the server can run without, as MsQuic and these updates: by wget, or by curl
+# A script of this release, for a part the server can run without, as these updates: by wget, or by curl
 # where there is no wget yet - the command that brought this script here takes either, and wget is installed only
 # below - and within a time limit, so a host that never answers holds up no install for long.
 function download_script() {
@@ -359,7 +359,7 @@ if [ "$container" = "y" ]; then
 	fi
 fi
 
-# wget, for the package, MsQuic and the updater. The command that brought this script here also takes curl, as the
+# wget, for the package and the updater. The command that brought this script here also takes curl, as the
 # base systems of Fedora, the Red Hat family, openSUSE and Arch have no wget, and Ubuntu's desktop no curl.
 function install_wget() {
 	if command -v apt-get >/dev/null 2>&1; then
@@ -426,9 +426,9 @@ fi
 # the package the updater of earlier releases left in its working folder, /
 rm -f "/$assemblyName-linux.tar.gz";
 
-# ICU, once the package is in, as MsQuic below: .NET reads its culture data from it and stops at start
-# without it. Most systems have it; a minimal one, Debian 13's cloud image among them, does not. Found
-# by glob, as MsQuic is. Debian and Ubuntu carry ICU's version in the package's name (libicu76). Arch
+# ICU, once the package is in: .NET reads its culture data from it and stops at start without it. Most
+# systems have it; a minimal one, Debian 13's cloud image among them, does not. Found by glob, as a
+# library's folder differs. Debian and Ubuntu carry ICU's version in the package's name (libicu76). Arch
 # needs no branch: its pacman cannot run without ICU, so it is there wherever pacman is.
 function icu_found() {
 	local icuLib;
@@ -458,16 +458,6 @@ if ! icu_found; then
 		echo "WARNING: Could not install ICU (libicu), without which $productName does not start.";
 		echo "WARNING: Install it with your package manager.";
 	fi
-fi
-
-# install ms-quic, once the package is in: a run that fails before changes nothing else. Where the
-# distribution has no package for it, it goes in the version folder.
-msquic_url="$releaseUrl/$assemblyName-linux-msquic.sh"
-if ! msquic_script=$(download_script "$msquic_url"); then
-	echo "WARNING: Could not download MsQuic installer from: $msquic_url"
-	echo "WARNING: Skipping MsQuic installation."
-elif ! bash <(printf '%s' "$msquic_script") "$binDir"; then
-	echo "WARNING: MsQuic installation failed. Skipping."
 fi
 
 # The shared files are replaced by rename, never rewritten in place: the vhupdate running this script

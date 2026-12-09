@@ -73,7 +73,8 @@ internal class ConnectionInfoUpdater(
 
         // The session is on its way down. The app may lift the block as soon as it reads Disconnecting, so the
         // kill-switch changes end first; an answer does not wait for that, and returns the last state published. The
-        // end itself is the host's to write, once the session has let go: here it is only rewritten if its write failed
+        // end itself is VpnServiceSession's to write, once the session has let go: here it is only rewritten if its
+        // write failed
         if (!isAnswer)
             await killSwitch.EndChanges(sessionId).Vhc();
 

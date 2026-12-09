@@ -1168,6 +1168,12 @@
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderBrush" Value="{StaticResource HighlightBrush}" />
   </Style>
+  <!-- a password's eye while it shows the text: its crossed icon says so, where Fluent fills the button with its accent -->
+  <Style Selector="TextBox.revealPasswordButton ToggleButton:checked /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource TextControlButtonForeground}" />
+  </Style>
   <Style Selector="TextBox.multiline">
     <Setter Property="AcceptsReturn" Value="True" />
     <Setter Property="TextWrapping" Value="Wrap" />

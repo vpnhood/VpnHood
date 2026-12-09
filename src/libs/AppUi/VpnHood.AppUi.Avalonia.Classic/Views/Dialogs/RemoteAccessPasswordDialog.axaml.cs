@@ -40,10 +40,11 @@ public partial class RemoteAccessPasswordDialog : DialogBase
         }
     }
 
-    private async void OnConfirmKeyDown(object? sender, KeyEventArgs e)
+    // Enter in the last box shown saves: the confirm box, or the new one while its eye has the confirm box gone
+    private async void OnPasswordKeyDown(object? sender, KeyEventArgs e)
     {
         try {
-            if (e.Key != Key.Enter || !SaveButton.IsEnabled)
+            if (e.Key != Key.Enter || !SaveButton.IsEnabled || (sender == NewBox && ConfirmBox.IsVisible))
                 return;
 
             e.Handled = true;
@@ -69,7 +70,7 @@ public partial class RemoteAccessPasswordDialog : DialogBase
             return;
         }
 
-        if (newPassword != ConfirmBox.Text) {
+        if (ConfirmBox.IsVisible && newPassword != ConfirmBox.Text) {
             LiveText.Say(ErrorText, s.PasswordsDoNotMatch);
             return;
         }

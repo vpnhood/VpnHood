@@ -1,5 +1,6 @@
 # Latest
 
+* Feature: When you set the password of the app's page on a router or another device without a screen, an eye in the New password box shows what you type, and the Confirm box goes away while it does #linux #openwrt
 * Fix: In the Store edition on Windows, the internet comes back as soon as you disconnect, where it was gone for about 3 seconds #windows #store
 * Fix: On Android, opening the app again from the recent apps no longer chooses again the server of the link that first opened it #android
 * Fix: On Android with the QUIC protocol, the last data a connection sends before it closes now reaches the server, where it could be cut off #android

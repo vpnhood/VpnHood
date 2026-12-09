@@ -200,8 +200,8 @@ internal sealed class BrowserTextInput : NativeControlHost
             _ => "text"
         };
 
-        // masked as the box masks its own text, and read only as it is
-        BrowserTextInputInterop.SetOptions(input, isPassword: _textBox.PasswordChar != default,
+        // masked as the box masks its own text, which its eye may show (RevealPassword), and read only as it is
+        BrowserTextInputInterop.SetOptions(input, isPassword: _textBox.PasswordChar != default && !_textBox.RevealPassword,
             isReadOnly: _textBox.IsReadOnly, inputMode,
             NativeTextInput.GetAutoComplete(_textBox) ?? "off",
             suggestions: TextInputOptions.GetShowSuggestions(_textBox) == true,
@@ -230,7 +230,7 @@ internal sealed class BrowserTextInput : NativeControlHost
             UpdateShown();
         else if (_input != null && IsLookProperty(e.Property))
             SetLook(_input);
-        else if (_input != null && e.Property == TextBox.IsReadOnlyProperty)
+        else if (_input != null && (e.Property == TextBox.IsReadOnlyProperty || e.Property == TextBox.RevealPasswordProperty))
             SetOptions(_input);
         else if (e.Property == AutomationProperties.LabeledByProperty)
             FollowLabel(AutomationProperties.GetLabeledBy(_textBox));

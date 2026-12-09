@@ -213,7 +213,7 @@ public class AndroidVpnService : VpnService, IVpnServiceHandler
     }
 
     // the host's stop, of the start whose work it was last handed: a start Android has counted since keeps the service
-    void IVpnServiceHandler.StopSelf(IVpnAdapter? sessionAdapter)
+    void IVpnServiceHandler.StopSelf()
     {
         StopSelf(_handledStartId);
     }

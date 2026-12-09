@@ -302,45 +302,6 @@ public class VpnServiceManagerTest : TestBase
             "The stop gave up with the request's time.");
     }
 
-    // A service whose system holds the VPN up until its stop, as Windows' VPN plug-in's, was stopped 3 seconds after its
-    // session's end, the device's traffic meeting a VPN with no adapter all the while. It is stopped at the end
-    [TestMethod]
-    public async Task A_service_that_stops_at_its_sessions_end_waits_for_nothing()
-    {
-        await using var server = await TestHelper.CreateServer();
-        var token = await TestHelper.CreateAccessToken(server);
-        using var device = new TestDevice(TestHelper, _ => new TestNullVpnAdapter()) { StopAtSessionEnd = true };
-        using var manager = new VpnServiceManager(device, eventWatcherInterval: null, IdleJobRunner);
-        await manager.Start(uiContext: null, CreateServiceOptions(token, useKillSwitch: false), TestCt);
-        var service = device.VpnService ?? throw new InvalidOperationException("The service has not started.");
-
-        // the stop ends once it reads the session's end, which the service writes before it stops
-        Assert.IsTrue(await manager.TryStop());
-        var stopwatch = Stopwatch.StartNew();
-        await AssertEqualsWait(true, () => service.IsDisposed, "the service's stop", timeout: 10_000);
-        Assert.IsTrue(stopwatch.Elapsed < TimeSpan.FromSeconds(2.5),
-            $"The service stopped {stopwatch.Elapsed.TotalSeconds:0.0} s after its session's end.");
-    }
-
-    // The host's stop named no session, so Windows' VPN plug-in, where Windows begins a connect as an older session ends,
-    // took that session's stop for its new connect's and cleared the new channel. The stop names the session's adapter
-    [TestMethod]
-    public async Task A_services_stop_names_the_adapter_its_session_made()
-    {
-        await using var server = await TestHelper.CreateServer();
-        var token = await TestHelper.CreateAccessToken(server);
-        using var device = new TestDevice(TestHelper, _ => new TestNullVpnAdapter()) { StopAtSessionEnd = true };
-        using var manager = new VpnServiceManager(device, eventWatcherInterval: null, IdleJobRunner);
-        await manager.Start(uiContext: null, CreateServiceOptions(token, useKillSwitch: false), TestCt);
-        var service = device.VpnService ?? throw new InvalidOperationException("The service has not started.");
-        var sessionAdapter = service.CurrentVpnAdapter ??
-                             throw new InvalidOperationException("The session made no adapter.");
-
-        Assert.IsTrue(await manager.TryStop());
-        await AssertEqualsWait(true, () => service.IsDisposed, "the service's stop", timeout: 10_000);
-        Assert.AreSame(sessionAdapter, service.StoppedSessionAdapter, "The stop did not name the session's adapter.");
-    }
-
     // The service's word of its end for a disconnect carried the disconnect's reason alone, so where it came before the
     // client's own, which tells of the session's error, the app saw the session end with none. It carries the session's
     [TestMethod]

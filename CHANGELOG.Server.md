@@ -1,7 +1,7 @@
 # Latest
 
 * Fix: On an OpenWrt router with IPv6 from its provider, the server's users now reach IPv6 sites; their IPv6 went nowhere, and sites with IPv6 alone failed. The server adds a route for its users while it runs and changes none of the router's settings #openwrt
-* Fix: On Linux with IPv6 turned off in the kernel (ipv6.disable=1), the server no longer logs errors for the IPv6 listeners, HTTP-01's too, and the IPv6 address it cannot have: it notes that the system has no IPv6, and serves on IPv4 #linux
+* Fix: On Linux with IPv6 turned off in the kernel (ipv6.disable=1), the server no longer logs an error at each start for its VPN adapter's IPv6 address, which it cannot have there: it notes that the system has no IPv6 #linux
 * Update: On OpenWrt, the server installs new versions each night at about 4 a.m. by the router's clock, where it checked twice a day at any hour, so its restart for an update falls in the night #openwrt
 
 # v9.1.890

@@ -47,7 +47,6 @@ public class VpnServiceHost : IVpnTunnelHolder, IDisposable
     private readonly ConnectionInfoUpdater _connectionInfoUpdater;
     private readonly TaskCompletionSource _predecessorsWaiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TimeSpan _killServiceTimeout = TimeSpan.FromSeconds(3);
-    private readonly bool _stopAtSessionEnd;
 
     internal VpnHoodClient? Client => _connectState.Client;
 
@@ -103,11 +102,6 @@ public class VpnServiceHost : IVpnTunnelHolder, IDisposable
     /// <param name="killSwitch">
     /// The device's kill switch, where it has one (<c>IDevice.KillSwitch</c>), or <see langword="null"/>.
     /// </param>
-    /// <param name="stopAtSessionEnd">
-    /// <see langword="true"/> to stop the service as soon as a session ends with no other to follow, for a platform whose
-    /// system holds the VPN up until that stop, as the Windows VPN plug-in; <see langword="false"/> to keep the service a
-    /// few seconds first, as Android wants after its notification stops. The default is <see langword="false"/>.
-    /// </param>
     public VpnServiceHost(string configFolder,
         string dataFolder,
         IVpnServiceHandler vpnServiceHandler,
@@ -115,8 +109,7 @@ public class VpnServiceHost : IVpnTunnelHolder, IDisposable
         IMessageListener messageListener,
         bool withLogger = true,
         IVpnTunnelLock? tunnelLock = null,
-        IVpnKillSwitch? killSwitch = null,
-        bool stopAtSessionEnd = false)
+        IVpnKillSwitch? killSwitch = null)
     {
         // the service may start before the app has made its folder: always-on, after an update
         Directory.CreateDirectory(configFolder);
@@ -124,7 +117,6 @@ public class VpnServiceHost : IVpnTunnelHolder, IDisposable
         VpnServiceFolders.MigrateServiceFiles(dataFolder, configFolder);
 #pragma warning restore CS0618 // Type or member is obsolete
         _dataFolder = dataFolder;
-        _stopAtSessionEnd = stopAtSessionEnd;
         Context = new VpnServiceContext(configFolder);
         _socketFactory = socketFactory;
         _vpnServiceHandler = vpnServiceHandler;
@@ -607,9 +599,7 @@ public class VpnServiceHost : IVpnTunnelHolder, IDisposable
             VhInvoker.TryInvoke("stop the notification", LogLevel.Error, () => _notification.Stop(sessionId));
 
             // it may be a red flag for android if we don't stop the service after stopping the notification
-            if (!_stopAtSessionEnd)
-                await Task.Delay(_killServiceTimeout).Vhc();
-
+            await Task.Delay(_killServiceTimeout).Vhc();
             StopService(sessionId);
         }
         catch (Exception ex) {
@@ -659,7 +649,7 @@ public class VpnServiceHost : IVpnTunnelHolder, IDisposable
         if (!_connectState.IsCurrent(sessionId))
             return;
 
-        _vpnServiceHandler.StopSelf(_connectState.GetVpnAdapter(sessionId));
+        _vpnServiceHandler.StopSelf();
     }
 
     // the state an answer to the app carries, for the API controller

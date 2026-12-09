@@ -35,19 +35,21 @@ internal sealed class WindowsVpnPluginService : IVpnServiceHandler
     private volatile WindowsVpnPluginAdapter? _adapter;
     private volatile TaskCompletionSource<WindowsVpnPluginAdapter> _adapterTcs = NewAdapterTcs();
     private volatile Task _disconnectTask = Task.CompletedTask; // the session's close a Disconnect started
+    private volatile Task _profileDisconnectTask = Task.CompletedTask; // the last connection's, asked at its end
     private int _terminationRequested;
-    private int _connectCount; // Windows' connects so far: a released host's wait tells by it whether one has come
+    private int _connectCount; // Windows' connects so far: a connection's end and the host's release tell by it
 
     public void Connect(VpnChannel channel)
     {
+        VhLogger.Instance.LogInformation("Windows asked the VPN plug-in to connect.");
+        Interlocked.Exchange(ref _terminationRequested, 0);
+        var connectCount = BeginConnect(channel);
         try {
-            VhLogger.Instance.LogInformation("Windows asked the VPN plug-in to connect.");
-            Interlocked.Exchange(ref _terminationRequested, 0);
-            BeginConnect(channel);
             var host = GetHost();
 
             var connectTask = host.TryConnect(forceReconnect: true);
-            var startedTask = WaitForChannelStart(_adapterTcs.Task);
+            var adapterTask = _adapterTcs.Task;
+            var startedTask = WaitForChannelStart(adapterTask);
 
             // IVpnPlugIn.Connect is a synchronous contract: StartWithMainTransport must be called before it
             // returns, so the callback thread waits - but on completion events, never a poll.
@@ -57,8 +59,9 @@ internal sealed class WindowsVpnPluginService : IVpnServiceHandler
                 throw new TimeoutException("The VPN adapter did not start in time.");
 
             if (finishedIndex == 1) {
-                // the client session settled first; false means it could not connect
-                if (!connectTask.Result)
+                // The client session settled first. False means it could not connect; so does no adapter made, as the
+                // host's connect also returns true once a session that failed before making one has ended
+                if (!connectTask.Result || !adapterTask.IsCompleted)
                     throw new InvalidOperationException("The VPN could not establish its client session.");
 
                 var remaining = ConnectTimeout - stopwatch.Elapsed;
@@ -75,7 +78,7 @@ internal sealed class WindowsVpnPluginService : IVpnServiceHandler
             // an adapter's start failure surfaces here
             startedTask.VhWaitSync();
 
-            // Under the lock StopSelf takes the connection in: a session that ended once its adapter had started
+            // Under the lock EndConnection takes the connection in: a session that ended once its adapter had started
             // found none to give back, and Windows would hold the VPN connected with no adapter.
             lock (_hostLock) {
                 if (_channel != channel)
@@ -89,6 +92,10 @@ internal sealed class WindowsVpnPluginService : IVpnServiceHandler
         catch (Exception ex) {
             VhLogger.Instance.LogError(ex, "The Windows VPN plug-in could not connect.");
 
+            // First: a connect that made no adapter has no adapter's end to end it, and the host's stop for its session
+            // may have come already, whose release lets the host go only once no connection is left
+            EndConnection(connectCount);
+
             // a session that ended itself has written why; a disconnect could write its end first, with no reason
             if (ex is not OperationCanceledException)
                 TryDisconnect().VhWaitSync();
@@ -97,18 +104,19 @@ internal sealed class WindowsVpnPluginService : IVpnServiceHandler
         }
     }
 
-    // Under the lock StopSelf reads the count and the connection under: a release that took its connection with a newer
-    // connect's count would end that connect's connection, and its host
-    private void BeginConnect(VpnChannel channel)
+    // Under the lock EndConnection looks at the count under, so an older connection's end leaves this connect alone.
+    // Returns this connect's count
+    private int BeginConnect(VpnChannel channel)
     {
         lock (_hostLock) {
-            Interlocked.Increment(ref _connectCount);
+            var connectCount = Interlocked.Increment(ref _connectCount);
             Volatile.Write(ref _connectedChannel, null);
             _channel = channel;
             if (_adapterTcs.Task.IsCompleted)
                 _adapterTcs = NewAdapterTcs();
 
             _adapter = null;
+            return connectCount;
         }
     }
 
@@ -181,11 +189,23 @@ internal sealed class WindowsVpnPluginService : IVpnServiceHandler
 
     public IVpnAdapter CreateAdapter(VpnAdapterSettings adapterSettings)
     {
-        var channel = _channel ?? throw new InvalidOperationException("Windows has not supplied a VpnChannel.");
-        var adapter = new WindowsVpnPluginAdapter(channel, adapterSettings);
-        _adapter = adapter;
-        _adapterTcs.TrySetResult(adapter);
-        return adapter;
+        lock (_hostLock) {
+            var channel = _channel ?? throw new InvalidOperationException("Windows has not supplied a VpnChannel.");
+
+            // A Windows connect takes one adapter. A second comes from the host's connect for an earlier Connect that
+            // gave up, still under way: it would take this connect's place, and its end would end this connection
+            if (_adapter is not null)
+                throw new InvalidOperationException("The VPN plug-in's connect has made its adapter already.");
+
+            var connectCount = _connectCount;
+            var adapter = new WindowsVpnPluginAdapter(channel, adapterSettings);
+
+            // the session's end closes its adapter, which ends the connection it was made for
+            adapter.Disposed += (_, _) => EndConnection(connectCount);
+            _adapter = adapter;
+            _adapterTcs.TrySetResult(adapter);
+            return adapter;
+        }
     }
 
     public VpnHoodClientFactory CreateClientFactory() => new();
@@ -250,53 +270,33 @@ internal sealed class WindowsVpnPluginService : IVpnServiceHandler
         listener.Dispose();
     }
 
-    // The service host is done with this connection. A connection Windows still holds - the session ended on the app's
-    // request or the server's - ends through Windows' own disconnect, which then runs Disconnect: a channel the plug-in
-    // stops by itself is a dropped connection, which Windows dials again.
-    public void StopSelf(IVpnAdapter? sessionAdapter)
+    // The host's stop, once a session's end is written, with no other session to follow; the connection itself ends at
+    // its adapter's end, or at its failed Connect just after (EndConnection). It may come after Windows has begun a new
+    // connect, so it names no connection, and the release keeps a host that a connect uses
+    public void StopSelf()
     {
         VpnServiceHost? host;
-        VpnChannel? connectedChannel;
         int connectCount;
         lock (_hostLock) {
-            // A connect Windows began as the session ended may have its channel and wait out before the host has its
-            // session, and keeps them. The ended session is the current connect's only by its adapter, or, where it
-            // made none of the plug-in's, while the current connect has made none either, as Windows hands no connect
-            // while one runs
-            var ownAdapter = sessionAdapter as WindowsVpnPluginAdapter;
-            if (ownAdapter is not null ? !ReferenceEquals(ownAdapter, _adapter) : _adapter is not null) {
-                VhLogger.Instance.LogInformation("An older session's stop came after a newer connect began, which keeps its own.");
-                return;
-            }
-
             host = _host;
-            _adapterTcs.TrySetCanceled();
-            _adapter = null;
-            _channel = null;
-            connectedChannel = Interlocked.Exchange(ref _connectedChannel, null);
             connectCount = _connectCount;
         }
 
-        _ = Release(host, connectedChannel, connectCount, CancellationToken.None);
+        if (host is not null)
+            _ = ReleaseHost(host, connectCount, CancellationToken.None);
     }
 
-    // The host goes once Windows has disconnected - the app's connection it serves keeps this process awake, which
-    // Windows freezes between VPN events otherwise, and the disconnect waited 7 s for the next one - and SessionWaitTimeout
-    // after. A connect meanwhile keeps it, with the app's connection: the app's switch to another server, which Windows
-    // connected 2.6 s after its disconnect once, found it closed and took 11.5 s.
-    private async Task Release(VpnServiceHost? host, VpnChannel? connectedChannel, int connectCount,
-        CancellationToken cancellationToken)
+    // The host goes once Windows has disconnected the last connection, as the app's connection it serves keeps this
+    // process awake, which Windows freezes between VPN events otherwise: the disconnect waited 7 s for the next one. It
+    // goes SessionWaitTimeout after, unless a connect has come since or is under way or up. A connect meanwhile keeps
+    // it, with the app's connection: the app's switch to another server, which Windows connected 2.6 s after its
+    // disconnect once, found it closed and took 11.5 s.
+    private async Task ReleaseHost(VpnServiceHost host, int connectCount, CancellationToken cancellationToken)
     {
-        // the profile's disconnect on its own time (ProfileDisconnectTimeout), as Windows' answer must not be cut
-        if (connectedChannel is not null)
-            await DisconnectProfile(connectedChannel, connectCount).Vhc();
-
-        if (host is null)
-            return;
-
+        await _profileDisconnectTask.Vhc();
         await Task.Delay(SessionWaitTimeout, cancellationToken).Vhc();
         lock (_hostLock) {
-            if (_host != host || IsConnectedSince(connectCount))
+            if (_host != host || IsConnectedSince(connectCount) || _channel is not null)
                 return;
 
             _host = null;
@@ -306,8 +306,32 @@ internal sealed class WindowsVpnPluginService : IVpnServiceHandler
         host.Dispose();
     }
 
-    // Windows' look at the package's profiles, which a stalled one would hold the listener's expiry and the host's
-    // release on: none where Windows does not answer in time, or the release's own time ends, which is logged
+    // The plug-in is done with a connection, once, unless a newer connect has begun, which keeps its own: Connect's
+    // wait ends, the channel and the adapter go, and Windows is asked to disconnect a connection it holds. It comes
+    // when the session's end closes the adapter, as Windows holds the VPN up, its adapter closed, until it is asked,
+    // and at a failed Connect, which may have made none. A connection Windows still holds - the session ended on the
+    // app's request or the server's - ends through Windows' own disconnect, which then runs Disconnect: a channel the
+    // plug-in stops by itself is a dropped connection, which Windows dials again.
+    private void EndConnection(int connectCount)
+    {
+        VpnChannel? connectedChannel;
+        lock (_hostLock) {
+            if (IsConnectedSince(connectCount) || _channel is null)
+                return;
+
+            _adapterTcs.TrySetCanceled();
+            _adapter = null;
+            _channel = null;
+            connectedChannel = Interlocked.Exchange(ref _connectedChannel, null);
+        }
+
+        // the profile's disconnect on its own time (ProfileDisconnectTimeout), as Windows' answer must not be cut
+        if (connectedChannel is not null)
+            _profileDisconnectTask = DisconnectProfile(connectedChannel, connectCount);
+    }
+
+    // Windows' look at the package's profiles, which a stalled one would hold the listener's expiry and the profile's
+    // disconnect on: none where Windows does not answer in time, or the disconnect's own time ends, which is logged
     private static async Task<VpnPlugInProfile[]?> TryGetLiveProfiles(CancellationToken cancellationToken)
     {
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -322,15 +346,15 @@ internal sealed class WindowsVpnPluginService : IVpnServiceHandler
     }
 
     // Windows refusing leaves the channel to stop here: a dialed-again connection rather than one with no session, as
-    // does a disconnect Windows does not finish in its time, the look at the profiles within it. A connect Windows makes
-    // meanwhile, as for the app's switch of server, is a newer connection of the same profile, which this release must
-    // not end: once one has come, it disconnects nothing more and stops no channel. Only a profile Windows holds
-    // connected is this release's: one disconnecting is on its way down already, and one connecting is this release's
-    // own only until a connect is counted. Connect hands its connection over just before Windows reports it connected,
-    // so a session that ended in that moment finds it Connecting, as it does a dial Windows has not handed to the plug-in
-    // yet, the person's next connect or another app's: the profiles are looked at again until one reads Connected,
-    // which a newer dial does only once its connect is counted, or none reads Connecting or a status that went with its
-    // connection as it was listed, or a connect is counted.
+    // does a disconnect Windows does not finish in its time, the look at the profiles within it. A connect Windows
+    // makes meanwhile, as for the app's switch of server, is a newer connection of the same profile, which this
+    // disconnect must not end: once one has come, it disconnects nothing more and stops no channel. Only a profile
+    // Windows holds connected is this disconnect's: one disconnecting is on its way down already, and one connecting is
+    // this disconnect's own only until a connect is counted. Connect hands its connection over just before Windows
+    // reports it connected, so a session that ended in that moment finds it Connecting, as it does a dial Windows has
+    // not handed to the plug-in yet, the person's next connect or another app's: the profiles are looked at again until
+    // one reads Connected, which a newer dial does only once its connect is counted, or none reads Connecting or a
+    // status that went with its connection as it was listed, or a connect is counted.
     private async Task DisconnectProfile(VpnChannel channel, int connectCount)
     {
         using var timeoutCts = new CancellationTokenSource(ProfileDisconnectTimeout);
@@ -439,9 +463,7 @@ internal sealed class WindowsVpnPluginService : IVpnServiceHandler
             if (_host is not null)
                 return _host;
 
-            // withLogger: the VPN host is a process of its own, so the service host keeps its own log file.
-            // stopAtSessionEnd: Windows holds the VPN up, its adapter closed, until the release asks it to disconnect, so a
-            // wait before StopSelf would leave the device with no internet; the release keeps the host for a connect after
+            // withLogger: the VPN host is a process of its own, so the service host keeps its own log file
             var folder = WindowsVpnPluginFolders.VpnServiceFolder;
             // the listener an app's connection made while waiting for this session, if any
             var appServiceListener = _appServiceListener ?? new WindowsVpnPluginAppServiceListener();
@@ -451,8 +473,7 @@ internal sealed class WindowsVpnPluginService : IVpnServiceHandler
                 vpnServiceHandler: this,
                 socketFactory: new ClientSocketFactory(new SystemSocketFactory(), new MsQuicClientFactory()),
                 messageListener: appServiceListener,
-                withLogger: true,
-                stopAtSessionEnd: true);
+                withLogger: true);
 
             _appServiceListener = appServiceListener;
             return _host;

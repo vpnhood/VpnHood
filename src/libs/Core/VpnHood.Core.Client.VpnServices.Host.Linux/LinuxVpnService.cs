@@ -98,7 +98,7 @@ internal class LinuxVpnService : IVpnServiceHandler, IDisposable
 
     /// <inheritdoc/>
     /// <remarks>It disposes the service, which completes <see cref="Stopped"/>.</remarks>
-    public void StopSelf(IVpnAdapter? sessionAdapter)
+    public void StopSelf()
     {
         Dispose();
     }

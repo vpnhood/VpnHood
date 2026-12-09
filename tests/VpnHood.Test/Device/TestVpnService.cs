@@ -50,9 +50,6 @@ public class TestVpnService
     // completes once a notification waits at that gate
     internal Task ClientNotificationWaiting => _clientNotificationWaiting.Task;
 
-    // the adapter the host named at its stop, where a test looks
-    internal IVpnAdapter? StoppedSessionAdapter { get; private set; }
-
     // a close of the notification that fails, as the system's refusal, where a test plays one
     internal Exception? StopNotificationException { get; set; }
 
@@ -80,8 +77,7 @@ public class TestVpnService
         IVpnTunnelLock? tunnelLock = null,
         IVpnKillSwitch? killSwitch = null,
         Action<VpnHoodClient>? clientCreated = null,
-        Func<IProxyConnector>? proxyConnectorFactory = null,
-        bool stopAtSessionEnd = false)
+        Func<IProxyConnector>? proxyConnectorFactory = null)
     {
         _vpnAdapterFactory = vpnAdapterFactory;
         _netFilter = netFilter;
@@ -95,8 +91,7 @@ public class TestVpnService
             messageListener: new TcpMessageListener(configFolder),
             withLogger: false,
             tunnelLock: tunnelLock,
-            killSwitch: killSwitch,
-            stopAtSessionEnd: stopAtSessionEnd);
+            killSwitch: killSwitch);
     }
 
         // it is not async to simulate real environment
@@ -172,10 +167,9 @@ public class TestVpnService
             throw stopNotificationException;
     }
 
-    public void StopSelf(IVpnAdapter? sessionAdapter)
+    public void StopSelf()
     {
         VhLogger.Instance.LogInformation("Stop self called.");
-        StoppedSessionAdapter = sessionAdapter;
         Dispose();
     }
 

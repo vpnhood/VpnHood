@@ -564,7 +564,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
     // that upgraded the old folder would sit there for good. Temp itself stays: a head may keep data
     // of its own in it.
     [Obsolete("Migration (2026-09): delete on or after 2026-12-25, with its call in OnStartup. The 8.x installs " +
-              "that DeprecatedVersion 9.0.0 (pub/PubVersion.json) warns upgrade with the release after it.")]
+              "that DeprecatedVersion 9.1.0 (pub/PubVersion.json) warns upgrade with the release after it.")]
     private void MigrateLegacyTempFolder()
     {
         var folderPath = Path.Combine(TempFolderPath, "SPA");

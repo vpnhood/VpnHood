@@ -1,6 +1,7 @@
 # Latest
 
 * Update: Persian is shown in the Vazirmatn font, and Arabic in Noto Sans Arabic
+* Fix: On Windows, the setup no longer stops with "could not register its service" on a PC where others may change the app's folder #windows
 
 # v9.1.893
 

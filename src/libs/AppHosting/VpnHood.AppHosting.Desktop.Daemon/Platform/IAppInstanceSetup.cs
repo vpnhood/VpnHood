@@ -5,8 +5,7 @@ namespace VpnHood.AppHosting.Desktop.Daemon.Platform;
 /// its package's installer, as on Windows.
 /// </summary>
 /// <remarks>
-/// Both print for a person and return only an exit code, and both ask for elevation where this process has none, but
-/// for an install folder that is not safe, which is refused before.
+/// Both print for a person and return only an exit code, and both ask for elevation where this process has none.
 /// </remarks>
 public interface IAppInstanceSetup
 {

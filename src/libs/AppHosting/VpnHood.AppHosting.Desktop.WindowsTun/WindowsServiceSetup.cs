@@ -14,10 +14,9 @@ namespace VpnHood.AppHosting.Desktop.WindowsTun;
 // them; a window that finds no service runs install itself (WindowsInstanceController.Start).
 // Without elevation each runs itself again as an administrator, behind one UAC prompt.
 //
-// Only a copy that nobody else can change is registered, since the service runs it as SYSTEM
-// (WindowsInstallFolder). The folder is checked before the prompt, since reading access lists needs
-// no elevation, so the reason reaches whoever asked: the elevated copy's output reaches nobody. The
-// elevated copy checks again, as the boundary, and answers with an exit code of its own.
+// A copy in a folder others can change is registered all the same, with a warning (WindowsInstallFolder): the
+// service runs it as SYSTEM, but the machine is its owner's, who may have opened the folder, and a refusal would
+// only leave them without the app.
 internal class WindowsServiceSetup(
     WindowsDesktopPaths paths,
     string appName,
@@ -25,7 +24,6 @@ internal class WindowsServiceSetup(
     IReadOnlyList<string> accessKeySchemes)
     : IAppInstanceSetup
 {
-    private const int UnsafeFolderExitCode = 4;
     private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(60);
 
     public bool IsRegistered => ServiceRegistration.IsRegistered(paths.InstanceName);
@@ -39,13 +37,16 @@ internal class WindowsServiceSetup(
 
     public async Task<int> Install(CancellationToken cancellationToken)
     {
-        if (FindUnsafeFolder() is { } reason) {
-            await Console.Error.WriteLineAsync(reason.AsMemory(), cancellationToken).Vhc();
-            return UnsafeFolderExitCode;
-        }
+        if (!WindowsElevation.IsElevated) {
+            var exitCode = await WindowsElevation.Run(paths.ExecutablePath, ["service", "install"], cancellationToken)
+                .Vhc();
 
-        if (!WindowsElevation.IsElevated)
-            return await WindowsElevation.Run(paths.ExecutablePath, ["service", "install"], cancellationToken).Vhc();
+            // the elevated copy's output reaches nobody, so its warning is given here
+            if (exitCode == 0)
+                WarnOfUnsafeFolder();
+
+            return exitCode;
+        }
 
         // an update's setup registers the service again at its new version, keeping the daemon's options an
         // administrator gave it, as --remote-access on a box with no screen
@@ -77,6 +78,7 @@ internal class WindowsServiceSetup(
                     : $"{scheme}: links stay with the app that already opens them.");
         }
 
+        WarnOfUnsafeFolder();
         return 0;
     }
 
@@ -84,28 +86,31 @@ internal class WindowsServiceSetup(
     // throws, saying so, where a command prints.
     internal async Task Register(CancellationToken cancellationToken)
     {
-        if (FindUnsafeFolder() is { } reason)
-            throw new InvalidOperationException(reason);
-
         var exitCode = await Install(cancellationToken).Vhc();
-        if (exitCode == UnsafeFolderExitCode)
-            throw new InvalidOperationException(
-                $"{paths.InstanceName} is not registered: checked again as an administrator, its folder is one others can change.");
-
         if (exitCode != 0)
             throw new InvalidOperationException(
                 $"Could not register {paths.InstanceName}. To see why, run \"{paths.CommandName} service install\" as an administrator.");
     }
 
-    // Why this copy may not be the service, as a person reads it; null when it may.
-    private string? FindUnsafeFolder()
+    private void WarnOfUnsafeFolder()
     {
-        // the folder of what the service runs: the install root, whose "current" names this version
-        var folder = Path.GetDirectoryName(paths.ExecutablePath) ?? AppContext.BaseDirectory;
-        return WindowsInstallFolder.FindProblem(folder) is { } problem
-            ? $"{paths.InstanceName} runs as SYSTEM, so it is not registered from a folder others can change: {problem}. " +
-              "Copy it under Program Files, or into a folder only administrators can change."
-            : null;
+        if (FindFolderProblem() is { } problem)
+            Console.Error.WriteLine($"Warning: {problem}");
+    }
+
+    // Only a warning hangs on it, so a check that fails says so rather than failing the install.
+    private string? FindFolderProblem()
+    {
+        try {
+            // the folder of what the service runs: the install root, whose "current" names this version
+            var folder = Path.GetDirectoryName(paths.ExecutablePath) ?? AppContext.BaseDirectory;
+            return WindowsInstallFolder.FindProblem(folder) is { } problem
+                ? $"{problem}. {paths.InstanceName} runs as SYSTEM from {folder}."
+                : null;
+        }
+        catch (Exception ex) {
+            return $"who may change the folder {paths.InstanceName} runs from could not be checked: {ex.Message}";
+        }
     }
 
     // The daemon's options in a command line "service install" wrote, "<quoted path> daemon <options>", with the space

@@ -1,5 +1,5 @@
 #!/bin/sh /etc/rc.common
-# VpnHood! SERVER under procd. Its first start writes settings on a port nothing else holds, and while it runs, fw4 lets
+# VpnHood! SERVER under procd. Its first start writes settings on ports nothing else holds, and while it runs, fw4 lets
 # the WAN reach the ports it binds on addresses the WAN can reach, and lets its users through as the LAN's own:
 # rules of the service's own (service_data), which go when it stops, so the router's firewall settings stay as its
 # administrator made them. A port another program listens on is never opened: a server that cannot take its port must
@@ -46,12 +46,15 @@ names_only_port() {
 
 # VpnHood's port, 443, where nothing listens on it, TCP or UDP, else 8443 or 9443: LuCI's HTTPS takes 443 on most
 # routers, and the server cannot start on a port that is taken. UDP named on the same port rather than left to the
-# server's pick, so the firewall's rule has it from the first start. The package's own settings with that port in them,
-# so nothing else of them is lost; settings of the endpoints alone where they do not read as expected. Either way with
-# the local networks open to the server's users (IncludeLocalNetwork): a router's own server is how its people reach
-# their home or office from away. A settings file that is there is the administrator's and stays as it is.
+# server's pick, so the firewall's rule has it from the first start. QUIC on a UDP port of its own, as the UDP channel
+# holds the server's: the first of 443, 8443 and 9443 that is not the server's and where nothing listens on UDP, so 443
+# where LuCI's HTTPS moved the server to 8443, as LuCI takes TCP alone; none where all three are taken, and the server
+# goes without it. The package's own settings with those ports in them, so nothing else of them is lost; settings of
+# the endpoints alone where they do not read as expected. Either way with the local networks open to the server's
+# users (IncludeLocalNetwork): a router's own server is how its people reach their home or office from away. A
+# settings file that is there is the administrator's and stays as it is.
 write_first_settings() {
-	local port tcp udp umask_before
+	local port candidate tcp udp quic= umask_before
 	[ -e "$settings" ] && return 0
 	for port in 443 8443 9443; do
 		if ! tcp=$(port_owners t "$port") || ! udp=$(port_owners u "$port"); then
@@ -65,35 +68,46 @@ write_first_settings() {
 		log "Ports 443, 8443 and 9443 are all taken: write $settings with a free port, then start the service."
 		return 1
 	fi
+	for candidate in 443 8443 9443; do
+		[ "$candidate" = "$port" ] && continue
+		udp=$(port_owners u "$candidate") || udp=unknown
+		[ -z "$udp" ] && quic=$candidate && break
+	done
+	[ -n "$quic" ] || log "UDP ports 443, 8443 and 9443 are taken: the server goes without QUIC."
 
 	umask_before=$(umask)
 	umask 077
-	write_settings "$port"
+	write_settings "$port" "$quic"
 	set -- $?
 	umask "$umask_before"
 	return "$1"
 }
 
 write_settings() {
-	local port="$1"
+	local port="$1" quic="$2" quic_line=
 	mkdir -p "$storage" || return 1
-	awk -v port="$port" '
+	awk -v port="$port" -v quic="$quic" '
 		/"TcpEndPoints"/ {
 			gsub(/:443"/, ":" port "\"")
 			print
 			print "    \"UdpEndPoints\": [ \"0.0.0.0:" port "\", \"[::]:" port "\" ],"
+			if (quic != "")
+				print "    \"QuicEndPoints\": [ \"0.0.0.0:" quic "\", \"[::]:" quic "\" ],"
 			print "    \"NetFilter\": { \"IncludeLocalNetwork\": true },"
 			next
 		}
 		{ print }' "$bundled" > "$settings.new" 2>/dev/null
 	if ! names_only_port TcpEndPoints "$port" || ! names_only_port UdpEndPoints "$port" ||
+		{ [ -n "$quic" ] && ! names_only_port QuicEndPoints "$quic"; } ||
 		[ "$(jsonfilter -i "$settings.new" -e '@.FileAccessManager.NetFilter.IncludeLocalNetwork' 2>/dev/null)" != true ]; then
 		log "$bundled did not read as expected: $settings holds the endpoints and the local networks' opening alone."
+		[ -z "$quic" ] || quic_line="    \"QuicEndPoints\": [ \"0.0.0.0:$quic\", \"[::]:$quic\" ],"
 		cat > "$settings.new" <<EOF || return 1
 {
   "FileAccessManager": {
     "TcpEndPoints": [ "0.0.0.0:$port", "[::]:$port" ],
     "UdpEndPoints": [ "0.0.0.0:$port", "[::]:$port" ],
+$quic_line
     "NetFilter": { "IncludeLocalNetwork": true }
   }
 }
@@ -124,15 +138,16 @@ endpoints_source() {
 }
 
 # "family port" for each endpoint of a kind bound on every address of its family (0.0.0.0, [::]), the only ones a rule
-# can open without also opening another program's listener on a specific address. Port 0, the server's own pick, is
-# the UDP port it keeps in its storage, there from its second start on; none for TCP, whose port is known only to it.
+# can open without also opening another program's listener on a specific address; the server's default port is the
+# second argument, none for a kind the server goes without by default (QUIC). Port 0, the server's own pick, is the UDP
+# port it keeps in its storage, there from its second start on; none for TCP and QUIC, whose ports are known only to it.
 wan_endpoints() {
 	local source endpoints endpoint port family kept=
 	source=$(endpoints_source "$1")
 	case "$source" in
 		'') return 0 ;;
 		invalid) log "$1 in $settings is no list: the firewall opens none of them."; return 0 ;;
-		default) endpoints="0.0.0.0:$2 [::]:$2" ;;
+		default) [ -n "$2" ] || return 0; endpoints="0.0.0.0:$2 [::]:$2" ;;
 		*) endpoints=$(jsonfilter -i "$settings" -e "@.$source.$1[*]" 2>/dev/null) ;;
 	esac
 
@@ -182,8 +197,8 @@ add_adapter_rule() {
 }
 
 # Read by fw4 at each of its loads, the next one too: service_started and service_stopped reload it. One rule a port,
-# for the IP families it is bound in, and the adapter's. Nothing where the settings are not there or do not read: the
-# server cannot start on them either.
+# for the IP families it is bound in, UDP's for the UDP channel and QUIC alike, and the adapter's. Nothing where the
+# settings are not there or do not read: the server cannot start on them either.
 service_data() {
 	local proto rules rule port family owners owner
 	[ -f "$settings" ] || return 0
@@ -199,7 +214,7 @@ service_data() {
 		if [ "$proto" = tcp ]; then
 			rules=$(wan_endpoints TcpEndPoints 443)
 		else
-			rules=$(wan_endpoints UdpEndPoints 0)
+			rules=$(wan_endpoints UdpEndPoints 0; wan_endpoints QuicEndPoints)
 		fi
 		rules=$(printf '%s\n' "$rules" | awk 'NF == 2 { f[$2] = (f[$2] == "" || f[$2] == $1) ? $1 : "any" }
 			END { for (p in f) print f[p] ":" p }')

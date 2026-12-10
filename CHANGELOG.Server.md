@@ -1,5 +1,6 @@
 # Latest
 
+* Feature: On OpenWrt, the server takes the QUIC protocol too, on a UDP port of its own: 443 where LuCI's HTTPS moved the server to 8443, else the next of 443, 8443 and 9443 that is free. Its first start writes it into its settings and its firewall rules open it while it runs; a server installed before keeps its settings, where `"QuicEndPoints": [ "0.0.0.0:443", "[::]:443" ]` turns it on #openwrt
 * Update: On Linux, the server carries its own MsQuic for QUIC, so its installer no longer adds Microsoft's package source and MsQuic's package, nor the Docker image's build MsQuic's, and a server installed without root has MsQuic too, for a QUIC port it may take #linux
 * Fix: On an OpenWrt router with IPv6 from its provider, the server's users now reach IPv6 sites; their IPv6 went nowhere, and sites with IPv6 alone failed. The server adds a route for its users while it runs and changes none of the router's settings #openwrt
 * Fix: On Linux with IPv6 turned off in the kernel (ipv6.disable=1), the server no longer logs an error at each start for its VPN adapter's IPv6 address, which it cannot have there: it notes that the system has no IPv6 #linux

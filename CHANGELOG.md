@@ -1,4 +1,4 @@
-# Latest
+# v9.1.893
 
 * Feature: On OpenWrt, the app connects with the QUIC protocol too, where a router had TCP and UDP alone #openwrt
 * Update: On Linux, the app carries its own MsQuic for the QUIC protocol, so its installer no longer adds Microsoft's package source and MsQuic's package, and the app has QUIC on every distribution it runs on, Amazon Linux among them, where the installer could not add it #linux

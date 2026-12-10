@@ -1,4 +1,4 @@
-# Latest
+# v9.1.893
 
 * Feature: On OpenWrt, the server takes the QUIC protocol too, on a UDP port of its own: 443 where LuCI's HTTPS moved the server to 8443, else the next of 443, 8443 and 9443 that is free. Its first start writes it into its settings and its firewall rules open it while it runs; a server installed before keeps its settings, where `"QuicEndPoints": [ "0.0.0.0:443", "[::]:443" ]` turns it on #openwrt
 * Update: On Linux, the server carries its own MsQuic for QUIC, so its installer no longer adds Microsoft's package source and MsQuic's package, nor the Docker image's build MsQuic's, and a server installed without root has MsQuic too, for a QUIC port it may take #linux

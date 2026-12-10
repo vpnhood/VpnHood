@@ -61,6 +61,10 @@ public class TestDevice(
     // the VPN permission's ask, where a test plays the person: the answer may come late, past the start's cancel
     public Func<CancellationToken, Task>? RequestVpnServiceHandler { get; init; }
 
+    // the start call's own wait once the system has the ask, where a test plays a device whose call returns late,
+    // past the start's cancel; the service may come up meanwhile
+    public Func<CancellationToken, Task>? StartVpnServiceHandler { get; init; }
+
     // each client the service makes, before the service follows it: a handler added here runs before the service's
     public Action<VpnHoodClient>? ClientCreated { get; init; }
 
@@ -79,12 +83,12 @@ public class TestDevice(
         return RequestVpnServiceHandler?.Invoke(cancellationToken) ?? Task.CompletedTask;
     }
 
+    // the service comes up whatever the token says, as the system has the ask
     public Task StartVpnService(CancellationToken cancellationToken)
     {
-        _ = cancellationToken; // ignore cancellation token to simulate outer service start
         StartVpnServiceCount++;
         Task.Run(SimulateStartService, CancellationToken.None);
-        return Task.CompletedTask;
+        return StartVpnServiceHandler?.Invoke(cancellationToken) ?? Task.CompletedTask;
     }
 
     public IMessageClient CreateMessageClient()

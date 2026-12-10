@@ -175,6 +175,23 @@ internal sealed class AppAlwaysOnService : IDisposable
         }
     }
 
+    // The end of a session already sorted by its Disconnecting, as one whose teardown outlasted the app's wait, came
+    // with a revoke: it stands, and always on stops, as its next try would take the tunnel back from the app that took
+    // it; an earlier stop for an error gives way to it, as a change of plan would try that one again. Not once a
+    // connect has begun or a session is up: a person's ends the revoke, and always on's own goes on. Nor for a word
+    // older than a person's last connect.
+    public void RevokedAfterSessionEnd(ConnectionInfo endWord)
+    {
+        lock (_lock) {
+            if (_isConnecting || _sessionTime != null ||
+                endWord.CreatedTime < _persistState.VpnServiceRevokeClearedTime || !NoteRevoke(endWord.Error) ||
+                _disposed || !IsOn)
+                return;
+
+            Stop(endWord.Error, plan: null);
+        }
+    }
+
     // The app's own disconnect - a person's, a dispose's, a failed ad's - has ended a session, with the VPN
     // service's last word: another app may have revoked it just before, which the app had not seen yet, and the
     // revoke stands all the same. A word older than a person's last connect is not that: the connect ended its

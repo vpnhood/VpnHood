@@ -17,6 +17,7 @@ using VpnHood.Core.Common.Messaging;
 using VpnHood.Core.Common.Tokens;
 using VpnHood.Core.Proxies.Management.Abstractions;
 using VpnHood.Core.Proxies.Management.Abstractions.Options;
+using VpnHood.Net.Toolkit.ApiClients;
 using VpnHood.Net.Toolkit.Jobs;
 using VpnHood.Net.Toolkit.Monitoring;
 using VpnHood.Net.Toolkit.Sockets;
@@ -255,6 +256,16 @@ public class VpnServiceManagerTest : TestBase
             }
         };
         using var manager = new VpnServiceManager(device, eventWatcherInterval: null);
+
+        // the old service, alive in its teardown: its channel takes the disconnect and answers nothing
+        using var oldService = new TcpListener(IPAddress.Loopback, 0);
+        oldService.Start();
+        await File.WriteAllTextAsync(TcpMessageTransport.GetApiFilePath(device.VpnServiceConfigFolder),
+            JsonSerializer.Serialize(new TcpApiBootstrap {
+                ApiEndPoint = (IPEndPoint)oldService.LocalEndpoint,
+                ApiKey = new byte[32]
+            }), TestCt);
+
         var statusFilePath = Path.Combine(device.VpnServiceConfigFolder, ClientOptions.VpnStatusFileName);
         await File.WriteAllTextAsync(statusFilePath, StatusJson(ClientState.Disconnecting), TestCt);
         await manager.RefreshState(TestCt);
@@ -300,6 +311,317 @@ public class VpnServiceManagerTest : TestBase
 
         Assert.IsTrue(await stop.WaitAsync(TimeSpan.FromSeconds(10), TestCt),
             "The stop gave up with the request's time.");
+    }
+
+    // A service that died in its teardown leaves its Disconnecting in the file, which never changes: the stop read it
+    // for its 5 seconds and failed, and the next start waited them out. A disconnect the service cannot take, as nothing
+    // listens on its channel or it has no channel, as Android's, iOS's and the Store edition's tell a service gone, is
+    // its end; with the session's error in the Disconnecting too, which the request's guard kept from being sent
+    [TestMethod]
+    [DataRow(false, true)]
+    [DataRow(true, true)]
+    [DataRow(false, false)]
+    public async Task A_stop_takes_a_service_that_died_while_disconnecting_for_ended(bool hasError, bool hasChannelFile)
+    {
+        using var device = TestHelper.CreateNullDevice();
+        using var manager = new VpnServiceManager(device, eventWatcherInterval: null, IdleJobRunner);
+
+        // the channel file names a port nothing listens on, as the service's listener went with it
+        if (hasChannelFile) {
+            using var gone = new TcpListener(IPAddress.Loopback, 0);
+            gone.Start();
+            var goneEndPoint = (IPEndPoint)gone.LocalEndpoint;
+            gone.Stop();
+            await File.WriteAllTextAsync(TcpMessageTransport.GetApiFilePath(device.VpnServiceConfigFolder),
+                JsonSerializer.Serialize(new TcpApiBootstrap { ApiEndPoint = goneEndPoint, ApiKey = new byte[32] }),
+                TestCt);
+        }
+
+        var statusFilePath = Path.Combine(device.VpnServiceConfigFolder, ClientOptions.VpnStatusFileName);
+        var error = hasError ? new TimeoutException("the network's").ToApiError() : null;
+        await File.WriteAllTextAsync(statusFilePath, StatusJson(ClientState.Disconnecting, error), TestCt);
+        await manager.RefreshState(TestCt);
+
+        Assert.IsTrue(await manager.TryStop(), "The stop took a dead service for one still tearing down.");
+    }
+
+    // A start that goes on beside its stop, as one held at a VPN permission's ask that heeds no cancel, past the stop's
+    // wait for it: the stop waited 5 seconds more on the start's own Initializing and failed, which the app's
+    // disconnect told the person as a VPN still up. Nothing is up while the service has said no word
+    [TestMethod]
+    public async Task A_stop_beside_a_start_whose_service_said_nothing_has_nothing_to_stop()
+    {
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var device = new TestDevice(TestHelper, _ => new TestNullVpnAdapter()) {
+            RequestVpnServiceHandler = async _ => {
+                asked.TrySetResult();
+                await release.Task;
+            }
+        };
+        using var manager = new VpnServiceManager(device, eventWatcherInterval: null, IdleJobRunner) {
+            StartEndWaitTimeout = TimeSpan.FromMilliseconds(500)
+        };
+        using var startCts = new CancellationTokenSource();
+        var start = manager.Start(uiContext: null,
+            new VpnServiceOptions { ClientOptions = TestHelper.CreateClientOptions() }, startCts.Token);
+        try {
+            await asked.Task.WaitAsync(TimeSpan.FromSeconds(30), TestCt);
+            await startCts.CancelAsync();
+            Assert.IsTrue(await manager.TryStop(), "The stop took the start's own state for a service up.");
+        }
+        finally {
+            release.TrySetResult();
+        }
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() => start);
+    }
+
+    // A cancel that came as the VPN permission was given still let the start ask the device for the service, so a
+    // device that threw before its ask left the stop waiting 20 seconds for a service never asked for. The start asks
+    // nothing once canceled
+    [TestMethod]
+    public async Task A_start_canceled_before_its_ask_asks_the_device_nothing()
+    {
+        using var startCts = new CancellationTokenSource();
+        using var device = new TestDevice(TestHelper, _ => new TestNullVpnAdapter()) {
+            RequestVpnServiceHandler = _ => startCts.CancelAsync()
+        };
+        using var manager = new VpnServiceManager(device, eventWatcherInterval: null, IdleJobRunner);
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() => manager.Start(uiContext: null,
+            new VpnServiceOptions { ClientOptions = TestHelper.CreateClientOptions() }, startCts.Token));
+        Assert.AreEqual(0, device.StartVpnServiceCount, "The start asked the device for the service after its cancel.");
+    }
+
+    // A start that timed out on its service's first word, as on a slow device, and the stop after it, whose wait for
+    // that service ran out with the start's own time: the service that came up later connected though the VPN was
+    // stopped. The manager stops it once it reads its word
+    [TestMethod]
+    public async Task A_service_that_comes_up_after_its_stop_is_stopped()
+    {
+        await using var server = await TestHelper.CreateServer();
+        var token = await TestHelper.CreateAccessToken(server);
+        using var device = new TestDevice(TestHelper, _ => new TestNullVpnAdapter()) {
+            StartServiceDelay = TimeSpan.FromSeconds(2)
+        };
+        using var manager = new VpnServiceManager(device, eventWatcherInterval: null, IdleJobRunner) {
+            StartVpnServiceTimeout = TimeSpan.FromMilliseconds(500),
+            AskedServiceTimeout = TimeSpan.FromMilliseconds(500)
+        };
+        await Assert.ThrowsAsync<VpnServiceTimeoutException>(() => manager.Start(uiContext: null,
+            new VpnServiceOptions { ClientOptions = TestHelper.CreateClientOptions(token) }, TestCt));
+        Assert.IsTrue(await manager.TryStop());
+
+        // the service comes up; the app's looks at the state, as its page makes them, read its word, and it ends, by
+        // its own word, maybe before its client is made
+        await AssertEqualsWait(true, () => device.VpnService != null, "The service asked for never came up.",
+            timeout: 10_000);
+        await AssertEqualsWait(true,
+            () => manager.ConnectionInfo is
+                { CreatedTime: not null, ClientState: ClientState.None or ClientState.Disposed },
+            "The service that came up after its stop stayed up.", timeout: 10_000);
+        Assert.IsNull(manager.ConnectionInfo.Error, "The service ended by a failure of its own, not by the stop.");
+        Assert.AreNotEqual(ClientState.Connected, device.VpnService?.LastClient?.State);
+    }
+
+    // the ask a stop left open is the start's that made it: a newer start's service, the same one, is the newer start's
+    [TestMethod]
+    public async Task A_newer_start_keeps_its_service_from_an_older_open_ask()
+    {
+        await using var server = await TestHelper.CreateServer();
+        var token = await TestHelper.CreateAccessToken(server);
+        using var device = new TestDevice(TestHelper, _ => new TestNullVpnAdapter()) {
+            StartServiceDelay = TimeSpan.FromSeconds(2)
+        };
+        using var manager = new VpnServiceManager(device, eventWatcherInterval: null, IdleJobRunner) {
+            StartVpnServiceTimeout = TimeSpan.FromMilliseconds(500),
+            AskedServiceTimeout = TimeSpan.FromMilliseconds(500)
+        };
+        var serviceOptions = new VpnServiceOptions { ClientOptions = TestHelper.CreateClientOptions(token) };
+        await Assert.ThrowsAsync<VpnServiceTimeoutException>(() =>
+            manager.Start(uiContext: null, serviceOptions, TestCt));
+        Assert.IsTrue(await manager.TryStop());
+
+        // the newer start's service comes up at once, the older ask's later, onto the session up
+        device.StartServiceDelay = TimeSpan.Zero;
+        await manager.Start(uiContext: null, serviceOptions, TestCt);
+        await Task.Delay(TimeSpan.FromSeconds(3), TestCt);
+        await manager.RefreshState(TestCt);
+        Assert.AreEqual(ClientState.Connected, manager.ConnectionInfo.ClientState);
+        Assert.AreEqual(ClientState.Connected, device.VpnService?.LastClient?.State);
+        await manager.TryStop();
+    }
+
+    // An ask that came to nothing, as one a cancel ended in the device's call before the system had it, stayed open for
+    // good, and stopped a service that came up long after, another start's, the system's own or a person's from its
+    // switch. Past the late limit an ask stops nothing
+    [TestMethod]
+    public async Task An_ask_past_its_late_limit_stops_nothing()
+    {
+        await using var server = await TestHelper.CreateServer();
+        var token = await TestHelper.CreateAccessToken(server);
+        using var device = new TestDevice(TestHelper, _ => new TestNullVpnAdapter()) {
+            StartServiceDelay = TimeSpan.FromSeconds(3)
+        };
+        using var manager = new VpnServiceManager(device, eventWatcherInterval: null, IdleJobRunner) {
+            StartVpnServiceTimeout = TimeSpan.FromMilliseconds(500),
+            AskedServiceTimeout = TimeSpan.FromMilliseconds(500),
+            AskedServiceLateLimit = TimeSpan.FromSeconds(1)
+        };
+        await Assert.ThrowsAsync<VpnServiceTimeoutException>(() => manager.Start(uiContext: null,
+            new VpnServiceOptions { ClientOptions = TestHelper.CreateClientOptions(token) }, TestCt));
+        Assert.IsTrue(await manager.TryStop());
+
+        // the service comes up past the limit, and connects; the looks leave it
+        await AssertEqualsWait(ClientState.Connected, () => manager.ConnectionInfo.ClientState,
+            "The service that came up past the late limit was stopped.", timeout: 10_000);
+        await Task.Delay(TimeSpan.FromSeconds(1), TestCt);
+        await manager.RefreshState(TestCt);
+        Assert.AreEqual(ClientState.Connected, manager.ConnectionInfo.ClientState);
+        await manager.TryStop();
+    }
+
+    // A start's own Initializing left in memory after the start ended, its file gone (iOS deletes it in its start), was
+    // taken by a stop for a start under way whose service had said nothing: the stop returned and left it, and the app
+    // showed Initializing. Only a start under way is that
+    [TestMethod]
+    public async Task A_stop_after_a_start_leaves_no_start_state()
+    {
+        var statusFilePath = string.Empty;
+        using var device = new TestDevice(TestHelper, _ => new TestNullVpnAdapter()) {
+            RequestVpnServiceHandler = _ => {
+                File.Delete(statusFilePath);
+                return Task.FromException(new UnauthorizedAccessException("The person refused the VPN."));
+            }
+        };
+        statusFilePath = Path.Combine(device.VpnServiceConfigFolder, ClientOptions.VpnStatusFileName);
+        using var manager = new VpnServiceManager(device, eventWatcherInterval: null, IdleJobRunner);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => manager.Start(uiContext: null,
+            new VpnServiceOptions { ClientOptions = TestHelper.CreateClientOptions() }, TestCt));
+
+        Assert.IsTrue(await manager.TryStop());
+        Assert.AreNotEqual(ClientState.Initializing, manager.ConnectionInfo.ClientState);
+    }
+
+    // A start held in the device's call, beside its stop, whose service is up and listening, its first connect still to
+    // come: the stop took the start's own state for a silent service, as the start's looks leave the service's first
+    // word aside, and sent nothing, so the service connected though stopped. The file's word counts
+    [TestMethod]
+    public async Task A_stop_beside_a_start_tells_the_service_that_is_up()
+    {
+        await using var server = await TestHelper.CreateServer();
+        var token = await TestHelper.CreateAccessToken(server);
+        var startCallGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var connectGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var device = new TestDevice(TestHelper, _ => new TestNullVpnAdapter()) {
+            StartVpnServiceHandler = _ => startCallGate.Task,
+            ConnectGate = connectGate.Task
+        };
+        using var manager = new VpnServiceManager(device, eventWatcherInterval: null, IdleJobRunner) {
+            StartEndWaitTimeout = TimeSpan.FromMilliseconds(500)
+        };
+        using var startCts = new CancellationTokenSource();
+        var start = manager.Start(uiContext: null,
+            new VpnServiceOptions { ClientOptions = TestHelper.CreateClientOptions(token) }, startCts.Token);
+        try {
+            await device.ConnectHeld.WaitAsync(TimeSpan.FromSeconds(30), TestCt);
+            await startCts.CancelAsync();
+            Assert.IsTrue(await manager.TryStop(), "The stop missed the end of the service it told.");
+        }
+        finally {
+            startCallGate.TrySetResult();
+            connectGate.TrySetResult();
+        }
+
+        // the service's first connect gives way to the stop it got before it, and the service stops
+        await Assert.ThrowsAsync<OperationCanceledException>(() => start);
+        await AssertEqualsWait(true, () => device.VpnService?.IsDisposed == true, "The service connected though stopped.",
+            timeout: 10_000);
+        Assert.IsNull(device.VpnService?.LastClient);
+    }
+
+    // A start that asked the device and went on beside its stop, while a newer start took the state and failed before its
+    // own ask: the older one's end found the state not its own and kept no ask, so its service, coming up later,
+    // connected though stopped. An ask is the device's, whoever owns the state
+    [TestMethod]
+    public async Task An_ask_a_start_made_stays_though_a_newer_start_took_the_state()
+    {
+        await using var server = await TestHelper.CreateServer();
+        var token = await TestHelper.CreateAccessToken(server);
+        var startCallGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var permissionCount = 0;
+        using var device = new TestDevice(TestHelper, _ => new TestNullVpnAdapter()) {
+            StartServiceDelay = TimeSpan.FromSeconds(3),
+            StartVpnServiceHandler = _ => startCallGate.Task,
+            RequestVpnServiceHandler = _ => Interlocked.Increment(ref permissionCount) == 1
+                ? Task.CompletedTask
+                : Task.FromException(new UnauthorizedAccessException("The person refused the VPN."))
+        };
+        using var manager = new VpnServiceManager(device, eventWatcherInterval: null, IdleJobRunner) {
+            StartEndWaitTimeout = TimeSpan.FromMilliseconds(500)
+        };
+        var serviceOptions = new VpnServiceOptions { ClientOptions = TestHelper.CreateClientOptions(token) };
+        using var olderCts = new CancellationTokenSource();
+        var olderStart = manager.Start(uiContext: null, serviceOptions, olderCts.Token);
+        try {
+            await AssertEqualsWait(1, () => device.StartVpnServiceCount, "The older start asked nothing.");
+            await olderCts.CancelAsync();
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                manager.Start(uiContext: null, serviceOptions, TestCt));
+        }
+        finally {
+            startCallGate.TrySetResult();
+        }
+
+        // the older start ends now; its service comes up later, and is told to stop once a look reads its word
+        await Assert.ThrowsAsync<OperationCanceledException>(() => olderStart);
+        await AssertEqualsWait(true, () => device.VpnService != null, "The service asked for never came up.",
+            timeout: 10_000);
+        await AssertEqualsWait(true,
+            () => manager.ConnectionInfo is
+                { CreatedTime: not null, ClientState: ClientState.None or ClientState.Disposed, Error: null },
+            "The service the older start asked for stayed up.", timeout: 10_000);
+    }
+
+    // A disconnect the service took, whose reply was lost as its connection was cut, failed as unreachable, and the stop
+    // took that for the service's end at once, while the service tore down, its end and reason still to come. Only a
+    // refused channel is the end; the wait reads the rest
+    [TestMethod]
+    public async Task A_disconnect_whose_reply_is_lost_still_waits_for_the_end()
+    {
+        using var device = TestHelper.CreateNullDevice();
+        using var manager = new VpnServiceManager(device, eventWatcherInterval: null, IdleJobRunner);
+
+        // the service takes the connection, its key and the request, and cuts it with no reply
+        using var service = new TcpListener(IPAddress.Loopback, 0);
+        service.Start();
+        var taken = Task.Run(async () => {
+            using var connection = await service.AcceptTcpClientAsync(TestCt);
+            var stream = connection.GetStream();
+            await TcpMessageTransport.ReadFrameAsync(stream, TcpMessageTransport.MaxMessageLength, TestCt);
+            await TcpMessageTransport.ReadFrameAsync(stream, TcpMessageTransport.MaxMessageLength, TestCt);
+        }, TestCt);
+        await File.WriteAllTextAsync(TcpMessageTransport.GetApiFilePath(device.VpnServiceConfigFolder),
+            JsonSerializer.Serialize(new TcpApiBootstrap {
+                ApiEndPoint = (IPEndPoint)service.LocalEndpoint,
+                ApiKey = new byte[32]
+            }), TestCt);
+
+        var statusFilePath = Path.Combine(device.VpnServiceConfigFolder, ClientOptions.VpnStatusFileName);
+        await File.WriteAllTextAsync(statusFilePath, StatusJson(ClientState.Disconnecting), TestCt);
+        await manager.RefreshState(TestCt);
+
+        var stop = manager.TryStop();
+        await taken.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+        await Task.Delay(TimeSpan.FromSeconds(1), TestCt);
+        Assert.IsFalse(stop.IsCompleted, "The stop took a cut connection for the service's end.");
+
+        // the end comes, with its reason
+        var reason = new VpnServiceRevokedException().ToApiError();
+        await File.WriteAllTextAsync(statusFilePath, StatusJson(ClientState.Disposed, reason), TestCt);
+        Assert.IsTrue(await stop.WaitAsync(TimeSpan.FromSeconds(10), TestCt));
+        Assert.AreEqual(nameof(VpnServiceRevokedException), manager.ConnectionInfo.Error?.TypeName);
     }
 
     // The service's word of its end for a disconnect carried the disconnect's reason alone, so where it came before the
@@ -2076,7 +2398,7 @@ public class VpnServiceManagerTest : TestBase
     }
 
     // the status file as the service writes it
-    private static string StatusJson(ClientState clientState)
+    private static string StatusJson(ClientState clientState, ApiError? error = null)
     {
         return JsonSerializer.Serialize(new ConnectionInfo {
             ClientState = clientState,
@@ -2086,7 +2408,7 @@ public class VpnServiceManagerTest : TestBase
             ProxyConnectorStatus = null,
             SessionInfo = null,
             SessionStatus = null,
-            Error = null
+            Error = error
         });
     }
 

@@ -16,8 +16,12 @@ internal sealed class VpnServiceStartState(VpnServiceStatus status)
     private Scope? _current;
 
     // when a start that ended before the service's first word had asked the device for the service, which may come up
-    // all the same, until a stop takes it
+    // all the same, until its word is seen and told to stop, or a start ends with its service up
     private DateTime? _serviceAskedTime;
+
+    // the ask of the last start that ended with its service's word: the device delivers its asks in order, so every
+    // ask made before it reached that service, and none of them is left to come
+    private DateTime _settledAskTime = DateTime.MinValue;
 
     public bool IsInitializing {
         get {
@@ -62,14 +66,21 @@ internal sealed class VpnServiceStartState(VpnServiceStatus status)
         return scope;
     }
 
-    // The time a start that ended before the service's first word had asked the device for the service, or null; once,
-    // for the stop that tells the service, should it come up
-    public DateTime? TakeServiceAskedTime()
+    // The time a start that ended before the service's first word had asked the device for the service, or null. It
+    // stays past a stop that waited for the word in vain: the service may come up later still
+    public DateTime? ServiceAskedTime {
+        get {
+            lock (_lock)
+                return _serviceAskedTime;
+        }
+    }
+
+    // the service asked for at that time was seen, and is told to stop; an ask made since stays
+    public void CloseServiceAsk(DateTime serviceAskedTime)
     {
         lock (_lock) {
-            var serviceAskedTime = _serviceAskedTime;
-            _serviceAskedTime = null;
-            return serviceAskedTime;
+            if (_serviceAskedTime == serviceAskedTime)
+                _serviceAskedTime = null;
         }
     }
 
@@ -79,6 +90,12 @@ internal sealed class VpnServiceStartState(VpnServiceStatus status)
     {
         using var lockResult = await _fileLock.LockAsync(CancellationToken.None).Vhc();
         lock (_lock) {
+            // An ask is the device's, whoever owns the state: a failed start's, made after the last one a service's word
+            // settled, may still bring the service up, though a newer start took the state and failed before its own
+            if (error != null && scope.ServiceAskedTime is { } serviceAskedTime && serviceAskedTime > _settledAskTime &&
+                (_serviceAskedTime is not { } keptAskedTime || serviceAskedTime > keptAskedTime))
+                _serviceAskedTime = serviceAskedTime;
+
             if (!ReferenceEquals(_current, scope))
                 return; // a newer start owns the state
         }
@@ -95,9 +112,12 @@ internal sealed class VpnServiceStartState(VpnServiceStatus status)
                 await status.Set(ClientState.Disposed, error).Vhc();
         }
         finally {
+            // a start that ended with its service's word has the one service there is, which every earlier ask reached
             lock (_lock) {
-                if (error != null)
-                    _serviceAskedTime = scope.ServiceAskedTime;
+                if (error == null) {
+                    _serviceAskedTime = null;
+                    _settledAskTime = scope.ServiceAskedTime ?? FastDateTime.UtcNow;
+                }
 
                 _current = null;
             }

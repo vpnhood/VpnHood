@@ -403,6 +403,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             connectionEnded: () => _killSwitchService?.SessionEnded(),
             tunnelTaken: () => _killSwitchService?.TunnelTaken(),
             sessionEnded: error => _alwaysOnService.SessionEnded(error),
+            revokedAfterEnd: endWord => _alwaysOnService.RevokedAfterSessionEnd(endWord),
             lookAgain: () => {
                 if (!_disposed)
                     FireConnectionStateChanged();
@@ -1226,6 +1227,9 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
         if (_alwaysOnService.BeginConnect(connectOptions.IsAlwaysOn, connectOptions.VpnProfileId) is not
             { } alwaysOnConnectNumber)
             return;
+
+        lock (_connectionStateLock)
+            _sessionEndWatcher.ConnectBegun();
 
         // counted before the check below: an idle install marks itself only where no connect has counted since the app
         // went idle, nor runs (IsConnectBegunSince), so this connect either sees that install here or keeps it from

@@ -130,6 +130,7 @@ public class SessionEndWatcherTest : TestAppBase
             connectionEnded: () => heard.Add("connection ended"),
             tunnelTaken: () => heard.Add("tunnel taken"),
             sessionEnded: error => sessionEnded.TrySetResult($"session ended: {error?.TypeName}"),
+            revokedAfterEnd: endWord => heard.Add($"revoked after end: {endWord.Error?.TypeName}"),
             lookAgain: () => watcher?.CheckPendingEnd(disconnecting, null)) {
             EndTimeout = TimeSpan.FromMilliseconds(100)
         };
@@ -140,12 +141,112 @@ public class SessionEndWatcherTest : TestAppBase
         CollectionAssert.AreEqual(new[] { "connection ended" }, heard);
     }
 
+    // The manager's own end, as for a service it could not reach, was taken for the session's, its error for the
+    // session's reason. It has no time and no session: the Disconnecting's reason stands
+    [TestMethod]
+    public void The_managers_own_end_is_no_sessions_end()
+    {
+        var heard = new List<string>();
+        var watcher = CreateWatcher(heard);
+
+        watcher.StateChanged(AppConnectionState.None, AppConnectionState.Connected,
+            Info(ClientState.Disconnecting, NetworkError, sessionId: "1"), null, null);
+        var unreachable = new VpnServiceUnreachableException("VpnService is unreachable.").ToApiError();
+        watcher.CheckPendingEnd(ManagersOwn(ClientState.Disposed, unreachable), null);
+        CollectionAssert.AreEqual(new[] { "connection ended", "session ended: TimeoutException" }, heard);
+    }
+
+    // A session told by its Disconnecting once the wait was over, as its teardown took long, missed the revoke its end
+    // brought after: always on waited to try again, which would take the tunnel back. The revoke still stands, once
+    [TestMethod]
+    public async Task A_revoke_the_end_brings_after_the_wait_still_stands()
+    {
+        var heard = new List<string>();
+        var watcher = await CreateTimedOutWatcher(heard);
+
+        // the end comes, with a revoke: the block goes to the app that took the tunnel, and always on hears of it
+        watcher.CheckPendingEnd(Info(ClientState.Disposed, Revoke, sessionId: "1"), null);
+        CollectionAssert.AreEqual(new[] { "tunnel taken", "revoked after end: VpnServiceRevokedException" }, heard);
+
+        heard.Clear();
+        watcher.CheckPendingEnd(Info(ClientState.Disposed, Revoke, sessionId: "1"), null);
+        Assert.AreEqual(0, heard.Count);
+    }
+
+    // after a newer session's word, or a connect, the old session's end is no longer looked for
+    [TestMethod]
+    public async Task A_newer_session_or_a_connect_ends_the_look_for_a_late_end()
+    {
+        var heard = new List<string>();
+        var watcher = await CreateTimedOutWatcher(heard);
+        watcher.CheckPendingEnd(Info(ClientState.Connecting, sessionId: "2"), null);
+        watcher.CheckPendingEnd(Info(ClientState.Disposed, Revoke, sessionId: "1"), null);
+        Assert.AreEqual(0, heard.Count);
+
+        watcher = await CreateTimedOutWatcher(heard);
+        watcher.ConnectBegun();
+        watcher.CheckPendingEnd(Info(ClientState.Disposed, Revoke, sessionId: "1"), null);
+        Assert.AreEqual(0, heard.Count);
+    }
+
+    // A connect begun while an older session's end was still to come left that end to be told: its revoke handed the
+    // block over and stopped always on, though the connect had ended the revoke or taken the tunnel itself
+    [TestMethod]
+    public void A_connect_ends_the_wait_for_an_older_sessions_end()
+    {
+        var heard = new List<string>();
+        var watcher = CreateWatcher(heard);
+        watcher.StateChanged(AppConnectionState.None, AppConnectionState.Connected,
+            Info(ClientState.Disconnecting, NetworkError, sessionId: "1"), null, null);
+
+        watcher.ConnectBegun();
+        watcher.CheckPendingEnd(Info(ClientState.Disposed, Revoke, sessionId: "1"), null);
+        CollectionAssert.AreEqual(new[] { "connection ended" }, heard);
+    }
+
+    // The manager's own word, as for a service it could not reach for a moment, ended the look for the late end, and the
+    // revoke the session's end brought after was lost. It tells nothing of the session
+    [TestMethod]
+    public async Task The_managers_own_word_keeps_the_look_for_a_late_end()
+    {
+        var heard = new List<string>();
+        var watcher = await CreateTimedOutWatcher(heard);
+        var unreachable = new VpnServiceUnreachableException("VpnService is unreachable.").ToApiError();
+
+        watcher.CheckPendingEnd(ManagersOwn(ClientState.Disposed, unreachable), null);
+        watcher.CheckPendingEnd(Info(ClientState.Disposed, Revoke, sessionId: "1"), null);
+        CollectionAssert.AreEqual(new[] { "tunnel taken", "revoked after end: VpnServiceRevokedException" }, heard);
+    }
+
+    // a watcher whose session's Disconnecting was told once the wait was over, and whose heard list is empty again
+    private async Task<SessionEndWatcher> CreateTimedOutWatcher(List<string> heard)
+    {
+        var disconnecting = Info(ClientState.Disconnecting, NetworkError, sessionId: "1");
+        var sessionEnded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        SessionEndWatcher? watcher = null;
+        watcher = new SessionEndWatcher(
+            connectionEnded: () => heard.Add("connection ended"),
+            tunnelTaken: () => heard.Add("tunnel taken"),
+            sessionEnded: _ => sessionEnded.TrySetResult(),
+            revokedAfterEnd: endWord => heard.Add($"revoked after end: {endWord.Error?.TypeName}"),
+            lookAgain: () => watcher?.CheckPendingEnd(disconnecting, null)) {
+            EndTimeout = TimeSpan.FromMilliseconds(100)
+        };
+
+        watcher.StateChanged(AppConnectionState.None, AppConnectionState.Connected, disconnecting, null, null);
+        await sessionEnded.Task.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+        watcher.CheckPendingEnd(disconnecting, null);
+        heard.Clear();
+        return watcher;
+    }
+
     private static SessionEndWatcher CreateWatcher(List<string> heard)
     {
         return new SessionEndWatcher(
             connectionEnded: () => heard.Add("connection ended"),
             tunnelTaken: () => heard.Add("tunnel taken"),
             sessionEnded: error => heard.Add($"session ended: {error?.TypeName}"),
+            revokedAfterEnd: endWord => heard.Add($"revoked after end: {endWord.Error?.TypeName}"),
             lookAgain: () => { });
     }
 
@@ -161,6 +262,21 @@ public class SessionEndWatcherTest : TestAppBase
             ProxyConnectorStatus = null,
             Error = error,
             SessionInfo = sessionId is null ? null : CreateSessionInfo(sessionId),
+            SessionStatus = null
+        };
+    }
+
+    // the manager's own word, as for a service it could not reach: no time, no session
+    private static ConnectionInfo ManagersOwn(ClientState clientState, ApiError? error)
+    {
+        return new ConnectionInfo {
+            ClientState = clientState,
+            CreatedTime = null,
+            ClientStateChangedTime = null,
+            ClientStateProgress = null,
+            ProxyConnectorStatus = null,
+            Error = error,
+            SessionInfo = null,
             SessionStatus = null
         };
     }

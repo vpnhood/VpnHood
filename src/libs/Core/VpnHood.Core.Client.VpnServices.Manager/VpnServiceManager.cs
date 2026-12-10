@@ -1,4 +1,5 @@
-﻿using System.Text.Json;
+﻿using System.Net.Sockets;
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using VpnHood.Core.Client.Abstractions;
 using VpnHood.Core.Client.Devices.Abstractions;
@@ -29,15 +30,26 @@ public class VpnServiceManager : IDisposable
 {
     private const int VpnServiceUnreachableThreshold = 1; // after this count we stop the service
     private readonly TimeSpan _requestVpnServiceTimeout = TimeSpan.FromSeconds(120).WhenNoDebugger();
-    private readonly TimeSpan _startVpnServiceTimeout = TimeSpan.FromSeconds(20).WhenNoDebugger();
     private readonly TimeSpan _startVpnServicePollInterval = TimeSpan.FromMilliseconds(200);
 
-    // how long a stop waits for a start under way to end, which a caller that stops has canceled
-    private readonly TimeSpan _startEndWaitTimeout = TimeSpan.FromSeconds(5);
+    // how long a started service has to give its first word; a test shortens it
+    internal TimeSpan StartVpnServiceTimeout { get; init; } = TimeSpan.FromSeconds(20).WhenNoDebugger();
+
+    // how long a stop waits for a start under way to end, which a caller that stops has canceled; a test shortens it
+    internal TimeSpan StartEndWaitTimeout { get; init; } = TimeSpan.FromSeconds(5);
 
     // how long after the ask a stop waits for an asked service's first word: the start's own time for it, but no
-    // debugger's, as the stop's caller waits too, a cancel thrown before the device asked anything among them
-    private static readonly TimeSpan AskedServiceTimeout = TimeSpan.FromSeconds(20);
+    // debugger's, as the stop's caller waits too; a test shortens it
+    internal TimeSpan AskedServiceTimeout { get; init; } = TimeSpan.FromSeconds(20);
+
+    // how much earlier than the ask an asked service's word may say it was made: each process's cached clock
+    // (FastDateTime) runs up to a second behind
+    private static readonly TimeSpan AskedWordClockMargin = TimeSpan.FromSeconds(2);
+
+    // how late a device may still bring up a service it was asked for: past it, a service that comes up is another
+    // start's, the system's own or a person's from the system's switch, and an ask that came to nothing, as one a cancel
+    // ended in the device's call before the system had it, is dropped; a test shortens it
+    internal TimeSpan AskedServiceLateLimit { get; init; } = TimeSpan.FromMinutes(2);
 
     // the service's Connected shows this late at most; a second hid a faster start
     private readonly TimeSpan _waitForConnectionPollInterval = TimeSpan.FromMilliseconds(200);
@@ -192,9 +204,11 @@ public class VpnServiceManager : IDisposable
                     cancellationToken).Vhc();
 
             // start vpn service. From the ask on, the service may come up whatever this start's end: a cancel of the
-            // ask too, which the device may have passed on. A device that refused it says so, and nothing comes
+            // ask too, which the device may have passed on. A device that refused it says so, and nothing comes. A
+            // cancel that came before asks nothing, so a stop waits for no service
             VhLogger.Instance.LogInformation("Starting VpnService...");
             VhUtils.TryDeleteFile(LogFilePath); // remove previous service log
+            cancellationToken.ThrowIfCancellationRequested();
             startScope.MarkServiceAsked();
             try {
                 await _device.StartVpnService(cancellationToken).Vhc();
@@ -267,7 +281,7 @@ public class VpnServiceManager : IDisposable
     private async Task WaitForVpnService(CancellationToken cancellationToken)
     {
         VhLogger.Instance.LogInformation("Waiting for VpnService to start...");
-        using var timeoutCts = new CancellationTokenSource(_startVpnServiceTimeout);
+        using var timeoutCts = new CancellationTokenSource(StartVpnServiceTimeout);
 
         try {
             using var localCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
@@ -290,8 +304,8 @@ public class VpnServiceManager : IDisposable
         }
         catch (Exception ex) when (timeoutCts.IsCancellationRequested) {
             var serviceTimeoutException = new VpnServiceTimeoutException(
-                $"Could not start the VpnService in {_startVpnServiceTimeout.TotalSeconds} seconds.", ex) {
-                TimeoutDuration = _startVpnServiceTimeout
+                $"Could not start the VpnService in {StartVpnServiceTimeout.TotalSeconds} seconds.", ex) {
+                TimeoutDuration = StartVpnServiceTimeout
             };
             throw serviceTimeoutException;
         }
@@ -386,7 +400,9 @@ public class VpnServiceManager : IDisposable
         // service's; a Disposed may be an older one's, should the start's write have failed, and is left to the start's
         // end. No request: a failed one would end the start's state.
         if (_startState.IsInitializing) {
-            if (await _status.TryRead(cancellationToken).Vhc() is { ClientState: not (ClientState.None or ClientState.Initializing or ClientState.Disposed) } serviceInfo) {
+            if (await _status.TryRead(cancellationToken).Vhc() is { } serviceInfo &&
+                (serviceInfo.ClientState is not (ClientState.None or ClientState.Initializing or ClientState.Disposed) ||
+                 isStopWait && IsNotOlderServiceWord(serviceInfo))) {
                 _status.ConnectionInfo = serviceInfo;
                 CheckForEvents();
             }
@@ -398,8 +414,11 @@ public class VpnServiceManager : IDisposable
         // update from file to make sure there is no error
         // VpnClient always update the file when ConnectionState changes
         // Should send request if service is in initializing state, because SendRequest will set the state to disposed if failed
-        _status.ConnectionInfo = await _status.TryRead(cancellationToken).Vhc() ?? _status.ConnectionInfo;
+        var fileInfo = await _status.TryRead(cancellationToken).Vhc();
+        _status.ConnectionInfo = fileInfo ?? _status.ConnectionInfo;
         _connectionInfoRefreshedTime = FastDateTime.UtcNow;
+        if (fileInfo != null)
+            StopLateAskedService(fileInfo);
         if (_startState.IsInitializing || _status.ConnectionInfo.Error != null || !_status.ConnectionInfo.IsStarted()) {
             CheckForEvents();
             return _status.ConnectionInfo;
@@ -464,6 +483,42 @@ public class VpnServiceManager : IDisposable
         return _status.ConnectionInfo;
     }
 
+    // The service a start asked for, whose word came after the stop's wait for it, or with no stop since the start
+    // ended before it: stopped, as that stop would have, unless it ended by itself; one still tearing down is left to
+    // end. Not a word older than the ask, an earlier service's left in the file, by more than the two processes' cached
+    // clocks may differ. Under the refresh's lock; the stop runs beside it, as its own looks take that lock
+    private void StopLateAskedService(ConnectionInfo serviceInfo)
+    {
+        if (_startState.IsInitializing || _startState.ServiceAskedTime is not { } serviceAskedTime)
+            return;
+
+        if (FastDateTime.UtcNow - serviceAskedTime > AskedServiceLateLimit) {
+            _startState.CloseServiceAsk(serviceAskedTime);
+            return;
+        }
+
+        if (serviceInfo.CreatedTime is not { } createdTime || createdTime < serviceAskedTime - AskedWordClockMargin ||
+            _stopLock.IsLocked)
+            return;
+
+        if (serviceInfo.ClientState is ClientState.None or ClientState.Disposed)
+            _startState.CloseServiceAsk(serviceAskedTime);
+        else if (serviceInfo.IsStarted())
+            _ = Task.Run(() => TryStopLateAskedService(serviceAskedTime), CancellationToken.None);
+    }
+
+    // At the stop's turn, where the ask is still the one whose service was seen and no start has begun: a newer start
+    // that began meanwhile has closed it, or made one of its own, and its service is its own
+    private async Task TryStopLateAskedService(DateTime serviceAskedTime)
+    {
+        using var scopeLock = await _stopLock.LockAsync(CancellationToken.None).Vhc();
+        if (_startState.IsInitializing || _startState.ServiceAskedTime != serviceAskedTime)
+            return;
+
+        VhLogger.Instance.LogInformation("The VpnService a start asked for came up after the start. Stopping it...");
+        _startState.CloseServiceAsk(serviceAskedTime);
+        await StopUnderLock(timeout: null).Vhc();
+    }
 
     // A status request changes nothing in the service, so one that failed goes once more, as one failure shows the
     // service gone: its connection failed, maybe after the service took it, which the message client sends no request
@@ -537,9 +592,10 @@ public class VpnServiceManager : IDisposable
         // VpnService should not have long-running requests, so it is ok to lock it
         using var scopeLock = await _sendRequestLock.LockAsync(requestCts.Token).Vhc();
 
-        // validate connection info
+        // a state with an error takes no request, but a stop's disconnect, which a service still up must get: a
+        // session's Disconnecting carries its error, and a live state a stop's reason
         var connectionInfo = _status.ConnectionInfo;
-        if (connectionInfo.Error != null)
+        if (connectionInfo.Error != null && request is not ApiDisconnectRequest)
             throw new VpnServiceNotReadyException("VpnService is not ready.");
 
         // build the request blob: [len][requestType][len][requestBody] (StreamUtils framing)
@@ -590,15 +646,19 @@ public class VpnServiceManager : IDisposable
     /// </param>
     /// <returns>
     /// A task whose result is <see langword="true"/> if the service has ended, or had, by its word or as it can no longer
-    /// be reached; otherwise, <see langword="false"/>, which it logs.
+    /// be reached, or has said no word yet; otherwise, <see langword="false"/>, which it logs.
     /// </returns>
     /// <remarks>
     /// It throws only for a bad timeout, and a second call while one runs waits for it. The requests under way end
     /// first, and the ones that come until the disconnect is sent, as one may hold the channel to the service past the
     /// request's time. The wait's 5 seconds start once the request has ended, also where the request used up its whole
-    /// time. A start under way ends first, as its caller cancels it, for up to 5 seconds. After a start that ended
-    /// before the service said it is up, as a canceled one, the service the device was asked for may still come up and
-    /// connect: the stop first waits for its word, up to the start's 20 seconds from the ask, and then disconnects it.
+    /// time. A start under way ends first, as its caller cancels it, for up to 5 seconds; one that goes on beside the
+    /// stop, its service silent so far, leaves nothing to stop. After a start that ended before the service said it is
+    /// up, as a canceled one, the service the device was asked for may still come up and connect: the stop first waits
+    /// for its word, up to the start's 20 seconds from the ask, and then disconnects it; one that comes up later still
+    /// is stopped once the manager reads its word, within 2 minutes of the ask: a word the manager reads later, as after
+    /// the app slept, is taken for another start's, as a person's from the system's switch, which a word within them
+    /// may be too.
     /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="timeout"/> is negative, other than infinite, or too long.
@@ -607,11 +667,15 @@ public class VpnServiceManager : IDisposable
     {
         // Initialize cll this method, so it must be finished to make sure the service is not interrupted
         using var scopeLock = await _stopLock.LockAsync(CancellationToken.None).Vhc();
+        return await StopUnderLock(timeout).Vhc();
+    }
 
+    private async Task<bool> StopUnderLock(TimeSpan? timeout)
+    {
         // A start under way ends first, as its caller has canceled it, a disconnect does: its end tells whether it
         // asked the device for the service. One that does not end soon goes on beside the stop
         try {
-            await _startState.CurrentEnd.WaitAsync(_startEndWaitTimeout).Vhc();
+            await _startState.CurrentEnd.WaitAsync(StartEndWaitTimeout).Vhc();
         }
         catch (TimeoutException) {
             VhLogger.Instance.LogDebug("A start of the VpnService goes on beside its stop.");
@@ -619,13 +683,16 @@ public class VpnServiceManager : IDisposable
 
         // A start that ended before the service's first word, a canceled one say, left its own Disposed, and the
         // service it asked the device for may still come up and connect: the stop waits for its word, within the
-        // start's time for it, and tells it as any service started
-        if (_startState.TakeServiceAskedTime() is { } serviceAskedTime)
-            await WaitForAskedService(serviceAskedTime + AskedServiceTimeout).Vhc();
+        // start's time for it, and tells it as any service started. Where the word does not come, the ask stays,
+        // and the refresh that reads a later word stops that service
+        if (_startState.ServiceAskedTime is { } serviceAskedTime && await WaitForAskedService(serviceAskedTime).Vhc())
+            _startState.CloseServiceAsk(serviceAskedTime);
 
         // stop the service. Disconnecting does NOT count as stopped: the client is still closing its
         // session and releasing its resources (filter dbs, adapter) until it reaches a terminal state
-        if (ConnectionInfo.ClientState is ClientState.None or ClientState.Disposed)
+        var connectionInfo = ConnectionInfo;
+        if (connectionInfo.ClientState is ClientState.None or ClientState.Disposed ||
+            await IsServiceSilentOrEndedBesideStart(connectionInfo).Vhc())
             return true;
 
         using var stopTimeoutCts = new CancellationTokenSource(timeout ?? TimeSpan.FromSeconds(5));
@@ -639,6 +706,17 @@ public class VpnServiceManager : IDisposable
             VhLogger.Instance.LogDebug("Sending disconnect request...");
             await SendRequest<object>(new ApiDisconnectRequest(), Timeout.InfiniteTimeSpan, stopTimeoutCts.Token,
                 CancellationToken.None).Vhc();
+        }
+        catch (Exception ex) when (ex is VpnServiceNotReadyException { InnerException: null } ||
+                                   ex is VpnServiceUnreachableException unreachable && IsChannelRefused(unreachable)) {
+            // The service's channel is gone or refuses the connect: the service has ended, as one that died in its
+            // teardown, whose Disconnecting stays in the file, which no look would see change. Each channel tells a
+            // gone service so: Android's, iOS's and the Store edition's end, TCP's file missing. Not a failed read of
+            // that file, nor a connection cut after its request, which a service may have taken, and whose end the
+            // wait below reads
+            VhLogger.Instance.LogDebug(ex, "The VpnService's channel is gone, so it has ended.");
+            await SetEndedByLostChannel().Vhc();
+            return true;
         }
         catch (Exception ex) {
             VhLogger.Instance.LogDebug(ex, "Could not send disconnect request. ClientState: {ClientState}",
@@ -678,20 +756,23 @@ public class VpnServiceManager : IDisposable
         }
     }
 
-    // Until the asked service's first word, which the manager's own never is, as they carry no time, or the deadline;
-    // the manager's close ends the wait
-    private async Task WaitForAskedService(DateTime deadline)
+    // Until the asked service's first word, which the manager's own never is, as they carry no time, nor an earlier
+    // service's left in the file, or the start's time for it from the ask; the manager's close ends the wait. Whether the
+    // word came
+    private async Task<bool> WaitForAskedService(DateTime serviceAskedTime)
     {
         VhLogger.Instance.LogDebug("Waiting for the VpnService a start asked for, to stop it.");
 
         // the deadline ends a read under way too
+        var deadline = serviceAskedTime + AskedServiceTimeout;
         var remaining = deadline - FastDateTime.UtcNow;
         using var deadlineCts = new CancellationTokenSource(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero);
         try {
             while (!_disposed && FastDateTime.UtcNow < deadline) {
-                if (await _status.TryRead(deadlineCts.Token).Vhc() is { CreatedTime: not null } serviceInfo) {
+                if (await _status.TryRead(deadlineCts.Token).Vhc() is { CreatedTime: { } createdTime } serviceInfo &&
+                    createdTime >= serviceAskedTime - AskedWordClockMargin) {
                     _status.ConnectionInfo = serviceInfo;
-                    return;
+                    return true;
                 }
 
                 await Task.Delay(_startVpnServicePollInterval, deadlineCts.Token).Vhc();
@@ -699,6 +780,60 @@ public class VpnServiceManager : IDisposable
         }
         catch (OperationCanceledException) when (deadlineCts.IsCancellationRequested) {
             // the deadline
+        }
+
+        return false;
+    }
+
+    // A start that goes on beside the stop: the state is the start's own Initializing until the service's word, its
+    // first Initializing say, which the start's looks leave aside, so the stop reads the file itself. No word: nothing is
+    // up yet, and the start's end keeps its ask, should it ask the device. A word: the stop takes it, so the service's
+    // answer and its end, which its own looks then take, replace it
+    private async Task<bool> IsServiceSilentOrEndedBesideStart(ConnectionInfo connectionInfo)
+    {
+        if (!_startState.IsInitializing ||
+            connectionInfo is not { ClientState: ClientState.Initializing, CreatedTime: null })
+            return false;
+
+        if (await TryReadStatusNow().Vhc() is not { CreatedTime: not null } serviceWord)
+            return true;
+
+        _status.ConnectionInfo = serviceWord;
+        return serviceWord.ClientState is ClientState.None or ClientState.Disposed;
+    }
+
+    // the service's word, no older than the one the state holds, during a start: the stop's own look takes its end
+    private bool IsNotOlderServiceWord(ConnectionInfo serviceInfo)
+    {
+        return serviceInfo.CreatedTime is { } createdTime && _status.ConnectionInfo.CreatedTime is { } heldTime &&
+               createdTime >= heldTime;
+    }
+
+    // a connect the service's channel refused, which the TCP channel tells by its socket's error
+    private static bool IsChannelRefused(VpnServiceUnreachableException ex)
+    {
+        return ex.InnerException is SocketException { SocketErrorCode: SocketError.ConnectionRefused };
+    }
+
+    // the service's own last word where it ended so, a revoke's reason say; else None, as a stop's look writes
+    private async Task SetEndedByLostChannel()
+    {
+        if (await TryReadStatusNow().Vhc() is
+            { CreatedTime: not null, ClientState: ClientState.None or ClientState.Disposed } endWord)
+            _status.ConnectionInfo = endWord;
+        else
+            await _status.Set(ClientState.None, ex: null).Vhc();
+    }
+
+    // the status file as it is now, or null where it cannot be read in a moment: a stop throws nothing of its reads
+    private async Task<ConnectionInfo?> TryReadStatusNow()
+    {
+        using var readTimeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        try {
+            return await _status.TryRead(readTimeoutCts.Token).Vhc();
+        }
+        catch (OperationCanceledException) when (readTimeoutCts.IsCancellationRequested) {
+            return null;
         }
     }
 

@@ -16,6 +16,20 @@ internal class ConnectionInfoUpdater(
     VpnServiceConnectState connectState,
     VpnServiceKillSwitch killSwitch)
 {
+    // well within the app's 5 s for an answer (VpnServiceManager.StatusAnswerTimeout)
+    private static readonly TimeSpan AnswerWait = TimeSpan.FromSeconds(2);
+    private readonly Lock _answerLock = new();
+    private Task _answerUpdate = Task.CompletedTask; // the answers' update under way
+    private int _answerUpdateSessionId; // the session it is for: a newer one's answers make their own
+
+    // for tests: the answers' last update, which goes on after an answer that stopped waiting for it
+    internal Task AnswerUpdate {
+        get {
+            lock (_answerLock)
+                return _answerUpdate;
+        }
+    }
+
     // the client's state as it is now
     public Task Update(VpnHoodClient client, CancellationToken cancellationToken)
     {
@@ -23,15 +37,39 @@ internal class ConnectionInfoUpdater(
     }
 
     // The state an answer to the app carries: the client's, where there is one, or else the session's end again, where
-    // its write failed
+    // its write failed. Waited for AnswerWait at most, then the current state in memory: the proxies' save, the status
+    // file's lock or the proxies' status may stall, and the app takes a service whose answers do not come for ended.
+    // The update runs off the answer's thread, as some of its waits are not async, and goes on, so no write is cut
+    // short; answers of its session that come while it lasts wait for it too, not for one more each
     public async Task<ConnectionInfo> UpdateForAnswer(CancellationToken cancellationToken)
     {
-        if (connectState.Client is { } client)
-            await Update(client, isAnswer: true, cancellationToken).Vhc();
-        else
-            await context.TryRewriteEnd(context.SessionId, cancellationToken).Vhc();
+        Task update;
+        lock (_answerLock) {
+            var sessionId = context.SessionId;
+            if (_answerUpdate.IsCompleted || _answerUpdateSessionId != sessionId) {
+                _answerUpdate = Task.Run(() => UpdateForAnswerCore(cancellationToken), cancellationToken);
+                _answerUpdateSessionId = sessionId;
+            }
+
+            update = _answerUpdate;
+        }
+
+        try {
+            await update.WaitAsync(AnswerWait, cancellationToken).Vhc();
+        }
+        catch (TimeoutException) {
+            VhLogger.Instance.LogWarning(
+                "The state for an answer took too long to make; the answer carries the last one.");
+        }
 
         return context.ConnectionInfo;
+    }
+
+    private Task UpdateForAnswerCore(CancellationToken cancellationToken)
+    {
+        return connectState.Client is { } client
+            ? Update(client, isAnswer: true, cancellationToken)
+            : context.TryRewriteEnd(context.SessionId, cancellationToken);
     }
 
     // writes the client's end, with a stop's reason where there is one, as it stands when the end is written, whatever

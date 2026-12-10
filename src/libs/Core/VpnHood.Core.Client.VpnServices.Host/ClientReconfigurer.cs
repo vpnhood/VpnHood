@@ -17,14 +17,17 @@ internal class ClientReconfigurer(VpnServiceHost vpnServiceHost)
 {
     private readonly AsyncLock _lock = new();
     private ClientReconfigureParams? _missedReconfigureParams;
+    private bool _isResetKept; // the proxies' reset of a kept one a connect's start dropped, which the session takes
 
     // the reconfigure kept, where a test looks
     internal ClientReconfigureParams? KeptParams => _missedReconfigureParams;
 
-    // A connect's start, before it reads the options file, which holds a kept one.
+    // A connect's start, before it reads the options file, which holds a kept one's settings, newer ones too where the
+    // app saved them without a reconfigure, but never its proxies' reset: the reset alone stays, for the session
     public async Task Reset(CancellationToken cancellationToken)
     {
         using var scope = await _lock.LockAsync(cancellationToken).Vhc();
+        _isResetKept |= _missedReconfigureParams?.ProxyOptions.ResetStates == true;
         _missedReconfigureParams = null;
     }
 
@@ -37,6 +40,10 @@ internal class ClientReconfigurer(VpnServiceHost vpnServiceHost)
         // a kept one's reset goes on with this one, whichever way this one goes, and it is kept before its steps below,
         // which can fail: the app sends a reset once
         reconfigureParams = WithKeptReset(_missedReconfigureParams, reconfigureParams);
+        if (_isResetKept && !reconfigureParams.ProxyOptions.ResetStates)
+            reconfigureParams.ProxyOptions = WithResetStates(reconfigureParams.ProxyOptions);
+
+        _isResetKept = false;
         _missedReconfigureParams = reconfigureParams;
 
         // the kill switch at once, a session's or a start's: the block is up before the session
@@ -54,20 +61,37 @@ internal class ClientReconfigurer(VpnServiceHost vpnServiceHost)
     }
 
     // The kept one, onto the session of the connect that made this client; not once another connect has
-    // replaced it, as one kept since is that connect's. One that fails stays kept for the next reconfigure.
+    // replaced it, as one kept since is that connect's. One that fails stays kept for the next reconfigure. With none,
+    // a reset kept alone goes onto the proxies, with the options the file holds, which the session took
     public async Task ApplyMissed(VpnHoodClient client, CancellationToken cancellationToken)
     {
         using var scope = await _lock.LockAsync(cancellationToken).Vhc();
-        if (vpnServiceHost.Client != client || _missedReconfigureParams is not { } missedReconfigureParams)
+        if (vpnServiceHost.Client != client)
             return;
 
         try {
-            await ReconfigureClient(client, missedReconfigureParams, cancellationToken).Vhc();
-            _missedReconfigureParams = null;
+            if (_missedReconfigureParams is { } missedReconfigureParams) {
+                await ReconfigureClient(client, missedReconfigureParams, cancellationToken).Vhc();
+                _missedReconfigureParams = null;
+            }
+            else if (_isResetKept) {
+                await ResetProxies(client, cancellationToken).Vhc();
+                _isResetKept = false;
+            }
         }
         catch (Exception ex) {
             VhLogger.Instance.LogWarning(ex, "Could not apply a reconfigure that came before the session.");
         }
+    }
+
+    private async Task ResetProxies(VpnHoodClient client, CancellationToken cancellationToken)
+    {
+        if (client.ProxyConnector is not { } proxyConnector)
+            return;
+
+        var serviceOptions = await vpnServiceHost.Context.ServiceOptionsFile.Read(cancellationToken).Vhc();
+        await proxyConnector.UpdateOptions(WithResetStates(serviceOptions.ProxyOptions ?? new ProxyOptions()),
+            cancellationToken).Vhc();
     }
 
     // The reconfigure with the proxies' reset of the one kept, where it carries none of its own: the app sends a

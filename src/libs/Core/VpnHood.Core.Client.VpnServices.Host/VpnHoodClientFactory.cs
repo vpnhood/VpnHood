@@ -18,11 +18,11 @@ namespace VpnHood.Core.Client.VpnServices.Host;
 /// the services the client needs — the split filters, the proxy connector, the tracker — and makes the client.
 /// </summary>
 /// <remarks>
-/// <see cref="Create"/> is the skeleton and each step is virtual, so a derived factory replaces a single piece and
-/// inherits the rest. The host gets the factory for each connection from
-/// <see cref="IVpnServiceHandler.CreateClientFactory"/>, composes the client's filter, and keeps ownership of the made
-/// client. The filters update themselves — their stages read the filter folders' manifests again when a reconfigure
-/// rolls down them — so nothing here is kept for live updates.
+/// <see cref="Create"/> is the skeleton and each step is virtual but the filter chains' makers, whose inner filters'
+/// makers are, so a derived factory replaces a single piece and inherits the rest. The host gets the factory for each
+/// connection from <see cref="IVpnServiceHandler.CreateClientFactory"/>, composes the client's filter, and keeps
+/// ownership of the made client. The filters update themselves — their stages read the filter folders' manifests again
+/// when a reconfigure rolls down them — so nothing here is kept for live updates.
 /// </remarks>
 public class VpnHoodClientFactory
 {

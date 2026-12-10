@@ -23,6 +23,7 @@ public class TestVpnService
     private readonly TaskCompletionSource _notificationWaiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource _clientNotificationWaiting =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private int _notificationWaitCount;
 
     public bool IsDisposed { get; private set; }
     public IVpnAdapter? CurrentVpnAdapter { get; private set; }
@@ -43,6 +44,9 @@ public class TestVpnService
     // set when a failed connect's end starts waiting for earlier connects or a replaced client's close
     internal Task PredecessorsWaiting => _vpnServiceHost.PredecessorsWaiting;
 
+    // the answers' last update of the state, which goes on after an answer that stopped waiting for it
+    internal Task AnswerUpdate => _vpnServiceHost.AnswerUpdate;
+
     // where a test holds a connect once its client is the service's and before that client starts, at the notification
     // it shows then: set, the next notification made while the service follows a client that has not started waits for it
     internal Task? ClientNotificationGate { get; set; }
@@ -59,6 +63,9 @@ public class TestVpnService
 
     // completes once a notification waits at the gate
     internal Task NotificationWaiting => _notificationWaiting.Task;
+
+    // how many notifications have waited at the gate, where a test holds a second connect there too
+    internal int NotificationWaitCount => Volatile.Read(ref _notificationWaitCount);
 
     // the reconfigure the host keeps for the next one, where a test looks
     internal ClientReconfigureParams? KeptReconfigure => _vpnServiceHost.Reconfigurer.KeptParams;
@@ -156,6 +163,7 @@ public class TestVpnService
             return;
 
         NotificationGate = null;
+        Interlocked.Increment(ref _notificationWaitCount);
         _notificationWaiting.TrySetResult();
         notificationGate.Wait(CancellationToken.None);
     }

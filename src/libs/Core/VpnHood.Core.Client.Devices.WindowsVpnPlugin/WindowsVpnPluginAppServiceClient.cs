@@ -48,6 +48,10 @@ internal sealed class WindowsVpnPluginAppServiceClient : IMessageClient
         using var scopeLock = await _sendLock.LockAsync(cancellationToken).Vhc();
         var message = new ValueSet { [WindowsVpnPluginAppService.MessageKey] = request.ToArray() };
         var connection = _connection ?? await OpenConnection(cancellationToken).Vhc();
+
+        // a request already ended is not handed to the connection, which would deliver it whatever its token said after;
+        // nothing was sent on it, so it stays open
+        cancellationToken.ThrowIfCancellationRequested();
         try {
             return await SendCore(connection, message, cancellationToken).Vhc();
         }
@@ -133,11 +137,9 @@ internal sealed class WindowsVpnPluginAppServiceClient : IMessageClient
         }
     }
 
-    // a request already ended is not handed to the connection, which would deliver it whatever its token said after
     private static async Task<Memory<byte>> SendCore(AppServiceConnection connection, ValueSet message,
         CancellationToken cancellationToken)
     {
-        cancellationToken.ThrowIfCancellationRequested();
         var response = await connection.SendMessageAsync(message).AsTask(cancellationToken).Vhc();
         if (response.Status != AppServiceResponseStatus.Success)
             throw new InvalidOperationException($"The VPN host did not answer. Status: {response.Status}");

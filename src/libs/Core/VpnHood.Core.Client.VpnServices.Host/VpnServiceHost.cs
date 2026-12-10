@@ -17,10 +17,11 @@ namespace VpnHood.Core.Client.VpnServices.Host;
 /// reports the connection's state back.
 /// </summary>
 /// <remarks>
-/// The state goes to the config folder as <see cref="ClientOptions.VpnStatusFileName"/> at each change, and with each
-/// answer. A session that ended because the server moved, or the network lacks its address's IP version, is followed
-/// at once by a new connect where the platform lets the service connect by itself
-/// (<see cref="IVpnServiceHandler.CanReconnect"/>).
+/// The state goes to the config folder as <see cref="ClientOptions.VpnStatusFileName"/> as the session's state changes,
+/// and with an answer while the session is up; an answer on the session's way down writes only its end, where that
+/// write failed, and one whose state takes too long carries the current state in memory. A session that ended because the
+/// server moved, or the network lacks its address's IP version, is followed at once by a new connect where the platform
+/// lets the service connect by itself (<see cref="IVpnServiceHandler.CanReconnect"/>), and that end is not written.
 /// </remarks>
 public class VpnServiceHost : IVpnTunnelHolder, IDisposable
 {
@@ -80,6 +81,9 @@ public class VpnServiceHost : IVpnTunnelHolder, IDisposable
     // for tests: set when a failed connect's end starts waiting for earlier connects or a replaced client's close
     internal Task PredecessorsWaiting => _predecessorsWaiting.Task;
 
+    // for tests: the answers' last update of the state, which goes on after an answer that stopped waiting for it
+    internal Task AnswerUpdate => _connectionInfoUpdater.AnswerUpdate;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="VpnServiceHost"/> class: it makes the config folder where it is
     /// missing, starts listening to the app, and reports <see cref="ClientState.Initializing"/>.
@@ -122,7 +126,7 @@ public class VpnServiceHost : IVpnTunnelHolder, IDisposable
         _connectState = new VpnServiceConnectState(Context, vpnServiceHandler, VpnHoodClient_StateChanged);
         _tunnel = new VpnServiceTunnel(tunnelLock, this, Context);
         _killSwitch = new VpnServiceKillSwitch(killSwitch, _tunnel, Context);
-        _notification = new VpnServiceNotification(vpnServiceHandler, Context);
+        _notification = new VpnServiceNotification(vpnServiceHandler, Context, _connectState);
         _connectionInfoUpdater = new ConnectionInfoUpdater(Context, _connectState, _killSwitch);
 
         // A log file of its own where the VPN service has a process of its own (withLogger), opened at
@@ -155,7 +159,7 @@ public class VpnServiceHost : IVpnTunnelHolder, IDisposable
     /// <returns>
     /// A task whose result is <see langword="true"/> once a connect was made and ran its course, its outcome in the
     /// state the app reads; <see langword="false"/> where none was made, as the host is disposed, or a connection is
-    /// under way, one still starting too, where it is not forced.
+    /// under way, one still starting too, where it is not forced, and where a failed connect's cleanup threw.
     /// </returns>
     /// <remarks>
     /// It never throws: a failure is reported to the app as the state's error, or, where it is not, logged. A connect
@@ -191,11 +195,16 @@ public class VpnServiceHost : IVpnTunnelHolder, IDisposable
                     _ = CloseOldClient(oldClient, connect.OldClientClosed);
                 }
 
+                // the new session's first word beside the older connect's cancel, whose callbacks may take a while, and
+                // which a slow write would hold up
+                var session = NewSession(connect.SessionId);
+                var firstWord = session.WriteFirstWord(connect.ConnectToken);
                 await connect.OldConnectCts.TryCancelAsync().Vhc();
                 connect.OldConnectCts.Dispose();
+                await firstWord.Vhc();
 
-                await NewSession(connect.SessionId).Connect(isAlwaysOn, keepLog: endedSessionId is not null,
-                    knownHostAddresses, connect.PredecessorsEnded, connect.ConnectToken).Vhc();
+                await session.Connect(isAlwaysOn, keepLog: endedSessionId is not null, knownHostAddresses,
+                    connect.PredecessorsEnded, connect.ConnectToken).Vhc();
 
                 return true;
             }
@@ -277,13 +286,8 @@ public class VpnServiceHost : IVpnTunnelHolder, IDisposable
 
         _ = _connectionInfoUpdater.Update(client, CancellationToken.None);
 
-        // checked again: since the check above the client may have ended for a reconnect, or been replaced
-        if (Client != client || _connectState.IsReconnectEnd(client))
-            return;
-
-        // the info as the client has it now, not the context's: the write above may still wait for its lock
-        _notification.Show(ConnectionInfoBuilder.Build(client, _connectState.DisconnectException), sessionId,
-            CancellationToken.None);
+        // the state as the client has it now, not the context's: the write above may still wait for its lock
+        _notification.ShowClientState(client, sessionId, CancellationToken.None);
     }
 
     // One reconnect per ended client, and none once a stop is asked for. After a server move it passes on the new
@@ -310,7 +314,10 @@ public class VpnServiceHost : IVpnTunnelHolder, IDisposable
     /// Why, reported to the app as the end's error, or <see langword="null"/> to keep the reason an earlier disconnect or
     /// a revoke gave, or else the error the session ended with, if any.
     /// </param>
-    /// <returns>A task that completes once the session is gone; it never throws, and logs a failure.</returns>
+    /// <returns>
+    /// A task that completes once the session is gone, or a newer connect has taken the host, or a failure was logged,
+    /// and at once for a disposed host; it never throws.
+    /// </returns>
     public Task TryDisconnect(Exception? exception = null)
     {
         if (_connectState.IsDisposed)

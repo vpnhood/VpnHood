@@ -39,6 +39,15 @@ internal sealed class VpnServiceSession(
     // a newer connect has begun: the tunnel, the service and the host's client are its now
     private bool IsTakenOver => context.SessionId != sessionId;
 
+    // The session's first word, at once: until then the status file may still hold the last session's state, its end
+    // say, which the app would take for this one's (at a system's start the app wrote nothing over it)
+    public Task WriteFirstWord(CancellationToken cancellationToken)
+    {
+        return context.TryWriteConnectionInfo(sessionId,
+            ConnectionInfoBuilder.BuildWithoutClient(ClientState.Initializing, sessionName: null, exception: null),
+            cancellationToken);
+    }
+
     // keepLog: the log continues instead of starting anew. predecessorsEnded: completes when every earlier connect and
     // the replaced client have ended; a failure of this connect waits for it before it ends the session
     public async Task Connect(bool isAlwaysOn, bool keepLog, HostNameAddresses? knownHostAddresses,
@@ -53,7 +62,7 @@ internal sealed class VpnServiceSession(
 
         try {
             await connectionInfoUpdater.Update(client, cancellationToken).Vhc();
-            notification.Show(context.ConnectionInfo, sessionId, cancellationToken);
+            notification.ShowClientState(client, sessionId, cancellationToken);
 
             await client.Connect(cancellationToken).Vhc();
 
@@ -82,14 +91,9 @@ internal sealed class VpnServiceSession(
         HostNameAddresses? knownHostAddresses, Task predecessorsEnded, CancellationToken cancellationToken)
     {
         try {
-            // the session's first word, at once: until then the status file may still hold the last session's end,
-            // which the app would take for this one's (at a system's start the app wrote nothing over it)
-            await context.TryWriteConnectionInfo(sessionId,
-                ConnectionInfoBuilder.BuildWithoutClient(ClientState.Initializing, sessionName: null, exception: null),
-                cancellationToken).Vhc();
-
-            // Before the options are read. A kept reconfigure is dropped: the options file already holds it, as the app
-            // writes the file before it sends one. A kill switch asked for from BeginStart on is kept for Start
+            // Before the options are read. A kept reconfigure is dropped, but for its proxies' reset: the options file
+            // already holds the rest, as the app writes the file before it sends one. A kill switch asked for from
+            // BeginStart on is kept for Start
             await reconfigurer.Reset(cancellationToken).Vhc();
             await killSwitch.BeginStart(sessionId, cancellationToken).Vhc();
 
@@ -112,7 +116,7 @@ internal sealed class VpnServiceSession(
                 cancellationToken).Vhc();
 
             // show notification as soon as possible
-            notification.Show(context.ConnectionInfo, sessionId, cancellationToken);
+            notification.ShowSessionState(sessionId, cancellationToken);
 
             // sni is sensitive, must be explicitly enabled
             clientOptions.ForceLogSni |=

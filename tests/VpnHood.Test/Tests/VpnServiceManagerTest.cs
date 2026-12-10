@@ -675,6 +675,115 @@ public class VpnServiceManagerTest : TestBase
         await manager.TryStop();
     }
 
+    // A forced connect wrote its session's first word only once the older connect's cancel had run its callbacks, so
+    // the status file showed the older session's state for as long as they took. The new session's word comes first
+    [TestMethod]
+    public async Task A_forced_connect_writes_its_first_word_before_the_older_connects_cancel()
+    {
+        await using var server = await TestHelper.CreateServer();
+        var token = await TestHelper.CreateAccessToken(server);
+        var killSwitch = new TestVpnKillSwitch();
+        using var device = new TestDevice(TestHelper, _ => new TestNullVpnAdapter()) { KillSwitch = killSwitch };
+        using var manager = new VpnServiceManager(device, eventWatcherInterval: null, IdleJobRunner);
+        await manager.Start(uiContext: null, CreateServiceOptions(token, useKillSwitch: true), TestCt);
+        var service = device.VpnService ?? throw new InvalidOperationException("The service has not started.");
+        await AssertEqualsWait(2, () => killSwitch.BlockCount, "the first connect's block and its re-point");
+        var statusFilePath = Path.Combine(device.VpnServiceConfigFolder, ClientOptions.VpnStatusFileName);
+
+        // an older forced connect held as its block goes up, after its word with the session's name; its cancel then
+        // waits in the block's callback
+        var blockGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        killSwitch.BlockGate = blockGate.Task;
+        killSwitch.BlockCanceled = () => cancelGate.Task.Wait(TimeSpan.FromSeconds(30));
+        var oldConnect = Task.Run(() => service.Connect(forceReconnect: true), TestCt);
+        Task<bool>? newConnect = null;
+        try {
+            await killSwitch.BlockWaiting.WaitAsync(TimeSpan.FromSeconds(30), TestCt);
+            Assert.AreEqual("UnitTestSession", (await ReadStatusWait(statusFilePath)).SessionName);
+
+            killSwitch.BlockGate = null;
+            newConnect = Task.Run(() => service.Connect(forceReconnect: true), TestCt);
+            await AssertEqualsWait(true,
+                () => ReadStatus(statusFilePath) is { ClientState: ClientState.Initializing, SessionName: null },
+                "The newer session's first word waited for the older connect's cancel.");
+        }
+        finally {
+            cancelGate.TrySetResult();
+            blockGate.TrySetResult();
+        }
+
+        // the older connect's block may land as its gate opens, so that connect may make a client too, which is never
+        // published: the published one is the newer session's
+        await oldConnect.WaitAsync(TimeSpan.FromSeconds(30), TestCt);
+        Assert.IsTrue(await newConnect.WaitAsync(TimeSpan.FromSeconds(30), TestCt), "The newer connect was refused.");
+        Assert.AreEqual(ClientState.Connected, service.Client?.State);
+        await manager.TryStop();
+    }
+
+    // A reconfigure kept for the next connect was dropped as that connect began, as the options file holds its
+    // settings, and its proxies' reset with it, which that file never holds. The reset alone is kept for the session,
+    // which keeps the settings it read
+    [TestMethod]
+    public async Task A_kept_proxies_reset_reaches_the_next_session_alone()
+    {
+        await using var server = await TestHelper.CreateServer();
+        var token = await TestHelper.CreateAccessToken(server);
+        var proxyConnector = new StatusGatedProxyConnector();
+        using var device = new TestDevice(TestHelper, _ => new TestNullVpnAdapter()) {
+            ProxyConnectorFactory = () => proxyConnector
+        };
+
+        using var manager = new VpnServiceManager(device, eventWatcherInterval: null, IdleJobRunner);
+        var clientOptions = TestHelper.CreateClientOptions(token);
+        clientOptions.DropUdp = false;
+        await manager.Start(uiContext: null, new VpnServiceOptions { ClientOptions = clientOptions }, TestCt);
+        var service = device.VpnService ?? throw new InvalidOperationException("The service has not started.");
+
+        // a forced connect held at its first notification, after its options, with no client: a reconfigure with a
+        // reset, and a setting the options file does not hold, is kept
+        var notificationGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        service.NotificationGate = notificationGate.Task;
+        var heldConnect = Task.Run(() => service.Connect(forceReconnect: true), TestCt);
+        Task<bool>? nextConnect = null;
+        try {
+            await service.NotificationWaiting.WaitAsync(TimeSpan.FromSeconds(30), TestCt);
+            var heldSessionId = service.SessionId;
+            await service.Reconfigure(CreateResetParams());
+            Assert.IsTrue(service.KeptReconfigure?.ProxyOptions.ResetStates);
+
+            // the next connect begins and reads the options file; the held one then goes
+            nextConnect = Task.Run(() => service.Connect(forceReconnect: true), TestCt);
+            await AssertEqualsWait(true, () => service.SessionId > heldSessionId, "the next connect's session");
+        }
+        finally {
+            notificationGate.TrySetResult();
+        }
+
+        await heldConnect.WaitAsync(TimeSpan.FromSeconds(30), TestCt);
+        Assert.IsTrue(await nextConnect.WaitAsync(TimeSpan.FromSeconds(30), TestCt), "The next connect was refused.");
+        await AssertEqualsWait(1, () => proxyConnector.ResetCount, "The proxies' reset did not reach the session.");
+        Assert.IsFalse(service.LastClient?.DropUdp,
+            "The session took the kept reconfigure's setting over its options.");
+        await manager.TryStop();
+    }
+
+    // the app's live settings with the proxies' reset, which it sends once, and UDP dropped
+    private static ClientReconfigureParams CreateResetParams()
+    {
+        return new ClientReconfigureParams {
+            DropQuic = false,
+            DropUdp = true,
+            UseTcpForwarding = false,
+            AllowAnonymousTracker = false,
+            ChannelProtocol = ChannelProtocol.Tcp,
+            UnroutedIpMode = SplitUnsupportedIpMode.Block,
+            UnsupportedIpV6Mode = SplitUnsupportedIpMode.Block,
+            UseKillSwitch = false,
+            ProxyOptions = new ProxyOptions { ResetStates = true }
+        };
+    }
+
     // A revoke marked the stop, took the adapter down, then stopped the session the service was in by then: a connect
     // begun as the adapter went down, the person's own after the revoke, was ended by it. A revoke ends the session it
     // came for alone
@@ -1417,6 +1526,71 @@ public class VpnServiceManagerTest : TestBase
         }
     }
 
+    // An answer saved the proxies' statuses first, with no time of its own: a save that stalled spent the manager's two
+    // tries, and the manager took the live service for ended. An answer waits a while at most, then carries the last
+    // state written
+    [TestMethod]
+    public async Task A_stalled_save_of_the_proxies_statuses_still_lets_the_service_answer()
+    {
+        await using var server = await TestHelper.CreateServer();
+        var token = await TestHelper.CreateAccessToken(server);
+        var proxyConnector = new StatusGatedProxyConnector();
+        using var device = new TestDevice(TestHelper, _ => new TestNullVpnAdapter()) {
+            ProxyConnectorFactory = () => proxyConnector
+        };
+
+        using var manager = new VpnServiceManager(device, eventWatcherInterval: null, IdleJobRunner);
+        await manager.Start(uiContext: null,
+            new VpnServiceOptions { ClientOptions = TestHelper.CreateClientOptions(token) }, TestCt);
+
+        var flushGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        proxyConnector.FlushGate = flushGate.Task;
+        try {
+            await manager.RefreshState(TestCt);
+            Assert.AreEqual(ClientState.Connected, manager.ConnectionInfo.ClientState,
+                "The manager took the live service for ended.");
+        }
+        finally {
+            flushGate.TrySetResult();
+        }
+
+        await manager.TryStop();
+    }
+
+    // An answer made its state on the request's own thread, whose read of the proxies' status could stall there, before
+    // any wait of the answer's own began: the manager waited its whole time. The state is made off that thread
+    [TestMethod]
+    public async Task A_stalled_read_of_the_proxies_status_still_lets_the_service_answer()
+    {
+        await using var server = await TestHelper.CreateServer();
+        var token = await TestHelper.CreateAccessToken(server);
+        var proxyConnector = new StatusGatedProxyConnector();
+        using var device = new TestDevice(TestHelper, _ => new TestNullVpnAdapter()) {
+            ProxyConnectorFactory = () => proxyConnector
+        };
+
+        using var manager = new VpnServiceManager(device, eventWatcherInterval: null, IdleJobRunner) {
+            StatusAnswerTimeout = TimeSpan.FromSeconds(30)
+        };
+
+        await manager.Start(uiContext: null,
+            new VpnServiceOptions { ClientOptions = TestHelper.CreateClientOptions(token) }, TestCt);
+
+        var statusGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        proxyConnector.HoldNextStatus(statusGate.Task);
+        try {
+            var refresh = manager.RefreshState(TestCt);
+            await proxyConnector.StatusWaiting.WaitAsync(TimeSpan.FromSeconds(30), TestCt);
+            await refresh.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+            Assert.AreEqual(ClientState.Connected, manager.ConnectionInfo.ClientState);
+        }
+        finally {
+            statusGate.TrySetResult();
+        }
+
+        await manager.TryStop();
+    }
+
     // The host made a state before it took the status file's lock, each of the client's changes writing from a task of
     // its own: an answer's Connected, made before the session's Disconnecting and held as it read the proxies' status,
     // was written after it, and the file went back to Connected. A state is made as it is written, and one no longer
@@ -1459,6 +1633,7 @@ public class VpnServiceManagerTest : TestBase
                 "the session's Disconnecting");
             statusGate.TrySetResult();
             await refresh.WaitAsync(TimeSpan.FromSeconds(30), TestCt);
+            await service.AnswerUpdate.WaitAsync(TimeSpan.FromSeconds(30), TestCt);
 
             // the file holds the session's end under way, not the answer's older state
             await AssertEqualsWait(ClientState.Disconnecting, () => ReadStatusState(statusFilePath),
@@ -2045,6 +2220,7 @@ public class VpnServiceManagerTest : TestBase
     {
         private readonly TaskCompletionSource _statusWaiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private Task? _statusGate;
+        private int _resetCount;
 
         // completes once a held read waits at its gate
         public Task StatusWaiting => _statusWaiting.Task;
@@ -2094,8 +2270,21 @@ public class VpnServiceManagerTest : TestBase
             RemoteCertificateValidationCallback? serverCertificateValidation, CancellationToken cancellationToken) =>
             Task.CompletedTask;
 
-        public Task UpdateOptions(ProxyOptions proxyOptions, CancellationToken cancellationToken) => Task.CompletedTask;
-        public Task Flush(CancellationToken cancellationToken) => Task.CompletedTask;
+        // the resets of the proxies' states that reached the connector
+        public int ResetCount => Volatile.Read(ref _resetCount);
+
+        public Task UpdateOptions(ProxyOptions proxyOptions, CancellationToken cancellationToken)
+        {
+            if (proxyOptions.ResetStates)
+                Interlocked.Increment(ref _resetCount);
+
+            return Task.CompletedTask;
+        }
+        // where a test holds every save of the statuses, as a store that stalls: a save waits for it, or its token
+        public Task? FlushGate { get; set; }
+
+        public Task Flush(CancellationToken cancellationToken) =>
+            FlushGate?.WaitAsync(cancellationToken) ?? Task.CompletedTask;
         public ValueTask DisposeAsync() => default;
     }
 

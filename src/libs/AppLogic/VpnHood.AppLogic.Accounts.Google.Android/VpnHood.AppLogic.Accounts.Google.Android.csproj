@@ -11,7 +11,7 @@
 	</PropertyGroup>
 
 	<ItemGroup>
-		<PackageReference Include="Xamarin.AndroidX.Credentials.PlayServicesAuth" Version="1.6.0.2" />
+		<PackageReference Include="Xamarin.AndroidX.Credentials.PlayServicesAuth" Version="1.6.0.3" />
 		<PackageReference Include="Xamarin.GoogleAndroid.Libraries.Identity.GoogleId" Version="1.1.0.13" />
 		<!-- Play Services takes AndroidX Lifecycle to 2.11, and the Lifecycle.Process 2.10 that Avalonia.Android's
 		     AppCompat brings allows only 2.10 beside it (NU1608), in a head with no Play package to hold it at 2.11

@@ -3,7 +3,7 @@
 		<TargetFramework>net11.0</TargetFramework>
 		<IsPackable>false</IsPackable>
 		<UseVSTest>true</UseVSTest>
-		<MicrosoftNETTestSdkVersion>18.12.0</MicrosoftNETTestSdkVersion>
+		<MicrosoftNETTestSdkVersion>18.13.0</MicrosoftNETTestSdkVersion>
 	</PropertyGroup>
 
 	<ItemGroup>

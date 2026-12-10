@@ -23,7 +23,8 @@ public class VpnKillSwitchRules
 
     /// <summary>
     /// Gets what the adapter's routes leave out, which passes: the local networks unless they are included, multicast,
-    /// broadcast, and the person's IP-via-device list; not the server's address, which only the service reaches.
+    /// broadcast, and the person's IP-via-device list; not the server's address, which only the service reaches, unless
+    /// the person's IP-via-device list leaves it out too.
     /// </summary>
     public required IpRangeOrderedList PassIpRanges { get; init; }
 

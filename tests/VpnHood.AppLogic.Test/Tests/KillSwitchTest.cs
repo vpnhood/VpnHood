@@ -1,9 +1,12 @@
+using System.Net;
 using System.Text.Json.Nodes;
 using VpnHood.AppLogic.Api.App;
 using VpnHood.AppLogic.Api.Premium;
 using VpnHood.AppLogic.Api.Settings;
+using VpnHood.AppLogic.Api.SplitTunneling;
 using VpnHood.AppLogic.App;
 using VpnHood.AppLogic.App.Utils;
+using VpnHood.Net.Toolkit.Net;
 using VpnHood.Net.VpnAdapters.Abstractions;
 using VpnHood.Test.Device;
 
@@ -21,8 +24,11 @@ public class KillSwitchTest : TestAppBase
     {
         await using var server = await TestHelper.CreateServer();
         var token = await TestHelper.CreateAccessToken(server);
+        var serverIp = token.ServerToken.HostEndPoints?.First().Address ??
+                       throw new InvalidOperationException("The token has no server address.");
         var killSwitch = new TestVpnKillSwitch();
         await using var app = CreateApp(CreateDevice(killSwitch), KillSwitchMode.UntilDisconnect);
+        SetIpViaDevice(app, serverIp, isExcluded: false);
         var vpnProfile = app.VpnProfileService.ImportAccessKey(token.ToAccessKey());
 
         await app.Connect(vpnProfile.VpnProfileId, cancellationToken: TestCt);
@@ -30,15 +36,35 @@ public class KillSwitchTest : TestAppBase
         Assert.IsTrue(killSwitch.IsUp);
 
         // the adapter's start points it at the session: what its routes leave out passes, but for the
-        // server's address, which only the service reaches
+        // server's address, which only the service reaches while the person's device list takes it
         await AssertEqualsWait(true, () => killSwitch.BlockCount >= 2);
         var rules = killSwitch.Rules ?? throw new InvalidOperationException("The block is not up.");
-        var serverIp = token.ServerToken.HostEndPoints?.First().Address ??
-                       throw new InvalidOperationException("The token has no server address.");
         Assert.IsFalse(rules.PassIpRanges.Contains(serverIp));
 
         await app.Disconnect();
         Assert.IsFalse(killSwitch.IsUp);
+    }
+
+    // The server's own address, excluded by device, passes as any address excluded so: SSH to the box that runs the
+    // server, with the block up.
+    [TestMethod]
+    public async Task The_servers_address_excluded_by_device_passes_the_block()
+    {
+        await using var server = await TestHelper.CreateServer();
+        var token = await TestHelper.CreateAccessToken(server);
+        var serverIp = token.ServerToken.HostEndPoints?.First().Address ??
+                       throw new InvalidOperationException("The token has no server address.");
+        var killSwitch = new TestVpnKillSwitch();
+        await using var app = CreateApp(CreateDevice(killSwitch), KillSwitchMode.UntilDisconnect);
+        SetIpViaDevice(app, serverIp, isExcluded: true);
+        var vpnProfile = app.VpnProfileService.ImportAccessKey(token.ToAccessKey());
+
+        await app.Connect(vpnProfile.VpnProfileId, cancellationToken: TestCt);
+        await app.WaitForState(AppConnectionState.Connected, TestCt);
+
+        await AssertEqualsWait(true, () => killSwitch.BlockCount >= 2);
+        var rules = killSwitch.Rules ?? throw new InvalidOperationException("The block is not up.");
+        Assert.IsTrue(rules.PassIpRanges.Contains(serverIp));
     }
 
     // An end that is no person's disconnect - here an adapter that stopped on its own - leaves the block up,
@@ -405,6 +431,15 @@ public class KillSwitchTest : TestAppBase
             KillSwitch = killSwitch,
             TunnelLock = tunnelLock
         };
+    }
+
+    // the test's device list with the server's address taken into the tunnel, or excluded as a person would
+    private void SetIpViaDevice(VpnHoodApp app, IPAddress serverIp, bool isExcluded)
+    {
+        app.SettingsService.SplitIpViaDeviceSettings.Set(new SplitIpsViaDevice {
+            Includes = TestAppHelper.TestIps.AllRemoteTestIps.ToOrderedIpRanges().Union(serverIp).ToText(),
+            Excludes = isExcluded ? new IpRange(serverIp).ToString() : ""
+        });
     }
 
     private VpnHoodApp CreateApp(TestDevice device, KillSwitchMode killSwitch, AppPremiumOptions? premium = null)

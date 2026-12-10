@@ -20,6 +20,7 @@ internal class VpnServiceKillSwitch(IVpnKillSwitch? killSwitch, VpnServiceTunnel
     private bool _useKillSwitch;
     private bool _isApplied; // whether the block is as _useKillSwitch says: not after a change that failed
     private VpnKillSwitchRules? _rules; // the current connect's, while it may change the block; null once it may not
+    private IpRangeOrderedList? _includeIpRangesByDevice; // the current connect's IP-via-device list, with _rules
     private bool _isStarting; // a connect is between BeginStart and Start
     private bool? _startUseKillSwitch; // the last switch asked for meanwhile, which Start takes over the options'
 
@@ -62,6 +63,7 @@ internal class VpnServiceKillSwitch(IVpnKillSwitch? killSwitch, VpnServiceTunnel
             ? null
             : VpnKillSwitchRules.CreateBySettings(clientOptions.AdapterName, clientOptions.IncludeIpRangesByDevice,
                 clientOptions.SplitLocalNetwork);
+        _includeIpRangesByDevice = clientOptions.IncludeIpRangesByDevice.ToOrderedList();
 
         _isApplied = false;
         await Apply(_useKillSwitch, cancellationToken).Vhc();
@@ -75,10 +77,10 @@ internal class VpnServiceKillSwitch(IVpnKillSwitch? killSwitch, VpnServiceTunnel
     public async Task Repoint(int sessionId, VpnAdapterOptions adapterOptions, CancellationToken cancellationToken)
     {
         using var scope = await _lock.LockAsync(cancellationToken).Vhc();
-        if (_rules == null || context.SessionId != sessionId)
+        if (_rules == null || _includeIpRangesByDevice == null || context.SessionId != sessionId)
             return;
 
-        _rules = CreateRules(_rules.AdapterName, adapterOptions);
+        _rules = CreateRules(_rules.AdapterName, adapterOptions, _includeIpRangesByDevice);
         if (!_useKillSwitch)
             return;
 
@@ -123,6 +125,7 @@ internal class VpnServiceKillSwitch(IVpnKillSwitch? killSwitch, VpnServiceTunnel
             return;
 
         _rules = null;
+        _includeIpRangesByDevice = null;
         _isStarting = false;
         _startUseKillSwitch = null;
     }
@@ -154,12 +157,15 @@ internal class VpnServiceKillSwitch(IVpnKillSwitch? killSwitch, VpnServiceTunnel
         await killSwitch.Unblock(anyApp: true, cancellationToken).Vhc();
     }
 
-    // an adapter's start: what its routes leave out, as the adapter has them
-    private static VpnKillSwitchRules CreateRules(string adapterName, VpnAdapterOptions adapterOptions)
+    // An adapter's start: what its routes leave out, as the adapter has them. The routes leave the server's address out
+    // for the tunnel's own traffic, which only the service sends; others reach it outside the tunnel only where the
+    // person's IP-via-device list leaves it out too, as for SSH to the box that runs the server.
+    private static VpnKillSwitchRules CreateRules(string adapterName, VpnAdapterOptions adapterOptions,
+        IpRangeOrderedList includeIpRangesByDevice)
     {
         var includeIpRanges = adapterOptions.IncludeNetworks.ToIpRanges();
         var passIpRanges = includeIpRanges.Invert();
-        if (adapterOptions.ServerIp != null)
+        if (adapterOptions.ServerIp != null && includeIpRangesByDevice.Contains(adapterOptions.ServerIp))
             passIpRanges = passIpRanges.Exclude(adapterOptions.ServerIp);
 
         return new VpnKillSwitchRules {

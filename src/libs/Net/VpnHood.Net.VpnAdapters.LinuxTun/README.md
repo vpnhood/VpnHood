@@ -49,8 +49,11 @@ dotnet add package VpnHood.Net.VpnAdapters.LinuxTun
   sets `accept_ra` to 2 on every interface that takes router advertisements now (one that does not forward yet, with
   `accept_ra` at 1), other than the adapter's own, so the host keeps the IPv6 routes it has from them. Where the
   host's first IPv6 default route serves only a source of its own, as OpenWrt's serves the WAN's addresses, the
-  virtual network gets a default route of its own by the same gateway and interface, which the stop removes. A
-  start with `UseNat` removes the chains, or the table, an earlier run left, as after a crash, of both IP versions.
+  virtual network gets a default route of its own by the same gateway and interface, with a metric of its own
+  (4243), which the stop removes by naming it: where no default route has a source of its own, the kernel takes a
+  removal of `default from <network>` for the host's own default route, so the removal names the metric, which only
+  the network's route has, and runs only where the host lists that route. A start with `UseNat` removes the chains,
+  or the table, an earlier run left, as after a crash, of both IP versions, and such a route.
   There is no app filter.
 - Call `LinuxTunVpnAdapter.RemoveLeftovers` when the app starts: it removes the DNS settings a crashed run left,
   and gives the other interfaces their DNS domains back.

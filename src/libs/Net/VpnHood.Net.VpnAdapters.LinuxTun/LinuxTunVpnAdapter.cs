@@ -108,6 +108,11 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
     // the network AddNat gave a default route of its own (AddNatDefaultRoute), which AdapterRemove removes
     private IpNetwork? _natDefaultRouteNetwork;
 
+    // The metric of the network's own IPv6 default route, which its removal names: the kernel then matches that route
+    // alone, never the host's own default route, whose metric differs, even where it takes "default from" for the
+    // host's route (see TryRemoveNatDefaultRoute). Of no other effect, as no other route has the network's source.
+    internal const int NatDefaultRouteMetric = 4243;
+
     // A command that runs to its end (ExecuteCommandToEndAsync) is killed past this, which ends only one that hangs:
     // iptables waits 5 seconds for its lock (-w 5)
     private static readonly TimeSpan CommandToEndTimeout = TimeSpan.FromSeconds(15);
@@ -888,20 +893,57 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
         var device = ParseDefaultRouteInterface(defaultRoutes);
         var viaIndex = Array.IndexOf(words, "via");
         if (viaIndex < 0)
-            return $"ip -6 route replace default from {ipNetwork} dev {device}";
+            return $"ip -6 route replace default from {ipNetwork} dev {device} metric {NatDefaultRouteMetric}";
 
         var gateway = viaIndex < words.Length - 1 && IPAddress.TryParse(words[viaIndex + 1], out var address)
             ? address
             : throw new InvalidOperationException("NAT could not read the gateway of the default route.");
 
-        return $"ip -6 route replace default from {ipNetwork} via {gateway} dev {device}";
+        return $"ip -6 route replace default from {ipNetwork} via {gateway} dev {device} metric {NatDefaultRouteMetric}";
     }
 
-    // Most find none: a route goes with its interface, and a start looks for one a crash left
+    // Most find none: a start looks for one a crash left. Where no default route has a source of its own, as on a Linux
+    // server, the kernel takes "default from" for the host's own default route and deletes that (its lookup falls back
+    // to the destination's node, which has no source subtree), which cut the host's IPv6 and, as NAT then found no
+    // default route, the adapter. So only one the host lists, and by its metric, which the host's route has not: one
+    // gone between the two leaves the kernel nothing to match.
     private static async Task TryRemoveNatDefaultRoute(IpNetwork ipNetwork, CancellationToken cancellationToken)
     {
         await VhInvoker.TryInvokeAsync("remove the network's own IPv6 default route", LogLevel.Debug, () =>
-            ExecuteCommandToEndAsync($"ip -6 route del default from {ipNetwork}", cancellationToken)).Vhc();
+            RemoveNatDefaultRoute(ipNetwork, cancellationToken)).Vhc();
+    }
+
+    private static async Task RemoveNatDefaultRoute(IpNetwork ipNetwork, CancellationToken cancellationToken)
+    {
+        var defaultRoutes = await GetDefaultRoutes(AddressFamily.InterNetworkV6, cancellationToken).Vhc();
+        if (HasNatDefaultRoute(defaultRoutes, ipNetwork))
+            await ExecuteCommandToEndAsync($"ip -6 route del default from {ipNetwork} metric {NatDefaultRouteMetric}",
+                cancellationToken).Vhc();
+    }
+
+    // A route's source as ip prints it: a network, or an address alone, as it leaves out a host's /128
+    private static IpNetwork ParseRouteSource(string source) =>
+        source.Contains('/') ? IpNetwork.Parse(source) : new IpNetwork(IPAddress.Parse(source));
+
+    // Whether the host's IPv6 default routes hold the network's own: one whose source is the network
+    internal static bool HasNatDefaultRoute(string defaultRoutes, IpNetwork ipNetwork)
+    {
+        foreach (var route in defaultRoutes.Split('\n')) {
+            var words = route.Split([' ', '\t', '\\'], StringSplitOptions.RemoveEmptyEntries);
+            var fromIndex = Array.IndexOf(words, "from");
+            if (fromIndex < 0 || fromIndex == words.Length - 1)
+                continue;
+
+            try {
+                if (ParseRouteSource(words[fromIndex + 1]).Equals(ipNetwork))
+                    return true;
+            }
+            catch (FormatException) {
+                // a source that is no network is no route of the adapter's
+            }
+        }
+
+        return false;
     }
 
     // The adapter's NAT of a network: a chain of its own in each table, filled before the jump that leads to it. In

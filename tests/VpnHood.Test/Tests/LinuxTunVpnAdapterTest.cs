@@ -196,13 +196,13 @@ public class LinuxTunVpnAdapterTest
         var network = IpNetwork.Parse("fd12:2020::/48");
 
         // OpenWrt's, by its WAN's gateway and interface
-        Assert.AreEqual("ip -6 route replace default from fd12:2020::/48 via fe80::1 dev eth1",
+        Assert.AreEqual("ip -6 route replace default from fd12:2020::/48 via fe80::1 dev eth1 metric 4243",
             LinuxTunVpnAdapter.CreateNatDefaultRouteCommand(
                 "default from 2001:db8:1:2::/64 via fe80::1 dev eth1 proto static metric 512 pref medium\n" +
                 "default from 2001:db8:5::/56 via fe80::1 dev eth1 proto static metric 512 pref medium\n", network));
 
         // one with no gateway, as PPPoE's
-        Assert.AreEqual("ip -6 route replace default from fd12:2020::/48 dev pppoe-wan",
+        Assert.AreEqual("ip -6 route replace default from fd12:2020::/48 dev pppoe-wan metric 4243",
             LinuxTunVpnAdapter.CreateNatDefaultRouteCommand(
                 "default from 2001:db8:1:2::/64 dev pppoe-wan proto static metric 512 pref medium\n", network));
 
@@ -213,5 +213,28 @@ public class LinuxTunVpnAdapterTest
         // a gateway that no command of root's may carry
         Assert.ThrowsExactly<InvalidOperationException>(() => LinuxTunVpnAdapter.CreateNatDefaultRouteCommand(
             "default from 2001:db8:1:2::/64 via fe80::1;reboot dev eth1 proto static\n", network));
+    }
+
+    [TestMethod]
+    public void NAT_removes_only_an_IPv6_default_route_of_the_networks_own()
+    {
+        var network = IpNetwork.Parse("fd12:2020::/48");
+
+        // a Linux server's, whose "default from" the kernel would take for its own: nothing to remove
+        Assert.IsFalse(LinuxTunVpnAdapter.HasNatDefaultRoute(
+            "default via 2604:2dc0:202:300::1 dev ens3 proto static metric 1024 pref medium\n", network));
+        Assert.IsFalse(LinuxTunVpnAdapter.HasNatDefaultRoute("", network));
+
+        // OpenWrt's, before a start gave the network a route of its own and after
+        const string openWrtRoute = "default from 2001:db8:1:2::/64 via fe80::1 dev eth1 proto static metric 512 pref medium\n";
+        Assert.IsFalse(LinuxTunVpnAdapter.HasNatDefaultRoute(openWrtRoute, network));
+        Assert.IsTrue(LinuxTunVpnAdapter.HasNatDefaultRoute(
+            openWrtRoute + "default from fd12:2020::/48 via fe80::1 dev eth1 metric 1024 pref medium\n", network));
+
+        // a source ip prints as an address alone, a /128, and one that reads as no network
+        Assert.IsFalse(LinuxTunVpnAdapter.HasNatDefaultRoute("default from fd12:2020:: dev eth1\n", network));
+        Assert.IsTrue(LinuxTunVpnAdapter.HasNatDefaultRoute("default from fd12:2020::1 dev eth1 metric 4243\n",
+            IpNetwork.Parse("fd12:2020::1/128")));
+        Assert.IsFalse(LinuxTunVpnAdapter.HasNatDefaultRoute("default from fd12:2020::zz dev eth1\n", network));
     }
 }

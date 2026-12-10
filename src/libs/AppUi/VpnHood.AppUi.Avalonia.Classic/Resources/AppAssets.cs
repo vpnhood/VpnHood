@@ -2,6 +2,7 @@
 using Avalonia;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using VpnHood.AppUi.Avalonia.Classic.Helpers;
 using VpnHood.AppUi.Common;
 using VpnHood.Net.Toolkit.Assets;
 using VpnHood.Net.Toolkit.Streams;
@@ -119,8 +120,7 @@ public static class AppAssets
         return string.IsNullOrEmpty(countryCode) || countryCode == "*" ? null : $"flags/{countryCode.ToLowerInvariant()}.png";
     }
 
-    // The text font as a family, for the one place XAML does not reach. It falls through to the
-    // Persian and Arabic faces by itself - they are in the same collection, and a character Poppins
-    // does not have is matched against the rest of it.
-    public static FontFamily TextFont => FontFamily.Parse(AppFonts.TextFamily);
+    // The text font as a family, for the one place XAML does not reach: Poppins, then the face the
+    // language shown draws its own script with, as the root view has it (TextFontConverter).
+    public static FontFamily TextFont => TextFontConverter.Of(Strings.Current.CultureName);
 }

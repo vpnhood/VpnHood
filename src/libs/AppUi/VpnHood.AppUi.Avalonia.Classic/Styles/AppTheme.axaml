@@ -1,5 +1,7 @@
 ﻿<Styles xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:res="using:VpnHood.AppUi.Common"
+        xmlns:helpers="using:VpnHood.AppUi.Avalonia.Classic.Helpers"
         xmlns:controls="using:VpnHood.AppUi.Avalonia.Classic.Controls">
 
   <!-- The shapes, in the theme's keys: what a key is worth is the theme's, and lives in
@@ -517,7 +519,7 @@
        presenter's, so the list can be given the field's width whole; the presenter's own cap on
        its width goes. -->
   <Style Selector="FlyoutPresenter.commands">
-    <Setter Property="FontFamily" Value="fonts:VpnHood#Poppins" />
+    <Setter Property="FontFamily" Value="{Binding CultureName, Source={x:Static res:Strings.Current}, Converter={x:Static helpers:TextFontConverter.Instance}}" />
     <Setter Property="FontWeight" Value="Light" />
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
@@ -1561,7 +1563,7 @@
   </Style>
   <!-- a menu -->
   <Style Selector="FlyoutPresenter.menu">
-    <Setter Property="FontFamily" Value="fonts:VpnHood#Poppins" />
+    <Setter Property="FontFamily" Value="{Binding CultureName, Source={x:Static res:Strings.Current}, Converter={x:Static helpers:TextFontConverter.Instance}}" />
     <Setter Property="FontWeight" Value="Light" />
     <Setter Property="Background" Value="{StaticResource ConfigCardBgBrush}" />
     <Setter Property="BorderBrush" Value="{StaticResource AppBorderBrush}" />

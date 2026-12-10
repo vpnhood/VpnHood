@@ -5,7 +5,7 @@
              xmlns:animation="using:VpnHood.AppUi.Avalonia.Classic.Animation"
              xmlns:helpers="using:VpnHood.AppUi.Avalonia.Classic.Helpers"
              XYFocus.NavigationModes="Enabled"
-             FontFamily="fonts:VpnHood#Poppins"
+             FontFamily="{Binding CultureName, Source={x:Static res:Strings.Current}, Converter={x:Static helpers:TextFontConverter.Instance}}"
              FontWeight="Light"
              FlowDirection="{Binding IsRightToLeft, Source={x:Static res:Strings.Current}, Converter={x:Static helpers:FlowDirectionConverter.Instance}}"
              Background="{StaticResource BackgroundBrush}">
@@ -14,7 +14,8 @@
        width, never its content's, decides which layout a page takes. The pages change hands with
        the page transition (OutInTransition), reversed on the way back. Over the page,
        in this order: the reconnect bar, the drawer, the dialogs
-       and the snackbar. The font is Poppins Light for text, Bold where a style says.
+       and the snackbar. The font is Poppins Light for text, Bold where a style says, and a Persian or
+       Arabic word takes the face its language draws its script with (TextFontConverter).
        The language's direction is set here, on the root (Strings.IsRightToLeft), and everything
        beneath mirrors with it: the drawer's "Left" is the start edge, the right in Persian. -->
   <!-- The update notice's two layouts, by the width of its layer (the "Notice" container): narrow, the

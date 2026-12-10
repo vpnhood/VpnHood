@@ -1,3 +1,7 @@
+# Latest
+
+* Update: Persian is shown in the Vazirmatn font, and Arabic in Noto Sans Arabic
+
 # v9.1.893
 
 * Feature: On OpenWrt, the app connects with the QUIC protocol too, where a router had TCP and UDP alone #openwrt

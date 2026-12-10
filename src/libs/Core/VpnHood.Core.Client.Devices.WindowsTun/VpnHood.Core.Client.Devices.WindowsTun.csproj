@@ -7,7 +7,7 @@
 
 	<ItemGroup>
 		<!-- EventLog, for a service's warnings and errors in the Application log. -->
-		<PackageReference Include="System.Diagnostics.EventLog" Version="11.0.0" />
+		<PackageReference Include="System.Diagnostics.EventLog" Version="11.0.1" />
 	</ItemGroup>
 
 	<ItemGroup>

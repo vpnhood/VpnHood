@@ -106,7 +106,7 @@ graph TD
     Z --> N["AndroidAssetProvider<br/>out of the .apk"]
     F --> ZP
     N --> ZP
-    ZP["ZipAssetProvider<br/>extracts once, into a folder under the app's<br/>storage named by the zip's own SHA-256"]
+    ZP["ZipAssetProvider<br/>extracts once, into a folder under the app's<br/>storage named by the zip's stamp, or its hash without one"]
     ZP --> ONE["the app's ONE ui asset provider"]
     ONE --> UI["the app's own UI, in process"]
     ONE --> WH["the web host<br/>serves the same entries under /assets/"]

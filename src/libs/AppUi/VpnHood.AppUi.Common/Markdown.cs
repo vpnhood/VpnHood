@@ -19,7 +19,8 @@ public static partial class Markdown
     [GeneratedRegex(@"\[([^\]]+)\]\([^)]+\)", RegexOptions.Compiled)]
     private static partial Regex LinkRegex();
 
-    [GeneratedRegex(@"^\d+\.\s+", RegexOptions.Compiled)]
+    // up to nine digits, as markdown's own rule has it: a number past an int's is no item's
+    [GeneratedRegex(@"^\d{1,9}\.\s+", RegexOptions.Compiled)]
     private static partial Regex NumberedRegex();
 
     /// <summary>
@@ -92,7 +93,13 @@ public static partial class Markdown
                 var tag = isBullet ? "ul" : "ol";
                 if (listTag != tag) {
                     CloseList();
-                    markup.Append('<').Append(tag).Append('>');
+                    markup.Append('<').Append(tag);
+
+                    // a numbered list's own first number, where it is not 1, as HTML's start: the items carry none
+                    if (isNumbered && ItemNumber(trimmed) is var start and not 1)
+                        markup.Append(" start=\"").Append(start).Append('"');
+
+                    markup.Append('>');
                     listTag = tag;
                 }
                 var item = isBullet ? trimmed[2..] : NumberedRegex().Replace(trimmed, "");
@@ -115,6 +122,17 @@ public static partial class Markdown
         CloseParagraph();
         CloseList();
         return (title, markup.ToString());
+    }
+
+    // A numbered item's own number, in the digits of any script, as the item's pattern takes them: a Persian or Arabic
+    // document's too, which int.Parse does not read
+    private static int ItemNumber(string item)
+    {
+        var number = 0;
+        foreach (var digit in item.AsSpan(0, item.IndexOf('.')))
+            number = number * 10 + (int)char.GetNumericValue(digit);
+
+        return number;
     }
 
     private static string Inline(string text)

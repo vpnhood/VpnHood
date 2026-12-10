@@ -30,6 +30,9 @@ namespace VpnHood.AppUi.Common;
 public static class VhApp
 {
     private static VpnHoodApi? _api;
+
+    // An answer is taken only while its API is still the one given: the check and the taking are one step against Init
+    private static readonly Lock ApiLock = new();
     private static AppInfo? _info;
     private static AppState? _state;
 
@@ -43,7 +46,7 @@ public static class VhApp
     // The UI's words the app has, as last sent: a send that failed is tried again at a state's read after a pause, as
     // the words may not change again
     private static IReadOnlyDictionary<string, string>? _sentWords;
-    private static int _isSendingWords;
+    private static readonly HashSet<VpnHoodApi> WordsSendApis = []; // the APIs a send of the words is under way to
     private static long _wordsRetryTime;
     private static bool _isWordsSendFailing;
     private static bool _isWordsHandlerAdded;
@@ -87,7 +90,13 @@ public static class VhApp
     /// </exception>
     public static async Task Init(VpnHoodApi api, CancellationToken cancellationToken)
     {
-        _api = api;
+        // nor its configuration, another app's: Configure tells that app the languages and gives it the words
+        lock (ApiLock) {
+            _api = api;
+            IsConfigured = false;
+            _sentWords = null;
+        }
+
         // another app's account is not this one's: nothing read yet, nothing to wait for, and a read
         // still on its way from the old API is older than any read from this one
         Account = null;
@@ -96,12 +105,17 @@ public static class VhApp
         _accountRetryTime = 0;
         _accountReadFailed = false;
 
-        // nor its configuration: Configure tells that app the languages and gives it the words
-        IsConfigured = false;
-        _sentWords = null;
-        _info = await Api.App.GetInfo(cancellationToken).ConfigureAwait(false);
-        _state = _info.State;
-        _isInfoStale = false;
+        var info = await api.App.GetInfo(cancellationToken).ConfigureAwait(false);
+
+        // a later Init's API is the one shown now: this answer is an older app's
+        lock (ApiLock) {
+            if (_api != api)
+                return;
+
+            _info = info;
+            _state = info.State;
+            _isInfoStale = false;
+        }
     }
 
     /// <summary>
@@ -129,12 +143,23 @@ public static class VhApp
     /// </exception>
     public static async Task Configure(IReadOnlyList<string> availableCultures, CancellationToken cancellationToken)
     {
-        _availableCultures = availableCultures;
+        var api = Api;
         var words = Strings.Current.Texts;
-        _info = await Api.App.Configure(CreateConfigParams(words), cancellationToken).ConfigureAwait(false);
-        _sentWords = words;
-        _state = _info.State;
-        _isInfoStale = false;
+        var info = await api.App.Configure(CreateConfigParams(availableCultures, words), cancellationToken)
+            .ConfigureAwait(false);
+
+        // an Init of another app's API came meanwhile: that app is not configured, and its own Configure tells it
+        lock (ApiLock) {
+            if (_api != api)
+                return;
+
+            _info = info;
+            _availableCultures = availableCultures;
+            _sentWords = words;
+            _state = info.State;
+            _isInfoStale = false;
+            IsConfigured = true;
+        }
 
         // the words again when they change: another language, or a source laid over them
         if (!_isWordsHandlerAdded)
@@ -144,15 +169,15 @@ public static class VhApp
             };
 
         _isWordsHandlerAdded = true;
-        IsConfigured = true;
     }
 
     // The app's own words - Android's VPN notification and messages - in the language this UI shows,
     // which is the device's on a paired browser too: it takes it from the app's settings.
-    private static ConfigParams CreateConfigParams(IReadOnlyDictionary<string, string> words)
+    private static ConfigParams CreateConfigParams(IReadOnlyList<string> availableCultures,
+        IReadOnlyDictionary<string, string> words)
     {
         return new ConfigParams {
-            AvailableCultures = [.. _availableCultures],
+            AvailableCultures = [.. availableCultures],
             Strings = words
         };
     }
@@ -161,23 +186,45 @@ public static class VhApp
     // reconfigures a session. The words are the app's only once it has taken them
     private static async Task TrySendWords(CancellationToken cancellationToken)
     {
+        VpnHoodApi api;
+        IReadOnlyList<string> availableCultures;
         var words = Strings.Current.Texts;
-        if (ReferenceEquals(words, _sentWords) || Interlocked.Exchange(ref _isSendingWords, 1) == 1)
-            return;
+        // to the app given now, once it is configured, as an app given since has its own Configure to come; one send at a
+        // time to each app
+        lock (ApiLock) {
+            api = Api;
+            if (!IsConfigured || ReferenceEquals(words, _sentWords) || !WordsSendApis.Add(api))
+                return;
+
+            availableCultures = _availableCultures;
+        }
 
         try {
-            await Api.App.Configure(CreateConfigParams(words), cancellationToken).ConfigureAwait(false);
-            _sentWords = words;
-            _isWordsSendFailing = false;
+            await api.App.Configure(CreateConfigParams(availableCultures, words), cancellationToken).ConfigureAwait(false);
+
+            // the words are the app's that took them: an app given since has not
+            lock (ApiLock) {
+                if (_api == api) {
+                    _sentWords = words;
+                    _isWordsSendFailing = false;
+                }
+            }
         }
         catch (Exception ex) {
-            _wordsRetryTime = Environment.TickCount64 + (long)WordsRetryDelay.TotalMilliseconds;
-            VhLogger.Instance.Log(_isWordsSendFailing ? LogLevel.Debug : LogLevel.Error, ex,
-                "Could not give the app the words of the UI's language. They are sent again in a while.");
-            _isWordsSendFailing = true;
+            // a failed send to an app given before sets no retry for the app given since
+            lock (ApiLock) {
+                if (_api != api)
+                    return;
+
+                _wordsRetryTime = Environment.TickCount64 + (long)WordsRetryDelay.TotalMilliseconds;
+                VhLogger.Instance.Log(_isWordsSendFailing ? LogLevel.Debug : LogLevel.Error, ex,
+                    "Could not give the app the words of the UI's language. They are sent again in a while.");
+                _isWordsSendFailing = true;
+            }
         }
         finally {
-            Volatile.Write(ref _isSendingWords, 0);
+            lock (ApiLock)
+                WordsSendApis.Remove(api);
         }
     }
 
@@ -250,9 +297,18 @@ public static class VhApp
     /// <exception cref="InvalidOperationException">The UI has not been given the app's API (<see cref="Init"/>).</exception>
     public static async Task ReloadState(CancellationToken cancellationToken)
     {
-        var state = await Api.App.GetState(cancellationToken);
-        var configMoved = _state != null && state.ConfigTime != _state.ConfigTime;
-        _state = state;
+        var api = Api;
+        var state = await api.App.GetState(cancellationToken);
+        bool configMoved;
+        lock (ApiLock) {
+            // an older app's state, as another app's API was given meanwhile
+            if (_api != api)
+                return;
+
+            configMoved = _state != null && state.ConfigTime != _state.ConfigTime;
+            _state = state;
+        }
+
         if (configMoved || _isInfoStale)
             await TryReloadInfo(cancellationToken);
 
@@ -320,16 +376,29 @@ public static class VhApp
     /// <exception cref="InvalidOperationException">The UI has not been given the app's API (<see cref="Init"/>).</exception>
     public static async Task ReloadInfo(CancellationToken cancellationToken)
     {
+        var api = Api;
+        AppInfo info;
         try {
-            _info = await Api.App.GetInfo(cancellationToken);
+            info = await api.App.GetInfo(cancellationToken);
         }
         catch {
-            _isInfoStale = true;
+            lock (ApiLock) {
+                if (_api == api)
+                    _isInfoStale = true;
+            }
+
             throw;
         }
 
-        _state = _info.State;
-        _isInfoStale = false;
+        // an older app's information, as another app's API was given meanwhile
+        lock (ApiLock) {
+            if (_api != api)
+                return;
+
+            _info = info;
+            _state = info.State;
+            _isInfoStale = false;
+        }
     }
 
     /// <summary>

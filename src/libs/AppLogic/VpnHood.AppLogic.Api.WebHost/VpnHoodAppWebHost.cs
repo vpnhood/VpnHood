@@ -84,6 +84,7 @@ internal class VpnHoodAppWebHost : IAppWebHost
     }
 
     internal void Rebind() => _listeners.Rebind();
+    internal Task WatchdogTick() => _listeners.WatchdogTick();
 
     internal static IReadOnlyList<IPAddress> NonPublicAddresses(IReadOnlyList<IPAddress> addresses)
     {

@@ -38,6 +38,9 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     // waits for the client's own limit, minutes, and the clock reads one at a time.
     private static readonly TimeSpan StateReadTimeout = TimeSpan.FromSeconds(5);
 
+    // a deleted account's follow-up, two reads of the app, which outlives its caller's cancel: this ends only a hang
+    private static readonly TimeSpan DeletedAccountShowTimeout = TimeSpan.FromSeconds(30);
+
     private readonly DispatcherTimer _timer;
     private Task _stateRead = Task.CompletedTask;
     private int _failedStateReads;
@@ -1091,7 +1094,9 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         host.GoHome();
     }
 
-    // Permanent, and confirmed by the caller; the tunnel goes with a premium the account paid for.
+    // Permanent, and confirmed by the caller; the tunnel goes with a premium the account paid for. The account is gone
+    // whatever the disconnect does: the view follows it under no caller's cancel, and where the disconnect failed, its
+    // failure is the one the caller hears
     public async Task DeleteAccount(CancellationToken cancellationToken)
     {
         var host = Host ?? throw new InvalidOperationException("The main view is not attached.");
@@ -1101,12 +1106,20 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             if (IsConnected)
                 await VhApp.Api.App.Disconnect(cancellationToken);
         }
-        finally {
-            // the account is gone whatever the disconnect did: one that failed skipped this, and the view kept it
-            await VhApp.LoadAccount(false, cancellationToken);
-            await ReloadInfo(cancellationToken);
-            host.GoHome();
+        catch {
+            await VhInvoker.TryInvokeAsync("show the deleted account", LogLevel.Warning, () => ShowDeletedAccount(host));
+            throw;
         }
+
+        await ShowDeletedAccount(host);
+    }
+
+    private async Task ShowDeletedAccount(MainView host)
+    {
+        using var timeoutCts = new CancellationTokenSource(DeletedAccountShowTimeout);
+        await VhApp.LoadAccount(false, timeoutCts.Token);
+        await ReloadInfo(timeoutCts.Token);
+        host.GoHome();
     }
 
     // signed out only (keyring plan §7): the device's copy is the only one there is

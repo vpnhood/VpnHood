@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Text.Json;
 using VpnHood.AppLogic.Api.App;
 using VpnHood.Net.Toolkit.Assets;
+using VpnHood.Net.Toolkit.Utils;
 
 namespace VpnHood.AppUi.Common;
 
@@ -49,6 +50,11 @@ public sealed partial class Strings : INotifyPropertyChanged
 
     private IReadOnlyDictionary<string, string>? _texts;
     private string _cultureName = EnglishName;
+
+    // One reload at a time, a source's added and a language's set, each on the language shown when its turn comes: two
+    // that overlapped ended in either order, and the older language could win. The words' change is told after the
+    // turn, as a listener may set a language itself
+    private readonly AsyncLock _reloadLock = new();
 
     /// <summary>Gets the one instance the pages bind to.</summary>
     public static Strings Current { get; } = new();
@@ -126,9 +132,15 @@ public sealed partial class Strings : INotifyPropertyChanged
     /// <exception cref="InvalidOperationException">The words have not been loaded (<see cref="Strings.InitAsync"/>).</exception>
     public static async Task AddSourceAsync(IStringSource source, CancellationToken cancellationToken)
     {
-        lock (Sources)
-            Sources.Insert(0, source);
-        await Current.Reload(CultureInfo.GetCultureInfo(Current._cultureName), cancellationToken).ConfigureAwait(false);
+        // in the reload's turn, so a call canceled while it waits adds nothing
+        using (await Current._reloadLock.LockAsync(cancellationToken).ConfigureAwait(false)) {
+            lock (Sources)
+                Sources.Insert(0, source);
+
+            await Current.Reload(CultureInfo.GetCultureInfo(Current._cultureName), cancellationToken).ConfigureAwait(false);
+        }
+
+        Current.OnWordsChanged();
     }
 
     /// <summary>
@@ -146,15 +158,19 @@ public sealed partial class Strings : INotifyPropertyChanged
     /// <exception cref="InvalidOperationException">The words have not been loaded (<see cref="InitAsync"/>).</exception>
     public async Task<bool> SetCultureAsync(CultureInfo culture, CancellationToken cancellationToken)
     {
-        if (_cultureName == culture.Name)
-            return false;
+        using (await _reloadLock.LockAsync(cancellationToken).ConfigureAwait(false)) {
+            if (_cultureName == culture.Name)
+                return false;
 
-        await Reload(culture, cancellationToken).ConfigureAwait(false);
+            await Reload(culture, cancellationToken).ConfigureAwait(false);
+        }
+
+        OnWordsChanged();
         return true;
     }
 
-    // The language is taken with its words, once they are read: a failed read leaves the one shown, which a caller
-    // that compares the names asks for again
+    // The language is taken with its words and country names, once they are read: a failed read leaves the one shown,
+    // which a caller that compares the names asks for again. In the reload's turn
     private async Task Reload(CultureInfo culture, CancellationToken cancellationToken)
     {
         var texts = await Load(culture.Name, cancellationToken).ConfigureAwait(false)
@@ -165,8 +181,11 @@ public sealed partial class Strings : INotifyPropertyChanged
         // the direction of the words shown, not of the culture asked for: a language we have no
         // file for is shown in English, which runs left to right
         IsRightToLeft = texts != null && culture.TextInfo.IsRightToLeft;
+    }
 
-        // no name: every binding on this object reads its property again
+    // no name: every binding on this object reads its property again
+    private void OnWordsChanged()
+    {
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
     }
 

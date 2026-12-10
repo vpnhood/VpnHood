@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
@@ -15,6 +16,7 @@ using VpnHood.AppLogic.App.Utils;
 using VpnHood.AppLogic.App.WebHosting;
 using VpnHood.AppLogic.Abstractions.UiContexts;
 using VpnHood.AppLogic.Test.Providers;
+using VpnHood.Net.Toolkit.Assets;
 // ReSharper disable ShortLivedHttpClient
 
 namespace VpnHood.AppLogic.Test.Tests;
@@ -383,6 +385,34 @@ public class WebServerTest : TestAppBase
         CollectionAssert.AreEqual(script, await response.Content.ReadAsByteArrayAsync(TestCt));
     }
 
+    // "*;q=1, identity;q=0" takes any encoding but the plain file, gzip among them: the file went unpacked, as gzip was
+    // not named. "*" speaks only for what is not named, "gzip;q=0, *;q=1" still refuses gzip, the plain file the
+    // browser takes more gladly than the rest goes unpacked, and a plain file nothing names ranks after a named gzip
+    [TestMethod]
+    [DataRow("*;q=1, identity;q=0", true)]
+    [DataRow("gzip;q=0, *;q=1", false)]
+    [DataRow("identity;q=1, *;q=0.1", false)]
+    [DataRow("gzip;q=0.8", true)]
+    public async Task A_browsers_wildcard_speaks_for_gzip_where_gzip_is_not_named(string acceptEncoding, bool isPacked)
+    {
+        var script = "console.log('page');"u8.ToArray();
+        var gzip = Gzip(script);
+        var appOptions = CreateWebHostOptions(isDebugMode: false);
+        appOptions.WebRootZipAsset = TestAppHelper.CreateZip("web-root",
+            ("index.html", Encoding.UTF8.GetBytes($"<html><title>{PageTitle}</title></html>")),
+            ("main.js.gz", gzip));
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        var localUrl = await RequireHost(app.LocalWebHost, "local").EnsureStarted(TestCt);
+        using var http = new HttpClient(); // asks for no encoding and unpacks nothing itself
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(localUrl, "/main.js"));
+        request.Headers.TryAddWithoutValidation("Accept-Encoding", acceptEncoding);
+        using var response = await http.SendAsync(request, TestCt);
+
+        CollectionAssert.AreEqual(isPacked ? new[] { "gzip" } : [], response.Content.Headers.ContentEncoding.ToArray());
+        CollectionAssert.AreEqual(isPacked ? gzip : script, await response.Content.ReadAsByteArrayAsync(TestCt));
+    }
+
     // the file as it lies was sent for index.html by its name: the template, the app's name and logo unfilled
     [TestMethod]
     public async Task Index_html_by_its_name_is_the_page_the_root_gets()
@@ -503,6 +533,188 @@ public class WebServerTest : TestAppBase
         var state = await app.Api.App.GetRemoteAccess(TestCt);
         Assert.IsEmpty(state.Urls);
         Assert.IsFalse(remote.IsActive);
+    }
+
+    // An address that moved under a listener that still listened was followed only where something asked for the host:
+    // a developer's open door, which no pairing screen polls, stayed on an address the LAN had left
+    [TestMethod]
+    public async Task The_always_on_host_follows_an_address_that_moved_under_its_listener()
+    {
+        var addressB = IPAddress.Parse("127.0.0.2");
+        var addressC = IPAddress.Parse("127.0.0.3");
+        if (!CanBind(addressB) || !CanBind(addressC))
+            Assert.Inconclusive("This machine cannot bind loopback addresses but 127.0.0.1.");
+
+        var appOptions = CreateWebHostOptions(isDebugMode: true);
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        var remote = (VpnHoodAppWebHost)RequireHost(app.RemoteWebHost, "remote");
+        IReadOnlyList<IPAddress> lanAddresses = [IPAddress.Loopback, addressB];
+        remote.GetLanAddresses = () => Task.FromResult(lanAddresses);
+        await remote.EnsureStarted(TestCt);
+        await AssertEqualsWait("127.0.0.1,127.0.0.2", () => UrlHosts(remote), "The host did not take the LAN.");
+
+        // the LAN moves off A and onto C; A's listener still listens, and nothing asks for the host but the watchdog
+        lanAddresses = [addressB, addressC];
+        await remote.WatchdogTick();
+        Assert.AreEqual("127.0.0.2,127.0.0.3", UrlHosts(remote), "The host stayed on the addresses the LAN had left.");
+    }
+
+    // a watchdog's read of the LAN that a start's bind passed meanwhile is older than that bind
+    [TestMethod]
+    public async Task A_watchdog_read_older_than_a_starts_bind_is_left()
+    {
+        var addressB = IPAddress.Parse("127.0.0.2");
+        if (!CanBind(addressB))
+            Assert.Inconclusive($"This machine cannot bind {addressB}.");
+
+        var appOptions = CreateWebHostOptions(isDebugMode: true);
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        var remote = (VpnHoodAppWebHost)RequireHost(app.RemoteWebHost, "remote");
+        IReadOnlyList<IPAddress> lanAddresses = [IPAddress.Loopback];
+        TaskCompletionSource<IReadOnlyList<IPAddress>>? heldRead = null;
+        var readHeld = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        remote.GetLanAddresses = () => {
+            if (heldRead == null)
+                return Task.FromResult(lanAddresses);
+
+            readHeld.TrySetResult();
+            return heldRead.Task;
+        };
+        await remote.EnsureStarted(TestCt);
+        await AssertEqualsWait("127.0.0.1", () => UrlHosts(remote), "The host did not take the LAN.");
+
+        // a watchdog's tick, whose read is held while the LAN moves to B and a start binds it
+        var staleRead = new TaskCompletionSource<IReadOnlyList<IPAddress>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        heldRead = staleRead;
+        var tick = remote.WatchdogTick();
+        heldRead = null;
+        await readHeld.Task.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+        lanAddresses = [addressB];
+        await remote.EnsureStarted(TestCt);
+
+        // the held read comes back with the LAN as it was
+        staleRead.SetResult([IPAddress.Loopback]);
+        await tick.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+        Assert.AreEqual("127.0.0.2", UrlHosts(remote), "The watchdog's older read bound the host back.");
+    }
+
+    private static string UrlHosts(VpnHoodAppWebHost host)
+    {
+        return string.Join(",", host.Urls.Select(x => x.Host).Order());
+    }
+
+    // A start whose first unpacking outlasted the watchdog's tick was bound by the watchdog meanwhile, and where the
+    // start was canceled then, that listener stayed with nobody asking for it
+    [TestMethod]
+    public async Task A_canceled_start_whose_unpacking_was_slow_leaves_nothing_bound()
+    {
+        var appOptions = CreateWebHostOptions(isDebugMode: false);
+        var webRoot = new HeldAsset(appOptions.WebRootZipAsset ?? throw new InvalidOperationException("No web root."));
+        appOptions.WebRootZipAsset = webRoot;
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        var remote = (VpnHoodAppWebHost)RequireHost(app.RemoteWebHost, "remote");
+        remote.GetLanAddresses = () => Task.FromResult<IReadOnlyList<IPAddress>>([IPAddress.Loopback]);
+
+        // the watchdog ticks while the unpacking waits; then the start is canceled
+        using var startCts = CancellationTokenSource.CreateLinkedTokenSource(TestCt);
+        var start = remote.EnsureStarted(startCts.Token);
+        await webRoot.Held.WaitAsync(TestCt);
+        await remote.WatchdogTick();
+        await startCts.CancelAsync();
+        await Assert.ThrowsAsync<OperationCanceledException>(() => start);
+
+        Assert.IsEmpty(remote.Urls);
+        Assert.IsFalse(remote.IsActive);
+    }
+
+    // Of two starts at once, the canceled one gave the ask back as it was before it, which took the other's: where that
+    // one failed, the watchdog did not try it again
+    [TestMethod]
+    public async Task A_canceled_start_leaves_the_other_starts_ask()
+    {
+        var appOptions = CreateWebHostOptions(isDebugMode: false);
+        var webRoot = new HeldAsset(appOptions.WebRootZipAsset ?? throw new InvalidOperationException("No web root."));
+        appOptions.WebRootZipAsset = webRoot;
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        var remote = (VpnHoodAppWebHost)RequireHost(app.RemoteWebHost, "remote");
+        remote.GetLanAddresses = () => Task.FromResult<IReadOnlyList<IPAddress>>([IPAddress.Loopback]);
+
+        // both wait for the unpacking; the first is canceled, then the unpacking fails the other
+        using var firstCts = CancellationTokenSource.CreateLinkedTokenSource(TestCt);
+        var first = remote.EnsureStarted(firstCts.Token);
+        await webRoot.Held.WaitAsync(TestCt);
+        var second = remote.EnsureStarted(TestCt);
+        await firstCts.CancelAsync();
+        await Assert.ThrowsAsync<OperationCanceledException>(() => first);
+        webRoot.Gate.SetException(new IOException("The page could not be unpacked."));
+        await Assert.ThrowsExactlyAsync<IOException>(() => second);
+
+        // the watchdog binds the failed start, its page read at the first request
+        await remote.WatchdogTick();
+        Assert.HasCount(1, remote.Urls, "The failed start was not tried again.");
+    }
+
+    // a start whose read of the LAN failed did so before its ask was recorded and the watchdog armed, so nothing tried
+    // it again
+    [TestMethod]
+    public async Task A_start_whose_lan_read_failed_is_tried_again()
+    {
+        var appOptions = CreateWebHostOptions(isDebugMode: false);
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        var remote = (VpnHoodAppWebHost)RequireHost(app.RemoteWebHost, "remote");
+        remote.GetLanAddresses = () => Task.FromException<IReadOnlyList<IPAddress>>(new NetworkInformationException());
+        await Assert.ThrowsExactlyAsync<NetworkInformationException>(() => remote.EnsureStarted(TestCt));
+
+        remote.GetLanAddresses = () => Task.FromResult<IReadOnlyList<IPAddress>>([IPAddress.Loopback]);
+        await remote.WatchdogTick();
+        Assert.HasCount(1, remote.Urls, "The failed start was not tried again.");
+    }
+
+    // A Stop during a start's unpacking stands where the start's bind then fails: the start had asked for the host as it
+    // came back, and the watchdog brought the stopped host up once the LAN let it
+    [TestMethod]
+    public async Task A_stop_during_a_start_whose_bind_fails_stays_a_stop()
+    {
+        // an address this machine cannot bind, so the start's bind fails (TEST-NET-1)
+        var lostAddress = IPAddress.Parse("192.0.2.1");
+        if (CanBind(lostAddress))
+            Assert.Inconclusive($"This machine binds {lostAddress}, so the start's bind does not fail.");
+
+        var appOptions = CreateWebHostOptions(isDebugMode: false);
+        var webRoot = new HeldAsset(appOptions.WebRootZipAsset ?? throw new InvalidOperationException("No web root."));
+        appOptions.WebRootZipAsset = webRoot;
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        var remote = (VpnHoodAppWebHost)RequireHost(app.RemoteWebHost, "remote");
+        IReadOnlyList<IPAddress> lanAddresses = [lostAddress];
+        remote.GetLanAddresses = () => Task.FromResult(lanAddresses);
+
+        // the stop comes while the start unpacks; then the start's bind fails
+        var start = remote.EnsureStarted(TestCt);
+        await webRoot.Held.WaitAsync(TestCt);
+        await remote.Stop(TestCt);
+        webRoot.Gate.SetResult();
+        await Assert.ThrowsAsync<Exception>(() => start);
+
+        // the LAN comes to an address that binds, under a watchdog's tick
+        lanAddresses = [IPAddress.Loopback];
+        await remote.WatchdogTick();
+        Assert.IsEmpty(remote.Urls);
+        Assert.IsFalse(remote.IsActive);
+    }
+
+    // a zip whose reads wait for the test's word, as a slow first unpacking does, or fail where the word is a failure
+    private sealed class HeldAsset(IAsset asset) : IAsset
+    {
+        private readonly TaskCompletionSource _held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task Held => _held.Task;
+        public TaskCompletionSource Gate { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<Stream> OpenReadAsync(CancellationToken cancellationToken)
+        {
+            _held.TrySetResult();
+            await Gate.Task.WaitAsync(cancellationToken);
+            return await asset.OpenReadAsync(cancellationToken);
+        }
     }
 
     private static bool CanBind(IPAddress address)

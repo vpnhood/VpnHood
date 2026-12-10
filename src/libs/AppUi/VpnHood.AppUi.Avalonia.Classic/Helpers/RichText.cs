@@ -17,12 +17,16 @@ internal static partial class RichText
     [GeneratedRegex("class\\s*=\\s*\"([^\"]*)\"", RegexOptions.Compiled)]
     private static partial Regex ClassRegex();
 
+    [GeneratedRegex("start\\s*=\\s*\"(\\d+)\"", RegexOptions.Compiled)]
+    private static partial Regex StartRegex();
+
     public static void Apply(TextBlock block, string markup)
     {
         var inlines = new InlineCollection();
         var brushStack = new Stack<IBrush?>();
         var boldDepth = 0;
         var sizeStack = new Stack<double?>();
+        var listStack = new Stack<int?>(); // each open list's items so far where numbered, null where bulleted
         var position = 0;
         var atLineStart = true;
 
@@ -58,11 +62,24 @@ internal static partial class RichText
                     break;
                 case "ul":
                 case "ol":
-                    if (isClosing) AddBreak();
+                    if (isClosing) {
+                        listStack.TryPop(out _);
+                        AddBreak();
+                    }
+                    else
+                        listStack.Push(tag == "ol" ? StartOf(attributes) - 1 : null);
                     break;
+                // a numbered list's item by its number, which the document's text no longer carries
                 case "li":
-                    if (isClosing) AddBreak();
-                    else AddText("\u2022 ");
+                    if (isClosing)
+                        AddBreak();
+                    else if (listStack.TryPeek(out var itemCount) && itemCount is { } count) {
+                        listStack.Pop();
+                        listStack.Push(count + 1);
+                        AddText($"{count + 1}. ");
+                    }
+                    else
+                        AddText("\u2022 ");
                     break;
                 // a link's address is kept as its text; a TV cannot follow it anyway
                 case "a":
@@ -130,6 +147,12 @@ internal static partial class RichText
                 return brush;
         }
         return null;
+    }
+
+    // an ordered list's first number, HTML's start, else 1
+    private static int StartOf(string attributes)
+    {
+        return int.TryParse(StartRegex().Match(attributes).Groups[1].Value, out var start) ? start : 1;
     }
 
     private static double? SizeOf(string attributes)

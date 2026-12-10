@@ -187,14 +187,32 @@ internal class WebHostFiles(WebHostCreateParams createParams)
         await Send(context, name, unpacked, isFingerprinted).Vhc();
     }
 
-    // gzip by name, with a quality above 0: "gzip;q=0" refuses it, which the name alone took for a yes
+    // Gzip where the browser takes it at least as gladly as the plain file. Each by its name, else by "*", which speaks
+    // for what is not named: "gzip;q=0" refuses gzip, which the name alone took for a yes, and "*;q=1, identity;q=0"
+    // takes gzip and refuses the file unpacked. A plain file nothing names is taken, but last.
     private static bool AcceptsGzip(HttpRequestBase request)
     {
         var acceptEncoding = request.Headers.Get("Accept-Encoding");
-        return acceptEncoding != null && acceptEncoding.Split(',').Any(x =>
-            StringWithQualityHeaderValue.TryParse(x.Trim(), out var encoding) &&
-            encoding.Value.Equals("gzip", StringComparison.OrdinalIgnoreCase) &&
-            encoding.Quality is not 0);
+        if (acceptEncoding == null)
+            return false;
+
+        var encodings = acceptEncoding.Split(',')
+            .Select(x => StringWithQualityHeaderValue.TryParse(x.Trim(), out var encoding) ? encoding : null)
+            .OfType<StringWithQualityHeaderValue>()
+            .ToArray();
+
+        var any = QualityOf(encodings, "*");
+        var gzip = QualityOf(encodings, "gzip") ?? any ?? 0;
+        var identity = QualityOf(encodings, "identity") ?? any;
+        return gzip > 0 && (identity == null || gzip >= identity);
+    }
+
+    // an encoding's quality by its name, 1 where it names none, or null where the browser does not name it
+    private static double? QualityOf(IEnumerable<StringWithQualityHeaderValue> encodings, string name)
+    {
+        return encodings.FirstOrDefault(x => x.Value.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } encoding
+            ? encoding.Quality ?? 1
+            : null;
     }
 
     public async Task PrepareIndexHtml(CancellationToken cancellationToken)

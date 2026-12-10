@@ -1,8 +1,10 @@
+using Microsoft.Extensions.Logging;
 using VpnHood.AppLogic.App;
 using VpnHood.AppLogic.App.WindowsTun;
 using VpnHood.AppHosting.Desktop.Daemon.Platform;
 using VpnHood.AppHosting.Desktop.Platform;
 using VpnHood.AppHosting.Desktop.WindowsTun.Utils;
+using VpnHood.Net.Toolkit.Logging;
 
 namespace VpnHood.AppHosting.Desktop.WindowsTun;
 
@@ -30,7 +32,17 @@ internal sealed class WindowsDaemonHostFactory(AppInitParams initParams, Windows
 
         // the windows and trays an update's setup closed, open again now that the service is up to answer them
         WindowsUiRelaunch.Run(paths);
+
+        // The setup's warning in the service's log too, where support finds it: the setup's own lines close with its
+        // window, and the updater's silent setup shows none. Off the start's path, as it reads every file's list.
+        _ = Task.Run(WarnOfUnsafeFolder);
         return daemonHost;
+    }
+
+    private void WarnOfUnsafeFolder()
+    {
+        if (WindowsServiceSetup.FindFolderProblem(paths) is { } problem)
+            VhLogger.Instance.LogWarning("{Problem}", problem);
     }
 
     // Its lock in its own storage: a run as the person cannot reach the service's. It starts the VPN host as the

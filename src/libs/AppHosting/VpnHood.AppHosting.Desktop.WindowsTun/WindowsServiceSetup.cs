@@ -94,12 +94,13 @@ internal class WindowsServiceSetup(
 
     private void WarnOfUnsafeFolder()
     {
-        if (FindFolderProblem() is { } problem)
+        if (FindFolderProblem(paths) is { } problem)
             Console.Error.WriteLine($"Warning: {problem}");
     }
 
-    // Only a warning hangs on it, so a check that fails says so rather than failing the install.
-    private string? FindFolderProblem()
+    // Only a warning hangs on it, so a check that fails says so rather than failing the install; the service gives it
+    // at its start too (WindowsDaemonHostFactory).
+    internal static string? FindFolderProblem(WindowsDesktopPaths paths)
     {
         try {
             // the folder of what the service runs: the install root, whose "current" names this version

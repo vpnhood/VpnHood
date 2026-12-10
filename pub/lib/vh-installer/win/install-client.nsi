@@ -365,12 +365,73 @@ Function FinishPageShow
 	${EndIf}
 FunctionEnd
 
+; What the setup makes is the administrators' from its making: the service runs it as SYSTEM, and on some PCs Windows
+; gives what an administrator makes to that person, who could then change it unelevated. The token's own default owner,
+; which the programs it starts take too; left as Windows set it where that is refused.
+Function OwnAsAdministrators
+	System::Call 'advapi32::OpenProcessToken(p -1, i 0x88, *p .r1) i .r0' ; TOKEN_ADJUST_DEFAULT | TOKEN_QUERY
+	${If} $0 = 0
+		Return
+	${EndIf}
+	System::Call 'advapi32::ConvertStringSidToSidW(w "S-1-5-32-544", *p .r2) i .r0'
+	${If} $0 <> 0
+		System::Call '*(p r2) p .r3' ; TOKEN_OWNER
+		System::Call 'advapi32::SetTokenInformation(p r1, i 4, p r3, i ${NSIS_PTR_SIZE}) i .r0 ?e' ; TokenOwner
+		Pop $4
+		System::Free $3
+		System::Call 'kernel32::LocalFree(p r2)'
+		${If} $0 = 0
+			DetailPrint "What the setup makes stays Windows' default owner's (error $4)."
+		${EndIf}
+	${EndIf}
+	System::Call 'kernel32::CloseHandle(p r1)'
+FunctionEnd
+
+; A new install's folder is made in one call with what Program Files gives what it holds - SYSTEM and Administrators in
+; full, users and app packages to read and run - and nothing the folders above pass down, Administrators its owner. Only
+; the setup's own folder under Program Files, and only where nothing is there yet: a folder there already, or a link put
+; in its place, is left as it is, and the app warns of it.
+Function MakeNewFolder
+	${If} $INSTDIR != "$PROGRAMFILES64\${INSTANCE_NAME}"
+		Return
+	${EndIf}
+	System::Call 'advapi32::ConvertStringSecurityDescriptorToSecurityDescriptorW(w "O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)(A;OICI;0x1200a9;;;AC)(A;OICI;0x1200a9;;;S-1-15-2-2)", i 1, *p .r1, p 0) i .r0 ?e'
+	Pop $3
+	${If} $0 = 0
+		DetailPrint "Could not make $INSTDIR with its own access list (error $3)."
+		Return
+	${EndIf}
+
+	; SECURITY_ATTRIBUTES: its length, the descriptor, handles not inherited; laid out by hand, as System packs fields
+	!if ${NSIS_PTR_SIZE} = 8
+		System::Call '*(i 24, i 0, p r1, i 0, i 0) p .r2'
+	!else
+		System::Call '*(i 12, p r1, i 0) p .r2'
+	!endif
+	${If} $2 = 0
+		System::Call 'kernel32::LocalFree(p r1)'
+		Return
+	${EndIf}
+	System::Call 'kernel32::CreateDirectoryW(w "$INSTDIR", p r2) i .r0 ?e'
+	Pop $3
+	System::Free $2
+	System::Call 'kernel32::LocalFree(p r1)'
+	${If} $0 <> 0
+		DetailPrint "Created $INSTDIR with a protected access list."
+	${ElseIf} $3 <> 183 ; ERROR_ALREADY_EXISTS
+		DetailPrint "Could not make $INSTDIR with its own access list (error $3)."
+	${EndIf}
+FunctionEnd
+
 Section "Install"
-	SetOutPath "$INSTDIR"
+	Call OwnAsAdministrators
 
 	!ifdef LEGACY_MSI_UPGRADE_CODE
 		Call RemoveLegacyMsi
 	!endif
+
+	Call MakeNewFolder
+	SetOutPath "$INSTDIR"
 
 	; an install of this app already here: its service stopped and what runs from it closed, so
 	; nothing the setup replaces is in use - closed even where the command is gone, as an uninstall

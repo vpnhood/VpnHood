@@ -57,48 +57,42 @@ internal class AppCompositeAdService
         return true;
     }
 
-    // A route's networks: through the tunnel only those that can show over the VPN, the internal ad too, and the
-    // internal ad only on the last route, as it always shows and would leave a paid ad after it no turn
-    private static bool CanFillRoute(AppAdProviderItem adProviderItem, AdRoute route, bool isLastRoute)
+    // a route's providers: through the tunnel only those that can show over the VPN, the internal ad too
+    private static bool CanFillRoute(AppAdProviderItem adProviderItem, AdRoute route)
     {
-        return (route != AdRoute.OverVpn || adProviderItem.CanShowOverVpn) &&
-               (!adProviderItem.AdProvider.IsInternal || isLastRoute);
+        return route != AdRoute.OverVpn || adProviderItem.CanShowOverVpn;
     }
 
-    // the networks that may fill a route where the person is, in the head's order but the internal ad last
-    private IEnumerable<AppAdProviderItem> GetRouteItems(AdRoute route, bool isLastRoute, string? countryCode)
+    // the providers that may fill a route where the person is, in the head's order
+    private IEnumerable<AppAdProviderItem> GetRouteItems(AdRoute route, string? countryCode)
     {
         return _adProviderItems
             .Where(x => x.IsEnabled)
             .Where(x => countryCode is null || IsCountrySupported(x, countryCode))
-            .Where(x => CanFillRoute(x, route, isLastRoute))
-            .OrderBy(x => x.AdProvider.IsInternal);
+            .Where(x => CanFillRoute(x, route));
     }
 
-    // whether a network may fill the route where the person is: on a route that is not the last, a paid one
-    public bool CanFill(AdRoute route, bool isLastRoute, string? countryCode)
+    // whether a provider may fill the route where the person is
+    public bool CanFill(AdRoute route, string? countryCode)
     {
-        return GetRouteItems(route, isLastRoute, countryCode).Any();
+        return GetRouteItems(route, countryCode).Any();
     }
 
     private readonly AsyncLock _loadAdLock = new();
 
     // the next ad, ahead of its try
-    public Task PreloadAd(IUiContext uiContext, string? countryCode, AdRoute route, bool isLastRoute,
+    public Task PreloadAd(IUiContext uiContext, string? countryCode, AdRoute route,
         CancellationToken cancellationToken)
     {
-        return LoadAd(uiContext, isPreload: true, countryCode, route, isLastRoute, failures: [], cancellationToken);
+        return LoadAd(uiContext, isPreload: true, countryCode, route, failures: [], cancellationToken);
     }
 
-    // Loads the route's first network that loads, but those that failed in the try (failures, which its own failures
-    // join), whose errors the exception lists where none loads
+    // Loads the route's first provider that loads, but those that failed in the try (failures, which its own failures
+    // join), whose errors the exception lists where none loads; a route with no provider throws the same
     private async Task LoadAd(IUiContext uiContext, bool isPreload, string? countryCode, AdRoute route,
-        bool isLastRoute, Dictionary<AppAdProviderItem, Exception> failures, CancellationToken cancellationToken)
+        Dictionary<AppAdProviderItem, Exception> failures, CancellationToken cancellationToken)
     {
-        if (_adProviderItems.Length == 0)
-            throw new Exception("There is no AdService registered in this app.");
-
-        var routeItems = GetRouteItems(route, isLastRoute, countryCode)
+        var routeItems = GetRouteItems(route, countryCode)
             .Where(x => !failures.ContainsKey(x))
             .ToArray();
 
@@ -111,7 +105,7 @@ internal class AppCompositeAdService
         _loadedAdProviderItem = null;
 
         _progressMonitor = new ProgressMonitor(
-            totalTaskCount: routeItems.Count(x => !x.AdProvider.IsInternal),
+            totalTaskCount: routeItems.Length,
             taskTimeout: _loadAdTimeout == Timeout.InfiniteTimeSpan ? NetworkLoadAdTimeout : _loadAdTimeout);
 
         try {
@@ -124,7 +118,6 @@ internal class AppCompositeAdService
                     using var timeoutCts = new CancellationTokenSource(_loadAdTimeout);
                     using var linkedCts =
                         CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
-                    if (adProviderItem.AdProvider.IsInternal) _progressMonitor = null; // do not track the internal ad
                     await adProviderItem.AdProvider.LoadAd(uiContext, linkedCts.Token).Vhc();
                     _loadedAdProviderItem = adProviderItem;
                     return;
@@ -165,18 +158,18 @@ internal class AppCompositeAdService
             ? string.Join(", ", failures.Select(x => $"{x.Key.Name}:{x.Value.Message}"))
             : "There is no provider for this route and country";
 
+        // the route's providers exhausted: the one LoadAdException, which opens the internal ad's turn (AppAdService)
         throw new LoadAdException($"Could not load any Ad. Message: {providerMessages}.");
     }
 
-    // Loads and shows the route's first network that does both, the internal ad last: a network whose ad loaded but did
-    // not show gives its turn to the next. loadAdPostDelay: the wait between a load and its show
+    // Loads and shows the route's first provider that does both: one whose ad loaded but did not show gives its turn to
+    // the next. loadAdPostDelay: the wait between a load and its show
     public async Task<ShowLoadedAdResult> LoadAndShowAd(IUiContext uiContext, string customData, string? countryCode,
-        AdRoute route, bool isLastRoute, TimeSpan loadAdPostDelay, CancellationToken cancellationToken)
+        AdRoute route, TimeSpan loadAdPostDelay, CancellationToken cancellationToken)
     {
         var failures = new Dictionary<AppAdProviderItem, Exception>();
         while (true) {
-            await LoadAd(uiContext, isPreload: false, countryCode, route, isLastRoute, failures, cancellationToken)
-                .Vhc();
+            await LoadAd(uiContext, isPreload: false, countryCode, route, failures, cancellationToken).Vhc();
 
             // apply delay to prevent showing ads immediately after loading
             await Task.Delay(loadAdPostDelay, cancellationToken).Vhc();
@@ -193,7 +186,8 @@ internal class AppCompositeAdService
         string? countryCode, Dictionary<AppAdProviderItem, Exception> failures,
         CancellationToken cancellationToken)
     {
-        var adProviderItem = _loadedAdProviderItem ?? throw new LoadAdException("There is no loaded ad.");
+        // the loaded item gone, as a preload in the wait cleared it and failed: the route's providers are not exhausted
+        var adProviderItem = _loadedAdProviderItem ?? throw new AdException("There is no loaded ad.");
         try {
             return await ShowLoadedAd(adProviderItem, uiContext, customData, cancellationToken).Vhc();
         }

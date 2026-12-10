@@ -192,8 +192,9 @@ internal class AppAdManager(
         }
     }
 
-    // The ad from the networks the route takes, and its post delay, during which the app shows the connection as made
-    // while the session still routes for the ad (IsWaitingForPostDelay)
+    // The ad from the networks the route takes, or on the session's last route the app's own where none showed, and its
+    // post delay, during which the app shows the connection as made while the session still routes for the ad
+    // (IsWaitingForPostDelay)
     private async Task<AdResult> ShowOnRoute(IUiContext uiContext, string sessionId, AdRequirement adRequirement,
         AdRoute route, bool isLastRoute, CancellationToken cancellationToken)
     {
@@ -203,10 +204,12 @@ internal class AppAdManager(
             await consentProvider.GatherConsent(uiContext, cancellationToken).Vhc();
 
         var adResult = adRequirement switch {
-            AdRequirement.Flexible when adService.CanShowInterstitial =>
-                await adService.ShowInterstitial(uiContext, sessionId, route, isLastRoute, cancellationToken).Vhc(),
-            AdRequirement.Rewarded when adService.CanShowRewarded =>
-                await adService.ShowRewarded(uiContext, sessionId, route, isLastRoute, cancellationToken).Vhc(),
+            AdRequirement.Flexible when adService.CanShowInterstitial => isLastRoute
+                ? await adService.ShowInterstitialOrInternal(uiContext, sessionId, route, cancellationToken).Vhc()
+                : await adService.ShowInterstitial(uiContext, sessionId, route, cancellationToken).Vhc(),
+            AdRequirement.Rewarded when adService.CanShowRewarded => isLastRoute
+                ? await adService.ShowRewardedOrInternal(uiContext, sessionId, route, cancellationToken).Vhc()
+                : await adService.ShowRewarded(uiContext, sessionId, route, cancellationToken).Vhc(),
             _ => throw new AdException("The requested ad is not supported in this app.")
         };
 

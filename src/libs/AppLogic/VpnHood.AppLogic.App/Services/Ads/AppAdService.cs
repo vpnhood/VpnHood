@@ -19,8 +19,14 @@ internal class AppAdService
     // One copy of the list, which the loaders and every lookup go by: a page finds the internal ad a loader shows,
     // whatever the head's list holds since
     private readonly AppAdProviderItem[] _adProviderItems;
-    private readonly AppCompositeAdService _compositeInterstitialAdService;
-    private readonly AppCompositeAdService _compositeRewardedAdService;
+
+    // Each kind's networks, and apart from them the app's own ad (IAdProvider.IsInternal), which the ad's last try, on
+    // the session's last route, gives only the turn after every network: it always shows, so a paid ad after it would
+    // get none
+    private readonly AppCompositeAdService _networkInterstitialAdService;
+    private readonly AppCompositeAdService _internalInterstitialAdService;
+    private readonly AppCompositeAdService _networkRewardedAdService;
+    private readonly AppCompositeAdService _internalRewardedAdService;
 
     public AppAdService(IReadOnlyList<AppAdProviderItem> adProviderItems, TimeSpan loadAdTimeout,
         TimeSpan loadAdPostDelay, ITracker tracker)
@@ -28,14 +34,24 @@ internal class AppAdService
         _loadAdPostDelay = loadAdPostDelay;
         _tracker = tracker;
         _adProviderItems = [.. adProviderItems];
-        _compositeInterstitialAdService = new AppCompositeAdService(
-            _adProviderItems.Where(x => x.AdProvider.AdType == AdType.InterstitialAd).ToArray(),
-            loadAdTimeout, tracker);
+        _networkInterstitialAdService = new AppCompositeAdService(
+            GetItems(AdType.InterstitialAd, isInternal: false), loadAdTimeout, tracker);
+        _internalInterstitialAdService = new AppCompositeAdService(
+            GetItems(AdType.InterstitialAd, isInternal: true), loadAdTimeout, tracker);
 
         // the person asked to watch it, so the app never cuts its load (AppAdOptions.LoadAdTimeout)
-        _compositeRewardedAdService = new AppCompositeAdService(
-            _adProviderItems.Where(x => x.AdProvider.AdType == AdType.RewardedAd).ToArray(),
-            Timeout.InfiniteTimeSpan, tracker);
+        _networkRewardedAdService = new AppCompositeAdService(
+            GetItems(AdType.RewardedAd, isInternal: false), Timeout.InfiniteTimeSpan, tracker);
+        _internalRewardedAdService = new AppCompositeAdService(
+            GetItems(AdType.RewardedAd, isInternal: true), Timeout.InfiniteTimeSpan, tracker);
+    }
+
+    // a kind's networks, or its internal ads, in the head's order
+    private AppAdProviderItem[] GetItems(AdType adType, bool isInternal)
+    {
+        return _adProviderItems
+            .Where(x => x.AdProvider.AdType == adType && x.AdProvider.IsInternal == isInternal)
+            .ToArray();
     }
 
     private InternalInAdProvider? ActiveInternalAdProvider => (InternalInAdProvider?)_adProviderItems
@@ -51,59 +67,83 @@ internal class AppAdService
     public bool CanShowInterstitial => _adProviderItems.Any(x => x.AdProvider.AdType == AdType.InterstitialAd);
     public bool CanShowRewarded => _adProviderItems.Any(x => x.AdProvider.AdType == AdType.RewardedAd);
 
-    // Over the VPN where a network but the internal ad can show that kind of ad where the person is: the session's last
-    // try then goes through the tunnel, and only such networks load there (AdRoute.OverVpn). Asked of the loaders, with
-    // their own copies of the list, so the session is told what they load
+    // Over the VPN where a network, not the internal ad, can show that kind of ad where the person is: the session's
+    // last try then goes through the tunnel, and only such networks load there (AdRoute.OverVpn). Asked of the loaders,
+    // with their own copies of the list, so the session is told what they load
     public bool CanShowInterstitialOverVpn =>
-        _compositeInterstitialAdService.CanFill(AdRoute.OverVpn, isLastRoute: false, CountryCode);
+        _networkInterstitialAdService.CanFill(AdRoute.OverVpn, CountryCode);
 
     public bool CanShowRewardedOverVpn =>
-        _compositeRewardedAdService.CanFill(AdRoute.OverVpn, isLastRoute: false, CountryCode);
+        _networkRewardedAdService.CanFill(AdRoute.OverVpn, CountryCode);
 
     // a rewarded ad where the person is: a network that serves their country, the internal ad too
     public bool CanShowRewardedInRegion =>
-        _compositeRewardedAdService.CanFill(AdRoute.Passthrough, isLastRoute: true, CountryCode);
+        _networkRewardedAdService.CanFill(AdRoute.Passthrough, CountryCode) ||
+        _internalRewardedAdService.CanFill(AdRoute.Passthrough, CountryCode);
 
     private static string CountryCode => AppRegionInfo.CurrentRegion.Name;
 
     // the next connect's ad, ahead of its first try, which comes before the VPN
     public async Task LoadInterstitialAd(IUiContext uiContext, CancellationToken cancellationToken)
     {
-        _currentCompositeAdService = _compositeInterstitialAdService;
-        await _compositeInterstitialAdService.PreloadAd(uiContext, CountryCode, AdRoute.BeforeVpn, isLastRoute: false,
-            cancellationToken).Vhc();
+        _currentCompositeAdService = _networkInterstitialAdService;
+        await _networkInterstitialAdService.PreloadAd(uiContext, CountryCode, AdRoute.BeforeVpn, cancellationToken)
+            .Vhc();
 
         // apply delay to prevent showing ads immediately after loading
         await Task.Delay(_loadAdPostDelay, cancellationToken).Vhc();
     }
 
+    // an interstitial from the route's networks
     public Task<AdResult> ShowInterstitial(IUiContext uiContext, string sessionId,
-        AdRoute route, bool isLastRoute, CancellationToken cancellationToken)
+        AdRoute route, CancellationToken cancellationToken)
     {
-        return ShowAd(_compositeInterstitialAdService,
-            uiContext, sessionId, route, isLastRoute, cancellationToken);
+        return ShowAd(_networkInterstitialAdService, internalAdService: null,
+            uiContext, sessionId, route, cancellationToken);
     }
 
+    // a last route's interstitial: from its networks, or else the app's own
+    public Task<AdResult> ShowInterstitialOrInternal(IUiContext uiContext, string sessionId,
+        AdRoute route, CancellationToken cancellationToken)
+    {
+        return ShowAd(_networkInterstitialAdService, _internalInterstitialAdService,
+            uiContext, sessionId, route, cancellationToken);
+    }
+
+    // a rewarded ad from the route's networks
     public Task<AdResult> ShowRewarded(IUiContext uiContext, string sessionId,
-        AdRoute route, bool isLastRoute, CancellationToken cancellationToken)
+        AdRoute route, CancellationToken cancellationToken)
     {
         if (!CanShowRewarded)
             throw new InvalidOperationException("Rewarded ad is not supported in this app.");
 
-        return ShowAd(_compositeRewardedAdService,
-            uiContext, sessionId, route, isLastRoute, cancellationToken);
+        return ShowAd(_networkRewardedAdService, internalAdService: null,
+            uiContext, sessionId, route, cancellationToken);
     }
 
-    private async Task<AdResult> ShowAd(AppCompositeAdService appCompositeAdService,
-        IUiContext uiContext, string sessionId, AdRoute route, bool isLastRoute, CancellationToken cancellationToken)
+    // a last route's rewarded ad: from its networks, or else the app's own
+    public Task<AdResult> ShowRewardedOrInternal(IUiContext uiContext, string sessionId,
+        AdRoute route, CancellationToken cancellationToken)
+    {
+        if (!CanShowRewarded)
+            throw new InvalidOperationException("Rewarded ad is not supported in this app.");
+
+        return ShowAd(_networkRewardedAdService, _internalRewardedAdService,
+            uiContext, sessionId, route, cancellationToken);
+    }
+
+    // One try of a route, whose failure and success are tracked once. internalAdService: the app's own ad, where the
+    // route is the session's last, or null
+    private async Task<AdResult> ShowAd(AppCompositeAdService networkAdService,
+        AppCompositeAdService? internalAdService, IUiContext uiContext, string sessionId, AdRoute route,
+        CancellationToken cancellationToken)
     {
         string? countryCode = null;
         try {
             countryCode = AppRegionInfo.CurrentRegion.Name;
 
-            // Load and sw ad
-            var result = await LoadAndShowAd(appCompositeAdService, uiContext, sessionId, countryCode,
-                route, isLastRoute, cancellationToken).Vhc();
+            var result = await LoadAndShowAd(networkAdService, internalAdService, uiContext, sessionId,
+                countryCode, route, cancellationToken).Vhc();
 
             // enforce active UI context
             await AppAdUtils.VerifyActiveUi(uiContext, immediately: false, cancellationToken).Vhc();
@@ -112,7 +152,7 @@ internal class AppAdService
             await _tracker.TryTrack(
                 AppTrackerBuilder.BuildShowAdOk(adNetwork: result.NetworkName,
                     countryCode: countryCode,
-                    isPreload: appCompositeAdService.IsPreload,
+                    isPreload: networkAdService.IsPreload,
                     showAdResult: result.IsClicked ? ShowAdResult.Clicked : ShowAdResult.Closed),
                 cancellationToken).Vhc();
 
@@ -125,7 +165,7 @@ internal class AppAdService
             var adNetwork = ex is ShowAdException showAdException ? showAdException.AdNetworkName : null;
             await _tracker.TryTrack(AppTrackerBuilder.BuildAdFailed(
                 adNetwork: adNetwork, errorMessage: ex.Message, countryCode: countryCode,
-                isPreload: appCompositeAdService.IsPreload), cancellationToken).Vhc();
+                isPreload: networkAdService.IsPreload), cancellationToken).Vhc();
 
             // Convert it to ShowAdNoUiException; not a rewarded ad the person closed before its reward, which the window
             // showed: the session would wait for a window to show another
@@ -134,7 +174,7 @@ internal class AppAdService
                 var noUiException = new ShowAdNoUiException();
                 await _tracker.TryTrack(AppTrackerBuilder.BuildShowAdFailed(
                     errorMessage: noUiException.Message, countryCode: countryCode,
-                    isPreload: appCompositeAdService.IsPreload, adNetwork: adNetwork), cancellationToken).Vhc();
+                    isPreload: networkAdService.IsPreload, adNetwork: adNetwork), cancellationToken).Vhc();
                 throw noUiException;
             }
 
@@ -142,20 +182,45 @@ internal class AppAdService
         }
     }
 
-    // the loader tracks each show that failed
-    private async Task<AdResult> LoadAndShowAd(AppCompositeAdService appCompositeAdService,
-        IUiContext uiContext, string sessionId, string countryCode, AdRoute route, bool isLastRoute,
-        CancellationToken cancellationToken)
+    // The networks' ad, or where none of them loaded or showed and an internal ad may fill the route, the app's own.
+    // The networks' errors stay the try's where there is none, and join its own where it fails too. The loaders track
+    // each show that failed; only the networks' load shows its progress
+    private async Task<AdResult> LoadAndShowAd(AppCompositeAdService networkAdService,
+        AppCompositeAdService? internalAdService, IUiContext uiContext, string sessionId, string countryCode,
+        AdRoute route, CancellationToken cancellationToken)
     {
-        _currentCompositeAdService = appCompositeAdService;
+        _currentCompositeAdService = networkAdService;
         var adData = $"sid:{sessionId};ad:{Guid.NewGuid()}";
-        var result = await appCompositeAdService.LoadAndShowAd(uiContext, adData, countryCode, route, isLastRoute,
-            _loadAdPostDelay, cancellationToken).Vhc();
+        try {
+            return ToAdResult(adData, await networkAdService.LoadAndShowAd(uiContext, adData, countryCode, route,
+                _loadAdPostDelay, cancellationToken).Vhc());
+        }
+        catch (LoadAdException ex) when (internalAdService?.CanFill(route, countryCode) == true) {
+            return ToAdResult(adData, await LoadAndShowInternalAd(internalAdService, uiContext, adData, countryCode,
+                route, ex, cancellationToken).Vhc());
+        }
+    }
 
+    private static AdResult ToAdResult(string adData, AppCompositeAdService.ShowLoadedAdResult result)
+    {
         return new AdResult {
             AdData = adData,
             IsClicked = result.ShowAdResult == ShowAdResult.Clicked,
             NetworkName = result.NetworkName
         };
+    }
+
+    // networksException: why the route's networks failed, which the internal ad's own failure carries along
+    private async Task<AppCompositeAdService.ShowLoadedAdResult> LoadAndShowInternalAd(
+        AppCompositeAdService internalAdService, IUiContext uiContext, string adData, string countryCode,
+        AdRoute route, LoadAdException networksException, CancellationToken cancellationToken)
+    {
+        try {
+            return await internalAdService.LoadAndShowAd(uiContext, adData, countryCode, route, _loadAdPostDelay,
+                cancellationToken).Vhc();
+        }
+        catch (LoadAdException ex) {
+            throw new LoadAdException($"{networksException.Message} {ex.Message}", ex);
+        }
     }
 }

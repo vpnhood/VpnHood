@@ -136,8 +136,8 @@ public class InternalAdViewTest : UiTestBase
     private async Task<Task<AdResult>> ShowAd(VpnHoodApp app, CancellationToken cancellationToken)
     {
         var adService = app.AdManager.AdService;
-        var showAd = adService.ShowInterstitial(AppUiContext.RequiredContext, sessionId: "test-session",
-            AdRoute.Passthrough, isLastRoute: true, cancellationToken);
+        var showAd = adService.ShowInterstitialOrInternal(AppUiContext.RequiredContext, sessionId: "test-session",
+            AdRoute.Passthrough, cancellationToken);
 
         await AssertEqualsWait(true, () => adService.IsWaitingForInternalAd, "The app did not show its ad.");
         return showAd;

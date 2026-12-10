@@ -1,5 +1,7 @@
 using VpnHood.AppLogic.Abstractions.Ads;
+using VpnHood.AppLogic.Abstractions.Ads.AdExceptions;
 using VpnHood.AppLogic.App.Services.Ads;
+using VpnHood.AppLogic.Test.Providers;
 using VpnHood.AppLogic.Abstractions.UiContexts;
 using VpnHood.Core.Client.Abstractions;
 using VpnHood.Test;
@@ -44,8 +46,8 @@ public class InternalAdTest : TestAppBase
         adProviderItems.Clear();
 
         var adService = app.AdManager.AdService;
-        var showAd = adService.ShowInterstitial(AppUiContext.RequiredContext, sessionId: "test-session",
-            AdRoute.Passthrough, isLastRoute: true, TestCt);
+        var showAd = adService.ShowInterstitialOrInternal(AppUiContext.RequiredContext, sessionId: "test-session",
+            AdRoute.Passthrough, TestCt);
         await AssertEqualsWait(true, () => adService.IsWaitingForInternalAd,
             "The page should find the internal ad the loader shows.");
 
@@ -77,8 +79,8 @@ public class InternalAdTest : TestAppBase
         await using var app = TestAppHelper.CreateClientApp(appOptions);
 
         var adService = app.AdManager.AdService;
-        var showAd = adService.ShowInterstitial(AppUiContext.RequiredContext, sessionId: "test-session",
-            AdRoute.Passthrough, isLastRoute: true, TestCt);
+        var showAd = adService.ShowInterstitialOrInternal(AppUiContext.RequiredContext, sessionId: "test-session",
+            AdRoute.Passthrough, TestCt);
         if (!isShown) {
             await Assert.ThrowsAsync<Exception>(() => showAd);
             return;
@@ -102,11 +104,78 @@ public class InternalAdTest : TestAppBase
 
         var adService = app.AdManager.AdService;
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestCt);
-        var showAd = adService.ShowInterstitial(AppUiContext.RequiredContext, sessionId: "test-session",
-            AdRoute.Passthrough, isLastRoute: true, cts.Token);
+        var showAd = adService.ShowInterstitialOrInternal(AppUiContext.RequiredContext, sessionId: "test-session",
+            AdRoute.Passthrough, cts.Token);
         await AssertEqualsWait(true, () => adService.IsWaitingForInternalAd);
 
         await cts.CancelAsync();
         await Assert.ThrowsAsync<OperationCanceledException>(() => showAd);
+    }
+
+    // An internal ad that a canceled try had loaded stayed in the one loader the networks shared with it, so the
+    // route's next try took it before any network: a paid ad got no turn. The networks and the app's own ad have a
+    // loader each
+    [TestMethod]
+    public async Task A_canceled_try_leaves_the_networks_the_next_turn()
+    {
+        using var accessManager = await TestHelper.CreateAccessManager();
+        var network = new TestAdProvider(accessManager, AdType.InterstitialAd) { FailLoad = true };
+        var internalAd = new InternalInAdProvider();
+        var appOptions = TestAppHelper.CreateAppOptions();
+        appOptions.AdOptions.PreloadAd = false;
+        appOptions.AdOptions.LoadAdPostDelay = TimeSpan.FromSeconds(60);
+        appOptions.AdProviderItems = [
+            new AppAdProviderItem { AdProvider = network },
+            new AppAdProviderItem { AdProvider = internalAd, ProviderName = "TestInternalAdProvider" }
+        ];
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        var adService = app.AdManager.AdService;
+
+        // the network fails, the internal ad loads, and the try is canceled in the wait between its load and its show
+        using var firstCts = CancellationTokenSource.CreateLinkedTokenSource(TestCt);
+        var firstShow = adService.ShowInterstitialOrInternal(AppUiContext.RequiredContext, sessionId: "test-session",
+            AdRoute.Passthrough, firstCts.Token);
+        await AssertEqualsWait(true, () => internalAd.AdLoadedTime != null, "The internal ad did not load.");
+        await firstCts.CancelAsync();
+        await Assert.ThrowsAsync<OperationCanceledException>(() => firstShow);
+        Assert.AreEqual(1, network.LoadAdCount, "The network was tried other than once.");
+
+        // the next try gives the network, which now fills, its turn first
+        network.FailLoad = false;
+        using var nextCts = CancellationTokenSource.CreateLinkedTokenSource(TestCt);
+        var nextShow = adService.ShowInterstitialOrInternal(AppUiContext.RequiredContext, sessionId: "test-session",
+            AdRoute.Passthrough, nextCts.Token);
+        await AssertEqualsWait(2, () => network.LoadAdCount, "The network got no turn before the internal ad.");
+        await nextCts.CancelAsync();
+        await Assert.ThrowsAsync<OperationCanceledException>(() => nextShow);
+    }
+
+    // where the networks and the internal ad both fail, the try's error keeps the reasons of both
+    [TestMethod]
+    public async Task A_failed_internal_ad_keeps_the_networks_errors()
+    {
+        using var accessManager = await TestHelper.CreateAccessManager();
+        var appOptions = TestAppHelper.CreateAppOptions();
+        appOptions.AdOptions.PreloadAd = false;
+        appOptions.AdProviderItems = [
+            new AppAdProviderItem {
+                AdProvider = new TestAdProvider(accessManager, AdType.InterstitialAd) { FailLoad = true },
+                ProviderName = "network"
+            },
+            new AppAdProviderItem {
+                AdProvider = new TestAdProvider(accessManager, AdType.InterstitialAd) {
+                    FailLoad = true,
+                    IsInternal = true
+                },
+                ProviderName = "internal"
+            }
+        ];
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+
+        var ex = await Assert.ThrowsAsync<LoadAdException>(() => app.AdManager.AdService.ShowInterstitialOrInternal(
+            AppUiContext.RequiredContext, sessionId: "test-session", AdRoute.Passthrough, TestCt));
+
+        StringAssert.Contains(ex.Message, "network:");
+        StringAssert.Contains(ex.Message, "internal:");
     }
 }

@@ -537,8 +537,10 @@ public class AdTest : TestAppBase
         CollectionAssert.AreEqual(new AdRoute?[] { AdRoute.BeforeVpn, AdRoute.Passthrough }, routes);
         CollectionAssert.AreEqual(new[] { false, !isTunnelTried }, lastRoutes);
 
-        // the session's last failure comes back as the app's own exception, where it was the service's ApiException
+        // the session's last failure comes back as the app's own exception, where it was the service's ApiException,
+        // with the networks' own errors
         Assert.AreEqual(typeof(LoadAdException), ex.GetType());
+        StringAssert.Contains(ex.Message, isTunnelTried ? "rewarded:" : "recording:");
     }
 
     // A network whose ad loaded but did not show took every try, the networks after it never asked

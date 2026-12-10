@@ -128,9 +128,11 @@ internal class VpnServiceTunnel(IVpnTunnelLock? tunnelLock, IVpnTunnelHolder hol
         return ends.IsCompleted ? end : Task.WhenAll(ends, end);
     }
 
-    // the host's end, once no adapter of it is up: the hold goes, where there is one
+    // the host's end, once no adapter of it is up: the hold goes, where there is one, tried as at each other release,
+    // as a device implements it
     public void Dispose()
     {
-        Interlocked.Exchange(ref _hold, null)?.Dispose();
+        if (Interlocked.Exchange(ref _hold, null) is { } hold)
+            VhInvoker.TryInvoke("let the tunnel go", LogLevel.Error, hold.Dispose);
     }
 }

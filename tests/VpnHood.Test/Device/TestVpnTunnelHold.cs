@@ -24,5 +24,7 @@ public class TestVpnTunnelHold(TestVpnTunnelLock tunnelLock, IVpnTunnelHolder ho
         tunnelLock.WaitForHoldDispose();
         tunnelLock.Release(this);
         _released.TrySetResult();
+        if (tunnelLock.HoldDisposeException is { } holdDisposeException)
+            throw holdDisposeException;
     }
 }

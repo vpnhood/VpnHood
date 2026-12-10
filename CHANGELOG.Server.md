@@ -1,3 +1,8 @@
+# Latest
+
+* Fix: On a server with its own access manager, a client whose key expired or ran out of traffic is told so, where it read "Invalid SessionKey"
+* Fix: The server's replies no longer carry its access manager's own data for a session, and turning the log anonymizer on no longer logs the server's addresses once more
+
 # v9.1.893
 
 * Feature: On OpenWrt, the server takes the QUIC protocol too, on a UDP port of its own: 443 where LuCI's HTTPS moved the server to 8443, else the next of 443, 8443 and 9443 that is free. Its first start writes it into its settings and its firewall rules open it while it runs; a server installed before keeps its settings, where `"QuicEndPoints": [ "0.0.0.0:443", "[::]:443" ]` turns it on #openwrt

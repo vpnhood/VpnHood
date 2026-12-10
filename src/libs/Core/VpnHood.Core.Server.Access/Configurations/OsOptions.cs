@@ -74,8 +74,9 @@ public class OsOptions
     /// <param name="obj">The options that win where they are set.</param>
     public void Merge(OsOptions obj)
     {
-        // a set one only: the other options' default would hide this one's value
-        if (obj._isTcpCongestionControlSet && obj.TcpCongestionControl != null)
+        // a set one only, its null too, which puts back the OS's own: the other options' default would hide this one's
+        // value
+        if (obj._isTcpCongestionControlSet)
             TcpCongestionControl = obj.TcpCongestionControl;
         if (obj.ConnectionTrackingMax != null) ConnectionTrackingMax = obj.ConnectionTrackingMax;
         if (obj.ConnectionTrackingTcpIdleTimeout != null)
@@ -89,7 +90,7 @@ public class OsOptions
     /// </summary>
     public void ApplyDefaults()
     {
-        TcpCongestionControl = TcpCongestionControlValue;
+        // TcpCongestionControl has its default already, and set here it would read as an override's
         ConnectionTrackingMax = ConnectionTrackingMaxValue;
         ConnectionTrackingTcpIdleTimeout = ConnectionTrackingTcpIdleTimeoutValue;
     }

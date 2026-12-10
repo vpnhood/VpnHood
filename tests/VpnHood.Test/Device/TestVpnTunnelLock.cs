@@ -40,6 +40,9 @@ public class TestVpnTunnelLock : IVpnTunnelLock
     // completes once a close waits at that gate
     public Task HoldDisposeWaiting => _holdDisposeWaiting.Task;
 
+    // a hold's close that fails, as a device's may; the hold is let go all the same
+    public Exception? HoldDisposeException { get; set; }
+
     // the closes that have waited at that gate, an ask's among them, which comes once its holder has returned
     public int HoldDisposeWaitCount => Volatile.Read(ref _holdDisposeWaitCount);
     private int _holdDisposeWaitCount;

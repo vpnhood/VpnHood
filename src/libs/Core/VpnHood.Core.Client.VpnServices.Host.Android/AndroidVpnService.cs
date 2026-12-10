@@ -365,8 +365,8 @@ public class AndroidVpnService : VpnService, IVpnServiceHandler
 
     /// <inheritdoc/>
     /// <remarks>
-    /// It removes the notification and ends the host and the message channel, each whatever the one before did; a failure
-    /// is logged. A start's work still to come makes no host after it.
+    /// It removes the notification, a failure of which is logged, then ends the host and the message channel, whose
+    /// closes never fail. A start's work still to come makes no host after it.
     /// </remarks>
     public override void OnDestroy()
     {
@@ -380,11 +380,11 @@ public class AndroidVpnService : VpnService, IVpnServiceHandler
             _vpnServiceHost = null;
         }
 
-        if (vpnServiceHost != null)
-            VhInvoker.TryInvoke("end the VPN service host", LogLevel.Error, vpnServiceHost.Dispose);
+        // our own closes, which throw nothing (rule 15)
+        vpnServiceHost?.Dispose();
 
         // the host's ApiController disposes the listener; this covers the bind-only case
-        VhInvoker.TryInvoke("close the app's channel", LogLevel.Error, _messageListener.Dispose);
+        _messageListener.Dispose();
 
         base.OnDestroy();
     }

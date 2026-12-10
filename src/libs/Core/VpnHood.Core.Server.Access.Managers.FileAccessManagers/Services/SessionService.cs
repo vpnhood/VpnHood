@@ -182,19 +182,27 @@ public class SessionService : IDisposable
         using var admissionLock = await GetAdmissionLock(session.TokenId).LockAsync(cancellationToken).Vhc();
         var responseEx = await BuildSessionResponse(session, accessTokenData, isValidAd: null).Vhc();
 
-        // add session creation data
-        responseEx.AdRequirement = adRequirement;
+        // add session creation data: the access's terms, a failed one's too, but the ad only for a session made
         responseEx.AccessInfo = BuildAccessInfo(accessTokenData);
-
         if (responseEx.ErrorCode != SessionErrorCode.Ok)
             return responseEx;
+
+        responseEx.AdRequirement = adRequirement;
 
         // add the new session to collection
         if (!Sessions.TryAdd(session.SessionId, session))
             throw new InvalidOperationException(
                 $"A session of this ID exists already. SessionId: {session.SessionId}");
 
-        await Save(session).Vhc();
+        // a session whose file could not be written is no admission: the client hears of the failure, and the key's
+        // limit counts it no more
+        try {
+            await Save(session).Vhc();
+        }
+        catch {
+            Sessions.TryRemove(session.SessionId, out _);
+            throw;
+        }
 
         responseEx.SessionId = session.SessionId;
         return responseEx;
@@ -240,6 +248,12 @@ public class SessionService : IDisposable
 
         // the key's limits too: a restarted server takes a session's from its recovery's look-ups
         ret.AccessInfo = BuildAccessInfo(accessTokenData);
+
+        // an error's answer with the session's ID and key too, as the server checks a session it recovers by its key
+        // before it passes the error on: without them the client read "Invalid SessionKey" for an expired access or
+        // a used-up quota
+        ret.SessionId = session.SessionId;
+        ret.SessionKey = session.SessionKey;
 
         // an error ends the session, but an extension's refused ad, after which it goes on with the time it has
         if (session.EndTime == null &&

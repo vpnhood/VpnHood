@@ -9,21 +9,21 @@ using VpnHood.Net.Toolkit.Utils;
 
 namespace VpnHood.Core.Client.VpnServices.Host;
 
-// Reconfigures, one at a time, as the app sends them. The latest that came before the session was up is
-// kept, and the connect applies it once it is. Each carries every live setting, so the latest is all
+// Reconfigures, one at a time, as the app sends them. The latest that came before the connect made its client is
+// kept, and the connect applies it once it is made. Each carries every live setting, so the latest is all
 // there is to keep - but for the proxies' reset, which the app sends once: a newer one takes it on. One is kept until
 // it is applied, so the reset of one whose apply failed goes on with the next too.
 internal class ClientReconfigurer(VpnServiceHost vpnServiceHost)
 {
     private readonly AsyncLock _lock = new();
     private ClientReconfigureParams? _missedReconfigureParams;
-    private bool _isResetKept; // the proxies' reset of a kept one a connect's start dropped, which the session takes
+    private bool _isResetKept; // the proxies' reset of a kept one a connect's start dropped, which its client takes
 
     // the reconfigure kept, where a test looks
     internal ClientReconfigureParams? KeptParams => _missedReconfigureParams;
 
     // A connect's start, before it reads the options file, which holds a kept one's settings, newer ones too where the
-    // app saved them without a reconfigure, but never its proxies' reset: the reset alone stays, for the session
+    // app saved them without a reconfigure, but never its proxies' reset: the reset alone stays, for its client
     public async Task Reset(CancellationToken cancellationToken)
     {
         using var scope = await _lock.LockAsync(cancellationToken).Vhc();
@@ -31,8 +31,8 @@ internal class ClientReconfigurer(VpnServiceHost vpnServiceHost)
         _missedReconfigureParams = null;
     }
 
-    // A reconfigure's settings, onto the session at once. One that comes before the session is up is kept
-    // for the connect, which applies it once it is.
+    // A reconfigure's settings, onto the client at once, which hands a live setting to its session once it has one.
+    // One that comes before the connect has made its client is kept for that client, which takes it once it is made.
     public async Task Reconfigure(ClientReconfigureParams reconfigureParams, CancellationToken cancellationToken)
     {
         using var scope = await _lock.LockAsync(cancellationToken).Vhc();
@@ -49,20 +49,16 @@ internal class ClientReconfigurer(VpnServiceHost vpnServiceHost)
         // the kill switch at once, a session's or a start's: the block is up before the session
         await vpnServiceHost.ReconfigureKillSwitch(reconfigureParams.UseKillSwitch, cancellationToken).Vhc();
 
-        var client = vpnServiceHost.Client;
-        if (client?.Session == null) {
-            // the usage-data switch at once where there is a client: it tracks while it connects
-            client?.Tracker?.IsEnabled = reconfigureParams.AllowAnonymousTracker;
+        if (vpnServiceHost.Client is not { } client)
             return;
-        }
 
         await ReconfigureClient(client, reconfigureParams, cancellationToken).Vhc();
         _missedReconfigureParams = null;
     }
 
-    // The kept one, onto the session of the connect that made this client; not once another connect has
+    // The kept one, onto the client its connect made, before that client connects; not once another connect has
     // replaced it, as one kept since is that connect's. One that fails stays kept for the next reconfigure. With none,
-    // a reset kept alone goes onto the proxies, with the options the file holds, which the session took
+    // a reset kept alone goes onto the proxies, with the options the file holds, which the client took
     public async Task ApplyMissed(VpnHoodClient client, CancellationToken cancellationToken)
     {
         using var scope = await _lock.LockAsync(cancellationToken).Vhc();
@@ -79,8 +75,12 @@ internal class ClientReconfigurer(VpnServiceHost vpnServiceHost)
                 _isResetKept = false;
             }
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+            // the connect's own cancel: it goes no further, and its client does not start
+            throw;
+        }
         catch (Exception ex) {
-            VhLogger.Instance.LogWarning(ex, "Could not apply a reconfigure that came before the session.");
+            VhLogger.Instance.LogWarning(ex, "Could not apply a reconfigure that came before the client was made.");
         }
     }
 

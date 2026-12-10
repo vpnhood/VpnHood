@@ -611,8 +611,8 @@ public class VpnHoodClient : IDisposable, IAsyncDisposable
         }
     }
 
-    // Each step is tried, and a failed one logged, so the steps after it still run: the adapter goes down, and the
-    // state tells of the end, which the VPN service waits for
+    // Our own closes throw nothing (rule 15); the adapter's, which others implement, is tried and a failure logged, so the
+    // state still tells of the end, which the VPN service waits for
     private void Release()
     {
         // a graceful close that came first has logged the start
@@ -621,8 +621,7 @@ public class VpnHoodClient : IDisposable, IAsyncDisposable
             VhLogger.Instance.LogInformation("Client is shutting down...");
 
         _cancellationTokenSource.TryCancel();
-        if (session != null)
-            VhInvoker.TryInvoke("close the session", LogLevel.Error, session.Dispose);
+        session?.Dispose();
 
         // a close, not a crash: the next connect looks its server up again. Started, not waited for (rule 13)
         _ = _connectedServerFile.Close(CancellationToken.None);
@@ -636,7 +635,7 @@ public class VpnHoodClient : IDisposable, IAsyncDisposable
 
         _cancellationTokenSource.Dispose();
         session?.StateChanged -= Session_StateChanged;
-        VhInvoker.TryInvoke("close the domain filtering", LogLevel.Error, _domainFilteringService.Dispose);
+        _domainFilteringService.Dispose();
         NetFilter.Dispose();
 
         // disposing adapter

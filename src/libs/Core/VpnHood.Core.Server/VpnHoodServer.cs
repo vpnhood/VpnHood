@@ -260,9 +260,7 @@ public class VpnHoodServer : IAsyncDisposable, IDisposable
                 NetworkInterfaceNames = networkInterfaceNames?.ToArray()
             };
 
-            VhLogger.Instance.LogInformation("ServerInfo: {ServerInfo}", GetServerInfoReport(serverInfo));
-
-            // get configuration from access server
+            // get configuration from access server, which reports the server's info too
             VhLogger.Instance.LogDebug("Sending config request to the Access Server...");
             var serverConfig = await ReadConfig(serverInfo, cancellationToken).Vhc();
 
@@ -442,17 +440,23 @@ public class VpnHoodServer : IAsyncDisposable, IDisposable
 
     private async Task<ServerConfig> ReadConfig(ServerInfo serverInfo, CancellationToken cancellationToken)
     {
-        var serverConfig = await ReadConfigImpl(serverInfo, cancellationToken).Vhc();
+        // The reports anonymous where the mode in force or the one this configuration brings says so, a local override's
+        // first: the latter is set only once the configuration is taken, so turning the anonymizer on logged the server's
+        // addresses and endpoints once more
+        var serverConfig = await ReadConfigOrReportInfo(serverInfo, cancellationToken).Vhc();
         serverConfig.ApplyDefaults();
+        var isReportAnonymous = VhLogger.IsAnonymousMode ||
+                                (_config?.LogAnonymizer ?? serverConfig.LogAnonymizerValue);
+        VhLogger.Instance.LogInformation("ServerInfo: {ServerInfo}", GetServerInfoReport(serverInfo, isReportAnonymous));
         VhLogger.Instance.LogInformation("RemoteConfig: {RemoteConfig}",
-            GetServerConfigReport(serverConfig, VhLogger.IsAnonymousMode));
+            GetServerConfigReport(serverConfig, isReportAnonymous));
 
         if (_config != null) {
             _config.ConfigCode = serverConfig.ConfigCode;
             serverConfig.Merge(_config);
             VhLogger.Instance.LogWarning("Remote configuration has been overwritten by the local settings.");
             VhLogger.Instance.LogInformation("RemoteConfig: {RemoteConfig}",
-                GetServerConfigReport(serverConfig, VhLogger.IsAnonymousMode));
+                GetServerConfigReport(serverConfig, isReportAnonymous));
         }
 
         // refused rather than applied: every session would connect, then find no way for its TCP
@@ -471,10 +475,24 @@ public class VpnHoodServer : IAsyncDisposable, IDisposable
         return serverConfig;
     }
 
-    private static string GetServerInfoReport(ServerInfo serverInfo)
+    // the read, with the server's info reported where it fails, by the mode in force, as the configuration's own mode
+    // never came
+    private async Task<ServerConfig> ReadConfigOrReportInfo(ServerInfo serverInfo, CancellationToken cancellationToken)
+    {
+        try {
+            return await ReadConfigImpl(serverInfo, cancellationToken).Vhc();
+        }
+        catch {
+            VhLogger.Instance.LogInformation("ServerInfo: {ServerInfo}",
+                GetServerInfoReport(serverInfo, VhLogger.IsAnonymousMode));
+            throw;
+        }
+    }
+
+    private static string GetServerInfoReport(ServerInfo serverInfo, bool isAnonymous)
     {
         var json = JsonSerializer.Serialize(serverInfo, new JsonSerializerOptions { WriteIndented = true });
-        return VhLogger.IsAnonymousMode
+        return isAnonymous
             ? JsonUtils.RedactValue(json, [
                 nameof(ServerInfo.PrivateIpAddresses),
                 nameof(ServerInfo.PublicIpAddresses)

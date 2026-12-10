@@ -221,18 +221,21 @@ internal class ClientSession : IClientSession, IDisposable, IAsyncDisposable
         _cancellationTokenSource = new CancellationTokenSource();
         _cleanupJob = new Job(Cleanup, nameof(VpnHoodClient));
 
-        // apply config, and again whenever Split Domains is turned on or off while connected
-        UpdateConfig();
-        _domainFilteringService.IsEnabledChanged += DomainFilteringService_IsEnabledChanged;
-
         // A rule that changes while a domain rule is on ends the TCP connections, so the apps' new ones follow it: a
         // TCP connection is then decided once, by its name first (ClientPacketHandler), and its packets meet no IP
-        // gate that a new block would stop
-        _wasDomainFilterOn = IsDomainFilterOn;
+        // gate that a new block would stop. Followed before the first config, as is Split Domains turned on or off,
+        // so a change that comes as the session is built is not missed until the next. The rules' state is read after,
+        // under the lock a change takes, so none falls between
         if (_netFilter.IpFilter != null)
             _netFilter.IpFilter.Changed += NetFilter_Changed;
         if (_netFilter.DomainFilter != null)
             _netFilter.DomainFilter.Changed += NetFilter_Changed;
+
+        lock (_filterLock)
+            _wasDomainFilterOn = IsDomainFilterOn;
+
+        _domainFilteringService.IsEnabledChanged += DomainFilteringService_IsEnabledChanged;
+        UpdateConfig();
     }
 
     public async Task Start(CancellationToken cancellationToken)

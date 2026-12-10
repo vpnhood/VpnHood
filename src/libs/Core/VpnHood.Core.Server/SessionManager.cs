@@ -306,6 +306,13 @@ public class SessionManager : IAsyncDisposable, IDisposable, ISessionResponseHan
                 if (Sessions.ContainsKey(responseEx.SessionId))
                     continue;
 
+                // one the access manager has ended, as its answer, which carries the session's identity, says
+                if (responseEx.ErrorCode != SessionErrorCode.Ok) {
+                    VhLogger.Instance.LogDebug("Skipping a session the access manager ended. SessionId: {SessionId}",
+                        VhLogger.FormatSessionId(responseEx.SessionId));
+                    continue;
+                }
+
                 // a closed session's record is gone for good, though the access manager may still list it for a while
                 if (await _sessionLocalService.Find(responseEx.SessionId, cancellationToken).Vhc() == null) {
                     VhLogger.Instance.LogDebug("Skipping a closed session. SessionId: {SessionId}",

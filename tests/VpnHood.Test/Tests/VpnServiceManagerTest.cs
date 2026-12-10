@@ -624,6 +624,119 @@ public class VpnServiceManagerTest : TestBase
         Assert.AreEqual(nameof(VpnServiceRevokedException), manager.ConnectionInfo.Error?.TypeName);
     }
 
+    // A reconfigure that came before the connect had made its client was kept until the connect returned, which the ad
+    // its session waits for holds: a live setting, Drop UDP say, lagged the whole wait. The client takes the kept one
+    // once it is made, before its connect
+    [TestMethod]
+    public async Task A_kept_reconfigure_reaches_the_client_before_its_ad_wait()
+    {
+        using var accessManager = await TestHelper.CreateAccessManager();
+        await using var server = await TestHelper.CreateServer(accessManager);
+        var accessToken = await accessManager.AccessTokenService.Create(TestCt, adRequirement: AdRequirement.Flexible);
+        var token = accessManager.GetToken(accessToken);
+
+        // the client held as it is made, before the service has it
+        var clientWaiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var clientGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var device = new TestDevice(TestHelper, _ => new TestNullVpnAdapter()) {
+            ClientCreated = _ => {
+                clientWaiting.TrySetResult();
+                clientGate.Task.Wait(CancellationToken.None);
+            }
+        };
+        using var manager = new VpnServiceManager(device, eventWatcherInterval: null, IdleJobRunner);
+        var clientOptions = TestHelper.CreateClientOptions(token);
+        clientOptions.DropUdp = false;
+        var start = manager.Start(uiContext: null, new VpnServiceOptions { ClientOptions = clientOptions }, TestCt);
+        try {
+            await clientWaiting.Task.WaitAsync(TimeSpan.FromSeconds(30), TestCt);
+            var service = device.VpnService ?? throw new InvalidOperationException("The service has not started.");
+            await service.Reconfigure(new ClientReconfigureParams {
+                DropQuic = false,
+                DropUdp = true,
+                UseTcpForwarding = true,
+                AllowAnonymousTracker = false,
+                ChannelProtocol = ChannelProtocol.Tcp,
+                UnroutedIpMode = SplitUnsupportedIpMode.Block,
+                UnsupportedIpV6Mode = SplitUnsupportedIpMode.Block,
+                UseKillSwitch = false,
+                ProxyOptions = new ProxyOptions()
+            }).WaitAsync(TimeSpan.FromSeconds(30), TestCt);
+        }
+        finally {
+            clientGate.TrySetResult();
+        }
+
+        // the session waits for an ad nobody shows, its client with the setting kept for it
+        await AssertEqualsWait(ClientState.WaitingForAd, () => device.VpnService?.Client?.State);
+        Assert.IsTrue(device.VpnService?.Client?.DropUdp, "The kept setting waits for the ad.");
+        await manager.TryStop();
+        await Assert.ThrowsAsync<Exception>(() => start);
+    }
+
+    // A reconfigure that came once the connect had made its client, as the client built its session, was kept for the
+    // session, which it did not have yet, and applied only once the connect returned, after its ad: a live setting lagged
+    // the whole connect. The client takes it at once, and hands it to its session once that is made
+    [TestMethod]
+    public async Task A_reconfigure_as_the_client_builds_its_session_reaches_the_client_at_once()
+    {
+        await using var server = await TestHelper.CreateServer();
+        var token = await TestHelper.CreateAccessToken(server);
+        var proxyConnector = new StatusGatedProxyConnector();
+        var endPointsGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        proxyConnector.EndPointsGate = endPointsGate.Task;
+        using var device = new TestDevice(TestHelper, _ => new TestNullVpnAdapter()) {
+            ProxyConnectorFactory = () => proxyConnector
+        };
+        using var manager = new VpnServiceManager(device, eventWatcherInterval: null, IdleJobRunner);
+        var clientOptions = TestHelper.CreateClientOptions(token);
+        clientOptions.DropUdp = false;
+        var start = manager.Start(uiContext: null, new VpnServiceOptions { ClientOptions = clientOptions }, TestCt);
+        try {
+            await proxyConnector.EndPointsWaiting.WaitAsync(TimeSpan.FromSeconds(30), TestCt);
+            var service = device.VpnService ?? throw new InvalidOperationException("The service has not started.");
+            Assert.IsNull(service.Client?.Session, "The client has its session already.");
+            await service.Reconfigure(new ClientReconfigureParams {
+                DropQuic = false,
+                DropUdp = true,
+                UseTcpForwarding = true,
+                AllowAnonymousTracker = false,
+                ChannelProtocol = ChannelProtocol.Tcp,
+                UnroutedIpMode = SplitUnsupportedIpMode.Block,
+                UnsupportedIpV6Mode = SplitUnsupportedIpMode.Block,
+                UseKillSwitch = false,
+                ProxyOptions = new ProxyOptions()
+            }).WaitAsync(TimeSpan.FromSeconds(30), TestCt);
+            Assert.IsTrue(service.Client?.DropUdp, "The setting waits for the session.");
+        }
+        finally {
+            endPointsGate.TrySetResult();
+        }
+
+        await start.WaitAsync(TimeSpan.FromSeconds(30), TestCt);
+        Assert.IsTrue(device.VpnService?.Client?.DropUdp);
+        await manager.TryStop();
+    }
+
+    // The host's close let the tunnel's hold go unguarded, where each of its other releases tries it: a device's hold
+    // whose close failed threw out of the host's close before the rest of it ran, which in Android's OnDestroy ends the app
+    [TestMethod]
+    public async Task A_hold_whose_close_fails_leaves_the_hosts_close_whole()
+    {
+        await using var server = await TestHelper.CreateServer();
+        var token = await TestHelper.CreateAccessToken(server);
+        var tunnelLock = new TestVpnTunnelLock();
+        using var device = new TestDevice(TestHelper, _ => new TestNullVpnAdapter()) { TunnelLock = tunnelLock };
+        using var manager = new VpnServiceManager(device, eventWatcherInterval: null, IdleJobRunner);
+        await manager.Start(uiContext: null,
+            new VpnServiceOptions { ClientOptions = TestHelper.CreateClientOptions(token) }, TestCt);
+        var service = device.VpnService ?? throw new InvalidOperationException("The service has not started.");
+
+        tunnelLock.HoldDisposeException = new IOException("Test: the device could not let the tunnel go.");
+        service.Dispose();
+        Assert.IsTrue(service.IsDisposed);
+    }
+
     // The service's word of its end for a disconnect carried the disconnect's reason alone, so where it came before the
     // client's own, which tells of the session's error, the app saw the session end with none. It carries the session's
     [TestMethod]
@@ -2541,8 +2654,16 @@ public class VpnServiceManagerTest : TestBase
     private sealed class StatusGatedProxyConnector : IProxyConnector
     {
         private readonly TaskCompletionSource _statusWaiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _endPointsWaiting =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
         private Task? _statusGate;
         private int _resetCount;
+
+        // where a test holds a client's connect as it waits for the proxies' endpoints, its session not made yet
+        public Task? EndPointsGate { get; set; }
+
+        // completes once a connect waits at that gate
+        public Task EndPointsWaiting => _endPointsWaiting.Task;
 
         // completes once a held read waits at its gate
         public Task StatusWaiting => _statusWaiting.Task;
@@ -2586,7 +2707,15 @@ public class VpnServiceManagerTest : TestBase
         }
 
         public void RecordFailed(TcpClient tcpClient, Exception ex) { }
-        public Task<bool> WaitForEndPoints(CancellationToken cancellationToken) => Task.FromResult(true);
+        public async Task<bool> WaitForEndPoints(CancellationToken cancellationToken)
+        {
+            if (EndPointsGate is { } endPointsGate) {
+                _endPointsWaiting.TrySetResult();
+                await endPointsGate.WaitAsync(cancellationToken);
+            }
+
+            return true;
+        }
 
         public Task CheckServers(ISocketFactory socketFactory, IPEndPoint ipEndPoint, string? hostName,
             RemoteCertificateValidationCallback? serverCertificateValidation, CancellationToken cancellationToken) =>

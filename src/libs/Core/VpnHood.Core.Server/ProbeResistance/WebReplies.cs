@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Unicode;
 
@@ -28,18 +27,13 @@ internal static class WebReplies
     // Kestrel doesn't know; the connection closes after the file
     public static byte[] Download(long contentLength, string contentType, string fileName)
     {
-        // the UTF-8 form too, which browsers take before the other's encoded form, for a name beyond ASCII
-        var disposition = new ContentDispositionHeaderValue("attachment") {
-            FileName = fileName,
-            FileNameStar = fileName
-        };
         var reply = new StringBuilder();
         reply.Append(CultureInfo.InvariantCulture, $"HTTP/1.1 200 OK\r\nContent-Length: {contentLength}\r\n");
         reply.Append("Connection: close\r\n");
         reply.Append($"Content-Type: {contentType}\r\n");
         reply.Append(CultureInfo.InvariantCulture, $"Date: {DateTime.UtcNow:r}\r\n");
         reply.Append("Server: Kestrel\r\n");
-        reply.Append($"Content-Disposition: {disposition}\r\n\r\n");
+        reply.Append($"Content-Disposition: {AspNetContentDisposition.Attachment(fileName)}\r\n\r\n");
         return Encoding.ASCII.GetBytes(reply.ToString());
     }
 

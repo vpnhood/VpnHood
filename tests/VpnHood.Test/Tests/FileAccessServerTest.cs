@@ -483,6 +483,67 @@ public class FileAccessManagerTest : TestBase
         Assert.AreEqual(AdRequirement.Flexible, session.AdRequirement);
     }
 
+    // An error answer carried no session ID or key, and the server checks the key of a session it recovers before it
+    // passes the error on: a client whose quota was used up was told "Invalid SessionKey"
+    [TestMethod]
+    public async Task An_error_answer_carries_the_sessions_identity()
+    {
+        var storagePath = Path.Combine(TestHelper.WorkingPath, Guid.NewGuid().ToString());
+        using var accessManager = await TestHelper.CreateAccessManager(storagePath: storagePath);
+        var token = await accessManager.CreateToken(TestCt, maxTrafficByteCount: 100);
+        var sessionRequestEx = CreateSessionRequestEx(token);
+        var session = await accessManager.Session_Create(sessionRequestEx, TestCt);
+
+        // the key's quota used up elsewhere, as by its other sessions, so the look is the first to find it
+        await accessManager.AccessTokenService.AddUsage(token.TokenId, new Traffic(sent: 200, received: 0), TestCt);
+
+        var response = await accessManager.Session_Get(session.SessionId, sessionRequestEx.HostEndPoint,
+            sessionRequestEx.ClientIp, TestCt);
+        Assert.AreEqual(SessionErrorCode.AccessTrafficOverflow, response.ErrorCode);
+        Assert.AreEqual(session.SessionId, response.SessionId);
+        CollectionAssert.AreEqual(session.SessionKey, response.SessionKey);
+    }
+
+    // a create that failed carried the key's ad, for a session that was never made
+    [TestMethod]
+    public async Task A_failed_create_carries_no_ad()
+    {
+        var storagePath = Path.Combine(TestHelper.WorkingPath, Guid.NewGuid().ToString());
+        var options = new FileAccessManagerOptions {
+            TcpEndPoints = [IPEndPoint.Parse("127.0.0.1:8000")],
+            UseExternalLocationService = false
+        };
+        using var accessManager = await FileAccessManager.Create(storagePath, options, TestCt);
+        var accessToken = await accessManager.AccessTokenService.Create(TestCt,
+            expirationTime: DateTime.UtcNow.AddDays(-1), adRequirement: AdRequirement.Flexible);
+
+        var response = await accessManager.Session_Create(
+            CreateSessionRequestEx(accessManager.GetToken(accessToken)), TestCt);
+        Assert.AreEqual(SessionErrorCode.AccessExpired, response.ErrorCode);
+        Assert.AreEqual(AdRequirement.None, response.AdRequirement);
+
+        // nor the identity of a session that never was
+        Assert.AreEqual(0UL, response.SessionId);
+        Assert.AreEqual(0, response.SessionKey.Length);
+    }
+
+    // A session whose file could not be written stayed admitted: the client heard of the failure, and the key's limit
+    // still counted it, after another client's suppression
+    [TestMethod]
+    public async Task A_session_whose_file_could_not_be_written_is_no_admission()
+    {
+        var storagePath = Path.Combine(TestHelper.WorkingPath, Guid.NewGuid().ToString());
+        using var accessManager = await TestHelper.CreateAccessManager(storagePath: storagePath);
+        var token = await accessManager.CreateToken(TestCt);
+
+        // a file where the sessions' folder is, so a session's file cannot be written, as on a full disk
+        Directory.Delete(accessManager.SessionsFolderPath, recursive: true);
+        await File.WriteAllTextAsync(accessManager.SessionsFolderPath, "", TestCt);
+
+        await Assert.ThrowsAsync<Exception>(() => accessManager.Session_Create(CreateSessionRequestEx(token), TestCt));
+        Assert.AreEqual(0, accessManager.SessionService.Sessions.Count);
+    }
+
     // a negative quota read as used up, so the key was refused at its first connect, and a negative device count
     // failed every connect
     [TestMethod]

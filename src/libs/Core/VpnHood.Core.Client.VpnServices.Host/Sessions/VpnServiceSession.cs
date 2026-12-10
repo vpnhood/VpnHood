@@ -64,10 +64,9 @@ internal sealed class VpnServiceSession(
             await connectionInfoUpdater.Update(client, cancellationToken).Vhc();
             notification.ShowClientState(client, sessionId, cancellationToken);
 
-            await client.Connect(cancellationToken).Vhc();
-
-            // a reconfigure that came while the session was not up
+            // a reconfigure that came before the client was made, before its connect, which may wait for an ad long
             await reconfigurer.ApplyMissed(client, cancellationToken).Vhc();
+            await client.Connect(cancellationToken).Vhc();
         }
         catch (Exception ex) when (IsTakenOver) {
             // a newer connect took over: the tunnel, the service and the host's client are its now, and this one closes

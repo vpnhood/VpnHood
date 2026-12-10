@@ -1,4 +1,5 @@
-﻿using Microsoft.Extensions.Logging;
+﻿using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using VpnHood.Core.Common.Messaging;
 using VpnHood.Net.Toolkit.Extensions;
 using VpnHood.Net.Toolkit.Logging;
@@ -6,18 +7,30 @@ using VpnHood.Net.Toolkit.Streams;
 using VpnHood.Core.Tunneling;
 using VpnHood.Core.Tunneling.Channels.Streams;
 using VpnHood.Core.Tunneling.Connections;
+using VpnHood.Core.Tunneling.Messaging;
 using VpnHood.Core.Tunneling.WebSockets;
 
 namespace VpnHood.Core.Server.Utils;
 
 internal static class ConnectionExtensions
 {
+    // A reply as the client reads it: a hello's HelloResponse by its own type, all it tells; any other as a
+    // SessionResponse, whatever its runtime type, as the access manager's own answer, a session's reply until its first
+    // usage answer or an error passed on, carried what only the server needs, its data for the session and its key
+    internal static Memory<byte> ToResponseData(SessionResponse sessionResponse)
+    {
+        return sessionResponse is HelloResponse
+            ? StreamUtils.ObjectToJsonBuffer(sessionResponse)
+            : StreamUtils.ObjectToJsonBuffer(sessionResponse,
+                JsonSerializerOptions.Default.GetTypeInfo(typeof(SessionResponse)));
+    }
+
     extension(IStreamConnection streamConnection)
     {
         public async Task WriteResponseAsync(SessionResponse sessionResponse,
             CancellationToken cancellationToken)
         {
-            var responseData = StreamUtils.ObjectToJsonBuffer(sessionResponse);
+            var responseData = ToResponseData(sessionResponse);
 
             // If the client stream requires an HTTP response, write it to the client stream
             if (streamConnection.RequireHttpResponse) {

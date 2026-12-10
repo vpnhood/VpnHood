@@ -13,7 +13,9 @@ using VpnHood.Core.Common.Messaging;
 using VpnHood.Core.Common.Tokens;
 using VpnHood.Core.Server;
 using VpnHood.Core.Server.Access.Configurations;
+using VpnHood.Core.Server.Access.Messaging;
 using VpnHood.Core.Server.OsConfiguration;
+using VpnHood.Core.Server.Utils;
 using VpnHood.Net.Toolkit.Logging;
 using VpnHood.Net.Toolkit.Net;
 using VpnHood.Net.Toolkit.Utils;
@@ -140,6 +142,40 @@ public class ServerTest : TestBase
 
         var report = VpnHoodServer.GetServerConfigReport(serverConfig, isAnonymous: true);
         Assert.IsFalse(report.Contains("203.0.113.", StringComparison.Ordinal), report);
+    }
+
+    // A session's reply went to the client by its runtime type, the access manager's own answer until the first usage
+    // answer, and so did an error the server passed on: it carried what only the server needs, its data for the
+    // session, the session's ID and key, the GA measurement. The client's part alone goes, as a plain reply would
+    [TestMethod]
+    public async Task An_access_managers_answer_goes_to_the_client_as_its_part_alone()
+    {
+        var responseEx = new SessionResponseEx {
+            ErrorCode = SessionErrorCode.AccessExpired,
+            ErrorMessage = "Access Expired.",
+            ClientCountry = "CA",
+            SessionId = 5,
+            SessionKey = [1, 2, 3],
+            ExtraData = "the server's own",
+            GaMeasurementId = "G-TEST",
+            ProtocolVersion = 15
+        };
+        var clientsPart = new SessionResponse {
+            ErrorCode = SessionErrorCode.AccessExpired,
+            ErrorMessage = "Access Expired.",
+            ClientCountry = "CA"
+        };
+
+        Assert.AreEqual(await WriteResponse(clientsPart), await WriteResponse(responseEx));
+    }
+
+    // what the server's writer sends for a reply, its frame and all
+    private async Task<string> WriteResponse(SessionResponse sessionResponse)
+    {
+        var stream = new MemoryStream();
+        await using var connection = new TestStreamConnection(stream);
+        await connection.WriteResponseAsync(sessionResponse, TestCt);
+        return Convert.ToHexString(stream.ToArray());
     }
 
     // the server's secret was hidden in the anonymous report alone, so with LogAnonymizer off each configuration
@@ -940,6 +976,24 @@ public class ServerTest : TestBase
         var isWarned = logCapture.GetWarnings().Any(x => x.StartsWith(
             $"Advanced probe resistance is off: MinClientProtocolVersion is {effectiveVersion}.", StringComparison.Ordinal));
         Assert.AreEqual(expectedWarning, isWarned);
+    }
+
+    // An override's null for the congestion control, which puts back the OS's own, was dropped by the merge; and the
+    // defaults marked the setting as set, so options made with them overrode another's
+    [TestMethod]
+    public void An_os_override_of_null_puts_back_the_oss_own_and_defaults_override_nothing()
+    {
+        var remote = new OsOptions { TcpCongestionControl = "cubic" };
+        var local = JsonSerializer.Deserialize<OsOptions>("""{ "TcpCongestionControl": null }""") ??
+                    throw new InvalidOperationException("No options were read.");
+        remote.Merge(local);
+        Assert.IsNull(remote.TcpCongestionControl);
+
+        var defaulted = new OsOptions();
+        defaulted.ApplyDefaults();
+        var other = new OsOptions { TcpCongestionControl = "cubic" };
+        other.Merge(defaulted);
+        Assert.AreEqual("cubic", other.TcpCongestionControl);
     }
 
     [TestMethod]

@@ -108,14 +108,17 @@ public class VpnServiceManager : IDisposable
     // test's runner may never run it, so no refresh comes in the middle of what the test sets up
     internal VpnServiceManager(IDevice device, TimeSpan? eventWatcherInterval, JobRunner? watcherJobRunner)
     {
-        Directory.CreateDirectory(device.VpnServiceConfigFolder);
+        // the device's folders read before the channel is made, the one part here that needs a close: a getter that
+        // throws then leaves nothing open
+        var configFolder = device.VpnServiceConfigFolder;
+        Directory.CreateDirectory(configFolder);
 #pragma warning disable CS0618 // Type or member is obsolete
-        VpnServiceFolders.MigrateServiceFiles(device.VpnServiceDataFolder, device.VpnServiceConfigFolder);
+        VpnServiceFolders.MigrateServiceFiles(device.VpnServiceDataFolder, configFolder);
 #pragma warning restore CS0618 // Type or member is obsolete
-        _serviceOptionsFile = new VpnServiceOptionsFile(device.VpnServiceConfigFolder);
+        _serviceOptionsFile = new VpnServiceOptionsFile(configFolder);
         _device = device;
         _messageClient = device.CreateMessageClient();
-        _status = new VpnServiceStatus(device.VpnServiceConfigFolder);
+        _status = new VpnServiceStatus(configFolder);
         _startState = new VpnServiceStartState(_status);
 
         _updateConnectionInfoJob = new Job(UpdateConnectionInfoJob, new JobOptions {

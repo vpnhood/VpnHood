@@ -1,6 +1,7 @@
 ﻿using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using VpnHood.AppLogic.Api.Settings;
 using VpnHood.AppLogic.App.VpnProfiles;
@@ -21,6 +22,11 @@ public class AppSettingsService
     private readonly Storage _storage;
     private readonly Lock _saveLock = new();
 
+    // The start's fetch of the remote settings, which the app's close ends: it may write the storage no more after it
+    private readonly CancellationTokenSource _remoteSettingsCts = new();
+    private readonly Uri? _remoteSettingsUrl;
+    private Task _remoteSettingsFetch = Task.CompletedTask;
+
     // fetched again when gone, so plain files on every platform, not the storage's
     private string RemoteSettingsFilePath => Path.Combine(_storage.FolderPath, "remote_settings.json");
     private string PromotionFolderPath => Path.Combine(_storage.FolderPath, "promotions");
@@ -37,17 +43,11 @@ public class AppSettingsService
     internal AppSettingsService(Storage storage, Uri? remoteSettingsUrl)
     {
         _storage = storage;
-#pragma warning disable CS0618 // Type or member is obsolete
-        ClientProfileMigration.MigrateSettings(Path.Combine(storage.FolderPath, FileNameSettings));
-        KillSwitchSettingsMigration.MigrateSettings(Path.Combine(storage.FolderPath, FileNameSettings));
-        TcpForwardingSettingsMigration.MigrateSettings(storage, FileNameSettings);
-        ProxyModeSettingsMigration.MigrateSettings(storage, FileNameSettings);
-#pragma warning restore CS0618 // Type or member is obsolete
 
         // A file that cannot be read is replaced by defaults - a new client id among them - so the
         // failure must at least be in the log, or a device that keeps forgetting its settings has
         // nothing to show for it.
-        Settings = storage.TryReadJson<AppSettings>(FileNameSettings, logger: VhLogger.Instance) ??
+        Settings = (ReadMigratedSettings(storage) is { } settingsJson ? TryReadSettings(settingsJson) : null) ??
                    new AppSettings();
         Settings.AppSettingsService = this;
         var splitStorage = storage.OpenStorage("splits");
@@ -58,10 +58,85 @@ public class AppSettingsService
         // the first save of a run judged the change against itself, so it saw none
         OldUserSettings = JsonUtils.JsonClone(Settings.UserSettings);
 
-        // load remote settings
-        if (remoteSettingsUrl != null) {
+        // the remote settings as last fetched; the fetch itself waits for the app, which ends it
+        _remoteSettingsUrl = remoteSettingsUrl;
+        if (remoteSettingsUrl != null)
             RemoteSettings = JsonUtils.TryDeserializeFile<RemoteSettings>(RemoteSettingsFilePath);
-            Task.Run(() => TryUpdateRemoteSettings(remoteSettingsUrl, CancellationToken.None));
+    }
+
+    // Once, the app made: the remote settings are fetched in the background. The fetch's task never fails
+    internal Task StartRemoteSettingsFetch()
+    {
+        if (_remoteSettingsUrl is { } remoteSettingsUrl)
+            _remoteSettingsFetch = Task.Run(() => TryUpdateRemoteSettings(remoteSettingsUrl, _remoteSettingsCts.Token));
+
+        return _remoteSettingsFetch;
+    }
+
+    // The app's close: the fetch ends, as it may write the storage no more; the task, which never fails, completes once
+    // a write under way has ended, for the graceful close to await
+    internal Task EndRemoteSettingsFetch()
+    {
+        _remoteSettingsCts.TryCancel();
+        return _remoteSettingsFetch;
+    }
+
+    // The settings file with every migration of an older version's, on one read of it, written once, whole. The load
+    // reads the result whether or not that write worked: one that failed, on a full disk say, leaves the old file,
+    // whose old keys fail the read or are lost on it, and the next save writes the result. Null where there is no file
+    // or it cannot be read.
+    private static string? ReadMigratedSettings(Storage storage)
+    {
+        string? json;
+        try {
+            json = storage.Read(FileNameSettings);
+        }
+        catch (Exception ex) {
+            VhLogger.Instance.LogError(ex, "Could not read the settings.");
+            return null;
+        }
+
+        if (json == null)
+            return null;
+
+        string migratedJson;
+        try {
+            var root = JsonNode.Parse(json) ?? throw new InvalidDataException("The file holds no JSON.");
+#pragma warning disable CS0618 // Type or member is obsolete
+            var isMigrated = ClientProfileMigration.MigrateSettings(root);
+            isMigrated |= KillSwitchSettingsMigration.MigrateSettings(root);
+            isMigrated |= TcpForwardingSettingsMigration.MigrateSettings(root);
+            isMigrated |= ProxyModeSettingsMigration.MigrateSettings(root);
+#pragma warning restore CS0618 // Type or member is obsolete
+            if (!isMigrated)
+                return json;
+
+            migratedJson = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+        }
+        catch (Exception ex) {
+            // the load that follows reports an unreadable file its own way
+            VhLogger.Instance.LogError(ex, "Could not migrate the settings.");
+            return json;
+        }
+
+        try {
+            storage.Write(FileNameSettings, migratedJson);
+        }
+        catch (Exception ex) {
+            VhLogger.Instance.LogError(ex, "Could not write the migrated settings; the next save writes them.");
+        }
+
+        return migratedJson;
+    }
+
+    private static AppSettings? TryReadSettings(string json)
+    {
+        try {
+            return JsonUtils.Deserialize<AppSettings>(json);
+        }
+        catch (Exception ex) {
+            VhLogger.Instance.LogError(ex, "Could not read the settings.");
+            return null;
         }
     }
 
@@ -124,9 +199,13 @@ public class AppSettingsService
     {
         VhLogger.Instance.LogDebug("Fetching remote options...");
         var httpClient = new HttpClient();
-        var json = await httpClient.GetStringAsync(url, cancellationToken).Vhc();
+        // the request's own wait too: a stack that does not end its lookup at the token, as Android's, would hold the
+        // app's graceful close for minutes
+        var json = await httpClient.GetStringAsync(url, cancellationToken).WaitAsync(cancellationToken).Vhc();
         RemoteSettings = JsonUtils.Deserialize<RemoteSettings>(json);
-        await File.WriteAllTextAsync(RemoteSettingsFilePath, json, Encoding.UTF8, cancellationToken).Vhc();
+
+        // whole or not at all: the app's close cancels the write, which would leave the copy cut short
+        await FileUtils.WriteAllTextAtomicAsync(RemoteSettingsFilePath, json, cancellationToken).Vhc();
         VhLogger.Instance.LogDebug("Remote update successfully.");
 
         // download promotion image
@@ -136,6 +215,9 @@ public class AppSettingsService
 
     private async Task UpdatePromoteImage(HttpClient httpClient, Uri? url, CancellationToken cancellationToken)
     {
+        // the app's close may have come since the settings' write, as its storage may have gone with it
+        cancellationToken.ThrowIfCancellationRequested();
+
         // delete all existing promotion images
         if (url == null) {
             if (Directory.Exists(PromotionFolderPath))
@@ -146,7 +228,7 @@ public class AppSettingsService
         // download new promotion image, whole before it is in place; then the older promotions' images go
         Directory.CreateDirectory(PromotionFolderPath);
         VhLogger.Instance.LogDebug("Downloading promotion image from {0}", url);
-        var imageBytes = await httpClient.GetByteArrayAsync(url, cancellationToken).Vhc();
+        var imageBytes = await httpClient.GetByteArrayAsync(url, cancellationToken).WaitAsync(cancellationToken).Vhc();
         var fileName = BuildPromoteImageFilePath(url);
         await FileUtils.WriteAllBytesAtomicAsync(fileName, imageBytes, cancellationToken).Vhc();
         foreach (var oldFile in Directory.EnumerateFiles(PromotionFolderPath).Where(x => x != fileName))

@@ -113,6 +113,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
     private ConnectionInfo ConnectionInfo => _vpnServiceManager.ConnectionInfo;
     internal IIpRangeLocationProvider? IpRangeLocationProvider => _ipRangeLocationProvider;
     internal string TempFolderPath => Path.Combine(NoBackupStorageFolderPath, FolderNameTemp);
+    internal AsyncLock ReconfigureLock => _reconfigureLock; // a reconfigure under way holds it; a test holds it as one
 
     /// <summary>
     /// Occurs when <see cref="ConnectionState"/> has changed, on a thread pool thread.
@@ -421,11 +422,6 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
         // set first built in profile as default if default is not set
         UserSettings.VpnProfileId ??= builtInProfileIds.FirstOrDefault()?.VpnProfileId;
 
-        // initialize client manager
-        _vpnServiceManager = new VpnServiceManager(device, options.EventWatcherInterval);
-        _vpnServiceManager.StateChanged += VpnService_StateChanged;
-        LogReport = new AppLogReport(_logService.LogFilePath, _vpnServiceManager.LogFilePath);
-
         _errorReporter = new AppErrorReporter(trackerService.Tracker);
 
         // initialize services
@@ -479,60 +475,66 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             loadAdPostDelay: options.AdOptions.LoadAdPostDelay,
             tracker: trackerService.Tracker);
 
-        AdManager = new AppAdManager(
-            adService,
-            _vpnServiceManager,
-            extendByRewardedAdThreshold: options.AdOptions.ExtendByRewardedAdThreshold,
-            showAdPostDelay: options.AdOptions.ShowAdPostDelay,
-            isPreloadAdEnabled: options.AdOptions.PreloadAd,
-            rejectAdBlocker: options.AdOptions.RejectAdBlocker,
-            allowedPrivateDnsProviders: options.AdOptions.AllowedPrivateDnsProviders,
-            consentProvider: options.AdOptions.ConsentProvider,
-            uiProvider: deviceUiProvider);
+        // The service manager, made after the head's providers, whose getters may throw, as it is the one part that runs
+        // once made: a failure from here on to the registration ends its refresh, a start that lost to another app's too
+        _vpnServiceManager = new VpnServiceManager(device, options.EventWatcherInterval);
+        _vpnServiceManager.StateChanged += VpnService_StateChanged;
+        try {
+            LogReport = new AppLogReport(_logService.LogFilePath, _vpnServiceManager.LogFilePath);
 
-        // The app's own ad, off only where the remote settings say so: with no copy of them read yet, as on a first
-        // run or where their host is blocked, a free connect whose networks all failed would show no ad at all.
-        foreach (var item in adProviderItems.Where(x => x.Name == "InternalAd"))
-            item.IsEnabled = SettingsService.RemoteSettings?.ShowInternalAd != false;
+            AdManager = new AppAdManager(
+                adService,
+                _vpnServiceManager,
+                extendByRewardedAdThreshold: options.AdOptions.ExtendByRewardedAdThreshold,
+                showAdPostDelay: options.AdOptions.ShowAdPostDelay,
+                isPreloadAdEnabled: options.AdOptions.PreloadAd,
+                rejectAdBlocker: options.AdOptions.RejectAdBlocker,
+                allowedPrivateDnsProviders: options.AdOptions.AllowedPrivateDnsProviders,
+                consentProvider: options.AdOptions.ConsentProvider,
+                uiProvider: deviceUiProvider);
 
-        // The API over this app, built last: every service it reaches through must already exist.
-        Api = new VpnHoodApi(
-            app: new AppApi(this),
-            vpnProfiles: new VpnProfilesApi(this),
-            account: new AccountApi(this),
-            billing: new BillingApi(this),
-            intents: new IntentsApi(this),
-            proxyEndPoints: new ProxyEndPointsApi(this),
-            starlink: new StarlinkApi(this));
+            // The app's own ad, off only where the remote settings say so: with no copy of them read yet, as on a first
+            // run or where their host is blocked, a free connect whose networks all failed would show no ad at all.
+            foreach (var item in adProviderItems.Where(x => x.Name == "InternalAd"))
+                item.IsEnabled = SettingsService.RemoteSettings?.ShowInternalAd != false;
 
-        // a location chosen, a server added or removed, its key or code renewed: the saved options follow
-        VpnProfileService.Changed += (_, _) =>
-            _ = VhInvoker.TryInvokeAsync("reconfigure the VPN service after a VPN profile change", LogLevel.Warning,
-                () => ReconfigureVpnService(CancellationToken.None));
+            // The API over this app, built last: every service it reaches through must already exist.
+            Api = new VpnHoodApi(
+                app: new AppApi(this),
+                vpnProfiles: new VpnProfilesApi(this),
+                account: new AccountApi(this),
+                billing: new BillingApi(this),
+                intents: new IntentsApi(this),
+                proxyEndPoints: new ProxyEndPointsApi(this),
+                starlink: new StarlinkApi(this));
 
-        // Apply settings but no error on startup; the OS's language first, as the person may have changed
-        // it in the OS's settings since the saved one
-        ReadOsCulture();
-        ApplySettings();
+            // a location chosen, a server added or removed, its key or code renewed: the saved options follow
+            VpnProfileService.Changed += (_, _) =>
+                _ = VhInvoker.TryInvokeAsync("reconfigure the VPN service after a VPN profile change", LogLevel.Warning,
+                    () => ReconfigureVpnService(CancellationToken.None));
 
-        // Registered once made, so a start that failed leaves no app behind for the next Init to meet; before the
-        // process-wide hooks and the startup work, which only the registered app sets going. The service manager's
-        // refresh, the one part already running, ends with a start that lost to another app
-        if (options.IsSingleton) {
-            try {
+            // Apply settings but no error on startup; the OS's language first, as the person may have changed
+            // it in the OS's settings since the saved one
+            ReadOsCulture();
+            ApplySettings();
+
+            // Registered once made, so a start that failed leaves no app behind for the next Init to meet; before the
+            // process-wide hooks and the startup work, which only the registered app sets going
+            if (options.IsSingleton)
                 Register();
-            }
-            catch {
-                _vpnServiceManager.Dispose();
-                throw;
-            }
+        }
+        catch {
+            _vpnServiceManager.StateChanged -= VpnService_StateChanged;
+            _vpnServiceManager.Dispose();
+            throw;
         }
 
         // schedule job
         AppUiContext.OnChanged += ActiveUiContext_OnChanged;
         AppUiContext.OnResumed += ActiveUiContext_OnResumed;
 
-        // launch startup task
+        // launch startup task, the remote settings' fetch beside it
+        SettingsService.StartRemoteSettingsFetch();
         Task.Run(() => OnStartup(CancellationToken.None));
     }
 
@@ -2136,22 +2138,29 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
     /// <inheritdoc/>
     /// <remarks>
     /// It stops always on, disconnects the VPN where <see cref="AppOptions.DisconnectOnDispose"/> says so and the VPN
-    /// can be disconnected, as it cannot while an update installs, lets a reconfigure under way end, then disposes the
-    /// app. A second call waits for the first one's end.
+    /// can be disconnected, as it cannot while an update installs, ends the remote settings' fetch and lets a
+    /// reconfigure under way end, then disposes the app. A second call waits for the first one's end; one after
+    /// <see cref="IDisposable.Dispose"/> waits for the fetch's write and the reconfigure, which that close does not.
     /// </remarks>
     public async ValueTask DisposeAsync()
     {
-        // a second close waits for the first one's end. One after a quick close returns: that close leaves
-        // nothing running
+        // A second close waits for the first one's end. One after a quick close waits for what that close could not:
+        // the remote settings' write and a reconfigure under way, both in the storage the next app there may take
         using var scopeLock = await _disposeLock.LockAsync(CancellationToken.None).Vhc();
-        if (_disposed)
+        if (_disposed) {
+            await SettingsService.EndRemoteSettingsFetch().Vhc();
+            using var reconfigureLock = await _reconfigureLock.LockAsync(CancellationToken.None).Vhc();
             return;
+        }
 
         // first, so the disconnect is not a session end it tries again after
         _alwaysOnService.Dispose();
 
         if (Config.DisconnectOnDispose && ConnectionState.CanDisconnect())
             await TryDisconnect().Vhc();
+
+        // the remote settings' fetch ends first, its write under way too: the next app there may take the storage at once
+        await SettingsService.EndRemoteSettingsFetch().Vhc();
 
         // a reconfigure under way ends first: it writes the split dbs in the storage, which the next app there - a
         // restart's, a test's - builds too, over the same temporary files
@@ -2168,6 +2177,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             return;
 
         _alwaysOnService.Dispose();
+        _ = SettingsService.EndRemoteSettingsFetch();
         SettingsService.BeforeSave -= SettingsBeforeSave;
         _vpnServiceManager.StateChanged -= VpnService_StateChanged;
         AppServices.SplitDbPublisherService.StateChanged -= SplitDbPublisherService_StateChanged;

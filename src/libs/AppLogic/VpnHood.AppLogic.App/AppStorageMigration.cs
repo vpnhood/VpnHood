@@ -41,11 +41,13 @@ public static class AppStorageMigration
         Directory.CreateDirectory(noBackupStoragePath);
         foreach (var name in ItemNames) {
             try {
-                // told only where it left the old place: through a link, the two may be one place
+                // told only where it left the old place: through a link, the two may be one place. Moved, or discarded
+                // where the device-only storage had its own copy, which wins: either way that storage holds it now
                 var sourcePath = Path.Combine(storagePath, name);
                 if (FileUtils.MoveOrDiscard(sourcePath, Path.Combine(noBackupStoragePath, name)) &&
                     !File.Exists(sourcePath) && !Directory.Exists(sourcePath))
-                    VhLogger.Instance.LogInformation("A file has moved to the device-only storage. Name: {Name}", name);
+                    VhLogger.Instance.LogInformation(
+                        "A file has left the backed-up storage; the device-only storage holds it. Name: {Name}", name);
             }
             catch (Exception ex) {
                 VhLogger.Instance.LogError(ex, "Could not move a file to the device-only storage. Name: {Name}", name);

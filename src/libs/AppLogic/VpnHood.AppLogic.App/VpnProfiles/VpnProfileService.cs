@@ -1,5 +1,6 @@
 ﻿using System.Net;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using VpnHood.AppLogic.Api.App;
 using VpnHood.AppLogic.Api.VpnProfiles;
@@ -24,6 +25,7 @@ public class VpnProfileService
 {
     private const string FilenameProfiles = "vpn_profiles.json";
     private List<VpnProfile> _vpnProfiles;
+    private string _savedProfilesJson; // the profiles as last loaded or written, which a failed write puts back
     private readonly Lock _updateByUrlLock = new();
 
     /// <summary>
@@ -49,10 +51,8 @@ public class VpnProfileService
     {
         _storage = storage;
         _appDescriptor = appDescriptor;
-#pragma warning disable CS0618 // Type or member is obsolete
-        ClientProfileMigration.MigrateProfiles(Path.Combine(storage.FolderPath, FilenameProfiles));
-#pragma warning restore CS0618 // Type or member is obsolete
-        _vpnProfiles = [.. Load()];
+        _vpnProfiles = [.. LoadMigrated()];
+        _savedProfilesJson = JsonSerializer.Serialize(_vpnProfiles);
     }
 
     internal VpnProfileInfo? FindInfo(Guid vpnProfileId)
@@ -494,10 +494,12 @@ public class VpnProfileService
                 var newServerToken = ServerToken.Decrypt(token.ServerToken.Secret, encryptedServerToken);
 
                 // return if the token is not new, by the profile's token now: a key imported since the update began
-                // may be newer or hold another secret, and a profile deleted meanwhile stays deleted
-                if (!TryUpdateServerToken(token.TokenId, token.ServerToken.Secret, newServerToken)) {
+                // may be newer, hold another secret or no longer list this link, and a profile deleted meanwhile
+                // stays deleted
+                if (!TryUpdateServerToken(token.TokenId, token.ServerToken.Secret, url, newServerToken)) {
                     VhLogger.Instance.LogInformation(
-                        "The remote ServerToken is not new and has not been updated. Url: {Url}",
+                        "The remote ServerToken has not been updated: it is not newer, or the key no longer has its " +
+                        "secret or its link. Url: {Url}",
                         VhLogger.FormatHostName(url));
                     return false;
                 }
@@ -515,12 +517,14 @@ public class VpnProfileService
     }
 
     // The profile's server token, replaced where the new one is newer than the one it holds now, and came under the
-    // secret the profile's token still holds: one the update was read with, which a key imported since may replace
-    private bool TryUpdateServerToken(string tokenId, byte[] secret, ServerToken newServerToken)
+    // secret the profile's token still holds, from a link it still lists: a key imported since may hold another secret,
+    // or the same one with a link dropped, whose answer still in flight is no longer the key's
+    private bool TryUpdateServerToken(string tokenId, byte[] secret, string url, ServerToken newServerToken)
     {
         lock (_storeLock) {
             var item = _vpnProfiles.SingleOrDefault(x => x.Token.TokenId == tokenId);
             if (item?.Token.ServerToken.Secret is not { } itemSecret || !itemSecret.AsSpan().SequenceEqual(secret) ||
+                item.Token.ServerToken.Urls?.Contains(url) != true ||
                 !item.Token.ServerToken.IsTokenUpdated(newServerToken))
                 return false;
 
@@ -532,34 +536,69 @@ public class VpnProfileService
         }
     }
 
+    // A change the mutators made in place is kept only where it is written: a write that fails, on a full disk or a
+    // refused one, puts back the profiles as last written, which a restart would read, and the caller hears of it
     private void Save()
     {
         lock (_storeLock) {
-            _storage.Write(FilenameProfiles, JsonSerializer.Serialize(_vpnProfiles));
-
-            // clear cache
-            _cashInfo = null;
+            try {
+                var profilesJson = JsonSerializer.Serialize(_vpnProfiles);
+                _storage.Write(FilenameProfiles, profilesJson);
+                _savedProfilesJson = profilesJson;
+            }
+            catch {
+                _vpnProfiles = [.. JsonUtils.Deserialize<VpnProfile[]>(_savedProfilesJson)];
+                throw;
+            }
+            finally {
+                // clear cache
+                _cashInfo = null;
+            }
         }
 
         Task.Run(() => Changed?.Invoke(this, EventArgs.Empty));
     }
 
-    internal void Reload()
-    {
-        lock (_storeLock) {
-            _vpnProfiles = [.. Load()];
-            _cashInfo = null;
-        }
-    }
-
-    private IEnumerable<VpnProfile> Load()
+    // The first load, with the file's migration of an older version's keys on one read of it, written once, whole. The
+    // profiles load from the result whether or not that write worked: one that failed left the old keys, whose read
+    // failed into no profiles at all, and the next save wrote the built-in keys over the person's.
+    private IEnumerable<VpnProfile> LoadMigrated()
     {
         try {
             var json = _storage.Read(FilenameProfiles);
-            return json is null ? [] : JsonUtils.Deserialize<VpnProfile[]>(json);
+            return json is null ? [] : JsonUtils.Deserialize<VpnProfile[]>(MigrateProfiles(json));
         }
-        catch {
+        catch (Exception ex) {
+            VhLogger.Instance.LogError(ex, "Could not read the profiles.");
             return [];
         }
+    }
+
+    private string MigrateProfiles(string json)
+    {
+        string migratedJson;
+        try {
+            var root = JsonNode.Parse(json) ?? throw new InvalidDataException("The file holds no JSON.");
+#pragma warning disable CS0618 // Type or member is obsolete
+            if (!ClientProfileMigration.MigrateProfiles(root))
+                return json;
+#pragma warning restore CS0618 // Type or member is obsolete
+
+            migratedJson = root.ToJsonString();
+        }
+        catch (Exception ex) {
+            // the read that follows reports an unreadable file its own way
+            VhLogger.Instance.LogError(ex, "Could not migrate the profiles.");
+            return json;
+        }
+
+        try {
+            _storage.Write(FilenameProfiles, migratedJson);
+        }
+        catch (Exception ex) {
+            VhLogger.Instance.LogError(ex, "Could not write the migrated profiles; the next save writes them.");
+        }
+
+        return migratedJson;
     }
 }

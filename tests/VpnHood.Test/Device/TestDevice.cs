@@ -19,6 +19,7 @@ public class TestDevice(
     : IDevice
 {
     private readonly CancellationTokenSource _disposeCancellationTokenSource = new();
+    private readonly string _vpnServiceFolder = Path.Combine(testHelper.WorkingPath, "VpnService");
     public TestVpnService? VpnService { get; private set; }
     public ISocketFactory SocketFactory => new TestDeviceSocketFactory(this);
     public int BindProcessToVpnFalseCount { get; private set; }
@@ -31,8 +32,20 @@ public class TestDevice(
         Platform = "X11; Linux x86_64",
         Browser = DeviceUserAgentInfo.GetChromeBrowser(isMobile: false)
     };
-    public string VpnServiceConfigFolder { get; } = Path.Combine(testHelper.WorkingPath, "VpnService");
-    public string VpnServiceDataFolder => VpnServiceConfigFolder;
+    public string VpnServiceConfigFolder {
+        get {
+            FolderRead?.Invoke(nameof(VpnServiceConfigFolder));
+            return _vpnServiceFolder;
+        }
+    }
+
+    public string VpnServiceDataFolder {
+        get {
+            FolderRead?.Invoke(nameof(VpnServiceDataFolder));
+            return _vpnServiceFolder;
+        }
+    }
+
     public bool IsTv => false;
     public bool IsWaitingForVpnPermission => false;
     public bool IsExcludeAppsSupported => false;
@@ -74,6 +87,9 @@ public class TestDevice(
     // the app's channel to the service, where a test plays one; else the loopback TCP one
     public Func<IMessageClient>? MessageClientFactory { get; init; }
 
+    // each read of the service's folders, by the property's name, where a test plays a device whose getter throws
+    public Action<string>? FolderRead { get; init; }
+
     public Task<IReadOnlyList<DeviceAppInfo>> GetInstalledApps(CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 
@@ -93,7 +109,7 @@ public class TestDevice(
 
     public IMessageClient CreateMessageClient()
     {
-        return MessageClientFactory?.Invoke() ?? new TcpMessageClient(VpnServiceConfigFolder);
+        return MessageClientFactory?.Invoke() ?? new TcpMessageClient(_vpnServiceFolder);
     }
 
     public void BindProcessToVpn(bool value)
@@ -113,7 +129,7 @@ public class TestDevice(
 
         // create service
         if (VpnService == null || VpnService.IsDisposed)
-            VpnService = new TestVpnService(VpnServiceConfigFolder, testHelper.ClientNetFilter, vpnAdapterFactory,
+            VpnService = new TestVpnService(_vpnServiceFolder, testHelper.ClientNetFilter, vpnAdapterFactory,
                 TunnelLock, KillSwitch, ClientCreated, ProxyConnectorFactory);
 
         if (ConnectGate is { } connectGate) {

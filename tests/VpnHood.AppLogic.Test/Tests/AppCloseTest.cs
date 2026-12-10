@@ -43,4 +43,22 @@ public class AppCloseTest : TestAppBase
         // well before the stop's own wait gives up, after 5 s
         await gracefulClose.WaitAsync(TimeSpan.FromSeconds(3), TestCt);
     }
+
+    // A graceful close after a quick one returned at once, while a reconfigure the quick close does not wait for still
+    // wrote the split dbs in the storage, which the next app there may take
+    [TestMethod]
+    public async Task A_graceful_close_after_a_quick_one_waits_for_a_reconfigure_under_way()
+    {
+        await using var app = TestAppHelper.CreateClientApp();
+        Task gracefulClose;
+        using (await app.ReconfigureLock.LockAsync(TestCt)) {
+            // ReSharper disable once DisposeOnUsingVariable
+            app.Dispose();
+            gracefulClose = app.DisposeAsync().AsTask();
+            await Task.Delay(TimeSpan.FromMilliseconds(500), TestCt);
+            Assert.IsFalse(gracefulClose.IsCompleted, "The graceful close ended before the reconfigure under way.");
+        }
+
+        await gracefulClose.WaitAsync(TimeSpan.FromSeconds(5), TestCt);
+    }
 }

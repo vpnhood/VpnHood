@@ -12,6 +12,7 @@ using VpnHood.AppLogic.Api.WebHost.Helpers;
 using VpnHood.Core.Client.Abstractions.Exceptions;
 using VpnHood.Core.Common.Exceptions;
 using VpnHood.Core.Common.Messaging;
+using VpnHood.Core.Common.Tokens;
 using VpnHood.Net.Toolkit.Net;
 using VpnHood.Net.Toolkit.Utils;
 using VpnHood.Test;
@@ -361,6 +362,64 @@ public class ClientAppTest : TestAppBase
         Assert.AreEqual(token2.ServerToken.CreatedTime,
             app.VpnProfileService.GetToken(token1.TokenId).ServerToken.CreatedTime);
         Assert.AreEqual(AppConnectionState.Connected, app.State.ConnectionState);
+    }
+
+    // An answer in flight from an update link that a reissued key had dropped was taken, under the same secret: that link
+    // is no longer the key's, and its server could send the app elsewhere. An answer counts only from a link the key lists
+    [TestMethod]
+    public async Task An_update_from_a_link_the_key_dropped_is_not_taken()
+    {
+        var endPoint = TestWebServerLocalEps.AllocateFreeTcpEndPoint(IPAddress.Loopback);
+        var randomId = Guid.NewGuid();
+        var token = new Token {
+            Name = "Test Server",
+            IssuedAt = DateTime.UtcNow,
+            SupportId = "1",
+            TokenId = randomId.ToString(),
+            Secret = randomId.ToByteArray(),
+            ServerToken = new ServerToken {
+                HostEndPoints = [IPEndPoint.Parse("127.0.0.1:443")],
+                CertificateHash = randomId.ToByteArray(),
+                HostName = randomId.ToString(),
+                HostPort = 443,
+                Secret = randomId.ToByteArray(),
+                CreatedTime = DateTime.UtcNow.AddDays(-2),
+                IsValidHostName = false,
+                Urls = [$"http://{endPoint}/accesskey"]
+            }
+        };
+
+        // the link's answer, newer than any copy of the key, held until the key is reissued without the link
+        var linkAnswer = JsonUtils.JsonClone(token.ServerToken);
+        linkAnswer.CreatedTime = DateTime.UtcNow;
+        linkAnswer.HostName = "elsewhere.example";
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var answerGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var webServer = new WebserverLite(new WebserverSettings(endPoint.Address.ToString(), endPoint.Port),
+            x => x.SendPlainText("", 404));
+        webServer.AddRouteMapper(allowAnyOrigin: true).AddStatic(HttpMethod.GET, "/accesskey", async ctx => {
+            asked.TrySetResult();
+            await answerGate.Task;
+            await ctx.SendPlainText(linkAnswer.Encrypt());
+        });
+        _ = webServer.StartAsync(TestCt);
+
+        await using var app = TestAppHelper.CreateClientApp();
+        app.VpnProfileService.ImportAccessKey(token.ToAccessKey());
+        var update = app.VpnProfileService.UpdateServerTokenByUrls(token, TestCt);
+        try {
+            await asked.Task.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+            var reissued = JsonUtils.JsonClone(token);
+            reissued.ServerToken.CreatedTime = DateTime.UtcNow.AddDays(-1);
+            reissued.ServerToken.Urls = [];
+            app.VpnProfileService.ImportAccessKey(reissued.ToAccessKey());
+        }
+        finally {
+            answerGate.TrySetResult();
+        }
+
+        Assert.IsFalse(await update.WaitAsync(TimeSpan.FromSeconds(30), TestCt));
+        Assert.AreNotEqual(linkAnswer.HostName, app.VpnProfileService.GetToken(token.TokenId).ServerToken.HostName);
     }
 
     // Anyone on the way could answer a plain http update link, and the secret that encrypts the update is in every copy of

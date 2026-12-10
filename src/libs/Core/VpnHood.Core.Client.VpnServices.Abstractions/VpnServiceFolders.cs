@@ -46,9 +46,13 @@ public static class VpnServiceFolders
             if (name == ProxiesFolderName)
                 continue;
 
+            // Moved, or discarded where the config folder had its own copy, which wins: either way that folder holds it.
+            // Told only where it left the data folder: through a link, the two may be one place
             try {
-                if (FileUtils.MoveOrDiscard(sourcePath, Path.Combine(configFolder, name)))
-                    VhLogger.Instance.LogInformation("A VPN service file has moved to its config folder. Name: {Name}", name);
+                if (FileUtils.MoveOrDiscard(sourcePath, Path.Combine(configFolder, name)) &&
+                    !File.Exists(sourcePath) && !Directory.Exists(sourcePath))
+                    VhLogger.Instance.LogInformation(
+                        "A VPN service file has left the data folder; the config folder holds it. Name: {Name}", name);
             }
             catch (Exception ex) {
                 VhLogger.Instance.LogError(ex, "Could not move a VPN service file to its config folder. Name: {Name}", name);

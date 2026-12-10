@@ -1,5 +1,6 @@
 using VpnHood.AppLogic.App;
 using VpnHood.AppLogic.App.Services.Ads;
+using VpnHood.Core.Client.VpnServices.Abstractions.Messaging;
 using VpnHood.Test.Device;
 
 namespace VpnHood.AppLogic.Test.Tests;
@@ -77,5 +78,62 @@ public class AppInitTest : TestAppBase
         appOptions.AccessKeys = [];
         await using var app = VpnHoodApp.Init(CreateDevice(), appOptions);
         Assert.AreSame(app, VpnHoodApp.Instance);
+    }
+
+    // The service manager was made before the rest of the app, which could still fail, and nothing closed it then: its
+    // refresh ran on beside the head's next start. Here the device's data folder fails at its second read, which the
+    // code before made after the manager was made; it now comes before the manager is
+    [TestMethod]
+    public void A_failed_start_leaves_no_service_manager_running()
+    {
+        var dataFolderReadCount = 0;
+        var messageClients = new List<TrackedMessageClient>();
+        using var device = new TestDevice(TestAppHelper, _ => new TestNullVpnAdapter()) {
+            FolderRead = name => {
+                if (name == nameof(TestDevice.VpnServiceDataFolder) && ++dataFolderReadCount == 2)
+                    throw new IOException("The device's folder could not be read.");
+            },
+            MessageClientFactory = () => CreateMessageClient(messageClients)
+        };
+
+        Assert.ThrowsExactly<IOException>(() => VpnHoodApp.Init(device, TestAppHelper.CreateAppOptions()));
+        Assert.IsTrue(messageClients.All(x => x.IsDisposed), "The failed start left its service manager running.");
+    }
+
+    // what fails once the service manager is made, to the app's registration, closes it: here a folder read once the
+    // manager has its channel, which the manager's own making made too
+    [TestMethod]
+    public void A_start_that_fails_after_its_service_manager_closes_it()
+    {
+        var messageClients = new List<TrackedMessageClient>();
+        using var device = new TestDevice(TestAppHelper, _ => new TestNullVpnAdapter()) {
+            FolderRead = _ => {
+                if (messageClients.Count > 0)
+                    throw new IOException("The device's folder could not be read.");
+            },
+            MessageClientFactory = () => CreateMessageClient(messageClients)
+        };
+
+        Assert.ThrowsExactly<IOException>(() => VpnHoodApp.Init(device, TestAppHelper.CreateAppOptions()));
+        Assert.HasCount(1, messageClients, "The start failed before its service manager was made.");
+        Assert.IsTrue(messageClients[0].IsDisposed, "The failed start left its service manager running.");
+    }
+
+    private static TrackedMessageClient CreateMessageClient(List<TrackedMessageClient> messageClients)
+    {
+        var messageClient = new TrackedMessageClient();
+        messageClients.Add(messageClient);
+        return messageClient;
+    }
+
+    // a service manager's channel to the service, which the manager's close closes; nothing is asked over it here
+    private sealed class TrackedMessageClient : IMessageClient
+    {
+        public bool IsDisposed { get; private set; }
+
+        public Task<Memory<byte>> SendAsync(Memory<byte> request, CancellationToken cancellationToken) =>
+            Task.FromException<Memory<byte>>(new NotSupportedException());
+
+        public void Dispose() => IsDisposed = true;
     }
 }

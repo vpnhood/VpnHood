@@ -112,10 +112,10 @@ public class TestVpnService
         _ = _vpnServiceHost.TryDisconnect();
     }
 
-    // the stop, where a test waits for its end
-    public Task Disconnect()
+    // the stop, where a test waits for its end, with a reason where the platform gives one
+    public Task Disconnect(Exception? exception = null)
     {
-        return _vpnServiceHost.TryDisconnect();
+        return _vpnServiceHost.TryDisconnect(exception);
     }
 
     // a connect, a forced one where a test plays the app's connect over a session under way

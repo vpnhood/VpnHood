@@ -48,6 +48,7 @@ public class AndroidVpnService : VpnService, IVpnServiceHandler
     private readonly Lock _hostLock = new();
     private readonly Lock _commandsLock = new();
     private readonly AndroidMessageListener _messageListener = new();
+    private readonly VpnServiceStops _stops;
     private VpnServiceHost? _vpnServiceHost;
     private bool _isDestroyed;
     private AndroidVpnNotification? _notification;
@@ -56,10 +57,6 @@ public class AndroidVpnService : VpnService, IVpnServiceHandler
     // never overtakes a connect still on its way to the host. The starts come on the main thread and the revoke on a
     // binder thread, so it is changed under its lock
     private Task _commands = Task.CompletedTask;
-
-    // The start whose work the host was last handed, which the host's stop is of: a start Android has counted since,
-    // still on its way here, keeps the service. -1: none yet, and a stop then stops all
-    private volatile int _handledStartId = -1;
 
     /// <summary>
     /// The action of the intent that disconnects the service, as its notification's button sends it:
@@ -70,6 +67,7 @@ public class AndroidVpnService : VpnService, IVpnServiceHandler
     /// <summary>Initializes a new instance of the <see cref="AndroidVpnService"/> class, as Android makes it.</summary>
     public AndroidVpnService()
     {
+        _stops = new VpnServiceStops(StopSelf);
         VhLogger.Instance.LogInformation(
             "AndroidVpnService has bee constructed. ProcessId: {ProcessId}", Process.GetCurrentProcess().Id);
     }
@@ -137,12 +135,13 @@ public class AndroidVpnService : VpnService, IVpnServiceHandler
                     return;
 
                 AndroidTlsProvider.EnsureInstalled(); // before the first handshake; after the log
-                _handledStartId = startId;
-                _ = host.TryConnect(forceReconnect: forceReconnect, isAlwaysOn: alwaysOn);
+                _stops.BeginConnect(startId);
+                _ = host.TryConnect(forceReconnect: forceReconnect, isAlwaysOn: alwaysOn)
+                    .ContinueWith(_ => _stops.EndConnect(), TaskScheduler.Default);
             }
             catch (Exception ex) {
                 VhLogger.Instance.LogError(ex, "Could not start VPN service host.");
-                StopSelf(startId);
+                _stops.Abandon(startId);
             }
         });
 
@@ -151,10 +150,11 @@ public class AndroidVpnService : VpnService, IVpnServiceHandler
 
     private StartCommandResult ProcessDisconnectAction(int startId)
     {
+        // the session's end stops the service; where nothing runs, this start stops it here, with nothing to disconnect
         Enqueue(() => {
             if (GetHost() is { } host) {
-                _handledStartId = startId;
-                _ = host.TryDisconnect();
+                if (_stops.TryBeginOther(startId))
+                    _ = host.TryDisconnect();
             }
             else {
                 StopSelf(startId);
@@ -169,12 +169,12 @@ public class AndroidVpnService : VpnService, IVpnServiceHandler
         VhLogger.Instance.LogWarning("VpnService received an unknown action: {Action}", action);
         var result = GetHost() is null ? StartCommandResult.NotSticky : StartCommandResult.Sticky;
 
-        // ignored, so it is no start the host's stop waits for
+        // ignored: the host's next stop names it, and where nothing runs this start stops the service here
         Enqueue(() => {
             if (GetHost() is null)
                 StopSelf(startId);
             else
-                _handledStartId = startId;
+                _stops.TryBeginOther(startId);
         });
 
         return result;
@@ -212,10 +212,10 @@ public class AndroidVpnService : VpnService, IVpnServiceHandler
         }
     }
 
-    // the host's stop, of the start whose work it was last handed: a start Android has counted since keeps the service
+    // the host's stop, once its session has ended with none to follow (VpnServiceStops)
     void IVpnServiceHandler.StopSelf()
     {
-        StopSelf(_handledStartId);
+        _stops.Ask();
     }
 
     /// <inheritdoc/>
@@ -233,10 +233,15 @@ public class AndroidVpnService : VpnService, IVpnServiceHandler
     /// <exception cref="ArgumentOutOfRangeException">The settings' queue capacity is less than 1.</exception>
     public IVpnAdapter CreateAdapter(VpnAdapterSettings adapterSettings)
     {
-        return new AndroidVpnAdapter(this, new AndroidVpnAdapterSettings(adapterSettings) {
+        var adapter = new AndroidVpnAdapter(this, new AndroidVpnAdapterSettings(adapterSettings) {
             AdapterName = adapterSettings.AdapterName,
             Blocking = adapterSettings.Blocking
         });
+
+        // open until the session's client closes it: a stop the host asked for while a connect was under way waits for it
+        _stops.AddAdapter(adapter);
+        adapter.Disposed += (_, _) => _stops.RemoveAdapter(adapter);
+        return adapter;
     }
 
     /// <inheritdoc/>
@@ -347,11 +352,13 @@ public class AndroidVpnService : VpnService, IVpnServiceHandler
     /// <inheritdoc/>
     /// <remarks>
     /// Where the service has a host, it disconnects with a <see cref="VpnServiceRevokedException"/>, as the system or
-    /// another VPN app took the VPN; otherwise it does nothing, as each start that made no host stopped itself. It comes
-    /// after the work of the starts before it.
+    /// another VPN app took the VPN; otherwise it does nothing, as each start that made no host stopped itself. It
+    /// disconnects at once, as the revoked adapter fails at once and the session's end must tell of the revoke, and again
+    /// after the work of the starts before it, as a connect still on its way here undoes the first.
     /// </remarks>
     public override void OnRevoke()
     {
+        _ = GetHost()?.TryDisconnect(new VpnServiceRevokedException());
         Enqueue(() => {
             // no host: the base's stopSelf() would stop a start still on its way here too
             var host = GetHost();

@@ -19,14 +19,21 @@ internal class VpnServiceConnectState(
     private Task _connectsEnded = Task.CompletedTask; // every connect's end and replaced client's close so far
     private IVpnAdapter? _vpnAdapter; // the last one registered (SetVpnAdapter), which a revoke takes down at once
     private bool _isConnectAsked; // a connect has come, the service's own reconnects aside
+    private Exception? _disconnectException; // a stop's reason, for the session it was asked in
+    private int _disconnectSessionId;
 
     // the client the host follows, or null while a connect makes one
     public VpnHoodClient? Client { get; private set; }
 
     public bool IsDisconnectRequested { get; private set; }
 
-    // why the stop was asked for, or null for a person's own
-    public Exception? DisconnectException { get; private set; }
+    // Why the session ends: the reason of a stop asked in it, or null, for a person's own stop or none. By the session
+    // that writes, as a newer one may have begun and been stopped meanwhile
+    public Exception? GetDisconnectException(int sessionId)
+    {
+        lock (context.SessionLock)
+            return _disconnectSessionId == sessionId ? _disconnectException : null;
+    }
 
     public bool IsDisposed { get; private set; }
 
@@ -59,6 +66,7 @@ internal class VpnServiceConnectState(
         return vpnServiceHandler.CanReconnect && !IsDisconnectRequested && !IsDisposed;
     }
 
+
     // Begins a connect, or says why none begins. endedSessionId: set for the service's own reconnect, else null
     public ConnectAdmission Admit(bool forceReconnect, int? endedSessionId)
     {
@@ -80,7 +88,7 @@ internal class VpnServiceConnectState(
             if (endedSessionId is null) {
                 if (_isConnectAsked) {
                     IsDisconnectRequested = false;
-                    DisconnectException = null;
+                    _disconnectException = null;
                 }
 
                 _isConnectAsked = true;
@@ -161,8 +169,9 @@ internal class VpnServiceConnectState(
     {
         lock (context.SessionLock) {
             IsDisconnectRequested = true;
-            exception ??= DisconnectException;
-            DisconnectException = exception;
+            exception ??= GetDisconnectException(context.SessionId);
+            _disconnectException = exception;
+            _disconnectSessionId = context.SessionId;
             return new RequestedDisconnect {
                 ConnectCts = _connectCts,
                 ConnectsEnded = _connectsEnded,
@@ -178,7 +187,7 @@ internal class VpnServiceConnectState(
     public bool TryGetStopReason(int sessionId, out Exception? reason)
     {
         lock (context.SessionLock) {
-            reason = DisconnectException;
+            reason = GetDisconnectException(sessionId);
             return IsDisconnectRequested && context.SessionId == sessionId;
         }
     }

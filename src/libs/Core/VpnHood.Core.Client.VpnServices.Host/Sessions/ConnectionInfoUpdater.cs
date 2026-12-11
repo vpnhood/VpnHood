@@ -78,7 +78,8 @@ internal class ConnectionInfoUpdater(
     {
         await TryFlushProxyStatuses(client, CancellationToken.None).Vhc();
         await context.TryWriteConnectionInfo(sessionId,
-            () => ConnectionInfoBuilder.Build(client, connectState.DisconnectException), CancellationToken.None).Vhc();
+            () => ConnectionInfoBuilder.Build(client, connectState.GetDisconnectException(sessionId)),
+            CancellationToken.None).Vhc();
     }
 
     private async Task Update(VpnHoodClient client, bool isAnswer, CancellationToken cancellationToken)
@@ -91,7 +92,7 @@ internal class ConnectionInfoUpdater(
             return;
 
         // judged by what would be written, as the end may be noticed meanwhile
-        var connectionInfo = ConnectionInfoBuilder.Build(client, connectState.DisconnectException);
+        var connectionInfo = ConnectionInfoBuilder.Build(client, connectState.GetDisconnectException(sessionId));
         if (connectState.IsReconnectEnd(connectionInfo))
             return;
 
@@ -100,7 +101,7 @@ internal class ConnectionInfoUpdater(
         // meanwhile, which comes in its own update, after the kill switch's changes
         if (connectionInfo.ClientState is not (ClientState.Disconnecting or ClientState.Disposed)) {
             await context.TryWriteConnectionInfo(sessionId, () => {
-                var liveInfo = ConnectionInfoBuilder.Build(client, connectState.DisconnectException);
+                var liveInfo = ConnectionInfoBuilder.Build(client, connectState.GetDisconnectException(sessionId));
                 return liveInfo.ClientState is ClientState.Disconnecting or ClientState.Disposed ||
                        connectState.IsReconnectEnd(liveInfo)
                     ? null
@@ -120,7 +121,8 @@ internal class ConnectionInfoUpdater(
             await context.TryRewriteEnd(sessionId, cancellationToken).Vhc();
         else if (!isAnswer)
             await context.TryWriteConnectionInfo(sessionId,
-                () => ConnectionInfoBuilder.Build(client, connectState.DisconnectException, ClientState.Disconnecting),
+                () => ConnectionInfoBuilder.Build(client, connectState.GetDisconnectException(sessionId),
+                    ClientState.Disconnecting),
                 cancellationToken).Vhc();
     }
 

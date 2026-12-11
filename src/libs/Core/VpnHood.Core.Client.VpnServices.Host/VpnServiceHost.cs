@@ -271,7 +271,7 @@ public class VpnServiceHost : IVpnTunnelHolder, IDisposable
         // a session that ended for a new connect: the app does not see its end, as the service connects again at once
         if (_connectState.IsReconnectEnd(client)) {
             if (client.State is ClientState.Disposed)
-                _ = ReconnectAfterSessionEnd(client);
+                _ = ReconnectAfterSessionEnd(client, sessionId);
 
             return;
         }
@@ -290,13 +290,16 @@ public class VpnServiceHost : IVpnTunnelHolder, IDisposable
         _notification.ShowClientState(client, sessionId, CancellationToken.None);
     }
 
-    // One reconnect per ended client, and none once a stop is asked for. After a server move it passes on the new
-    // addresses the move's check found: a lookup now may still go through the old VPN, which Android tears down a
-    // moment later
-    private async Task ReconnectAfterSessionEnd(VpnHoodClient client)
+    // One reconnect per ended client, and none once a stop is asked for, which may have come since its end was taken for
+    // a reconnect: the client's own end then runs here, as no other stops the service. After a server move it passes on
+    // the new addresses the move's check found: a lookup now may still go through the old VPN, which Android tears down
+    // a moment later
+    private async Task ReconnectAfterSessionEnd(VpnHoodClient client, int sessionId)
     {
-        if (_connectState.ClaimEndedClient(client) is not { } endedSessionId)
+        if (_connectState.ClaimEndedClient(client) is not { } endedSessionId) {
+            await NewSession(sessionId).EndClientSession(client).Vhc();
             return;
+        }
 
         client.StateChanged -= VpnHoodClient_StateChanged;
         VhLogger.Instance.LogInformation("The session has ended for a new connect, so the VPN service connects again. " +
@@ -375,7 +378,7 @@ public class VpnServiceHost : IVpnTunnelHolder, IDisposable
             // is the stop's as it stands when the end is written: a revoke during the teardown is the end's, which
             // the app keeps the tunnel's handover and always on by
             await Context.TryWriteConnectionInfo(disconnect.SessionId, () => {
-                var exception = _connectState.DisconnectException ?? disconnect.Exception;
+                var exception = _connectState.GetDisconnectException(disconnect.SessionId) ?? disconnect.Exception;
                 return client != null
                     ? ConnectionInfoBuilder.Build(client, exception, ClientState.Disposed)
                     : ConnectionInfoBuilder.BuildWithoutClient(ClientState.Disposed, sessionName: null, exception);

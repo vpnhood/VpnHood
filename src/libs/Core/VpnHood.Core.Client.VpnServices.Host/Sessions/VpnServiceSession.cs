@@ -222,7 +222,8 @@ internal sealed class VpnServiceSession(
             // write skips the proxies' save and is not awaited, so neither delays the tunnel's release
             await killSwitch.EndChanges(sessionId).Vhc();
             _ = context.TryWriteConnectionInfo(sessionId,
-                () => ConnectionInfoBuilder.Build(client, connectState.DisconnectException, ClientState.Disconnecting),
+                () => ConnectionInfoBuilder.Build(client, connectState.GetDisconnectException(sessionId),
+                    ClientState.Disconnecting),
                 CancellationToken.None);
 
             await connectState.ConnectsEnded.Vhc();

@@ -1363,6 +1363,34 @@ public class VpnServiceManagerTest : TestBase
             ReadStatusState(Path.Combine(device.VpnServiceConfigFolder, ClientOptions.VpnStatusFileName)));
     }
 
+    // Android brought a revoke behind the starts' work before it, and the revoked adapter fails at once, so where that
+    // work was under way the session's end, which the adapter's loss brought, came first and told of the adapter, not of
+    // the revoke (409). Android's service now stops at once too: the stop's reason is the session's from its call, so
+    // the end tells of the revoke whichever way it is written first
+    [TestMethod]
+    public async Task A_stop_for_a_revoke_is_the_ends_reason_beside_the_adapters_loss()
+    {
+        await using var server = await TestHelper.CreateServer();
+        var token = await TestHelper.CreateAccessToken(server);
+        using var device = new TestDevice(TestHelper, _ => new TestNullVpnAdapter());
+        using var manager = new VpnServiceManager(device, eventWatcherInterval: null, IdleJobRunner);
+        await manager.Start(uiContext: null,
+            new VpnServiceOptions { ClientOptions = TestHelper.CreateClientOptions(token) }, TestCt);
+
+        var service = device.VpnService ?? throw new InvalidOperationException("The service has not started.");
+        var statusFilePath = Path.Combine(device.VpnServiceConfigFolder, ClientOptions.VpnStatusFileName);
+        await AssertEqualsWait(ClientState.Connected, () => ReadStatusState(statusFilePath), "the session up");
+
+        var adapter = service.CurrentVpnAdapter ?? throw new InvalidOperationException("The session has no adapter.");
+        var stop = service.Disconnect(new VpnServiceRevokedException());
+        await adapter.DisposeAsync();
+        await stop.WaitAsync(TimeSpan.FromSeconds(30), TestCt);
+
+        var connectionInfo = ReadStatus(statusFilePath);
+        Assert.AreEqual(ClientState.Disposed, connectionInfo?.ClientState);
+        Assert.IsTrue(connectionInfo?.Error?.Is<VpnServiceRevokedException>(), "The end does not tell of the revoke.");
+    }
+
     // A client made as a revoke took the adapter down, before the revoke's disconnect had canceled its connect, was
     // made the service's: the connect went on, its session up for a moment on the tunnel another app had asked for. A
     // client made once a stop is asked for goes

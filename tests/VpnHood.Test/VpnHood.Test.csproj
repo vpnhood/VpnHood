@@ -34,6 +34,9 @@
 
 		<!-- as is the iOS adapter's choice of its IPv6 routes -->
 		<Compile Include="..\..\src\libs\Net\VpnHood.Net.VpnAdapters.IosTun\IosTunRoutes.cs" Link="Device\IosTunRoutes.cs" />
+
+		<!-- and when the Android VPN service stops itself -->
+		<Compile Include="..\..\src\libs\Core\VpnHood.Core.Client.VpnServices.Host.Android\VpnServiceStops.cs" Link="Device\VpnServiceStops.cs" />
 	</ItemGroup>
 
 	<ItemGroup>

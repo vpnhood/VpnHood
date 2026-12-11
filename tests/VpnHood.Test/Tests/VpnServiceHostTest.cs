@@ -9,6 +9,7 @@ using VpnHood.Core.Filtering.Abstractions;
 using VpnHood.Core.Proxies.Management.Abstractions;
 using VpnHood.Core.Proxies.Management.Abstractions.Options;
 using VpnHood.Net.Toolkit.ApiClients;
+using VpnHood.Net.VpnAdapters.Abstractions;
 using VpnHood.Test.Device;
 using VpnHood.Test.Providers;
 
@@ -157,6 +158,23 @@ public class VpnServiceHostTest : TestBase
         Assert.IsTrue(domainFilter.IsDisposed);
     }
 
+    // A stop's reason was the host's, not its session's: a session that ends as a newer one begins and is stopped read
+    // the newer one's reason, and its end told of it for a moment. It is the session's own
+    [TestMethod]
+    public void A_newer_sessions_stop_reason_is_not_an_older_ones()
+    {
+        var context = new VpnServiceContext(CreateFolder());
+        var connectState = new VpnServiceConnectState(context, new UnusedHandler(), (_, _) => { });
+        var olderSessionId = connectState.Admit(forceReconnect: true, endedSessionId: null).Connect?.SessionId ??
+                             throw new InvalidOperationException("The first connect was not admitted.");
+        var newerSessionId = connectState.Admit(forceReconnect: true, endedSessionId: null).Connect?.SessionId ??
+                             throw new InvalidOperationException("The second connect was not admitted.");
+
+        connectState.MarkDisconnectRequested(new VpnServiceRevokedException());
+        Assert.IsNull(connectState.GetDisconnectException(olderSessionId), "The older session read the newer one's stop.");
+        Assert.IsTrue(connectState.GetDisconnectException(newerSessionId) is VpnServiceRevokedException);
+    }
+
     private string CreateFolder()
     {
         var folder = Path.Combine(TestHelper.WorkingPath, nameof(VpnServiceHostTest) + "_" + Guid.CreateVersion7());
@@ -189,6 +207,20 @@ public class VpnServiceHostTest : TestBase
 
         public override IIpMapper CreateIpMapper(VpnHoodClientParams clientParams) =>
             throw new InvalidOperationException("The mapper failed.");
+    }
+
+    // a platform of which nothing is used here
+    private sealed class UnusedHandler : IVpnServiceHandler
+    {
+        public bool CanReconnect => true;
+
+        public IVpnAdapter CreateAdapter(VpnAdapterSettings adapterSettings) =>
+            throw new NotSupportedException();
+
+        public VpnHoodClientFactory CreateClientFactory() => throw new NotSupportedException();
+        public void ShowNotification(ConnectionInfo connectionInfo, CancellationToken cancellationToken) { }
+        public void StopNotification() { }
+        public void StopSelf() { }
     }
 
     // a filter that only tells whether it was closed

@@ -22,7 +22,8 @@ internal class VpnServiceNotification(
             if (!CanShow(sessionId) || connectState.Client != client || connectState.IsReconnectEnd(client))
                 return;
 
-            vpnServiceHandler.ShowNotification(ConnectionInfoBuilder.Build(client, connectState.DisconnectException),
+            vpnServiceHandler.ShowNotification(
+                ConnectionInfoBuilder.Build(client, connectState.GetDisconnectException(sessionId)),
                 cancellationToken);
         }
     }

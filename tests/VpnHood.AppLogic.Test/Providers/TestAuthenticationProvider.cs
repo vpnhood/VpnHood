@@ -6,7 +6,16 @@ namespace VpnHood.AppLogic.Test.Providers;
 internal class TestAuthenticationProvider : IAuthenticationProvider
 {
     public IReadOnlyList<string> ProviderIds => [AuthProviders.Google];
-    public string? UserId { get; private set; }
+    /// <summary>Set to make the read of the signed-in user fail, as a provider whose store cannot be read.</summary>
+    public Exception? UserIdException { get; set; }
+
+    public string? UserId {
+        get => UserIdException is { } userIdException ? throw userIdException : field;
+        private set;
+    }
+
+    /// <summary>The user the next sign-in signs in, as another person signing in on the same device.</summary>
+    public string NextUserId { get; set; } = Guid.Empty.ToString();
 
     public Task<string?> GetAccessToken(CancellationToken cancellationToken)
     {
@@ -26,7 +35,7 @@ internal class TestAuthenticationProvider : IAuthenticationProvider
     public Task<SignInResult> SignIn(IUiContext? uiContext, SignInOptions signInOptions,
         CancellationToken cancellationToken)
     {
-        UserId = Guid.Empty.ToString();
+        UserId = NextUserId;
         return Task.FromResult(new SignInResult { State = SignInState.SignedIn });
     }
 

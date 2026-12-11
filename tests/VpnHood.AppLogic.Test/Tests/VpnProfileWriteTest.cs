@@ -20,7 +20,7 @@ public class VpnProfileWriteTest : TestAppBase
         await using var app = TestAppHelper.CreateClientApp();
         var storageProvider = new WriteRefusingStorageProvider { IsRefusing = false };
         var storage = new Storage(storageProvider, Path.Combine(TestAppHelper.WorkingPath, Guid.NewGuid().ToString()));
-        var profileService = new VpnProfileService(storage, app.Descriptor);
+        var profileService = new VpnProfileService(storage, app.Descriptor, authenticationProvider: null);
         var profile = profileService.ImportAccessKey(CreateToken().ToAccessKey());
 
         storageProvider.IsRefusing = true;
@@ -34,7 +34,9 @@ public class VpnProfileWriteTest : TestAppBase
         // the next write, of another change, carries neither refused one
         storageProvider.IsRefusing = false;
         profileService.ImportAccessKey(CreateToken().ToAccessKey());
-        var savedProfile = new VpnProfileService(storage, app.Descriptor).FindById(profile.VpnProfileId);
+        var savedProfile = new VpnProfileService(storage, app.Descriptor, authenticationProvider: null)
+            .FindById(profile.VpnProfileId);
+
         Assert.IsNotNull(savedProfile, "The refused delete was written with the next change.");
         Assert.AreNotEqual("renamed", savedProfile.VpnProfileName, "The refused rename was written with the next change.");
     }

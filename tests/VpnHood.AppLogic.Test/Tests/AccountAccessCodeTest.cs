@@ -5,10 +5,12 @@ using VpnHood.AppLogic.Api.VpnProfiles;
 using VpnHood.AppLogic.Api.Premium;
 using VpnHood.AppLogic.App;
 using VpnHood.AppLogic.App.Services.Accounts;
+using VpnHood.AppLogic.App.VpnProfiles;
 using VpnHood.AppLogic.Test.Providers;
 using VpnHood.Core.Common.Exceptions;
 using VpnHood.Core.Common.Messaging;
 using VpnHood.Core.Common.Tokens;
+using VpnHood.Net.Toolkit.Storages;
 using VpnHood.Net.Toolkit.Utils;
 using VpnHood.AppLogic.Abstractions.UiContexts;
 
@@ -61,10 +63,10 @@ public class AccountAccessCodeTest : TestAppBase
     }
 
     /// <summary>A signed-in person with NO store subscription — served by the account's own code alone.</summary>
-    private static Account CreateFreeAccount(string? accessCode = null)
+    private static Account CreateFreeAccount(string? accessCode = null, string? userId = null)
     {
         return new Account {
-            UserId = Guid.Empty.ToString(),
+            UserId = userId ?? Guid.Empty.ToString(),
             Email = "buyer@example.com",
             Subscription = null,
             AccessCodeInfo = accessCode != null ? new AccessCodeInfo { AccessCode = accessCode } : null
@@ -82,8 +84,27 @@ public class AccountAccessCodeTest : TestAppBase
 
     private static void TypeAccessCode(VpnHoodApp app, Guid vpnProfileId, string? accessCode)
     {
-        app.VpnProfileService.Update(vpnProfileId,
+        TypeAccessCode(app.VpnProfileService, vpnProfileId, accessCode);
+    }
+
+    private static void TypeAccessCode(VpnProfileService profileService, Guid vpnProfileId, string? accessCode)
+    {
+        profileService.Update(vpnProfileId,
             new VpnProfileUpdateParams { AccessCode = new Patch<string?>(accessCode) });
+    }
+
+    // a profile store of the test's own, in a folder of its own
+    private Storage CreateStorage()
+    {
+        return new Storage(new FileSystemStorageProvider(),
+            Path.Combine(TestAppHelper.WorkingPath, Guid.NewGuid().ToString()));
+    }
+
+    private static void AssertUpload(TestAccountProvider accountProvider, string userId, string accessCode)
+    {
+        var upload = accountProvider.AccessCodeUploads.Single();
+        Assert.AreEqual(userId, upload.UserId, "The code went to another account.");
+        Assert.AreEqual(accessCode, upload.AccessCode);
     }
 
     private Task SignIn(AccountService accountService)
@@ -437,6 +458,245 @@ public class AccountAccessCodeTest : TestAppBase
 
         Assert.IsNotNull(app.VpnProfileService.Get(profileId).AccessCode,
             "a code the account never took never became the account's, so it is not the account's to take away");
+    }
+
+    // A code typed while the portal is out of reach waits for the account signed in when it was typed: another
+    // account signed in on the device before the upload, a shared device's say, never gets it, while the device goes on
+    // using it, and the account it waits for gets it once back (finding 390)
+    [TestMethod]
+    public async Task A_waiting_code_goes_only_to_the_account_it_was_typed_for()
+    {
+        var typedCode = TestAppHelper.BuildAccessCode();
+        var accountProvider = new TestAccountProvider { Account = CreateFreeAccount(userId: "user-a") };
+        var authenticationProvider = accountProvider.TestAuthenticationProvider;
+        await using var app = CreateAppWithAccount(accountProvider);
+        var accountService = GetAccountService(app);
+        authenticationProvider.NextUserId = "user-a";
+        await SignIn(accountService);
+
+        // A types a code with the portal out of reach: the connect's upload fails, and A signs out
+        var profileId = app.VpnProfileService.List().First().VpnProfileId;
+        accountProvider.SetAccessCodeException = new HttpRequestException("portal unreachable");
+        TypeAccessCode(app, profileId, typedCode);
+        await accountService.TryUploadPendingAccessCode(TestCt);
+        await accountService.AuthenticationService.SignOut(AppUiContext.RequiredContext, TestCt);
+
+        // B signs in on the same device with the portal back: neither the sign-in's refresh nor a connect's upload
+        // sends it
+        accountProvider.SetAccessCodeException = null;
+        authenticationProvider.NextUserId = "user-b";
+        accountProvider.Account = CreateFreeAccount(userId: "user-b");
+        await SignIn(accountService);
+        await accountService.TryUploadPendingAccessCode(TestCt);
+        Assert.IsEmpty(accountProvider.AccessCodeUploads, "B's account got the code A typed.");
+        var profile = app.VpnProfileService.Get(profileId);
+        Assert.AreEqual(typedCode, profile.AccessCode, "The device stopped using the code it holds.");
+        Assert.IsFalse(profile.IsAccessCodeSynced, "The code was taken as uploaded while A never got it.");
+
+        // A comes back: the code goes to A
+        await accountService.AuthenticationService.SignOut(AppUiContext.RequiredContext, TestCt);
+        authenticationProvider.NextUserId = "user-a";
+        accountProvider.Account = CreateFreeAccount(userId: "user-a");
+        await SignIn(accountService);
+        AssertUpload(accountProvider, "user-a", typedCode);
+        Assert.IsTrue(app.VpnProfileService.Get(profileId).IsAccessCodeSynced);
+    }
+
+    // A code typed while nobody is signed in goes to the first account it is offered to, which claims it before the
+    // upload: where that upload fails, the code waits for that account, not for whoever signs in next (finding 390)
+    [TestMethod]
+    public async Task A_code_typed_signed_out_waits_for_the_first_account_it_was_offered_to()
+    {
+        var typedCode = TestAppHelper.BuildAccessCode();
+        var accountProvider = new TestAccountProvider { Account = CreateFreeAccount(userId: "user-a") };
+        var authenticationProvider = accountProvider.TestAuthenticationProvider;
+        await using var app = CreateAppWithAccount(accountProvider);
+        var accountService = GetAccountService(app);
+        var profileId = app.VpnProfileService.List().First().VpnProfileId;
+        TypeAccessCode(app, profileId, typedCode);
+
+        // A signs in with the portal out of reach: the sign-in's refresh fails at the upload
+        authenticationProvider.NextUserId = "user-a";
+        accountProvider.SetAccessCodeException = new HttpRequestException("portal unreachable");
+        await Assert.ThrowsExactlyAsync<HttpRequestException>(() => SignIn(accountService));
+        await accountService.AuthenticationService.SignOut(AppUiContext.RequiredContext, TestCt);
+
+        // B signs in with the portal back: the code waits for A
+        accountProvider.SetAccessCodeException = null;
+        authenticationProvider.NextUserId = "user-b";
+        accountProvider.Account = CreateFreeAccount(userId: "user-b");
+        await SignIn(accountService);
+        Assert.IsEmpty(accountProvider.AccessCodeUploads, "B's account got the code A's sign-in claimed.");
+        Assert.IsFalse(app.VpnProfileService.Get(profileId).IsAccessCodeSynced);
+    }
+
+    // An account ranking a waiting code is no sign that the account it waits for got it, nor its slot: the code waits
+    // for its upload, which alone makes it the account's (finding 390)
+    [TestMethod]
+    public async Task An_account_ranking_a_waiting_code_leaves_it_to_its_upload()
+    {
+        var typedCode = TestAppHelper.BuildAccessCode();
+        var accountProvider = new TestAccountProvider { Account = CreateFreeAccount(userId: "user-a") };
+        await using var app = CreateAppWithAccount(accountProvider);
+        var accountService = GetAccountService(app);
+        accountProvider.TestAuthenticationProvider.NextUserId = "user-a";
+        await SignIn(accountService);
+
+        // typed on the device, the profile's own write, and not uploaded yet
+        var profileId = app.VpnProfileService.List().First().VpnProfileId;
+        TypeAccessCode(app, profileId, typedCode);
+
+        app.VpnProfileService.SetAccountAccessCode(profileId, typedCode, userId: "user-a");
+        Assert.IsFalse(app.VpnProfileService.Get(profileId).IsAccessCodeSynced,
+            "An account ranking the code took it as uploaded.");
+
+        await accountService.TryUploadPendingAccessCode(TestCt);
+        AssertUpload(accountProvider, "user-a", typedCode);
+        Assert.IsTrue(app.VpnProfileService.Get(profileId).IsAccessCodeSynced);
+    }
+
+    // The account a waiting code goes to is kept with the profile, the one it was typed for and the one that claimed a
+    // code typed signed out, so both hold after a restart (finding 390)
+    [TestMethod]
+    public async Task A_waiting_codes_account_is_kept_across_a_restart()
+    {
+        await using var app = TestAppHelper.CreateClientApp();
+        var authenticationProvider = new TestAuthenticationProvider { NextUserId = "user-a" };
+        var storage = CreateStorage();
+        var profileService = new VpnProfileService(storage, app.Descriptor, authenticationProvider);
+        var typedFor = profileService.ImportAccessKey(CreateToken().ToAccessKey());
+        var claimed = profileService.ImportAccessKey(CreateToken().ToAccessKey());
+
+        // typed signed out, then claimed by the first account it is offered to
+        TypeAccessCode(profileService, claimed.VpnProfileId, TestAppHelper.BuildAccessCode());
+        Assert.IsNotNull(profileService.ClaimAccessCode(claimed.VpnProfileId, "user-b"));
+
+        // typed while A is signed in
+        await authenticationProvider.SignIn(uiContext: null, new SignInOptions { ProviderId = AuthProviders.Google },
+            TestCt);
+
+        TypeAccessCode(profileService, typedFor.VpnProfileId, TestAppHelper.BuildAccessCode());
+
+        // the profiles read again from their file, as at the app's next start
+        var reloaded = new VpnProfileService(storage, app.Descriptor, authenticationProvider: null);
+        Assert.AreEqual("user-a", reloaded.FindById(typedFor.VpnProfileId)?.AccessCodeUserId);
+        Assert.AreEqual("user-b", reloaded.FindById(claimed.VpnProfileId)?.AccessCodeUserId);
+    }
+
+    // A code waiting for an account that signed out gives way to the code the account signed in now serves, so its
+    // person is served on the device by what they pay for; the waiting code goes to neither account (finding 390)
+    [TestMethod]
+    public async Task Another_accounts_waiting_code_gives_way_to_the_signed_in_accounts_own()
+    {
+        var typedCode = TestAppHelper.BuildAccessCode();
+        var accountCode = BuildDistinctAccessCode(typedCode);
+        var accountProvider = new TestAccountProvider { Account = CreateFreeAccount(userId: "user-a") };
+        var authenticationProvider = accountProvider.TestAuthenticationProvider;
+        await using var app = CreateAppWithAccount(accountProvider);
+        var accountService = GetAccountService(app);
+        authenticationProvider.NextUserId = "user-a";
+        await SignIn(accountService);
+
+        // A types a code with the portal out of reach, and signs out
+        var profileId = app.VpnProfileService.List().First().VpnProfileId;
+        accountProvider.SetAccessCodeException = new HttpRequestException("portal unreachable");
+        TypeAccessCode(app, profileId, typedCode);
+        await accountService.AuthenticationService.SignOut(AppUiContext.RequiredContext, TestCt);
+
+        // B, whose account serves a code of its own, signs in with the portal back
+        accountProvider.SetAccessCodeException = null;
+        authenticationProvider.NextUserId = "user-b";
+        accountProvider.Account = CreateFreeAccount(accountCode, userId: "user-b");
+        await SignIn(accountService);
+
+        Assert.IsEmpty(accountProvider.AccessCodeUploads, "B's account got the code A typed.");
+        var profile = app.VpnProfileService.Get(profileId);
+        Assert.AreEqual(accountCode, profile.AccessCode, "B's own code did not reach the device.");
+        Assert.IsTrue(profile.IsAccessCodeSynced);
+    }
+
+    // The person signed in typing a waiting code again makes it theirs, as typing is the choice: a code waiting for an
+    // account that never comes back is not stranded (finding 390)
+    [TestMethod]
+    public async Task Typing_a_waiting_code_again_makes_it_the_signed_in_accounts()
+    {
+        var typedCode = TestAppHelper.BuildAccessCode();
+        var accountProvider = new TestAccountProvider { Account = CreateFreeAccount(userId: "user-a") };
+        var authenticationProvider = accountProvider.TestAuthenticationProvider;
+        await using var app = CreateAppWithAccount(accountProvider);
+        var accountService = GetAccountService(app);
+        authenticationProvider.NextUserId = "user-a";
+        await SignIn(accountService);
+
+        // A's code waits for A, who signs out; B, whose account serves none, signs in
+        var profileId = app.VpnProfileService.List().First().VpnProfileId;
+        accountProvider.SetAccessCodeException = new HttpRequestException("portal unreachable");
+        TypeAccessCode(app, profileId, typedCode);
+        await accountService.AuthenticationService.SignOut(AppUiContext.RequiredContext, TestCt);
+        accountProvider.SetAccessCodeException = null;
+        authenticationProvider.NextUserId = "user-b";
+        accountProvider.Account = CreateFreeAccount(userId: "user-b");
+        await SignIn(accountService);
+        Assert.IsEmpty(accountProvider.AccessCodeUploads);
+
+        // B types it again: B's now
+        TypeAccessCode(app, profileId, typedCode);
+        await accountService.TryUploadPendingAccessCode(TestCt);
+        AssertUpload(accountProvider, "user-b", typedCode);
+        Assert.IsTrue(app.VpnProfileService.Get(profileId).IsAccessCodeSynced);
+    }
+
+    // An upload marks its code synced only for the account it was made for: the same code owed to another account by
+    // then still owes that account its upload (finding 390)
+    [TestMethod]
+    public async Task An_upload_marks_its_code_synced_only_for_its_own_account()
+    {
+        await using var app = TestAppHelper.CreateClientApp();
+        var authenticationProvider = new TestAuthenticationProvider { NextUserId = "user-b" };
+        await authenticationProvider.SignIn(uiContext: null, new SignInOptions { ProviderId = AuthProviders.Google },
+            TestCt);
+
+        var profileService = new VpnProfileService(CreateStorage(), app.Descriptor, authenticationProvider);
+        var profile = profileService.ImportAccessKey(CreateToken().ToAccessKey());
+        var accessCode = TestAppHelper.BuildAccessCode();
+        TypeAccessCode(profileService, profile.VpnProfileId, accessCode);
+
+        profileService.MarkAccessCodeSynced(profile.VpnProfileId, accessCode, userId: "user-a");
+        Assert.IsFalse(profileService.FindById(profile.VpnProfileId)?.IsAccessCodeSynced,
+            "An upload for A marked the code owed to B synced.");
+
+        profileService.MarkAccessCodeSynced(profile.VpnProfileId, accessCode, userId: "user-b");
+        Assert.IsTrue(profileService.FindById(profile.VpnProfileId)?.IsAccessCodeSynced);
+    }
+
+    // A typed code is owed to the account signed in, so a provider whose read of it throws fails the update whole, with
+    // nothing changed; the account's own code needs no such read and is applied all the same (finding 390)
+    [TestMethod]
+    public async Task A_throwing_sign_in_read_fails_a_typed_code_whole_and_spares_the_accounts()
+    {
+        await using var app = TestAppHelper.CreateClientApp();
+        var authenticationProvider = new TestAuthenticationProvider {
+            UserIdException = new InvalidOperationException("The sign-in could not be read.")
+        };
+
+        var profileService = new VpnProfileService(CreateStorage(), app.Descriptor, authenticationProvider);
+        var profile = profileService.ImportAccessKey(CreateToken().ToAccessKey());
+
+        Assert.ThrowsExactly<InvalidOperationException>(() => profileService.Update(profile.VpnProfileId,
+            new VpnProfileUpdateParams {
+                VpnProfileName = new Patch<string?>("renamed"),
+                AccessCode = new Patch<string?>(TestAppHelper.BuildAccessCode())
+            }));
+
+        var unchanged = profileService.FindById(profile.VpnProfileId);
+        Assert.IsNull(unchanged?.AccessCode, "The code changed though the update failed.");
+        Assert.AreNotEqual("renamed", unchanged?.VpnProfileName, "The name changed though the update failed.");
+
+        var accountCode = TestAppHelper.BuildAccessCode();
+        profileService.SetAccountAccessCode(profile.VpnProfileId, accountCode, userId: "user-a");
+        var applied = profileService.FindById(profile.VpnProfileId);
+        Assert.AreEqual(accountCode, applied?.AccessCode, "The account's code was not applied.");
+        Assert.IsTrue(applied?.IsAccessCodeSynced);
     }
 
     [TestMethod]

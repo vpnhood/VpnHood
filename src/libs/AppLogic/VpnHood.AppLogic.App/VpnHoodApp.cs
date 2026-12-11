@@ -367,7 +367,9 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             ChannelProtocols = protocols.Select(x => x.ToAppDto()).ToArray()
         };
 
-        VpnProfileService = new VpnProfileService(options.Storage.OpenStorage(FolderNameProfiles), Descriptor);
+        VpnProfileService = new VpnProfileService(options.Storage.OpenStorage(FolderNameProfiles), Descriptor,
+            options.AccountProvider?.AuthenticationProvider);
+
         _alwaysOnService = new AppAlwaysOnService(this, options.AlwaysOnOptions, _appPersistState);
         _killSwitchService = killSwitch != null ? new AppKillSwitchService(this, killSwitch) : null;
         _sessionEndWatcher = new SessionEndWatcher(

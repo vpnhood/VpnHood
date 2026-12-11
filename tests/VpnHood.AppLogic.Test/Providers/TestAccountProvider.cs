@@ -62,6 +62,9 @@ internal class TestAccountProvider : IAccountProvider
     /// <summary>The uploaded code, as the portal's single slot would hold it.</summary>
     public string? UploadedAccessCode { get; private set; }
 
+    /// <summary>The uploads the portal took, each with the user signed in when it landed.</summary>
+    public List<TestAccessCodeUpload> AccessCodeUploads { get; } = [];
+
     /// <summary>Set to hold each upload at the portal until the test completes it.</summary>
     public TaskCompletionSource? SetAccessCodeGate { get; set; }
 
@@ -86,6 +89,7 @@ internal class TestAccountProvider : IAccountProvider
 
         var account = Account ?? throw new InvalidOperationException("There is no account to upload to.");
         UploadedAccessCode = accessCode;
+        AccessCodeUploads.Add(new TestAccessCodeUpload(TestAuthenticationProvider.UserId, accessCode));
         // typing a code is saying "use this", so it is also the whole of Retry: writing a code puts
         // it back in the ranking (keyring plan §4)
         if (accessCode != null)

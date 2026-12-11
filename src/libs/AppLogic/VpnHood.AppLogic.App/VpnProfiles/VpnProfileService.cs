@@ -2,6 +2,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
+using VpnHood.AppLogic.Abstractions.Accounts;
 using VpnHood.AppLogic.Api.App;
 using VpnHood.AppLogic.Api.VpnProfiles;
 using VpnHood.Core.Common.Messaging;
@@ -41,16 +42,21 @@ public class VpnProfileService
     private readonly Lock _storeLock = new();
     private readonly Storage _storage;
     private readonly AppDescriptor _appDescriptor;
+    private readonly IAuthenticationProvider? _authenticationProvider;
     private VpnProfileInfo? _cashInfo;
     private string? _cashInfoRegion;
 
     // after each write of the store, off the writer's thread and lock
     internal event EventHandler? Changed;
 
-    internal VpnProfileService(Storage storage, AppDescriptor appDescriptor)
+    // authenticationProvider: who is signed in when a code is typed, the account the code then waits for; null where
+    // the app has no accounts
+    internal VpnProfileService(Storage storage, AppDescriptor appDescriptor,
+        IAuthenticationProvider? authenticationProvider)
     {
         _storage = storage;
         _appDescriptor = appDescriptor;
+        _authenticationProvider = authenticationProvider;
         _vpnProfiles = [.. LoadMigrated()];
         _savedProfilesJson = JsonSerializer.Serialize(_vpnProfiles);
     }
@@ -164,15 +170,19 @@ public class VpnProfileService
     internal VpnProfile Update(Guid vpnProfileId, VpnProfileUpdateParams updateParams)
     {
         lock (_storeLock) {
-            var item = ApplyUpdate(vpnProfileId, updateParams);
+            // a typed code is owed to the account signed in now, read before any field changes, so a provider whose
+            // read throws changes nothing
+            var accessCodeUserId = updateParams.AccessCode?.Value != null ? _authenticationProvider?.UserId : null;
+            var item = ApplyUpdate(vpnProfileId, updateParams, accessCodeUserId);
             Save();
             return item;
         }
     }
 
     /// <summary>
-    /// The account holds this code — it either ranked it for this device, or has just taken the one
-    /// typed here — so the device owes no upload for it (keyring plan §6).
+    /// The account holds this code, ranked for this device, so the device owes no upload for it; a code
+    /// typed here and waiting for its upload stays, as only that upload makes it the account's (keyring
+    /// plan §6).
     /// <para>
     /// Deliberately NOT a field on <see cref="VpnProfileUpdateParams" />: those params are
     /// reachable from the web API, and anything able to claim <i>already synced</i> could make a code
@@ -180,40 +190,85 @@ public class VpnProfileService
     /// knows this, and only it can say it.
     /// </para>
     /// </summary>
-    internal void SetAccountAccessCode(Guid vpnProfileId, string accessCode)
+    internal void SetAccountAccessCode(Guid vpnProfileId, string accessCode, string userId)
     {
         lock (_storeLock) {
             // A code typed on the device and not uploaded yet is the person's latest choice, which the account has not
             // heard of: it stays, as one typed during a refresh, after its upload step, would be thrown away. The
-            // refresh it asked for uploads it first (keyring plan §6)
-            if (FindById(vpnProfileId) is { AccessCode: { } typedCode, IsAccessCodeSynced: false } &&
-                typedCode != accessCode)
+            // refresh it asked for uploads it first (keyring plan §6). The account ranking the same code is no sign
+            // that its slot got it. One waiting for another account, which signed out before its upload, gives way:
+            // the person signed in now is served by this account's code
+            if (FindById(vpnProfileId) is { AccessCode: not null, IsAccessCodeSynced: false } waiting &&
+                (waiting.AccessCodeUserId == null || waiting.AccessCodeUserId == userId))
                 return;
 
             var item = ApplyUpdate(vpnProfileId,
-                new VpnProfileUpdateParams { AccessCode = new Patch<string?>(accessCode) });
+                new VpnProfileUpdateParams { AccessCode = new Patch<string?>(accessCode) }, accessCodeUserId: null);
 
-            // set even when the code did not change: that IS the upload landing on a code already here
+            // the account's, whether or not the code changed
             item.IsAccessCodeSynced = true;
+            item.AccessCodeUserId = null;
             Save();
         }
     }
 
-    // The account took this code, which the device uploaded: the profile owes no upload for it while it still holds
-    // it. A code typed since the upload began owes one of its own, so it stays unsynced
-    internal void MarkAccessCodeSynced(Guid vpnProfileId, string accessCode)
+    // The waiting code the account of that user takes: one typed for it, or one typed while nobody was signed in,
+    // claimed for it here, on disk, before the upload, so an upload that fails keeps it for that account. Null where
+    // the profile owes no upload, or owes it to another account
+    internal string? ClaimAccessCode(Guid vpnProfileId, string userId)
+    {
+        lock (_storeLock) {
+            if (FindById(vpnProfileId) is not { AccessCode: { } accessCode, IsAccessCodeSynced: false } item)
+                return null;
+
+            if (item.AccessCodeUserId == userId)
+                return accessCode;
+
+            if (item.AccessCodeUserId != null) {
+                VhLogger.Instance.LogInformation(
+                    "The waiting access code is owed to another account, so it is not uploaded to the one signed in.");
+                return null;
+            }
+
+            item.AccessCodeUserId = userId;
+            Save();
+            return accessCode;
+        }
+    }
+
+    // The account of that user took this code, which the device uploaded: the profile owes no upload for it while it
+    // still holds it for that account. Another code typed since the upload began, or the same one typed for another
+    // account, owes one of its own, so it stays unsynced
+    internal void MarkAccessCodeSynced(Guid vpnProfileId, string accessCode, string userId)
     {
         lock (_storeLock) {
             var item = FindById(vpnProfileId);
-            if (item == null || item.AccessCode != accessCode || item.IsAccessCodeSynced)
+            if (item == null || item.AccessCode != accessCode || item.IsAccessCodeSynced ||
+                item.AccessCodeUserId != userId)
                 return;
 
             item.IsAccessCodeSynced = true;
+            item.AccessCodeUserId = null;
             Save();
         }
     }
 
-    private VpnProfile ApplyUpdate(Guid vpnProfileId, VpnProfileUpdateParams updateParams)
+    // The account's code leaves with the account: cleared where the profile holds a synced one, checked in the same
+    // step, so a code typed meanwhile, which the account never took, stays with the device (keyring plan §6)
+    internal void ClearSyncedAccessCode(Guid vpnProfileId)
+    {
+        lock (_storeLock) {
+            if (FindById(vpnProfileId) is not { AccessCode: not null, IsAccessCodeSynced: true })
+                return;
+
+            ApplyUpdate(vpnProfileId, new VpnProfileUpdateParams { AccessCode = new Patch<string?>(null) },
+                accessCodeUserId: null);
+            Save();
+        }
+    }
+
+    // accessCodeUserId: the account a typed code is owed to, the one signed in when it was typed, or null
+    private VpnProfile ApplyUpdate(Guid vpnProfileId, VpnProfileUpdateParams updateParams, string? accessCodeUserId)
     {
         var item = FindById(vpnProfileId)
                    ?? throw new NotExistsException(
@@ -262,6 +317,9 @@ public class VpnProfileService
                 // account an upload until somebody says otherwise, and clearing one owes nothing (§6)
                 item.IsAccessCodeSynced = accessCode == null;
 
+                // typed while nobody is signed in, it is owed to the first account it is offered to
+                item.AccessCodeUserId = accessCode == null ? null : accessCodeUserId;
+
                 // a different (or no) code is a different credential — the old refusal is not its story
                 item.AccessCodeRefusal = null;
 
@@ -270,6 +328,11 @@ public class VpnProfileService
                     item.IsPremiumLocationSelected = false;
                     item.SelectedLocation = null;
                 }
+            }
+            else if (accessCode != null && !item.IsAccessCodeSynced && accessCodeUserId != null) {
+                // the same waiting code typed again by the person signed in is theirs now, as typing is the choice: a
+                // code waiting for an account that never comes back would otherwise stay stranded
+                item.AccessCodeUserId = accessCodeUserId;
             }
         }
 

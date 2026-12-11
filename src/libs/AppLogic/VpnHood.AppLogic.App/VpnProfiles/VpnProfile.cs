@@ -62,11 +62,19 @@ public class VpnProfile
     /// </summary>
     /// <remarks>
     /// When someone is signed in, the app tries to upload the selected profile's waiting code at the next account
-    /// refresh and right after a connect; a sign-out keeps a waiting code, as a code the account never took is the
-    /// device's own. It is <see langword="true"/> for a code from the account, for a typed code once uploaded, and
-    /// where there is no code.
+    /// refresh and right after a connect, only to the account signed in when the code was typed, or, for a code typed
+    /// while nobody was, to the first account it is offered to; a sign-out keeps a waiting code, as a code the account
+    /// never took is the device's own. It is <see langword="true"/> for a code from the account, for a typed code once
+    /// uploaded, and where there is no code.
     /// </remarks>
     public bool IsAccessCodeSynced { get; set; } = true;
+
+    // The account a waiting code goes to: the one signed in when it was typed, so another account signed in on the
+    // device before the upload never gets it; or, for a code typed while nobody was, the first account it is offered
+    // to, which claims it before its upload. The person signed in typing it again makes it theirs, and another
+    // account's own code replaces it. Null for a code that waits for nobody yet, and once synced
+    [JsonInclude]
+    internal string? AccessCodeUserId { get; set; }
 
     /// <summary>Gets or sets the server's refusal of the premium code, or <see langword="null"/> for none.</summary>
     public AccessCodeRefusal? AccessCodeRefusal { get; set; }

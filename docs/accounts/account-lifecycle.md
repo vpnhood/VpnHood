@@ -787,8 +787,8 @@ purchase being paid for right now outranks everything else the account holds.
 Three guardrails make the automatic part safe:
 
 1. **Local and account-managed codes stay distinct.** A signed-out typed code is local and needs no
-   portal. Once a signed-in person types a code, it belongs to the account slot and follows that
-   account's set/remove actions on every signed-in device — any well-formed string, matched or not,
+   portal. A code a signed-in person types joins the account slot once its upload lands, and from
+   then on follows that account's set/remove actions on every signed-in device — any well-formed string, matched or not,
    because the slot takes codes on trust (§8). A serving subscription still outranks either because
    otherwise the thing the person is paying for would buy nothing.
 2. **The slot belongs to the account, not to one device.** Every account-applied device lands on
@@ -861,7 +861,8 @@ The two refusal codes make the current code a candidate for repair, and neither 
    one they paid, and typing it is what selects it.
 4. **What is offered is what exists.** **Restore Premium**, and **Change code** where the build
    takes typed codes (`CanImportAccessCode`). There is no **Remove** while signed in — the ranking
-   escapes a stuck credential by itself, which is the job removal existed to do — and no *Switch to
+   escapes a stuck credential by itself, a code still waiting for another account included, which is
+   the job removal existed to do — and no *Switch to
    the free version*: some builds have no free edition, and no flag records such a choice anywhere.
 5. **Revival proves itself by connection.** A premium session on a profile whose code stood refused
    clears the mark — the issuer extended it, and it is premium again with nothing re-entered.
@@ -911,7 +912,12 @@ Seven rules, and one case deliberately left to support:
    code). One offline window is accepted: restoring the subscription's code onto the profile needs
    the portal, so a subscriber who types a code offline and presses Connect before the next
    successful refresh can still spend it (keyring plan §6). There is one door — the profile — and no second question: signed in, the app uploads it
-   by itself; signed out, it simply stays local. The upload takes any
+   by itself; signed out, it simply stays local. A code that cannot be uploaded yet waits for the account signed in
+   when it was typed, and one typed while nobody is signed in for the first account it is offered to: another
+   account that signs in on a shared device before its upload does not receive it. The device goes on using it
+   until that other account serves a code of its own, which replaces it, or the person signed in types it again,
+   which makes it theirs. Only an upload makes a typed code the account's, even where the account already ranks
+   the same code. The upload takes any
    well-formed code on trust, so a promotional, admin-issued, partner, access-manager-issued or
    reseller CSV code is saved exactly like a code this portal sold. Whether it *works* is the access
    server's verdict at connect time, which is the only place that verdict has ever belonged.

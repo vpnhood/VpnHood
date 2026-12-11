@@ -2,7 +2,6 @@
 using Microsoft.Extensions.Logging;
 using VpnHood.AppLogic.Abstractions.Accounts;
 using VpnHood.AppLogic.App.VpnProfiles;
-using VpnHood.AppLogic.Api.VpnProfiles;
 using VpnHood.AppLogic.App.Settings;
 using VpnHood.Core.Client.Devices.Abstractions.UiContexts;
 using VpnHood.Net.Toolkit.Extensions;
@@ -240,18 +239,21 @@ internal class AccountService
         using var uploadLock = await _uploadLock.LockAsync(cancellationToken).Vhc();
 
         // nobody to upload to, at its turn: a signed-out device's code is its own
-        if (_accountProvider.AuthenticationProvider.UserId is null)
+        if (_accountProvider.AuthenticationProvider.UserId is not { } userId)
             return;
 
+        // The code waiting for this account, or for nobody yet, which this account then claims: one typed for another
+        // account waits for it, a shared device's say, and the device goes on using it meanwhile
         var currentProfile = GetCurrentProfile();
-        if (currentProfile is not { AccessCode: { } accessCode, IsAccessCodeSynced: false })
+        if (currentProfile is null ||
+            _vpnProfileService.ClaimAccessCode(currentProfile.VpnProfileId, userId) is not { } accessCode)
             return;
 
         await _accountProvider.SetAccessCode(accessCode, cancellationToken).Vhc();
 
         // The account has taken it, so the device owes nothing for it any more. The code uploaded, read before the
         // upload: the profile is the live one, and a code typed meanwhile owes an upload of its own
-        _vpnProfileService.MarkAccessCodeSynced(currentProfile.VpnProfileId, accessCode);
+        _vpnProfileService.MarkAccessCodeSynced(currentProfile.VpnProfileId, accessCode, userId);
     }
 
     /// <summary>
@@ -328,8 +330,9 @@ internal class AccountService
     {
         // No account at all — deleted here or on another device, or a session the portal no longer
         // honours. Premium must not outlive the account that granted it, and must not be carried into
-        // whatever account signs in next.
-        if (_account is null) {
+        // whatever account signs in next. Read once: a sign-out clears it under another lock.
+        var account = _account;
+        if (account is null) {
             RemoveAccountAccessCode();
             return;
         }
@@ -342,13 +345,13 @@ internal class AccountService
         // time, so a spent code opens the local toggles and then fails the connection, which is where
         // the person is told and offered Restore Premium or a new code. That is the road a refusal
         // already takes, and there is deliberately only one.
-        var accessCode = _account.AccessCodeInfo?.AccessCode;
+        var accessCode = account.AccessCodeInfo?.AccessCode;
         if (string.IsNullOrEmpty(accessCode))
             return;
 
         // It came from the account, so this device owes nothing for it. Handing the same credential
         // back churns nothing and keeps its refusal — the store compares before it writes.
-        _vpnProfileService.SetAccountAccessCode(currentProfile.VpnProfileId, accessCode);
+        _vpnProfileService.SetAccountAccessCode(currentProfile.VpnProfileId, accessCode, account.UserId);
     }
 
     /// <summary>Forget the account on this device, premium included.</summary>
@@ -388,17 +391,14 @@ internal class AccountService
     private void RemoveAccountAccessCode()
     {
         var currentProfile = GetCurrentProfile();
-        if (currentProfile?.AccessCode == null)
+        if (currentProfile == null)
             return;
 
         // A code the account never took never became the account's, so it is not the account's to
         // take away — it stays with the device (keyring plan §6). This is the one exception to
         // "a signed-in device holds only account state", and the only provenance the design keeps.
-        if (!currentProfile.IsAccessCodeSynced)
-            return;
-
-        _vpnProfileService.Update(currentProfile.VpnProfileId,
-            new VpnProfileUpdateParams { AccessCode = new Patch<string?>(null) });
+        // Checked in the same step as the clear, so a code typed meanwhile stays too.
+        _vpnProfileService.ClearSyncedAccessCode(currentProfile.VpnProfileId);
     }
 
     /// <summary>

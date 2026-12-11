@@ -75,7 +75,9 @@ public class MigrationWriteTest : TestAppBase
         File.SetAttributes(filePath, FileAttributes.ReadOnly);
         VpnProfileService profileService;
         try {
-            profileService = new VpnProfileService(new Storage(storageProvider, folderPath), app.Descriptor);
+            profileService = new VpnProfileService(new Storage(storageProvider, folderPath), app.Descriptor,
+                authenticationProvider: null);
+
             Assert.IsNotNull(profileService.FindById(vpnProfile.VpnProfileId), "The person's profile was lost.");
             Assert.AreEqual(oldText, await File.ReadAllTextAsync(filePath, TestCt), "The migration's write was not refused.");
         }
@@ -86,7 +88,9 @@ public class MigrationWriteTest : TestAppBase
         // the next save, of another change, writes the person's profile
         storageProvider.IsRefusing = false;
         profileService.ImportAccessKey(TestAppHelper.CreateOfflineToken().ToAccessKey());
-        var savedProfiles = new VpnProfileService(new Storage(new FileSystemStorageProvider(), folderPath), app.Descriptor);
+        var savedProfiles = new VpnProfileService(new Storage(new FileSystemStorageProvider(), folderPath),
+            app.Descriptor, authenticationProvider: null);
+
         Assert.IsNotNull(savedProfiles.FindById(vpnProfile.VpnProfileId), "The next save wrote over the person's profile.");
     }
 }

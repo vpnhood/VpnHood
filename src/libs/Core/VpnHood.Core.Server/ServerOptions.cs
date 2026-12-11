@@ -2,6 +2,7 @@ using Ga4.Trackers;
 using VpnHood.Core.Filtering.Abstractions;
 using VpnHood.Net.Quic.Abstractions;
 using VpnHood.Core.Server.Access.Configurations;
+using VpnHood.Core.Server.NatMappings;
 using VpnHood.Core.Server.OsConfiguration;
 using VpnHood.Core.Server.SystemInformation;
 using VpnHood.Net.Toolkit.Net;
@@ -57,6 +58,16 @@ public class ServerOptions
     /// where the sessions that may forward TCP connections do so instead.
     /// </summary>
     public IVpnAdapter? VpnAdapter { get; init; }
+
+    /// <summary>
+    /// Gets the watch over the VPN adapter's NAT that gives the track log the source port of each connection the
+    /// adapter carries, or <see langword="null"/> for none, where those connections have no line in the track log.
+    /// </summary>
+    /// <remarks>
+    /// The server starts it while <see cref="Access.Configurations.TrackingOptions.TrackLocalPort"/> is on, and stops
+    /// it otherwise and at its close. Its owner disposes it, after the server.
+    /// </remarks>
+    public NatMappingWatcher? NatMappingWatcher { get; init; }
     internal bool AutoDisposeAccessManager { get; init; } = true;
     internal TimeSpan ConfigureInterval { get; init; } = TimeSpan.FromSeconds(60);
 

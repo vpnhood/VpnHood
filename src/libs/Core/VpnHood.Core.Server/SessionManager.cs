@@ -10,6 +10,7 @@ using VpnHood.Core.Filtering.Abstractions;
 using VpnHood.Net.Packets;
 using VpnHood.Core.Server.Access;
 using VpnHood.Core.Server.Access.Configurations;
+using VpnHood.Core.Server.NatMappings;
 using VpnHood.Core.Server.Access.Managers;
 using VpnHood.Core.Server.Access.Messaging;
 using VpnHood.Core.Server.Exceptions;
@@ -44,6 +45,8 @@ public class SessionManager : IAsyncDisposable, IDisposable, ISessionResponseHan
     private readonly IAccessManager _accessManager;
     private readonly ISocketFactory _socketFactory;
     private readonly IVpnAdapter? _vpnAdapter;
+    private readonly NatMappingWatcher? _natMappingWatcher;
+    private readonly Lock _natMappingWatchLock = new();
     private readonly TimeSpan _deadSessionTimeout;
     private readonly Job _heartbeatJob;
     private readonly SessionLocalService _sessionLocalService;
@@ -55,7 +58,14 @@ public class SessionManager : IAsyncDisposable, IDisposable, ISessionResponseHan
     internal NetFilter NetFilter { get; set; }
     internal Version ServerVersion { get; }
     internal ConcurrentDictionary<ulong, Session> Sessions { get; } = new();
-    internal TrackingOptions TrackingOptions { get; set; } = new();
+    internal TrackingOptions TrackingOptions {
+        get;
+        set {
+            field = value;
+            UpdateNatMappingWatch();
+        }
+    } = new();
+
     internal SessionOptions SessionOptions { get; set; } = new();
     internal ITracker? Tracker { get; }
     // Whether TCP packets of the version have a way out now: the adapter carries the version and its NAT
@@ -86,6 +96,7 @@ public class SessionManager : IAsyncDisposable, IDisposable, ISessionResponseHan
         ISocketFactory socketFactory,
         ITracker? tracker,
         IVpnAdapter? vpnAdapter,
+        NatMappingWatcher? natMappingWatcher,
         NetFilter netFilter,
         Version serverVersion,
         string storagePath,
@@ -94,6 +105,7 @@ public class SessionManager : IAsyncDisposable, IDisposable, ISessionResponseHan
         _accessManager = accessManager ?? throw new ArgumentNullException(nameof(accessManager));
         _socketFactory = socketFactory ?? throw new ArgumentNullException(nameof(socketFactory));
         _vpnAdapter = vpnAdapter;
+        _natMappingWatcher = natMappingWatcher;
         _serverSecret = VhUtils.GenerateKey(128);
         RequestProof = new RequestProof(_serverSecret);
         _deadSessionTimeout = options.DeadSessionTimeout;
@@ -107,6 +119,9 @@ public class SessionManager : IAsyncDisposable, IDisposable, ISessionResponseHan
         ServerVersion = serverVersion;
         if (_vpnAdapter != null)
             _vpnAdapter.PacketReceived += VpnAdapter_PacketReceived;
+
+        if (_natMappingWatcher != null)
+            _natMappingWatcher.MappingAdded += NatMappingWatcher_MappingAdded;
 
         _heartbeatJob = new Job(SendHeartbeat, options.HeartbeatInterval, "Heartbeat");
     }
@@ -676,6 +691,31 @@ public class SessionManager : IAsyncDisposable, IDisposable, ISessionResponseHan
         session.Adapter_PacketReceived(this, ipPacket);
     }
 
+    // The watch looks at each new connection the adapter's NAT makes, so it runs only while the track log takes the
+    // port. Under a lock, as a close stops it for good: a configure at the same time must not start it again
+    private void UpdateNatMappingWatch()
+    {
+        if (_natMappingWatcher == null)
+            return;
+
+        lock (_natMappingWatchLock) {
+            if (TrackingOptions.TrackLocalPortValue && !_disposing)
+                _natMappingWatcher.Start();
+            else
+                _natMappingWatcher.Stop();
+        }
+    }
+
+    private void NatMappingWatcher_MappingAdded(object? sender, NatMapping mapping)
+    {
+        if (!TrackingOptions.TrackLocalPortValue)
+            return;
+
+        // the session that holds the virtual IP now is the one that made the connection a moment ago, as a released IP
+        // rests an hour before it goes to another session (VirtualIpManager)
+        GetSessionByVirtualIp(mapping.SourceEndPoint.AddressValue)?.LogNatMapping(mapping);
+    }
+
     /// <summary>Gets the session that holds a virtual IP.</summary>
     /// <param name="virtualIpAddress">The virtual IP, as a packet from the internet names its destination.</param>
     /// <returns>The session, or <see langword="null"/> when no session holds the IP.</returns>
@@ -738,6 +778,13 @@ public class SessionManager : IAsyncDisposable, IDisposable, ISessionResponseHan
         // Unsubscribe from VpnAdapter events to prevent memory leak
         if (_vpnAdapter != null)
             _vpnAdapter.PacketReceived -= VpnAdapter_PacketReceived;
+
+        // stopped, not disposed: its owner disposes it
+        if (_natMappingWatcher != null) {
+            _natMappingWatcher.MappingAdded -= NatMappingWatcher_MappingAdded;
+            lock (_natMappingWatchLock)
+                _natMappingWatcher.Stop();
+        }
 
         // dispose all sessions
         VhLogger.Instance.LogDebug("Disposing all sessions...");

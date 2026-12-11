@@ -27,6 +27,7 @@ using VpnHood.Core.Tunneling.Channels;
 using VpnHood.Core.Tunneling.Forwarding;
 using VpnHood.Core.Tunneling.Sockets;
 using VpnHood.Net.VpnAdapters.Abstractions;
+using VpnHood.Core.Server.NatMappings;
 using VpnHood.Test.AccessManagers;
 using VpnHood.Test.Device;
 using VpnHood.Test.Providers;
@@ -195,14 +196,16 @@ public class TestHelper : IDisposable
         TimeSpan? configureInterval = null,
         bool useHttpAccessManager = true,
         IOsConfigurationProvider? osConfigurationProvider = null,
-        ISocketFactory? socketFactory = null)
+        ISocketFactory? socketFactory = null,
+        NatMappingWatcher? natMappingWatcher = null)
     {
         return CreateServer(accessManager, null,
             autoStart: autoStart,
             configureInterval: configureInterval,
             useHttpAccessManager: useHttpAccessManager,
             osConfigurationProvider: osConfigurationProvider,
-            socketFactory: socketFactory);
+            socketFactory: socketFactory,
+            natMappingWatcher: natMappingWatcher);
     }
 
     public Task<VpnHoodServer> CreateServer(
@@ -228,7 +231,8 @@ public class TestHelper : IDisposable
         bool autoStart = true, TimeSpan? configureInterval = null, bool useHttpAccessManager = true,
         IOsConfigurationProvider? osConfigurationProvider = null,
         IVpnAdapter? vpnAdapter = null,
-        ISocketFactory? socketFactory = null)
+        ISocketFactory? socketFactory = null,
+        NatMappingWatcher? natMappingWatcher = null)
     {
         if (accessManager != null && fileAccessManagerOptions != null)
             throw new InvalidOperationException(
@@ -259,6 +263,7 @@ public class TestHelper : IDisposable
             OsConfigurationProvider = osConfigurationProvider,
             IsPrivilegedProcess = true, // a test's provider changes nothing real
             VpnAdapter = vpnAdapter,
+            NatMappingWatcher = natMappingWatcher,
             PublicIpDiscovery = false, //it slows down our tests
             Http01ChallengeThrottling = false //avoid throttling concurrent challenge requests in tests
         };

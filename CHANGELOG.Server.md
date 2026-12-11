@@ -1,6 +1,8 @@
 # Latest
 
 * Security: The server runs on .NET 11.0.1, which fixes a flaw that let anyone who reached it keep its CPU busy with a crafted request (CVE-2026-128145)
+* Feature: With TrackLocalPort on, the track log has a line for the connections the server passes out through its VPN adapter, with the session and the source port each left the server by, marked `Nat`, every one, as the kernel or Windows' NAT tells them. It marks where it watched (`NatWatch On`, `Off` and `Lost`). An abuse report's time and port now lead to the sessions that used that port, whichever way the connection went, where the log had only the connections the server opens itself. A server with TrackLocalPort on records the connections through its adapter from this version, so its track log grows several times over. A released virtual IP rests an hour before it goes to another session, so a line names the session that made its connection. On OpenWrt it needs the kmod-nf-conntrack-netlink package
+* Feature: The track log and session log are written compressed, `track.log.gz` and `sessions.log.gz` and their archives, in about a tenth of the disk they took; read them with `zcat` or `zgrep`. They are written once a second, so a crash loses at most that second. NLog.config can make them plain text again: their targets' type back to `File`, without the `.gz`
 * Fix: On a server with its own access manager, a client whose key expired or ran out of traffic is told so, where it read "Invalid SessionKey"
 * Fix: The server's replies no longer carry its access manager's own data for a session, and turning the log anonymizer on no longer logs the server's addresses once more
 

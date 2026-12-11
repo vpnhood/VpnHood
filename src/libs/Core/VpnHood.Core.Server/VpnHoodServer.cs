@@ -100,6 +100,7 @@ public class VpnHoodServer : IAsyncDisposable, IDisposable
             socketFactory: _socketFactory,
             tracker: options.Tracker,
             vpnAdapter: options.VpnAdapter,
+            natMappingWatcher: options.NatMappingWatcher,
             netFilter: options.NetFilter,
             serverVersion: ServerVersion,
             storagePath: options.StoragePath,

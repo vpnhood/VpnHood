@@ -8,6 +8,7 @@ using VpnHood.Core.Filtering.Abstractions;
 using VpnHood.Net.Packets;
 using VpnHood.Net.Packets.Extensions;
 using VpnHood.Core.Server.Access.Configurations;
+using VpnHood.Core.Server.NatMappings;
 using VpnHood.Core.Server.Access.Managers;
 using VpnHood.Core.Server.Access.Messaging;
 using VpnHood.Core.Server.Exceptions;
@@ -382,13 +383,13 @@ internal class Session : IDisposable
     }
 
     public void LogTrack(IpProtocol protocol, IpEndPointValue? localEndPoint, IpEndPointValue? destinationEndPoint,
-        bool isNewLocal, bool isNewRemote, string? failReason)
+        bool isNewLocal, bool isNewRemote, string? result)
     {
         if (!_trackingOptions.IsEnabled)
             return;
 
         if (_trackingOptions is { TrackDestinationIpValue: false, TrackDestinationPortValue: false } && !isNewLocal &&
-            failReason == null)
+            result == null)
             return;
 
         if (!_trackingOptions.TrackTcpValue && protocol is IpProtocol.Tcp ||
@@ -401,7 +402,7 @@ internal class Session : IDisposable
         var destinationIpStr = "-";
         var destinationPortStr = "-";
         var netScanCount = "-";
-        failReason ??= "Ok";
+        result ??= "Ok";
 
         if (localEndPoint != null)
             localPortStr = _trackingOptions.TrackLocalPortValue ? localEndPoint.Value.Port.ToString() : "*";
@@ -423,7 +424,18 @@ internal class Session : IDisposable
             "SrcPort {SrcPort,-5}\tDstIp {DstIp,-15}\tDstPort {DstPort,-5}\t{Success,-10}",
             protocol, SessionId, mode,
             TcpChannelCount, _forwardingManager.UdpClientCount, _tcpConnectWaitCount, netScanCount,
-            localPortStr, destinationIpStr, destinationPortStr, failReason);
+            localPortStr, destinationIpStr, destinationPortStr, result);
+    }
+
+    // the source port the VPN adapter's NAT gave a connection, which the server never sees itself. Only where the
+    // session takes the port, as its other lines do: a line without it would keep its destination alone
+    internal void LogNatMapping(NatMapping mapping)
+    {
+        if (!_trackingOptions.TrackLocalPortValue)
+            return;
+
+        LogTrack(mapping.Protocol, localEndPoint: mapping.MappedEndPoint, destinationEndPoint: mapping.DestinationEndPoint,
+            isNewLocal: true, isNewRemote: false, result: "Nat");
     }
 
     public async Task ProcessTcpPacketChannelRequest(TcpPacketChannelRequest request,
@@ -621,7 +633,7 @@ internal class Session : IDisposable
             LogTrack(IpProtocol.Tcp,
                 localEndPoint: tcpClientHost.TryGetLocalEndPoint()?.ToValue(),
                 destinationEndPoint: request.DestinationEndPoint.ToValue(),
-                isNewLocal: true, isNewRemote: true, failReason: null);
+                isNewLocal: true, isNewRemote: true, result: null);
 
             // send response, using original cancellation token without timeout
             // ReSharper disable once PossiblyMistakenUseOfCancellationToken

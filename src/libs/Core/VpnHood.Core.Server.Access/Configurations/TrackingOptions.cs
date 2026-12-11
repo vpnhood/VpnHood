@@ -8,7 +8,8 @@ namespace VpnHood.Core.Server.Access.Configurations;
 /// <remarks>
 /// A setting left <see langword="null"/> takes its default, which the property of its name ending in <c>Value</c>
 /// gives. The track log is on where any of the client's IP, the source port, or the destination's IP or port is
-/// recorded (<see cref="IsEnabled"/>). It records what the server forwards itself, not what its VPN adapter carries.
+/// recorded (<see cref="IsEnabled"/>). It records what the server forwards itself and, where the server watches its VPN
+/// adapter's NAT, a line for each connection the adapter carries, with the source port the NAT gave it.
 /// </remarks>
 public class TrackingOptions
 {
@@ -20,20 +21,22 @@ public class TrackingOptions
 
     /// <summary>
     /// Gets or sets a value indicating whether the track log records the source port of each connection the server
-    /// forwards itself, or <see langword="null"/> for <see langword="false"/>.
+    /// forwards itself, and of each its VPN adapter's NAT translates, or <see langword="null"/> for
+    /// <see langword="false"/>. The port is the one the destination sees, so an abuse report's time and port lead to
+    /// the sessions that used that port then; a NAT beyond the host, as a router's, changes the port again.
     /// </summary>
     public bool? TrackLocalPort { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether the track log records the destination address of each connection the
-    /// server forwards itself, as a token that tells one from another, or <see langword="null"/> for
-    /// <see langword="false"/>.
+    /// server forwards itself or its VPN adapter's NAT translates, as a token that tells one from another within a run
+    /// of the server, or <see langword="null"/> for <see langword="false"/>.
     /// </summary>
     public bool? TrackDestinationIp { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether the track log records the destination port of each connection the
-    /// server forwards itself, or <see langword="null"/> for <see langword="false"/>.
+    /// server forwards itself or its VPN adapter's NAT translates, or <see langword="null"/> for <see langword="false"/>.
     /// </summary>
     public bool? TrackDestinationPort { get; set; }
 

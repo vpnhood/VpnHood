@@ -6,6 +6,8 @@ using Ga4.Trackers;
 using Ga4.Trackers.Ga4Tags;
 using Microsoft.Extensions.Logging;
 using VpnHood.Core.Server.Platforms.Linux;
+using VpnHood.Core.Server.Platforms.Win;
+using VpnHood.Core.Server.NatMappings;
 using VpnHood.Core.Common;
 using VpnHood.Core.Common.Exceptions;
 using VpnHood.Net.Quic.MsQuic;
@@ -47,6 +49,7 @@ public class ServerApp : IDisposable
     private IReadOnlyList<PosixSignalRegistration> _signalRegistrations = []; // held for the process's life: a collected one unregisters
     private VpnHoodServer? _vpnHoodServer;
     private IVpnAdapter? _vpnAdapter;
+    private NatMappingWatcher? _natMappingWatcher;
     private FileStream? _lockStream;
     private ServerLog? _serverLog;
     private bool _disposed;
@@ -396,9 +399,13 @@ public class ServerApp : IDisposable
             // a stop that came before: no adapter to build and tear down again
             stopToken.ThrowIfCancellationRequested();
             _vpnAdapter = await CreateTunProvider(virtualIpNetworkV4, virtualIpNetworkV6, stopToken).Vhc();
+            _natMappingWatcher = _vpnAdapter != null
+                ? CreateNatMappingWatcher(_vpnAdapter, virtualIpNetworkV4, virtualIpNetworkV6)
+                : null;
             var server = new VpnHoodServer(accessManager, new ServerOptions {
                 Tracker = _tracker,
                 VpnAdapter = _vpnAdapter,
+                NatMappingWatcher = _natMappingWatcher,
                 OsConfigurationProvider = osConfigurationProvider,
                 QuicServer = MsQuicServer.IsSupported ? new MsQuicServer() : null,
                 StoragePath = InternalStoragePath,
@@ -421,6 +428,8 @@ public class ServerApp : IDisposable
             // a stop or a signal, at any point: not a failure
         }
         finally {
+            _natMappingWatcher?.Dispose();
+
             // nothing else removes the tun and its NAT and forwarding rules, and no finalizer runs at exit
             if (_vpnAdapter is { } vpnAdapter)
                 await VhInvoker.TryInvokeAsync("close the VPN adapter", LogLevel.Error, vpnAdapter.DisposeAsync).Vhc();
@@ -499,6 +508,20 @@ public class ServerApp : IDisposable
             VhLogger.Instance.LogError(ex, "Failed to create the VpnAdapter. Apps will use TCP forwarding.");
             return null;
         }
+    }
+
+    // The source port the adapter's NAT gives each connection, for the track log: Linux's NAT translates both IP
+    // versions, WinNAT IPv4 alone
+    private static NatMappingWatcher? CreateNatMappingWatcher(IVpnAdapter vpnAdapter, IpNetwork virtualIpNetworkV4,
+        IpNetwork virtualIpNetworkV6)
+    {
+        if (vpnAdapter is LinuxTunVpnAdapter)
+            return new LinuxNatMappingWatcher([virtualIpNetworkV4, virtualIpNetworkV6]);
+
+        if (OperatingSystem.IsWindows() && vpnAdapter is WinTunVpnAdapter)
+            return new WindowsNatMappingWatcher($"{AppName}NatWatch", [virtualIpNetworkV4]);
+
+        return null;
     }
 
     // AutoRestart: an address change restarts the adapter, and a restart whose start fails would leave it

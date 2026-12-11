@@ -268,9 +268,6 @@ public class VpnHoodServer : IAsyncDisposable, IDisposable
             // a close that began meanwhile takes no new configuration
             ObjectDisposedException.ThrowIf(_disposing, this);
             VhLogger.IsAnonymousMode = serverConfig.LogAnonymizerValue;
-            SessionManager.TrackingOptions = serverConfig.TrackingOptions;
-            SessionManager.SessionOptions = serverConfig.SessionOptions;
-            WarnIfProbeResistanceIsOff();
             SessionManager.ServerSecret = serverConfig.ServerSecret ?? SessionManager.ServerSecret;
             _socketFactory.TcpKernelBufferSize = serverConfig.SessionOptions.TcpKernelBufferSize;
             _configureAndSendStatusJob.Interval = serverConfig.UpdateStatusIntervalValue < serverConfig.SessionOptions.SyncIntervalValue
@@ -288,15 +285,21 @@ public class VpnHoodServer : IAsyncDisposable, IDisposable
                 virtualIpNetworkV4: SessionManager.VirtualIpNetworkV4,
                 virtualIpNetworkV6: SessionManager.VirtualIpNetworkV6,
                 nonPublicNetworks: _nonPublicNetworks);
-            SessionManager.NetFilter = new NetFilter {
+
+            // the sessions under way take it too, before the recovery below: a configuration tried again after an
+            // interrupted one reaches the sessions that one recovered
+            var netFilter = new NetFilter {
                 IpFilter = ipFilter,
                 DomainFilter = _netFilter.DomainFilter,
                 IpMapper = _netFilter.IpMapper
             };
 
+            SessionManager.Configure(new SessionPolicy(netFilter, serverConfig.SessionOptions, serverConfig.TrackingOptions));
+            WarnIfProbeResistanceIsOff();
+
             // The sessions it had before a restart, once, before the listeners take their requests: a session takes
-            // its filter and options at its making, and before the first configuration the filter blocked nothing, the
-            // server's loopback and its private networks included, for as long as such a session lived
+            // the rest of its options at its making, and before the first configuration the filter blocked nothing,
+            // the server's loopback and its private networks included
             await SessionManager.RecoverSessions(cancellationToken).Vhc();
 
             // the OS's settings, the listeners' addresses with them before the listeners start

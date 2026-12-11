@@ -123,7 +123,7 @@ public class VpnHoodWindowsApp : Singleton<VpnHoodWindowsApp>, IAsyncDisposable
         appOptions.EventWatcherInterval ??= TimeSpan.FromSeconds(1);
 
         // No DeviceId: the service's account is every machine's same S-1-5-18, so the install's own id
-        // serves (VpnHoodApp.LoadInstallId).
+        // serves (InstallIdStore.Load).
 
         // the service control manager stops the daemon, and the tunnel must end with it
         appOptions.DisconnectOnDispose = true;

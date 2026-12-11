@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
+using VpnHood.Core.Tunneling;
 using VpnHood.Net.Toolkit.Logging;
 
 namespace VpnHood.Test.Providers;
@@ -13,6 +14,9 @@ public sealed class TestLogCapture : ILoggerProvider, ILogger
     private readonly ConcurrentQueue<(LogLevel LogLevel, string Message)> _entries = new();
     private readonly ConcurrentQueue<string> _warnings = new();
     private readonly ConcurrentQueue<string> _eventLines = new();
+
+    // the track lines that hold a test's own text, under that text: the run's whole track log is too much to keep
+    private readonly ConcurrentDictionary<string, ConcurrentQueue<string>> _trackLines = new();
     public static TestLogCapture Instance { get; } = Create();
 
     // the name of the event whose lines are kept as they are written, for a test that runs alone
@@ -38,6 +42,12 @@ public sealed class TestLogCapture : ILoggerProvider, ILogger
 
     public IReadOnlyList<string> GetEventLines() => _eventLines.ToArray();
 
+    // an instance method, so the sink is in the log before the test's sessions track anything
+    public void CaptureTrackLines(string text) => _trackLines.TryAdd(text, new ConcurrentQueue<string>());
+
+    public IReadOnlyList<string> GetTrackLines(string text) =>
+        _trackLines.TryGetValue(text, out var lines) ? lines.ToArray() : [];
+
     public ILogger CreateLogger(string categoryName) => this;
     public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
     public bool IsEnabled(LogLevel logLevel) => true;
@@ -53,6 +63,12 @@ public sealed class TestLogCapture : ILoggerProvider, ILogger
 
         if (eventId.Name == CapturedEventName)
             _eventLines.Enqueue(formatter(state, exception));
+
+        if (eventId.Id == GeneralEventId.Track.Id && !_trackLines.IsEmpty) {
+            var line = formatter(state, exception);
+            foreach (var trackLines in _trackLines.Where(x => line.Contains(x.Key, StringComparison.Ordinal)))
+                trackLines.Value.Enqueue(line);
+        }
 
         if (logLevel == LogLevel.Debug && FailingDebugMessage is { } failingMessage &&
             formatter(state, exception) == failingMessage)

@@ -70,7 +70,10 @@ internal class SessionLocalService : IDisposable
         var sessionLocalData = new SessionLocalData {
             SessionId = session.SessionId,
             ProtocolVersion = session.ProtocolVersion,
-            VirtualIps = session.VirtualIps
+            VirtualIps = session.VirtualIps,
+            AllowTcpPacket = session.AllowTcpPacket,
+            AllowTcpForwarding = session.AllowTcpForwarding,
+            StartPadding = session.StartPadding
         };
 
         using var lockResult = await _fileLock.LockAsync(cancellationToken).Vhc();

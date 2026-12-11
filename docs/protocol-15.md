@@ -181,7 +181,8 @@ Each side keeps padding eligibility in one place; connection owners make no padd
 A background write failure stops further writes and prevents reuse.
 
 `SessionOptions.StartPadding` enables initial padding for WebSocket TCP forwarding streams. It defaults off;
-an explicit `false` also overrides an inherited `true`. Hello advertises `StartPadding` to HTTP-15 clients.
+an explicit `false` also overrides an inherited `true`. Hello advertises `StartPadding` to HTTP-15 clients,
+and the server keeps the session's flag, across a recovery and a later configuration, until its client connects again.
 The client records the successful hello's flag and offers `X-WebSocketMasking: true` on subsequent
 WebSocket upgrades only for that session, excluding connections opened for TCP packet channels.
 Connections opened before hello, including ServerFinder checks, keep unmasked payloads. Plain HTTP,

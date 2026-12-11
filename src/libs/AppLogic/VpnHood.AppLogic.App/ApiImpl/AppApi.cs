@@ -210,7 +210,7 @@ internal sealed class AppApi(VpnHoodApp app) : IAppApi
 
     public async Task<IReadOnlyList<DeviceAppInfo>> GetInstalledApps(CancellationToken cancellationToken)
     {
-        var installedApps = await app.GetInstalledApps(cancellationToken).Vhc();
+        var installedApps = await app.InstalledApps.Get(cancellationToken).Vhc();
         return installedApps.Select(x => x.ToAppDto()).ToArray();
     }
 

@@ -197,6 +197,7 @@ public class TestHelper : IDisposable
         bool useHttpAccessManager = true,
         IOsConfigurationProvider? osConfigurationProvider = null,
         ISocketFactory? socketFactory = null,
+        IVpnAdapter? vpnAdapter = null,
         NatMappingWatcher? natMappingWatcher = null)
     {
         return CreateServer(accessManager, null,
@@ -204,6 +205,7 @@ public class TestHelper : IDisposable
             configureInterval: configureInterval,
             useHttpAccessManager: useHttpAccessManager,
             osConfigurationProvider: osConfigurationProvider,
+            vpnAdapter: vpnAdapter,
             socketFactory: socketFactory,
             natMappingWatcher: natMappingWatcher);
     }

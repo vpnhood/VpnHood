@@ -1,5 +1,3 @@
-using VpnHood.Net.Toolkit.Logging;
-
 namespace VpnHood.Core.Server.NetProtection;
 
 internal class NetProtectorOptions
@@ -10,6 +8,4 @@ internal class NetProtectorOptions
     // NetScan is off unless both are set
     public required int? NetScanLimit { get; init; }
     public required TimeSpan? NetScanTimeout { get; init; }
-
-    public required LogScope LogScope { get; init; }
 }

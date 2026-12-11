@@ -87,7 +87,8 @@ await serviceManager.TryStop();
 2. **The UI context lets the engine ask for the VPN permission.** It is your activity's, `new AndroidUiContext(activity)`,
    for an activity derived from `ActivityEvent`. The first connect brings Android's connection request.
 3. **The state** is `ConnectionInfo.ClientState`: Connecting, Connected, Disposed and the steps between them.
-   `StateChanged` tells you it changed, as often as the event watcher's interval.
+   `StateChanged` tells you it changed as soon as the manager knows: at once for its own calls and their answers,
+   and for what the service does alone at its next look, as often as the event watcher's interval.
 
 ## The samples
 

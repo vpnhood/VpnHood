@@ -12,7 +12,10 @@ using VpnHood.AppLogic.Api.App;
 using VpnHood.AppLogic.Api.VpnProfiles;
 using VpnHood.AppLogic.Api.Premium;
 using VpnHood.AppLogic.Api.Settings;
+using VpnHood.AppLogic.App.Connecting;
+using VpnHood.AppLogic.App.Cultures;
 using VpnHood.AppLogic.App.Diagnosing;
+using VpnHood.AppLogic.App.InstalledApps;
 using VpnHood.AppLogic.App.Logging;
 using VpnHood.AppLogic.App.DtoConverters;
 using VpnHood.AppLogic.Api.Exceptions;
@@ -46,8 +49,6 @@ using VpnHood.Net.Toolkit.ApiClients;
 using VpnHood.Net.Toolkit.Exceptions;
 using VpnHood.Net.Toolkit.Extensions;
 using VpnHood.Net.Toolkit.Logging;
-using VpnHood.Net.Toolkit.Net;
-using VpnHood.Net.Toolkit.Storages;
 using VpnHood.Net.Toolkit.Utils;
 using VpnHood.AppLogic.App.WebHosting;
 using VpnHood.Net.Toolkit.Assets;
@@ -74,35 +75,22 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
     internal const string FolderNameProfiles = "profiles";
     internal const string FolderNameAccount = "account";
     internal const string FolderNameTemp = "Temp";
-    private const string FileNameInstallId = "install_id";
     private static int _isSingletonStarting; // a start of the process's app, the singleton, is under way
     private readonly LogService _logService;
     private readonly AppPersistState _appPersistState;
     private readonly VpnServiceManager _vpnServiceManager;
     private readonly IDevice _device;
-    private readonly VpnEngineInfo _vpnEngineInfo;
-    private readonly string _userAgent; // the server's: the trackers' without the device's model
     private readonly IIpRangeLocationProvider? _ipRangeLocationProvider;
     private bool _isDisconnecting;
     private bool _disposed;
     private AppConnectionState? _lastConnectionState;
     private readonly SessionEndWatcher _sessionEndWatcher; // under the state's lock
     private readonly Lock _connectionStateLock = new();
-    private CancellationTokenSource _connectCts = new();
     private CancellationTokenSource _showAdCts = new();
-    private CancellationTokenSource _connectTimeoutCts = new();
-    private CultureInfo? _systemUiCulture;
-    private string? _osCultureCode; // as last read from the OS: a setting that differs was changed in the app
-    private Task<IReadOnlyList<Core.Client.Devices.Abstractions.DeviceAppInfo>>? _installedApps;
-    private readonly Lock _installedAppsLock = new();
-
-    // The installed apps' build serves every caller, so no caller's cancel ends it: a limit of its own ends only one that
-    // hangs, as the first build of a device with many apps loads every icon
-    private static readonly TimeSpan InstalledAppsBuildTimeout = TimeSpan.FromMinutes(5);
-    private bool _isConnecting;
-    private int _connectNumber; // the latest connect's: an older one, which it cancelled, leaves the app to it
-    private int _runningConnectCount; // the connects begun and not yet ended
-    private bool _isReconfiguredWhileConnecting; // after the connect read the settings: its start writes those over it
+    private readonly ConnectAttempts _connectAttempts;
+    private readonly VpnServiceOptionsBuilder _serviceOptionsBuilder;
+    private readonly SessionResponseHandler _sessionResponseHandler;
+    private readonly AppCulture _appCulture;
     private readonly AsyncLock _reconfigureLock = new();
     private int _userReviewRecommended;
     private bool _quickLaunchRecommended;
@@ -128,7 +116,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
 
     /// <summary>Gets how many connects the app has begun since it started, always on's included.</summary>
     /// <remarks>Pass it to <see cref="IsConnectBegunSince"/>.</remarks>
-    public int ConnectCount => Volatile.Read(ref _connectNumber);
+    public int ConnectCount => _connectAttempts.ConnectCount;
 
     /// <summary>
     /// Determines whether a connect has begun since <see cref="ConnectCount"/> was read, or one begun before is still under
@@ -142,7 +130,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
     /// </remarks>
     public bool IsConnectBegunSince(int connectCount)
     {
-        return Volatile.Read(ref _runningConnectCount) > 0 || Volatile.Read(ref _connectNumber) != connectCount;
+        return _connectAttempts.IsBegunSince(connectCount);
     }
 
     /// <summary>
@@ -185,31 +173,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
 
     /// <summary>Gets the service that keeps the settings.</summary>
     public AppSettingsService SettingsService { get; }
-    // Every caller shares one build, the app's page and a paired browser's alike, until the app returns
-    // to the foreground, the only moment the user could have installed or removed an app; a build that
-    // failed is tried again. A caller's cancel ends only its own wait.
-    internal Task<IReadOnlyList<Core.Client.Devices.Abstractions.DeviceAppInfo>> GetInstalledApps(
-        CancellationToken cancellationToken)
-    {
-        return GetInstalledAppsBuild().WaitAsync(cancellationToken);
-    }
-
-    private Task<IReadOnlyList<Core.Client.Devices.Abstractions.DeviceAppInfo>> GetInstalledAppsBuild()
-    {
-        lock (_installedAppsLock) {
-            // the build outlives its first caller: it serves every caller after it
-            if (_installedApps is not { IsFaulted: false, IsCanceled: false })
-                _installedApps = BuildInstalledApps();
-            return _installedApps;
-        }
-    }
-
-    private async Task<IReadOnlyList<Core.Client.Devices.Abstractions.DeviceAppInfo>> BuildInstalledApps()
-    {
-        using var timeoutCts = new CancellationTokenSource(InstalledAppsBuildTimeout);
-        return await _device.GetInstalledApps(timeoutCts.Token).Vhc();
-    }
-
+    internal InstalledAppsCache InstalledApps { get; }
     internal AppAdManager AdManager { get; }
 
     /// <summary>
@@ -268,8 +232,10 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             options.WebHostPort, options.IsRemoteAccessKept);
 
         _device = device;
-        _vpnEngineInfo = options.VpnEngineInfo;
+        InstalledApps = new InstalledAppsCache(device);
+        var vpnEngineInfo = options.VpnEngineInfo;
         _appPersistState = AppPersistState.Load(options.Storage);
+        _connectAttempts = new ConnectAttempts(_appPersistState);
         _logService = logService;
 
         Config = new VpnHoodAppConfig {
@@ -322,13 +288,13 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
 
         // What the engine lacks the app neither offers nor asks of it (VpnEngineFeatures): the device says what
         // the system can do, the engine what it does of it.
-        var isQuicSupported = device.IsQuicSupported && _vpnEngineInfo.Features.Quic;
-        var killSwitch = _vpnEngineInfo.Features.KillSwitch ? device.KillSwitch : null;
-        var isSplitAppsSupported = _vpnEngineInfo.Features.SplitApps;
+        var isQuicSupported = device.IsQuicSupported && vpnEngineInfo.Features.Quic;
+        var killSwitch = vpnEngineInfo.Features.KillSwitch ? device.KillSwitch : null;
+        var isSplitAppsSupported = vpnEngineInfo.Features.SplitApps;
 
         // one copy of the head's list, which every reader of the ads goes by, as a head may change its own list later;
         // Init has checked its items
-        AppAdProviderItem[] adProviderItems = _vpnEngineInfo.Features.Ads ? [.. options.AdProviderItems] : [];
+        AppAdProviderItem[] adProviderItems = vpnEngineInfo.Features.Ads ? [.. options.AdProviderItems] : [];
 
         var protocols = new List<ChannelProtocol> { ChannelProtocol.Tcp, ChannelProtocol.Udp };
         if (isQuicSupported)
@@ -336,7 +302,11 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
 
         // Created before the features because only the trackers know whether this build collects anything.
         var clientId = AppUtils.CreateClientId(options.AppId, options.DeviceId ?? installId);
-        _userAgent = AppUtils.BuildUserAgent(device.UserAgentInfo, options.PackageTitle, appVersion, includeModel: false);
+
+        // the server's: the trackers' without the device's model
+        var serverUserAgent = AppUtils.BuildUserAgent(device.UserAgentInfo, options.PackageTitle, appVersion,
+            includeModel: false);
+
         var trackerService = new AppTrackerService(settingsService, new AppTrackerServiceParams {
             TrackerFactories = options.TrackerFactories,
             IsDebugMode = options.IsDebugMode,
@@ -356,7 +326,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             IsIncludeAppsSupported = _device.IsIncludeAppsSupported && isSplitAppsSupported,
             IsAddAccessKeySupported = options.IsAddAccessKeySupported,
             Premium = options.Premium,
-            AllowEndPointStrategy = options.AllowEndPointStrategy && _vpnEngineInfo.Features.EndPointStrategy,
+            AllowEndPointStrategy = options.AllowEndPointStrategy && vpnEngineInfo.Features.EndPointStrategy,
             IsTv = device.IsTv || HasDebugCommand(DebugCommands.TvMode),
             OsType = AppUtils.GetOsType(),
             UiTheme = options.UiTheme,
@@ -364,7 +334,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             IsBillingSupported = options.AccountProvider?.Billing != null,
             AuthProviderIds = options.AccountProvider?.AuthenticationProvider.ProviderIds ?? [],
             IsQuicSupported = isQuicSupported,
-            AlwaysOnSupport = _vpnEngineInfo.Features.AlwaysOn
+            AlwaysOnSupport = vpnEngineInfo.Features.AlwaysOn
                 ? GetAlwaysOnSupport(device, deviceUiProvider)
                 : AlwaysOnSupport.None,
             IsKillSwitchSupported = killSwitch != null,
@@ -391,7 +361,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             CustomData = options.CustomData,
             IsAdSupported = adProviderItems.Any(),
             IsRewardedAdSupported = adProviderItems.Any(x => x.AdProvider.AdType == AdType.RewardedAd),
-            IsProxySupported = _vpnEngineInfo.Features.Proxies,
+            IsProxySupported = vpnEngineInfo.Features.Proxies,
             IsRemoteAccessSupported = options.WebHostFactory != null,
             IsRemoteAccessKept = _webHostManager.Password != null,
             ChannelProtocols = protocols.Select(x => x.ToAppDto()).ToArray()
@@ -462,6 +432,10 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
                 isEnabled: () => HasDebugCommand(DebugCommands.Starlink))
         };
 
+        _appCulture = new AppCulture(AppServices.CultureProvider, settingsService);
+        _sessionResponseHandler = new SessionResponseHandler(VpnProfileService, AppServices.AccountService,
+            settingsService);
+
         // the networks the remote settings name, where they name any, show over the VPN in place of the head's marks
         if (SettingsService.RemoteSettings?.OverVpnAdProviders is { } overVpnAdProviders) {
             foreach (var item in adProviderItems)
@@ -474,6 +448,20 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             loadAdTimeout: options.AdOptions.LoadAdTimeout,
             loadAdPostDelay: options.AdOptions.LoadAdPostDelay,
             tracker: trackerService.Tracker);
+
+        _serviceOptionsBuilder = new VpnServiceOptionsBuilder(
+            settingsService: settingsService,
+            premiumFeatureChecker: this,
+            config: Config,
+            descriptor: Descriptor,
+            vpnEngineInfo: vpnEngineInfo,
+            resources: Resources,
+            userAgent: serverUserAgent,
+            proxyEndPointService: proxyEndPointService,
+            starlinkService: AppServices.StarlinkService,
+            trackerService: trackerService,
+            adService: adService,
+            killSwitchService: _killSwitchService);
 
         // The service manager, made after the head's providers, whose getters may throw, as it is the one part that runs
         // once made: a failure from here on to the registration ends its refresh, a start that lost to another app's too
@@ -515,7 +503,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
 
             // Apply settings but no error on startup; the OS's language first, as the person may have changed
             // it in the OS's settings since the saved one
-            ReadOsCulture();
+            _appCulture.ReadOsCulture();
             ApplySettings();
 
             // Registered once made, so a start that failed leaves no app behind for the next Init to meet; before the
@@ -644,13 +632,8 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             // the trackers follow the first-run terms and the usage-data switch
             AppServices.TrackerService.ApplySettings();
 
-            // sync culture to app settings: only a change made here, as settings also apply with nothing
-            // changed, for one each time Android makes a new activity, and that must not undo the OS's
-            if (UserSettings.CultureCode != _osCultureCode)
-                AppServices.CultureProvider.SelectedCultures =
-                    UserSettings.CultureCode != null ? [UserSettings.CultureCode] : [];
-
-            InitCulture();
+            // the language chosen in the app reaches the OS
+            _appCulture.ApplySettings();
         }
         catch (Exception ex) {
             _errorReporter.ReportError(ex, "Could not apply settings.");
@@ -682,7 +665,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
     // made from the settings as its turn finds them, so the last one written has the latest.
     internal async Task ReconfigureVpnService(CancellationToken cancellationToken)
     {
-        _isReconfiguredWhileConnecting = true;
+        _connectAttempts.MarkReconfigure();
         using var scopeLock = await _reconfigureLock.LockAsync(cancellationToken).Vhc();
         if (_disposed)
             return; // the app closed while this one waited: nothing of it is left to reconfigure
@@ -701,8 +684,9 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
 
         // the split db manifests are already on disk, so the request only signals; the service's filter
         // chains re-read the manifests
-        var serviceOptions = await CreateServiceOptions(profileInfo, vpnProfile.Token,
+        var serviceOptions = await _serviceOptionsBuilder.BuildForReconfigure(profileInfo, vpnProfile.Token,
             profileInfo.SelectedLocationInfo?.ServerLocation, vpnProfile.AccessCode, cancellationToken).Vhc();
+
         await _vpnServiceManager.Reconfigure(serviceOptions, cancellationToken).Vhc();
     }
 
@@ -725,14 +709,12 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
 
     private void ActiveUiContext_OnResumed(object? sender, EventArgs e)
     {
-        // the user may have installed or removed an app while we were in the background. this runs
-        // on the platform resume hook, so it must stay cheap and never block
-        lock (_installedAppsLock)
-            _installedApps = null;
+        // the user may have installed or removed an app while we were in the background
+        InstalledApps.Invalidate();
 
         // the app's language may have been changed in the OS's settings, which Android does with the
         // process running: the words follow on the UI's next beat
-        ReadOsCulture();
+        _appCulture.ReadOsCulture();
 
         // an ad that came while the window was in the background could not show and still waits; the
         // window was there all along, so its return to the front is what shows it
@@ -827,8 +809,9 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             IsReconnectRequired = _appPersistState.IsReconnectRequired,
             ClientCountryCode = AppRegionInfo.CurrentCountryCode,
             ConnectRequestTime = _appPersistState.ConnectRequestTime,
-            CurrentUiCultureInfo = new UiCultureInfo(CultureInfo.DefaultThreadCurrentUICulture ?? SystemUiCulture),
-            SystemUiCultureInfo = new UiCultureInfo(SystemUiCulture),
+            CurrentUiCultureInfo = new UiCultureInfo(CultureInfo.DefaultThreadCurrentUICulture ??
+                                                     _appCulture.SystemUiCulture),
+            SystemUiCultureInfo = new UiCultureInfo(_appCulture.SystemUiCulture),
             PurchaseState = AppServices.AccountService?.BillingService?.PurchaseState.ToAppDto(),
             UpdaterStatus = AppServices.UpdaterService?.Status,
             LastError = GetLastError(isIdle)?.ToAppDto(),
@@ -907,7 +890,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
                 return AppConnectionState.WaitingForVpnPermission;
 
             if (clientState == ClientState.Initializing ||
-                StateHelper.IsRebuildingSplitsForSession(clientState, _isConnecting,
+                StateHelper.IsRebuildingSplitsForSession(clientState, _connectAttempts.IsConnecting,
                     isSplitDbBusy: AppServices.SplitDbPublisherService.IsBusy))
                 return AppConnectionState.Initializing;
 
@@ -938,7 +921,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             if (clientState == ClientState.Unstable)
                 return AppConnectionState.Unstable;
 
-            if (clientState == ClientState.Connecting || _isConnecting)
+            if (clientState == ClientState.Connecting || _connectAttempts.IsConnecting)
                 return AppConnectionState.Connecting;
 
             if (clientState == ClientState.Disconnecting)
@@ -1031,10 +1014,10 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             Directory.CreateDirectory(options.NoBackupStorageFolderPath);
 
             var settingsService = new AppSettingsService(options.Storage, options.RemoteSettingsUrl);
-            var installId = LoadInstallId(options.NoBackupStorage, settingsService);
+            var installId = InstallIdStore.Load(options.NoBackupStorage, settingsService);
             var logService = new LogService(Path.Combine(options.NoBackupStorageFolderPath, FileNameLog));
             logService.Start(
-                GetLogOptions(settingsService.Settings.UserSettings, options.LogServiceOptions, options.IsDebugMode),
+                settingsService.Settings.UserSettings.GetLogOptions(options.LogServiceOptions, options.IsDebugMode),
                 deleteOldReport: false);
 
             // registers as the singleton instance unless options opt out (tests run many concurrent apps); a start
@@ -1068,30 +1051,6 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             _ = Token.FromAccessKey(accessKey);
     }
 
-    // The install's own random id, which the client id comes from where the device has none of its own
-    // (iOS, Windows, an Android without its id): in the device-only folder, so a device restored from a
-    // backup makes its own rather than sharing the old one's.
-    private static string LoadInstallId(Storage noBackupStorage, AppSettingsService settingsService)
-    {
-#pragma warning disable CS0618 // Type or member is obsolete
-        MigrateInstallId(noBackupStorage, settingsService);
-#pragma warning restore CS0618 // Type or member is obsolete
-        var savedId = TryReadInstallId(noBackupStorage);
-        if (savedId != null)
-            return savedId;
-
-        var installId = Guid.NewGuid().ToString();
-        noBackupStorage.Write(FileNameInstallId, installId);
-        return installId;
-    }
-
-    private static string? TryReadInstallId(Storage noBackupStorage)
-    {
-        return Guid.TryParse(noBackupStorage.Read(FileNameInstallId)?.Trim(), out var installId)
-            ? installId.ToString()
-            : null;
-    }
-
     // the app's own where the device says it keeps always on itself (a desktop's service), else the
     // device's setting where the app can open it (Android's)
     private static AlwaysOnSupport GetAlwaysOnSupport(IDevice device, IDeviceUiProvider deviceUiProvider)
@@ -1102,50 +1061,9 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
         return deviceUiProvider.IsAlwaysOnSettingsSupported ? AlwaysOnSupport.Device : AlwaysOnSupport.None;
     }
 
-    // The id was ClientId in settings.json, which a backup carries; an update keeps it. The file is
-    // written before the settings let it go, so an end between the two loses nothing.
-    [Obsolete("Migration (2026-10): drop a few months after it ships, with its call in LoadInstallId, " +
-              "AppSettings.ClientId and the An_update_moves_the_install_id_out_of_the_settings test.")]
-    private static void MigrateInstallId(Storage noBackupStorage, AppSettingsService settingsService)
-    {
-        var settings = settingsService.Settings;
-        if (settings.ClientId is null)
-            return;
-
-        if (TryReadInstallId(noBackupStorage) is null)
-            noBackupStorage.Write(FileNameInstallId, settings.ClientId);
-        settings.ClientId = null;
-        settingsService.Save();
-    }
-
     internal void ClearLastError()
     {
-        _appPersistState.LastError = null;
-        _appPersistState.LastClearedError = ConnectionInfo.Error;
-        _appPersistState.HasDiagnoseRequested = false;
-    }
-
-    private LogServiceOptions GetLogOptions()
-    {
-        return GetLogOptions(UserSettings, Config.LogServiceOptions, Descriptor.IsDebugMode);
-    }
-
-    private static LogServiceOptions GetLogOptions(UserSettings userSettings, LogServiceOptions appLogOptions,
-        bool isDebug)
-    {
-        var logLevel = appLogOptions.MinLogLevel;
-        if (HasDebugCommand(userSettings, DebugCommands.LogDebug) || isDebug) logLevel = LogLevel.Debug;
-        if (HasDebugCommand(userSettings, DebugCommands.LogTrace)) logLevel = LogLevel.Trace;
-        var logOptions = new LogServiceOptions {
-            Enabled = appLogOptions.Enabled,
-            MinLogLevel = logLevel,
-            LogAnonymous = appLogOptions.LogAnonymous && !HasDebugCommand(userSettings, DebugCommands.LogShowIps),
-            LogEventNames =
-                LogService.GetLogEventNames(appLogOptions.LogEventNames, userSettings.DebugData1 ?? "").ToArray(),
-            LogToFile = appLogOptions.LogToFile,
-            AutoFlush = appLogOptions.AutoFlush
-        };
-        return logOptions;
+        _appPersistState.ClearLastError(ConnectionInfo.Error);
     }
 
     /// <summary>Connects the VPN as <see cref="Connect"/> does, but returns a value rather than throw.</summary>
@@ -1237,8 +1155,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
         // counted before the check below: an idle install marks itself only where no connect has counted since the app
         // went idle, nor runs (IsConnectBegunSince), so this connect either sees that install here or keeps it from
         // starting
-        Interlocked.Increment(ref _runningConnectCount);
-        var connectNumber = Interlocked.Increment(ref _connectNumber);
+        var attempt = _connectAttempts.Begin();
         Exception? failure = null;
         try {
             // The update this app installs stops it in a moment, so a connect would only be dropped. Refused with
@@ -1249,21 +1166,25 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             // protect double call
             if (!IsIdle) {
                 VhLogger.Instance.LogInformation("Disconnecting due to user request to connect...");
-                await TryDisconnect(connectNumber).Vhc();
+                await TryDisconnect(attempt).Vhc();
             }
 
-            // Create a connect cancellation token. A disconnect still running, which the app shows as idle, ends
-            // first, or it would cancel this connect or stop its VPN service
-            using (await _disconnectLock.LockAsync(cancellationToken).Vhc()) {
-                _connectCts = new CancellationTokenSource();
-                _isConnecting = true; //must be after checking IsIdle
-            }
+            // A disconnect still running, which the app shows as idle, ends first, or it would cancel this connect or
+            // stop its VPN service; a newer connect begun meanwhile takes over. Not before the idle check above, which
+            // would then disconnect this one
+            using (await _disconnectLock.LockAsync(cancellationToken).Vhc())
+                attempt.Activate();
 
-            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _connectCts.Token);
+            using var linkedCts =
+                CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, attempt.CancellationToken);
+
             _userReviewRecommended = 0; // UI may call ClearLastError, so it my close immediately
-            ClearLastError();
+
+            // only while this connect is the latest, as its writes after a failure: one let in just before a newer one
+            // began may get here after that one's failure
+            attempt.ClearLastError(ConnectionInfo.Error);
             _appPersistState.IsReconnectRequired = false; // this connect applies every pending change
-            await ConnectInternal1(uiContext, connectOptions, linkedCts.Token).Vhc();
+            await ConnectInternal1(uiContext, connectOptions, attempt, linkedCts.Token).Vhc();
             _alwaysOnService.EndConnect(alwaysOnConnectNumber, exception: null);
         }
         catch (AppUpdatingException ex) {
@@ -1275,40 +1196,37 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             _errorReporter.ReportConnectError(ex, stopwatch.Elapsed);
 
             // a newer connect cancelled this one: its error, its disconnect and its end are the newer one's
-            if (connectNumber != _connectNumber)
+            if (!attempt.IsCurrent)
                 throw;
 
             // A failure its caller tries again is not shown, nor the VPN service's word on it once it has stopped.
-            // The app turns idle, where an error shows, only as this connect ends.
+            // The app turns idle, where an error shows, only as this connect ends. Each write is made only while this
+            // connect is the latest: a newer one may begin meanwhile, as during the disconnect, and its error and
+            // diagnosis are its own
             if (connectOptions.IsRetried) {
-                await TryDisconnect(connectNumber).Vhc();
-                ClearLastError();
+                await TryDisconnect(attempt).Vhc();
+                attempt.ClearLastError(ConnectionInfo.Error);
             }
             else {
-                _appPersistState.LastError = ex.ToApiError();
-                await TryDisconnect(connectNumber).Vhc(); // await, to prevent VpnService_StateChanged clear the LastError
+                attempt.RecordFailure(ex);
+                await TryDisconnect(attempt).Vhc(); // await, to prevent VpnService_StateChanged clear the LastError
             }
 
             failure = ex;
             throw;
         }
         finally {
-            Interlocked.Decrement(ref _runningConnectCount);
-
             // the latest connect's failure is sorted once the app is idle again, so that a connect it sets off,
             // or one a plan change sets off meanwhile, finds the app free
-            if (connectNumber == _connectNumber) {
-                _isConnecting = false;
-                if (failure != null)
-                    _alwaysOnService.EndConnect(alwaysOnConnectNumber, failure);
-            }
+            if (attempt.End() && failure != null)
+                _alwaysOnService.EndConnect(alwaysOnConnectNumber, failure);
 
             FireConnectionStateChanged();
         }
     }
 
     private async Task ConnectInternal1(IUiContext? uiContext, ConnectOptions connectOptions,
-        CancellationToken cancellationToken)
+        ConnectAttempts.Attempt attempt, CancellationToken cancellationToken)
     {
         // set use default vpnProfile and serverLocation
         var vpnProfileId = connectOptions.VpnProfileId ??
@@ -1321,12 +1239,11 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
                 connectOptions.ServerLocation ?? vpnProfileInfo.SelectedLocationInfo?.ServerLocation;
 
             // set timeout
-            _connectTimeoutCts = new CancellationTokenSource(
+            var timeoutToken = attempt.StartTimeout(
                 connectOptions.Diagnose ? Config.ConnectTimeout * 3 : Config.ConnectTimeout);
 
             // create cancellationToken after disconnecting previous connection
-            using var linkedCts =
-                CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _connectTimeoutCts.Token);
+            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutToken);
 
             // reset connection state
             _appPersistState.LastClearedError = null; // it is a new connection
@@ -1336,7 +1253,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
 
             //logOptions.
             VhLogger.Instance.LogDebug("Starting the log service...");
-            _logService.Start(GetLogOptions());
+            _logService.Start(UserSettings.GetLogOptions(Config.LogServiceOptions, Descriptor.IsDebugMode));
 
             // after the start, as the log opens empty at each connect: so the log says who asked for the connect -
             // a person, always on, or the reconnect after a wake (Retried)
@@ -1378,6 +1295,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
                     allowUpdateToken: true,
                     allowAccessCodeRepair: true,
                     isAlwaysOn: connectOptions.IsAlwaysOn,
+                    attempt: attempt,
                     cancellationToken: linkedCts.Token)
                 .Vhc();
         }
@@ -1385,7 +1303,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             throw AppExceptionConverter.ApiErrorToException(_appPersistState.LastError) ??
                   _appPersistState.LastError.ToException();
         }
-        catch (Exception) when (_connectCts.IsCancellationRequested) {
+        catch (Exception) when (attempt.IsCanceled) {
             throw new UserCanceledException("User has cancelled the connection.");
         }
         catch (ApiException ex)
@@ -1412,114 +1330,9 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
         }
     }
 
-    // The options a VPN service runs with, made from the current settings for a server: the app's own
-    // connect starts the service with them, and each reconfigure makes them again for the saved ones a
-    // start without the app runs with. What only a connect knows - its plan, and whether always-on made
-    // it - the connect sets itself.
-    private async Task<VpnServiceOptions> CreateServiceOptions(VpnProfileInfo profileInfo, Token token,
-        string? serverLocation, string? accessCode, CancellationToken cancellationToken)
-    {
-        // all split decisions act on the effective copy: the super toggle and the premium plan
-        // are both resolved here, once, for everything below
-        var splitTunneling = UserSettings.SplitTunneling.ToEffective(this);
-        var vpnAdapterIpRanges = GetIncludeIpRangesByDevice(splitTunneling);
-
-        // use default DNS servers if not premium account
-        var dnsServers =
-            UserSettings.DnsMode is DnsMode.AdapterDns &&
-            !VhUtils.IsNullOrEmpty(UserSettings.DnsServers) &&
-            IsPremiumFeatureAllowed(AppFeature.CustomDns)
-                ? UserSettings.DnsServers
-                : null;
-
-        // create clientOptions
-        var proxyOptions = await AppServices.ProxyEndPointService.GetProxyOptions(cancellationToken).Vhc();
-        var isTrackerAllowed = AppServices.TrackerService.IsVpnServiceTrackerAllowed;
-        var clientOptions = new ClientOptions {
-            AdapterName = Config.AdapterName,
-            AppId = Descriptor.AppId,
-            AppIdBase = Config.AppIdBase,
-            ClientId = Descriptor.ClientId,
-            AccessKey = token.ToAccessKey(),
-            Transport = Config.Transport,
-            SplitLocalNetwork = splitTunneling.UseLocalNetwork,
-            SplitDnsMode = splitTunneling.DnsMode,
-            UnroutedIpMode = splitTunneling.UnroutedIpMode,
-            UnsupportedIpV6Mode = splitTunneling.UnsupportedIpV6Mode,
-            IncludeIpRangesByDevice = [.. vpnAdapterIpRanges],
-            UseNullCapture = HasDebugCommand(DebugCommands.NullCapture),
-            UseTcpForwarding = UserSettings.UseTcpForwarding,
-            DropQuic = UserSettings.DropQuic,
-            DropUdp = UserSettings.DropUdp,
-            ChannelProtocol = UserSettings.ChannelProtocol.ToEngine(),
-            ServerLocation = ServerLocationInfo.IsAutoLocation(serverLocation) ? null : serverLocation,
-            AccessCode = accessCode,
-            CanShowFlexibleAdOverVpn = AdManager.AdService.CanShowInterstitialOverVpn,
-            CanShowRewardedAdOverVpn = AdManager.AdService.CanShowRewardedOverVpn,
-            AllowAnonymousTracker = isTrackerAllowed,
-            AllowEndPointTracker = isTrackerAllowed && Config.AllowEndPointTracker,
-            AllowChannelReuse = !HasDebugCommand(DebugCommands.NoChannelReuse),
-            ExcludeApps = splitTunneling.AppMode == SplitAppMode.Exclude && Descriptor.IsExcludeAppsSupported
-                ? [.. splitTunneling.Apps]
-                : null,
-            IncludeApps = splitTunneling.AppMode == SplitAppMode.Include && Descriptor.IsIncludeAppsSupported
-                ? [.. splitTunneling.Apps]
-                : null,
-            DnsServers = dnsServers,
-            LogServiceOptions = GetLogOptions(),
-            TrackerFactoryInfos = AppServices.TrackerService.TrackerFactoryInfos
-                .Where(x => _vpnEngineInfo.Features.TrackerKinds.Contains(x.Kind))
-                .ToArray(),
-            TrackerUserAgent = AppServices.TrackerService.UserAgent,
-            TrackerClientVersion = Descriptor.Version,
-            UserAgent = _userAgent,
-            EndPointStrategy = Descriptor.AllowEndPointStrategy
-                ? UserSettings.EndPointStrategy.ToEngine()
-                : Core.Common.Tokens.EndPointStrategy.Auto,
-            DebugData1 = UserSettings.DebugData1,
-            DebugData2 = UserSettings.DebugData2,
-            // A profile is the person's own only where keys are added. A single-profile app's may
-            // come from another provider, so it names none: the system's VPN dialog, the tile and the
-            // notification show the app's name instead.
-            SessionName = Descriptor.IsAddAccessKeySupported ? profileInfo.VpnProfileName : null,
-            CustomServerEndpoints = AppServices.StarlinkService.GetServerEndPoints(profileInfo, token) ??
-                                    (profileInfo.IsCustomServerEndpointsEnabled ? profileInfo.CustomServerEndpoints : null),
-            AllowAlwaysOn = _vpnEngineInfo.Features.AlwaysOn && IsPremiumFeatureAllowed(AppFeature.AlwaysOn),
-            UseKillSwitch = _killSwitchService?.IsOn ?? false,
-            UserReview = Settings.UserReview
-        };
-
-        // what the VpnService must resolve into services itself; the client only gets ClientOptions
-        // (the split filter dbs travel through the folder manifests, not here)
-        return new VpnServiceOptions {
-            ContractVersion = VpnServiceContract.Negotiate(_vpnEngineInfo),
-            ClientOptions = clientOptions,
-            ProxyOptions = Descriptor.IsProxySupported ? proxyOptions : null,
-            Localization = new VpnServiceLocalization {
-                Manage = Resources.Strings.Manage,
-                Disconnect = Resources.Strings.Disconnect,
-                ClientStates = Resources.GetClientStateTexts()
-            }
-        };
-    }
-
-    // What the adapter's routes take, by the person's IP-via-device list; the kill switch's block lets out the rest.
-    internal IpRangeOrderedList GetIncludeIpRangesByDevice(EffectiveSplitTunnelingSettings splitTunneling)
-    {
-        var vpnAdapterIpRanges = IpNetwork.All.ToIpRanges();
-        if (splitTunneling.UseIpViaDevice) {
-            vpnAdapterIpRanges = vpnAdapterIpRanges.Intersect(
-                IpRangeTextFileParser.ParseIncludes(SettingsService.SplitIpViaDeviceSettings.Includes));
-            vpnAdapterIpRanges = vpnAdapterIpRanges.Exclude(
-                IpRangeTextFileParser.ParseExcludes(SettingsService.SplitIpViaDeviceSettings.Excludes));
-        }
-
-        return vpnAdapterIpRanges;
-    }
-
     private async Task ConnectInternal2(IUiContext? uiContext, Token token, string? serverLocation,
         Api.App.ConnectPlanId planId, string? accessCode, bool allowUpdateToken, bool allowAccessCodeRepair,
-        bool isAlwaysOn, CancellationToken cancellationToken)
+        bool isAlwaysOn, ConnectAttempts.Attempt attempt, CancellationToken cancellationToken)
     {
         var profileInfo = CurrentVpnProfileInfo ?? throw new NotExistsException("VpnProfile is not set.");
 
@@ -1529,7 +1342,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
                 VhLogger.FormatId(token.TokenId), VhLogger.FormatId(token.SupportId));
 
             // the settings are read from here on: a reconfigure meanwhile is sent again once connected
-            _isReconfiguredWhileConnecting = false;
+            attempt.MarkSettingsRead();
             StateHelper.LogPlanDroppedFeatures(UserSettings, this);
 
             // split filters: build or reuse the on-disk dbs and publish them through the folder
@@ -1540,10 +1353,8 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             // a relay in front of the server, which the options below take as the server's address
             await AppServices.StarlinkService.PrepareForConnect(uiContext, profileInfo, cancellationToken).Vhc();
 
-            var serviceOptions = await CreateServiceOptions(profileInfo, token, serverLocation, accessCode,
-                cancellationToken).Vhc();
-            serviceOptions.ClientOptions.PlanId = planId.ToEngine();
-            serviceOptions.ClientOptions.IsAlwaysOn = isAlwaysOn;
+            var serviceOptions = await _serviceOptionsBuilder.BuildForConnect(profileInfo, token, serverLocation,
+                accessCode, planId, isAlwaysOn, cancellationToken).Vhc();
 
             // the local network, where the server or the proxies are on it, before the VPN service tries them
             await AppServices.LocalNetworkService.EnsureAllowedForConnect(uiContext, profileInfo, token,
@@ -1568,23 +1379,17 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             }
 
             // the start may have written the settings read above over a reconfigure that came meanwhile
-            if (_isReconfiguredWhileConnecting)
+            if (attempt.IsReconfiguredSinceSettingsRead)
                 await VhInvoker.TryInvokeAsync("reconfigure the VPN service after a settings change while connecting",
                     LogLevel.Warning, () => ReconfigureVpnService(cancellationToken)).Vhc();
 
-            var connectionInfo = ConnectionInfo;
-            if (connectionInfo.SessionInfo == null)
-                throw new InvalidOperationException("Client is connected but there is no session.");
+            var sessionInfo = ConnectionInfo.SessionInfo ??
+                              throw new InvalidOperationException("Client is connected but there is no session.");
 
-            // update the access token if AccessKey is set
-            if (!string.IsNullOrWhiteSpace(connectionInfo.SessionInfo.AccessKey))
-                VpnProfileService.TryUpdateTokenByAccessKey(token.TokenId, connectionInfo.SessionInfo.AccessKey);
-
-            // update the client country reported by the server
-            if (connectionInfo.SessionInfo.ClientCountry != null)
-                UpdateClientCountryByServer(connectionInfo.SessionInfo.ClientCountry);
+            // a renewed key, and the client's country, as the server sent them with the session
+            _sessionResponseHandler.HandleSession(token.TokenId, sessionInfo);
         }
-        catch (OperationCanceledException ex) when (_connectTimeoutCts.IsCancellationRequested) {
+        catch (OperationCanceledException ex) when (attempt.IsTimedOut) {
             throw new ConnectionTimeoutException(
                 $"Could not establish the connection in {Config.ConnectTimeout.TotalSeconds} seconds.", ex);
         }
@@ -1592,9 +1397,13 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             throw PremiumOnlyException.Create(AppFeature.AlwaysOn);
         }
         catch (Exception ex) {
-            if (ex is SessionException sessionException &&
-                await ProcessSessionException(sessionException, profileInfo, allowAccessCodeRepair,
-                    cancellationToken).Vhc()) {
+            // what the server's refusal sent back is taken, and a refused access code reported, whether or not this
+            // connect may try again
+            var isAccessCodeRepaired = ex is SessionException sessionException &&
+                                       await _sessionResponseHandler.HandleRefusal(sessionException, profileInfo,
+                                           cancellationToken).Vhc();
+
+            if (isAccessCodeRepaired && allowAccessCodeRepair) {
                 // Account refresh supplied a different, non-refused credential. Repair is complete
                 // before the refusal reaches the UI, so retry once with the working alternative.
                 // ONE swap per connect (allowAccessCodeRepair: false below): when every code the
@@ -1610,8 +1419,10 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
                         allowUpdateToken: false,
                         allowAccessCodeRepair: false,
                         isAlwaysOn: isAlwaysOn,
+                        attempt: attempt,
                         cancellationToken: cancellationToken)
                     .Vhc();
+
                 return;
             }
 
@@ -1632,8 +1443,10 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
                         allowUpdateToken: false,
                         allowAccessCodeRepair: allowAccessCodeRepair,
                         isAlwaysOn: isAlwaysOn,
+                        attempt: attempt,
                         cancellationToken: cancellationToken)
                     .Vhc();
+
                 return;
             }
 
@@ -1641,114 +1454,9 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
         }
     }
 
-    private async Task<bool> ProcessSessionException(SessionException sessionException,
-        VpnProfileInfo profileInfo, bool allowAccessCodeRepair, CancellationToken cancellationToken)
-    {
-        // update the access token if AccessKey is set
-        if (!string.IsNullOrWhiteSpace(sessionException.SessionResponse.AccessKey)) {
-            VpnProfileService.TryUpdateTokenByAccessKey(profileInfo.TokenId,
-                sessionException.SessionResponse.AccessKey);
-            sessionException.SessionResponse.AccessKey = null;
-        }
-
-        // update the client country reported by the server
-        if (sessionException.SessionResponse.ClientCountry != null)
-            UpdateClientCountryByServer(sessionException.SessionResponse.ClientCountry);
-
-        // process session error codes
-        switch (sessionException.SessionResponse.ErrorCode) {
-            // reset the selected location if no server available or premium location required
-            case SessionErrorCode.NoServerAvailable or SessionErrorCode.PremiumLocation:
-                VhLogger.Instance.LogWarning(
-                    "No server available or premium location required. Resetting selected location.");
-                VpnProfileService.Update(profileInfo.VpnProfileId,
-                    new VpnProfileUpdateParams { SelectedLocation = new Patch<string?>(null) });
-                break;
-
-            // An authoritative refusal of the profile's access code (keyring plan §6): KEEP the
-            // code — its issuer may extend it and a later retry revives it by itself — but mark it
-            // refused, so the profile stops claiming premium and precedence lets a working account
-            // code take over. Then try the repair: refresh the account, whose code application
-            // yields past a refused typed code. Nothing is ever auto-removed.
-            case SessionErrorCode.AccessCodeRejected or SessionErrorCode.AccessExpired
-                when profileInfo.AccessCode != null:
-                VhLogger.Instance.LogWarning(
-                    "The access server refused the profile's access code. Keeping the code and marking it refused. ErrorCode: {ErrorCode}",
-                    sessionException.SessionResponse.ErrorCode);
-                VpnProfileService.MarkAccessCodeRefused(profileInfo.VpnProfileId,
-                    sessionException.SessionResponse.ErrorCode);
-                // The refusal is REPORTED either way — that report is what moves the account on to
-                // the next code — but only the first refusal of a connect reconnects. Otherwise a
-                // keyring whose codes have all been refused would be walked end to end, and then
-                // round again, without the person ever seeing the error.
-                var repaired = await TryRepairRefusedAccessCode(profileInfo, cancellationToken).Vhc();
-                return allowAccessCodeRepair && repaired;
-        }
-
-        return false;
-    }
-
-    // Resolve the account before surfacing a refusal. A different account credential repairs and
-    // reconnects immediately; refresh failures and unchanged/refused codes preserve the original
-    // authoritative access-server error for the UI.
-    private async Task<bool> TryRepairRefusedAccessCode(VpnProfileInfo refusedProfile,
-        CancellationToken cancellationToken)
-    {
-        var accountService = AppServices.AccountService;
-        if (accountService == null)
-            return false;
-
-        // Tell the account BEFORE asking it again (keyring plan §4). Without this the refresh below
-        // ranks the same dead code straight back, and every device the person owns keeps meeting it:
-        // the account is the only place that can rule a code out for all of them. The refused code
-        // is read from the store rather than from refusedProfile, whose AccessCode is redacted.
-        var refusedCode = VpnProfileService.FindById(refusedProfile.VpnProfileId)?.AccessCode;
-        if (refusedCode != null)
-            await accountService.TryReportAccessCodeRejected(refusedCode, cancellationToken).Vhc();
-
-        try {
-            await accountService.Refresh(cancellationToken).Vhc();
-            var repaired = VpnProfileService.FindById(refusedProfile.VpnProfileId);
-            // compared against the RAW refused code: VpnProfileInfo.AccessCode is redacted, so
-            // comparing with it made every refresh look like a repair and reconnected with the same
-            // dead credential
-            return repaired is { AccessCode: not null, AccessCodeRefusal: null } &&
-                   repaired.AccessCode != refusedCode;
-        }
-        catch (Exception ex) {
-            // No response is not a removal or an entitlement verdict; the refused mark stands.
-            VhLogger.Instance.LogWarning(ex, "Could not refresh the account after a refused access code.");
-            return false;
-        }
-    }
-
-    // The server reports the client country as it sees it; persist it for the next launch.
-    // Only the country code is used; the client never resolves country from an IP address.
-    private void UpdateClientCountryByServer(string countryCode)
-    {
-        if (UserSettings.CountryCode == countryCode)
-            return;
-
-        VhLogger.Instance.LogInformation("Client country has been updated by the server. CountryCode: {CountryCode}",
-            countryCode);
-
-        UserSettings.CountryCode = countryCode;
-        SettingsService.Save(); // ApplySettings applies it to AppRegionInfo; VpnProfileService rebuilds its cache on region change
-    }
-
     internal bool HasDebugCommand(string command)
     {
-        return HasDebugCommand(UserSettings, command);
-    }
-
-    private static bool HasDebugCommand(UserSettings userSettings, string command)
-    {
-        if (string.IsNullOrEmpty(userSettings.DebugData1))
-            return false;
-
-        // check if the debug command is enabled
-        return userSettings.DebugData1?.Split(' ', StringSplitOptions.RemoveEmptyEntries)
-            .Contains(command, StringComparer.OrdinalIgnoreCase) == true;
+        return UserSettings.HasDebugCommand(command);
     }
 
     private async Task RequestFeatures(IUiContext? uiContext, CancellationToken cancellationToken)
@@ -1782,40 +1490,6 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
         }
     }
 
-    internal CultureInfo SystemUiCulture =>
-        _systemUiCulture ??
-        new CultureInfo(AppServices.CultureProvider.SystemCultures.FirstOrDefault() ??
-                        CultureInfo.InstalledUICulture.Name);
-
-    private void ReadOsCulture()
-    {
-        var cultureCode = UserSettings.CultureCode;
-        VhInvoker.TryInvoke("read the language the OS has for the app", LogLevel.Warning, InitCulture);
-
-        // A language chosen in the OS's settings is saved, so the configuration moves and every UI reads the settings
-        // again: one that saved its older copy put the old language back, and in the OS's settings too
-        if (UserSettings.CultureCode != cultureCode)
-            VhInvoker.TryInvoke("save the language the OS has for the app", LogLevel.Warning, SettingsService.Save);
-    }
-
-    private void InitCulture()
-    {
-        // find the first available culture that matches with the system culture
-        _systemUiCulture = AppServices.CultureProvider.GetBestCultureInfo();
-
-        // set default culture
-        var firstSelected = AppServices.CultureProvider.SelectedCultures.FirstOrDefault();
-        var selectedCulture = firstSelected != null
-            ? AppServices.CultureProvider.ToAvailableCulture(new CultureInfo(firstSelected))
-            : null;
-        CultureInfo.CurrentUICulture = selectedCulture ?? _systemUiCulture;
-        CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.CurrentUICulture;
-
-        // sync UserSettings from the System App Settings
-        _osCultureCode = selectedCulture?.Name;
-        UserSettings.CultureCode = _osCultureCode;
-    }
-
     private void SettingsBeforeSave(object? sender, EventArgs e)
     {
         ApplySettings();
@@ -1838,7 +1512,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
     {
         // clear the last error when get out of idle state, because it indicates a new connection has started
         // do not call ClearLastError, it will clear diagnose request state. it must be called by the user
-        if (!IsIdle && !_isConnecting) // don't clear if it is initiated by connect
+        if (!IsIdle && !_connectAttempts.IsConnecting) // don't clear if it is initiated by connect
             _appPersistState.LastError = null;
 
         // Show ad if it is waiting for ad
@@ -1884,7 +1558,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             _showAdCts.Dispose();
             _showAdCts = new CancellationTokenSource();
 
-            _connectTimeoutCts.CancelAfter(TimeSpan.FromMinutes(15));
+            _connectAttempts.ExtendActiveTimeout(TimeSpan.FromMinutes(15));
             var connectionInfo = ConnectionInfo;
             var failure = await AdManager.ShowAd(AppUiContext.Context,
                 connectionInfo.SessionInfo.SessionId, connectionInfo.SessionInfo.AdRequirement,
@@ -1895,7 +1569,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             if (failure != null)
                 VhLogger.Instance.LogWarning(failure, "Could not show ad.");
         }
-        catch (ShowAdNoUiException) when (!_isConnecting) {
+        catch (ShowAdNoUiException) when (!_connectAttempts.IsConnecting) {
             // No connect of this process is waiting for the ad: the session is the quick-settings tile's,
             // always-on's, or this app's from before its process restarted, and the person opens the app to
             // watch it. It keeps waiting, and the window's arrival, or its return to the front, shows the
@@ -1919,14 +1593,13 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
     /// thrown.
     /// </summary>
     /// <returns>A task that represents the asynchronous operation.</returns>
-    internal Task TryDisconnect() => TryDisconnect(connectNumber: null);
+    internal Task TryDisconnect() => TryDisconnect(attempt: null);
 
-    // connectNumber: a connect's own - a new one's before it starts, a failed one's after - which leaves a newer
-    // connect alone
-    private async Task TryDisconnect(int? connectNumber)
+    // attempt: a connect's own - a new one's before it starts, a failed one's after - which leaves a newer connect alone
+    private async Task TryDisconnect(ConnectAttempts.Attempt? attempt)
     {
         try {
-            await DisconnectCore(connectNumber).Vhc();
+            await DisconnectCore(attempt).Vhc();
         }
         catch (Exception ex) {
             VhLogger.Instance.LogWarning(ex, "Could not disconnect gracefully.");
@@ -1956,7 +1629,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
         _alwaysOnService.PersonDisconnecting();
         bool isStopped;
         try {
-            isStopped = await DisconnectCore(connectNumber: null).Vhc();
+            isStopped = await DisconnectCore(attempt: null).Vhc();
         }
         finally {
             if (_killSwitchService != null)
@@ -1971,20 +1644,20 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
 
     // No session runs or starts, so a kill switch's block up is no connect's. Not ConnectionState's None: it says
     // Initializing while a settings change rebuilds a split's list, as the save that turns lockdown on does.
-    internal bool IsSessionless => !_isConnecting && !ConnectionInfo.IsStarted();
+    internal bool IsSessionless => !_connectAttempts.IsConnecting && !ConnectionInfo.IsStarted();
 
     private readonly AsyncLock _disconnectLock = new();
 
     // Whether the VPN service stopped, or has let its session go and is tearing it down, which the state already shows
     // as no connection: only one still up after the stop's wait is a failed disconnect.
-    private async Task<bool> DisconnectCore(int? connectNumber)
+    private async Task<bool> DisconnectCore(ConnectAttempts.Attempt? attempt)
     {
         using var scopeLock = await _disconnectLock.LockAsync(CancellationToken.None).Vhc();
         if (_isDisconnecting)
             return true; // already disconnecting
 
         // a newer connect began while this connect's waited here: it disconnects what is left itself
-        if (connectNumber != null && connectNumber != _connectNumber)
+        if (attempt is { IsCurrent: false })
             return true;
 
         try {
@@ -2008,8 +1681,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             // set after performing on disconnect task, because it will change the state
             _isDisconnecting = true;
 
-            await _connectCts.TryCancelAsync().Vhc();
-            _connectCts.Dispose();
+            await _connectAttempts.CancelActive().Vhc();
 
             await _showAdCts.TryCancelAsync().Vhc();
             _showAdCts.Dispose();
@@ -2034,7 +1706,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
 
             // the service's last word, which a revoke just before may be, though the app had not seen it yet; a
             // connect's own disconnect is left out, as a person's connect ends the revoke
-            if (connectNumber is null)
+            if (attempt is null)
                 _alwaysOnService.DisconnectEnded(ConnectionInfo);
 
             return isStopped;

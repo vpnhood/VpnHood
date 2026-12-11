@@ -17,7 +17,7 @@ public class AppSettings
     /// Gets or sets the install's ID as an older settings file keeps it, or <see langword="null"/>: the app moves it to
     /// the device-only storage, which a backup does not carry, and clears it here.
     /// </summary>
-    [Obsolete("Migration (2026-10): drop a few months after it ships, with VpnHoodApp.MigrateInstallId.")]
+    [Obsolete("Migration (2026-10): drop a few months after it ships, with InstallIdStore.MigrateInstallId.")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ClientId { get; set; }
 

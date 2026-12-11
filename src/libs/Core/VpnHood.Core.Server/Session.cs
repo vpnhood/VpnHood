@@ -7,7 +7,6 @@ using VpnHood.Core.Common.Messaging;
 using VpnHood.Core.Filtering.Abstractions;
 using VpnHood.Net.Packets;
 using VpnHood.Net.Packets.Extensions;
-using VpnHood.Core.Server.Access.Configurations;
 using VpnHood.Core.Server.NatMappings;
 using VpnHood.Core.Server.Access.Managers;
 using VpnHood.Core.Server.Access.Messaging;
@@ -37,15 +36,15 @@ internal class Session : IDisposable
     private readonly IAccessManager _accessManager;
     private readonly IVpnAdapter? _vpnAdapter;
     private readonly ISocketFactory _socketFactory;
-    private readonly NetFilter _netFilter;
     private readonly ForwardingManager _forwardingManager;
-    private readonly Lock _verifyRequestLock = new();
+    private readonly Lock _verifyRequestLock = new(); // TCP forwarding's admission, and a new policy's swap
     private readonly Lock _udpSwitchLock = new(); // the newest datagram turns UDP on, a TCP request off, one at a time
-    private readonly int _maxTcpConnectWaitCount;
-    private readonly int _maxTcpChannelCount;
     private readonly TransferBufferSize _streamForwardingBufferSize;
     private readonly TransferBufferSize? _tcpKernelBufferSize;
-    private readonly TrackingOptions _trackingOptions;
+
+    // the forwarded TCP channels by the destination each asked for, so a later block closes them; under the
+    // admission lock
+    private readonly ForwardingChannels _forwardingChannels = new();
 
     // the client's virtual IPs as values, for the source check of each packet; set before the session is shared
     private readonly IpAddressValue _virtualIpV4;
@@ -61,6 +60,9 @@ internal class Session : IDisposable
     private readonly EventReporter _filterBadSourceReporter = new("Some packets with invalid sources have been blocked.", GeneralEventId.NetProtect);
 
     private readonly NetProtector _netProtector;
+
+    // its configuration's policy, which a later configuration replaces; a packet's checks read it once
+    private SessionPolicy _policy;
 
     private Traffic _prevTraffic = new();
     private long _responseRequestTimestamp; // when the request whose reply is Response went out
@@ -91,26 +93,35 @@ internal class Session : IDisposable
     public DateTime LastActivityTime => TrafficMeter.LastActivityTime;
     public DateTime LastReportTime { get; private set; } = FastDateTime.UtcNow; // its bytes last taken for a report
     public VirtualIpBundle VirtualIps { get; }
-    public bool AllowTcpPacket { get; }
-    public bool AllowTcpForwarding { get; }
-    public bool StartPadding { get; }
-    public bool AllowQuicPacket { get; }
-    public bool AllowUdpPacket { get; }
+    public bool StartPadding { get; } // as its hello told the client
 
+    // The TCP transport its hello agreed, as packets or by forwarding, kept until the client connects again, across a
+    // recovery too: the client sends TCP as its hello told it, so a configuration that took one away from a live
+    // session would leave its TCP no way
+    internal bool AllowTcpPacket { get; }
+    internal bool AllowTcpForwarding { get; }
+    internal SessionPolicy Policy => Volatile.Read(ref _policy);
+
+    // allowTcpPacket, allowTcpForwarding, startPadding: the terms its hello agreed, which a recovery gives from its
+    // record; null for the policy's
     internal Session(IAccessManager accessManager,
         IVpnAdapter? vpnAdapter,
         ISocketFactory socketFactory,
-        NetFilter netFilter,
         SessionResponseEx sessionResponseEx,
-        SessionOptions options,
-        TrackingOptions trackingOptions,
+        SessionPolicy policy,
         SessionExtraData extraData,
-        VirtualIpBundle virtualIps)
+        VirtualIpBundle virtualIps,
+        bool? allowTcpPacket,
+        bool? allowTcpForwarding,
+        bool? startPadding)
     {
         var sessionTuple = Tuple.Create("SessionId", (object?)sessionResponseEx.SessionId);
         var logScope = new LogScope();
         logScope.Data.Add(sessionTuple);
 
+        // the rest of its options it takes at its making only: its forwarders, buffers and tunnel take them at their
+        // start, and the hello tells the client of them
+        var options = policy.SessionOptions;
         _accessManager = accessManager;
         _vpnAdapter = vpnAdapter;
         _socketFactory = socketFactory;
@@ -126,27 +137,16 @@ internal class Session : IDisposable
             PacketQueueCapacity = TransportDefaults.PacketForwardingQueueCapacity
         });
         _forwardingManager.PacketReceived += Forwarder_PacketsReceived;
-        _trackingOptions = trackingOptions;
-        _maxTcpConnectWaitCount = options.MaxTcpConnectWaitCountValue;
-        _maxTcpChannelCount = options.MaxTcpChannelCountValue;
         _streamForwardingBufferSize = options.StreamForwardingBufferSize ?? ServerTransportDefaults.StreamForwardingBufferSize;
         _tcpKernelBufferSize = options.TcpKernelBufferSize;
-        _netFilter = netFilter;
+        _policy = policy;
         _maxTcpConnectWaitExceptionReporter.LogScope.Data.AddRange(logScope.Data);
         _maxTcpChannelExceptionReporter.LogScope.Data.AddRange(logScope.Data);
         _filterBlockDestinationReporter.LogScope.Data.AddRange(logScope.Data);
-        _netProtector = new NetProtector(new NetProtectorOptions {
-            MaxUdpDnsPacketsPerSecond = options.MaxUdpDnsPacketsPerSecondValue,
-            MaxTcpConnectsPerSecond = options.MaxTcpConnectsPerSecondValue,
-            NetScanLimit = options.NetScanLimit,
-            NetScanTimeout = options.NetScanTimeout,
-            LogScope = logScope
-        });
-        AllowTcpPacket = options.AllowTcpPacketValue;
-        AllowTcpForwarding = options.AllowTcpForwardingValue;
-        StartPadding = options.StartPaddingValue;
-        AllowQuicPacket = AllowTcpPacket || options.AllowQuicPacketValue;
-        AllowUdpPacket = AllowTcpPacket || options.AllowUdpPacketValue;
+        _netProtector = new NetProtector(policy.NetProtectorOptions, logScope);
+        StartPadding = startPadding ?? options.StartPaddingValue;
+        AllowTcpPacket = allowTcpPacket ?? policy.AllowTcpPacket;
+        AllowTcpForwarding = allowTcpForwarding ?? policy.AllowTcpForwarding;
         ExtraData = extraData;
         VirtualIps = virtualIps;
         _virtualIpV4 = virtualIps.IpV4.ToValue();
@@ -268,6 +268,35 @@ internal class Session : IDisposable
         }
     }
 
+    // A later configuration's policy: the next packet and the next request take it, and a flow of packets meets a block
+    // at its next packet. Adds the forwarded TCP channels to destinations it blocks to the caller's list, which the
+    // caller closes once out of its lock. Added before anything else here may throw: no record holds them after
+    internal void ApplyPolicy(SessionPolicy policy, List<IStreamForwardingChannel> blockedChannels)
+    {
+        if (_disposing)
+            return;
+
+        var sessionBlockedChannels = SwapPolicy(policy);
+        blockedChannels.AddRange(sessionBlockedChannels);
+        _netProtector.ApplyOptions(policy.NetProtectorOptions);
+        foreach (var channel in sessionBlockedChannels) {
+            VhLogger.Instance.LogDebug(GeneralEventId.StreamForwardingChannel,
+                "Closing a StreamForwardingChannel, as its destination is blocked now. SessionId: {SessionId}, " +
+                "ChannelId: {ChannelId}",
+                VhLogger.FormatSessionId(SessionId), channel.ChannelId);
+        }
+    }
+
+    // under the admission lock: a forwarded connect under way either finds the new policy at its add or is in the list
+    // this sweeps
+    private IReadOnlyList<IStreamForwardingChannel> SwapPolicy(SessionPolicy policy)
+    {
+        lock (_verifyRequestLock) {
+            Volatile.Write(ref _policy, policy);
+            return _forwardingChannels.RemoveBlocked(policy);
+        }
+    }
+
     private IpAddressValue GetClientVirtualIp(IpVersion ipVersion)
     {
         return ipVersion == IpVersion.IPv4 ? _virtualIpV4 : _virtualIpV6;
@@ -289,7 +318,7 @@ internal class Session : IDisposable
         ObjectDisposedException.ThrowIf(IsDisposed, this);
 
         PacketLogger.LogPacket(ipPacket, "Delegating a packet to client...");
-        if (_netFilter.IpMapper?.FromHost(ipPacket.Protocol, ipPacket.GetSourceEndPoint(), out var newEndPoint) == true) {
+        if (Policy.NetFilter.IpMapper?.FromHost(ipPacket.Protocol, ipPacket.GetSourceEndPoint(), out var newEndPoint) == true) {
             ipPacket.SetSourceEndPoint(newEndPoint);
             ipPacket.UpdateAllChecksums();
         }
@@ -317,10 +346,12 @@ internal class Session : IDisposable
                 $"Invalid tunnel packet source ip. SourceIp: {VhLogger.Format(ipPacket.SourceAddress)}");
         }
 
-        // read once for the checks below, as each read decodes the packet
+        // read once for the checks below, as each read decodes the packet; the policy too, so a configuration that comes
+        // meanwhile takes the next packet whole
         var protocol = ipPacket.Protocol;
+        var policy = Policy;
 
-        // check TcpPacket
+        // check TcpPacket, by the session's own transport
         if (!AllowTcpPacket && protocol == IpProtocol.Tcp)
             throw new NetFilterException("TcpPacket is not allowed in this session.");
 
@@ -334,21 +365,21 @@ internal class Session : IDisposable
 
         // the users' UDP the session does not carry, which its hello tells the client to drop itself: this stops an app
         // that ignores it, without an exception, as a flood would throw one for each packet
-        if (protocol == IpProtocol.Udp && ShouldDropUdpPacket(destinationEndPoint.Port)) {
+        if (protocol == IpProtocol.Udp && ShouldDropUdpPacket(policy, AllowTcpPacket, destinationEndPoint.Port)) {
             ipPacket.Dispose();
             return;
         }
 
         // filter before mapper because it supposes to filter user requests; a blocked packet goes without an
         // exception, as a flood would throw one for each packet
-        if (_netFilter.IpFilter?.Process(protocol, destinationEndPoint) == FilterAction.Block) {
+        if (policy.IsBlocked(protocol, destinationEndPoint)) {
             ReportBlockedDestination(protocol, destinationEndPoint);
             ipPacket.Dispose();
             return;
         }
 
         // Map destination
-        if (_netFilter.IpMapper?.ToHost(protocol, destinationEndPoint, out var newEndPoint) == true) {
+        if (policy.NetFilter.IpMapper?.ToHost(protocol, destinationEndPoint, out var newEndPoint) == true) {
             ipPacket.SetDestinationEndPoint(newEndPoint);
             ipPacket.UpdateAllChecksums();
             destinationEndPoint = newEndPoint;
@@ -371,30 +402,32 @@ internal class Session : IDisposable
     }
 
     // DNS always passes, as on the client
-    private bool ShouldDropUdpPacket(int destinationPort)
+    private static bool ShouldDropUdpPacket(SessionPolicy policy, bool allowTcpPacket, int destinationPort)
     {
-        if (AllowUdpPacket && AllowQuicPacket)
+        var allowUdpPacket = policy.AllowsUdpPacket(allowTcpPacket);
+        if (allowUdpPacket && policy.AllowsQuicPacket(allowTcpPacket))
             return false;
 
         if (DnsPorts.IsDnsPort(destinationPort))
             return false;
 
-        return !AllowUdpPacket || destinationPort is 80 or 443;
+        return !allowUdpPacket || destinationPort is 80 or 443;
     }
 
     public void LogTrack(IpProtocol protocol, IpEndPointValue? localEndPoint, IpEndPointValue? destinationEndPoint,
         bool isNewLocal, bool isNewRemote, string? result)
     {
-        if (!_trackingOptions.IsEnabled)
+        var trackingOptions = Policy.TrackingOptions;
+        if (!trackingOptions.IsEnabled)
             return;
 
-        if (_trackingOptions is { TrackDestinationIpValue: false, TrackDestinationPortValue: false } && !isNewLocal &&
+        if (trackingOptions is { TrackDestinationIpValue: false, TrackDestinationPortValue: false } && !isNewLocal &&
             result == null)
             return;
 
-        if (!_trackingOptions.TrackTcpValue && protocol is IpProtocol.Tcp ||
-            !_trackingOptions.TrackUdpValue && protocol is IpProtocol.Udp ||
-            !_trackingOptions.TrackIcmpValue && protocol is IpProtocol.IcmpV4 or IpProtocol.IcmpV6)
+        if (!trackingOptions.TrackTcpValue && protocol is IpProtocol.Tcp ||
+            !trackingOptions.TrackUdpValue && protocol is IpProtocol.Udp ||
+            !trackingOptions.TrackIcmpValue && protocol is IpProtocol.IcmpV4 or IpProtocol.IcmpV6)
             return;
 
         var mode = (isNewLocal ? "L" : "") + (isNewRemote ? "R" : "");
@@ -405,17 +438,18 @@ internal class Session : IDisposable
         result ??= "Ok";
 
         if (localEndPoint != null)
-            localPortStr = _trackingOptions.TrackLocalPortValue ? localEndPoint.Value.Port.ToString() : "*";
+            localPortStr = trackingOptions.TrackLocalPortValue ? localEndPoint.Value.Port.ToString() : "*";
 
         if (destinationEndPoint != null) {
             // A token even with the anonymizer off, unlike the client IP in the session log, which is
             // recorded as-is because tracing a connection back to whoever made it is the entire reason that
             // record exists. A destination never serves that purpose — an abuse report already names its
             // target — so all anyone needs here is to tell one destination from another.
-            destinationIpStr = _trackingOptions.TrackDestinationIpValue
+            destinationIpStr = trackingOptions.TrackDestinationIpValue
                 ? Redactor.Always.RedactIpAddress(destinationEndPoint.Value.Address)
                 : "*";
-            destinationPortStr = _trackingOptions.TrackDestinationPortValue ? destinationEndPoint.Value.Port.ToString() : "*";
+
+            destinationPortStr = trackingOptions.TrackDestinationPortValue ? destinationEndPoint.Value.Port.ToString() : "*";
             netScanCount = _netProtector.GetNetScanBurstCount(destinationEndPoint.Value)?.ToString() ?? "*";
         }
 
@@ -431,7 +465,7 @@ internal class Session : IDisposable
     // session takes the port, as its other lines do: a line without it would keep its destination alone
     internal void LogNatMapping(NatMapping mapping)
     {
-        if (!_trackingOptions.TrackLocalPortValue)
+        if (!Policy.TrackingOptions.TrackLocalPortValue)
             return;
 
         LogTrack(mapping.Protocol, localEndPoint: mapping.MappedEndPoint, destinationEndPoint: mapping.DestinationEndPoint,
@@ -588,15 +622,13 @@ internal class Session : IDisposable
         IStreamConnection? tcpConnectionHost = null;
         var slotReserved = false;
         try {
-            // filter before mapper because it supposes to filter user requests
-            if (_netFilter.IpFilter?.Process(IpProtocol.Tcp, request.DestinationEndPoint.ToValue()) == FilterAction.Block) {
-                ReportBlockedDestination(IpProtocol.Tcp, request.DestinationEndPoint.ToValue());
-                throw new NetFilterException(
-                    $"Packet discarded due to the NetFilter's policies. DestinationIp: {VhLogger.Format(request.DestinationEndPoint)}");
-            }
+            // the destination the client asked for, which a later block judges too
+            var requestedEndPoint = request.DestinationEndPoint.ToValue();
+            var policy = Policy;
+            VerifyDestination(policy, requestedEndPoint);
 
             // IpMapper
-            if (_netFilter.IpMapper?.ToHost(IpProtocol.Tcp, request.DestinationEndPoint.ToValue(), out var newEndPoint) == true) {
+            if (policy.NetFilter.IpMapper?.ToHost(IpProtocol.Tcp, requestedEndPoint, out var newEndPoint) == true) {
                 request.DestinationEndPoint = newEndPoint.ToIPEndPoint();
             }
 
@@ -608,6 +640,9 @@ internal class Session : IDisposable
             // Apply limitation before create connection to host. It reserves a channel slot on success
             VerifyTcpForwardingChannelRequest(streamConnection, request);
             slotReserved = true;
+
+            // a block that came since refuses it before the server dials
+            policy = RecheckDestination(policy, requestedEndPoint);
 
             //set reuseAddress to  true to prevent error only one usage of each socket address is normally permitted
             tcpClientHost = _socketFactory.CreateTcpClient(request.DestinationEndPoint);
@@ -635,6 +670,9 @@ internal class Session : IDisposable
                 destinationEndPoint: request.DestinationEndPoint.ToValue(),
                 isNewLocal: true, isNewRemote: true, result: null);
 
+            // and one that came during the dial before the server tells the client it is through
+            policy = RecheckDestination(policy, requestedEndPoint);
+
             // send response, using original cancellation token without timeout
             // ReSharper disable once PossiblyMistakenUseOfCancellationToken
             await streamConnection.WriteResponseAsync(Response, cancellationToken).Vhc();
@@ -644,13 +682,15 @@ internal class Session : IDisposable
             var streamForwardingChannel = new StreamForwardingChannel(streamConnection.ToString()!, tcpConnectionHost, streamConnection,
                 _streamForwardingBufferSize, TrafficMeter);
 
-            // swap the reserved slot with the channel atomically, so a concurrent request can
-            // neither count this request twice nor slip in through a gap and overshoot the limit
-            lock (_verifyRequestLock) {
-                Tunnel.AddChannel(streamForwardingChannel, disposeIfFailed: true);
-                Interlocked.Decrement(ref _tcpConnectWaitCount);
-                slotReserved = false;
+            // a block that came while the server answered refuses the channel, which owns both connections now
+            if (!TryAddForwardingChannel(streamForwardingChannel, requestedEndPoint, policy)) {
+                await streamForwardingChannel.DisposeAsync().Vhc();
+                ReportBlockedDestination(IpProtocol.Tcp, requestedEndPoint);
+                throw new NetFilterException(
+                    $"The NetFilter blocked the destination while the server answered. DestinationIp: {VhLogger.Format(requestedEndPoint)}");
             }
+
+            slotReserved = false;
         }
         catch {
             tcpClientHost?.Dispose();
@@ -662,6 +702,47 @@ internal class Session : IDisposable
             if (slotReserved)
                 Interlocked.Decrement(ref _tcpConnectWaitCount);
         }
+    }
+
+    // Swaps the reserved slot with the channel atomically, so a concurrent request can neither count this request twice
+    // nor slip in through a gap and overshoot the limit. False where a policy that came since the request's last check
+    // blocks the destination: under the lock a new policy's sweep takes, a block either refuses the channel here or
+    // finds it listed
+    private bool TryAddForwardingChannel(StreamForwardingChannel channel, IpEndPointValue requestedEndPoint,
+        SessionPolicy checkedPolicy)
+    {
+        lock (_verifyRequestLock) {
+            var policy = Policy;
+            if (!ReferenceEquals(policy, checkedPolicy) && policy.IsBlocked(IpProtocol.Tcp, requestedEndPoint))
+                return false;
+
+            Tunnel.AddChannel(channel, disposeIfFailed: true);
+            _forwardingChannels.Add(channel, requestedEndPoint);
+            Interlocked.Decrement(ref _tcpConnectWaitCount);
+            return true;
+        }
+    }
+
+    // The policy now, which judges the destination again where it is not the policy the request last passed: a forward
+    // that no new configuration met runs the filter once
+    private SessionPolicy RecheckDestination(SessionPolicy checkedPolicy, IpEndPointValue requestedEndPoint)
+    {
+        var policy = Policy;
+        if (!ReferenceEquals(policy, checkedPolicy))
+            VerifyDestination(policy, requestedEndPoint);
+
+        return policy;
+    }
+
+    // filter before mapper because it supposes to filter user requests
+    private void VerifyDestination(SessionPolicy policy, IpEndPointValue requestedEndPoint)
+    {
+        if (!policy.IsBlocked(IpProtocol.Tcp, requestedEndPoint))
+            return;
+
+        ReportBlockedDestination(IpProtocol.Tcp, requestedEndPoint);
+        throw new NetFilterException(
+            $"Packet discarded due to the NetFilter's policies. DestinationIp: {VhLogger.Format(requestedEndPoint)}");
     }
 
     private void VerifyTcpForwardingChannelRequest(IStreamConnection streamConnection, TcpForwardingChannelRequest request)
@@ -677,14 +758,14 @@ internal class Session : IDisposable
             VerifyNetScan(IpProtocol.Tcp, request.DestinationEndPoint.ToValue(), request.RequestId);
 
             // Channel Count limit. Pending connects hold a reserved channel slot, so count them too
-            if (TcpChannelCount + _tcpConnectWaitCount >= _maxTcpChannelCount) {
+            if (TcpChannelCount + _tcpConnectWaitCount >= Policy.MaxTcpChannelCount) {
                 LogTrack(IpProtocol.Tcp, null, request.DestinationEndPoint.ToValue(), false, true, "MaxTcp");
                 _maxTcpChannelExceptionReporter.Raise();
                 throw new MaxTcpChannelException(streamConnection.RemoteEndPoint, this, request.RequestId);
             }
 
             // Check tcp wait limit
-            if (TcpConnectWaitCount >= _maxTcpConnectWaitCount) {
+            if (TcpConnectWaitCount >= Policy.MaxTcpConnectWaitCount) {
                 LogTrack(IpProtocol.Tcp, null, request.DestinationEndPoint.ToValue(), false, true, "MaxTcpWait");
                 _maxTcpConnectWaitExceptionReporter.Raise();
                 throw new MaxTcpConnectWaitException(streamConnection.RemoteEndPoint, this,

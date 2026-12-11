@@ -1,7 +1,10 @@
 using System.Globalization;
 using VpnHood.AppLogic.Abstractions;
 using VpnHood.AppLogic.Abstractions.UiContexts;
+using VpnHood.AppLogic.App.Cultures;
+using VpnHood.AppLogic.App.Settings;
 using VpnHood.AppLogic.App.Utils;
+using VpnHood.Net.Toolkit.Storages;
 
 namespace VpnHood.AppLogic.Test.Tests;
 
@@ -108,6 +111,54 @@ public class AppCultureTest : TestAppBase
     }
 
     [TestMethod]
+    public void The_OS_language_reaches_the_settings_in_one_save_and_the_apps_reaches_the_OS()
+    {
+        var provider = new OsCultureProvider { SelectedCultures = ["de"] };
+        var settingsService = CreateSettingsService();
+        var saveCount = 0;
+        settingsService.BeforeSave += (_, _) => saveCount++;
+        var appCulture = new AppCulture(provider, settingsService);
+
+        // the OS's, saved once, and read again with nothing changed saves nothing
+        appCulture.ReadOsCulture();
+        appCulture.ReadOsCulture();
+        Assert.AreEqual("de", settingsService.UserSettings.CultureCode);
+        Assert.AreEqual(1, saveCount);
+        Assert.AreEqual("de", CultureInfo.CurrentUICulture.Name);
+        Assert.AreEqual("de", CultureInfo.DefaultThreadCurrentUICulture?.Name);
+
+        // the app's, to the OS
+        settingsService.UserSettings.CultureCode = "pt";
+        appCulture.ApplySettings();
+        CollectionAssert.AreEqual(new[] { "pt" }, provider.SelectedCultures);
+        Assert.AreEqual("pt", CultureInfo.CurrentUICulture.Name);
+        Assert.AreEqual("pt", CultureInfo.DefaultThreadCurrentUICulture?.Name);
+
+        // cleared in the app: the OS's choice goes too, and the system's language is the app's
+        settingsService.UserSettings.CultureCode = null;
+        appCulture.ApplySettings();
+        Assert.IsEmpty(provider.SelectedCultures);
+        Assert.AreEqual("en", appCulture.SystemUiCulture.Name);
+        Assert.AreEqual("en", CultureInfo.DefaultThreadCurrentUICulture?.Name);
+    }
+
+    [TestMethod]
+    public void Settings_applying_with_nothing_changed_in_the_app_keep_the_OS_language()
+    {
+        var provider = new OsCultureProvider { SelectedCultures = ["de"] };
+        var settingsService = CreateSettingsService();
+        var appCulture = new AppCulture(provider, settingsService);
+        appCulture.ReadOsCulture();
+
+        // chosen in the OS since the last read, before the resume reads it
+        provider.SelectedCultures = ["pt"];
+        appCulture.ApplySettings();
+
+        CollectionAssert.AreEqual(new[] { "pt" }, provider.SelectedCultures);
+        Assert.AreEqual("pt", settingsService.UserSettings.CultureCode);
+    }
+
+    [TestMethod]
     public void The_nearest_language_is_the_one_with_words()
     {
         IAppCultureProvider provider = new OsCultureProvider();
@@ -117,5 +168,14 @@ public class AppCultureTest : TestAppBase
         Assert.AreEqual("pt-BR", provider.ToAvailableCulture(new CultureInfo("pt-BR")).Name);
         Assert.AreEqual("pt", provider.ToAvailableCulture(new CultureInfo("pt-PT")).Name);
         Assert.AreEqual("ja-JP", provider.ToAvailableCulture(new CultureInfo("ja-JP")).Name);
+    }
+
+    // settings of their own, with no app to apply them
+    private AppSettingsService CreateSettingsService()
+    {
+        var storagePath = Path.Combine(TestAppHelper.WorkingPath, "settings_" + Guid.CreateVersion7());
+        Directory.CreateDirectory(storagePath);
+        return new AppSettingsService(new Storage(new FileSystemStorageProvider(), storagePath),
+            remoteSettingsUrl: null);
     }
 }

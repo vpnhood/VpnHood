@@ -567,6 +567,9 @@ internal class ServerHost : IAsyncDisposable
 
         // A TCP packet has no way out but the adapter's NAT, so each IP version is offered them on its own:
         // a Windows server's WinNAT translates no IPv6, and there a client sends IPv6 TCP by TCP forwarding.
+        // The TCP transport is the session's own, from its making; the UDP and QUIC switches come from one read of the
+        // policy, so the two flags agree
+        var policy = session.Policy;
         var isTcpPacketIpV4Supported = session.AllowTcpPacket && _sessionManager.IsVpnAdapterSupported(IpVersion.IPv4);
         var isTcpPacketIpV6Supported = session.AllowTcpPacket && _sessionManager.IsVpnAdapterSupported(IpVersion.IPv6);
 
@@ -618,8 +621,9 @@ internal class ServerHost : IAsyncDisposable
             IsTcpForwardingSupported = session.AllowTcpForwarding,
             StartPadding = ServerInitialStreamPadding.ShouldAdvertise(session, streamConnection),
             // no UDP means no QUIC either, so a client reads only one of them for each
-            IsQuicPacketSupported = session is { AllowQuicPacket: true, AllowUdpPacket: true },
-            IsUdpPacketSupported = session.AllowUdpPacket,
+            IsQuicPacketSupported = policy.AllowsQuicPacket(session.AllowTcpPacket) &&
+                                    policy.AllowsUdpPacket(session.AllowTcpPacket),
+            IsUdpPacketSupported = policy.AllowsUdpPacket(session.AllowTcpPacket),
             ClientPublicAddress = clientIp,
             ClientCountry = sessionResponseEx.ClientCountry,
             VirtualIpNetworkV4 = new IpNetwork(session.VirtualIps.IpV4, _sessionManager.VirtualIpNetworkV4.PrefixLength),

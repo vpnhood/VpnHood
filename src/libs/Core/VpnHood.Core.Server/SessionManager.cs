@@ -21,6 +21,7 @@ using VpnHood.Net.Toolkit.Net;
 using VpnHood.Net.Toolkit.Sockets;
 using VpnHood.Net.Toolkit.Utils;
 using VpnHood.Core.Tunneling;
+using VpnHood.Core.Tunneling.Channels;
 using VpnHood.Core.Tunneling.Messaging;
 using VpnHood.Core.Tunneling.ProbeResistance;
 using VpnHood.Core.Tunneling.Utils;
@@ -35,7 +36,7 @@ namespace VpnHood.Core.Server;
 /// </summary>
 public class SessionManager : IAsyncDisposable, IDisposable, ISessionResponseHandler
 {
-    private bool _disposing; // a close has begun, either one
+    private bool _disposing; // a close has begun, either one; under the registration lock
     private bool _disposed; // the release has run
     private readonly AsyncLock _disposeLock = new();
 
@@ -52,21 +53,20 @@ public class SessionManager : IAsyncDisposable, IDisposable, ISessionResponseHan
     private readonly SessionLocalService _sessionLocalService;
     private readonly SessionUsageReporter _usageReporter;
     private readonly VirtualIpManager _virtualIpManager;
+
+    // a session's making and listing, and a configuration's policy with its apply to the listed sessions, one at a
+    // time: no session is made with a policy and listed after the next one has reached the listed ones
+    private readonly Lock _registrationLock = new();
+    private SessionPolicy _policy;
     private byte[] _serverSecret;
     private bool _sessionsRecovered;
 
-    internal NetFilter NetFilter { get; set; }
+    private SessionPolicy Policy => Volatile.Read(ref _policy);
+    internal NetFilter NetFilter => Policy.NetFilter;
     internal Version ServerVersion { get; }
     internal ConcurrentDictionary<ulong, Session> Sessions { get; } = new();
-    internal TrackingOptions TrackingOptions {
-        get;
-        set {
-            field = value;
-            UpdateNatMappingWatch();
-        }
-    } = new();
-
-    internal SessionOptions SessionOptions { get; set; } = new();
+    internal TrackingOptions TrackingOptions => Policy.TrackingOptions;
+    internal SessionOptions SessionOptions => Policy.SessionOptions;
     internal ITracker? Tracker { get; }
     // Whether TCP packets of the version have a way out now: the adapter carries the version and its NAT
     // translates it. WinNAT translates no IPv6; an adapter on a host whose address of the version is not
@@ -115,7 +115,7 @@ public class SessionManager : IAsyncDisposable, IDisposable, ISessionResponseHan
             Path.Combine(storagePath, "last-virtual-ips.json"));
 
         Tracker = tracker;
-        NetFilter = netFilter;
+        _policy = new SessionPolicy(netFilter, new SessionOptions(), new TrackingOptions());
         ServerVersion = serverVersion;
         if (_vpnAdapter != null)
             _vpnAdapter.PacketReceived += VpnAdapter_PacketReceived;
@@ -133,28 +133,96 @@ public class SessionManager : IAsyncDisposable, IDisposable, ISessionResponseHan
         bool isRecovery,
         CancellationToken cancellationToken)
     {
+        // a recovered session is made from its local record; a new one gets new virtual IPs
+        var localData = isRecovery
+            ? await GetLocalData(sessionResponseEx, cancellationToken).Vhc()
+            : null;
+
+        var virtualIps = localData?.VirtualIps ?? await _virtualIpManager.Allocate(cancellationToken).Vhc();
+
         // add to sessions
-        var session = await BuildSessionFromResponseEx(sessionResponseEx, isRecovery: isRecovery, cancellationToken)
-            .Vhc();
-        if (TryAddSession(session)) {
+        if (TryAddSession(sessionResponseEx, virtualIps, localData, out var session)) {
             await _sessionLocalService.Update(session, cancellationToken).Vhc();
             return session;
         }
 
-        session.Response.ErrorMessage = "Could not add session to collection.";
-        session.Response.ErrorCode = SessionErrorCode.SessionError;
-        DisposeSession(session);
-        throw new ServerSessionException(ipEndPointPair.RemoteEndPoint, session, session.Response, requestId);
+        // a recovery goes on with the session another recovery listed meanwhile; a new session's ID is never listed
+        if (isRecovery)
+            return session;
+
+        throw new ServerSessionException(ipEndPointPair.RemoteEndPoint, session, SessionErrorCode.SessionError,
+            requestId, "Could not add session to collection.");
     }
 
-    // a recovered session also replaces the instance an idle removal has disposed but not yet taken off the list
-    private bool TryAddSession(Session session)
+    // A configuration's policy, for the sessions made from now on and the listed ones, which take it before this
+    // returns. It takes no token: a publication stopped half-way would leave some sessions on the old policy
+    internal void Configure(SessionPolicy policy)
     {
-        if (Sessions.TryAdd(session.SessionId, session))
-            return true;
+        var blockedChannels = new List<IStreamForwardingChannel>();
+        try {
+            lock (_registrationLock) {
+                Volatile.Write(ref _policy, policy);
+                foreach (var session in Sessions.Values)
+                    session.ApplyPolicy(policy, blockedChannels);
+            }
+        }
+        finally {
+            // out of the lock, which every session's making waits for, and on a throw too: a channel its session gave
+            // up is in no record a retry could find. Asked for, not waited for: a channel's copy ends at its close
+            foreach (var channel in blockedChannels)
+                _ = channel.TryDisposeAsync();
+        }
 
-        return Sessions.TryGetValue(session.SessionId, out var oldSession) && NeedsRecovery(oldSession) &&
-               Sessions.TryUpdate(session.SessionId, session, oldSession);
+        // the NAT watch follows the policy's TrackLocalPort
+        UpdateNatMappingWatch();
+    }
+
+    // Made with the policy in force, given its virtual IPs and listed, under the registration lock: a configuration
+    // either finds it listed or is the one it is made with, and a close either finds it listed or has it refused.
+    // False, with none made, where its ID is listed with a session that needs no recovery, which it gives: one another
+    // recovery made meanwhile, or a closed one
+    private bool TryAddSession(SessionResponseEx sessionResponseEx, VirtualIpBundle virtualIps,
+        SessionLocalData? localData, out Session session)
+    {
+        var extraData = sessionResponseEx.ExtraData != null
+            ? JsonUtils.Deserialize<SessionExtraData>(sessionResponseEx.ExtraData)
+            : new SessionExtraData();
+
+        lock (_registrationLock) {
+            // the close's loop may have passed: a session listed now would never be closed
+            ObjectDisposedException.ThrowIf(_disposing, this);
+
+            var listedSession = GetSessionById(sessionResponseEx.SessionId);
+            if (!NeedsRecovery(listedSession)) {
+                session = listedSession;
+                return false;
+            }
+
+            session = new Session(
+                accessManager: _accessManager,
+                vpnAdapter: _vpnAdapter,
+                socketFactory: _socketFactory,
+                sessionResponseEx: sessionResponseEx,
+                policy: _policy,
+                extraData: extraData,
+                virtualIps: virtualIps,
+                allowTcpPacket: localData?.AllowTcpPacket,
+                allowTcpForwarding: localData?.AllowTcpForwarding,
+                startPadding: localData?.StartPadding);
+
+            // it holds its virtual IPs from here until DisposeSession; one that cannot have them is not left half-built
+            try {
+                _virtualIpManager.Add(virtualIps, session);
+            }
+            catch {
+                DisposeSession(session);
+                throw;
+            }
+
+            // in place of one an idle removal has disposed but not yet taken off the list
+            Sessions[session.SessionId] = session;
+            return true;
+        }
     }
 
     // not in memory, or disposed though still open: an idle removal has stopped it, and its client may come back
@@ -163,45 +231,15 @@ public class SessionManager : IAsyncDisposable, IDisposable, ISessionResponseHan
         return session is null or { IsDisposed: true, Response.ErrorCode: SessionErrorCode.Ok };
     }
 
-    private async Task<Session> BuildSessionFromResponseEx(SessionResponseEx sessionResponseEx, bool isRecovery,
+    // A recovered session's local record, which gives it its virtual IPs, its protocol and its hello's terms: no IP
+    // goes to two sessions, its UDP does not count on the access manager to keep the protocol, and its client goes on
+    // as its hello told it
+    private async Task<SessionLocalData> GetLocalData(SessionResponseEx sessionResponseEx,
         CancellationToken cancellationToken)
     {
-        var extraData = sessionResponseEx.ExtraData != null
-            ? JsonUtils.Deserialize<SessionExtraData>(sessionResponseEx.ExtraData)
-            : new SessionExtraData();
-
-        // A recovered session takes its virtual IPs and its protocol from its local record: no IP goes to two sessions,
-        // and its UDP does not count on the access manager to keep the protocol
-        var localData = isRecovery
-            ? await _sessionLocalService.Get(sessionResponseEx.SessionId, cancellationToken).Vhc()
-            : null;
-        if (localData != null)
-            sessionResponseEx.ProtocolVersion = localData.ProtocolVersion;
-
-        var virtualIps = localData?.VirtualIps ?? await _virtualIpManager.Allocate(cancellationToken).Vhc();
-
-        // create the session
-        var session = new Session(
-            accessManager: _accessManager,
-            vpnAdapter: _vpnAdapter,
-            netFilter: NetFilter,
-            socketFactory: _socketFactory,
-            options: SessionOptions,
-            trackingOptions: TrackingOptions,
-            sessionResponseEx: sessionResponseEx,
-            extraData: extraData,
-            virtualIps: virtualIps);
-
-        // it holds its virtual IPs from here until DisposeSession; one that cannot have them is not left half-built
-        try {
-            _virtualIpManager.Add(virtualIps, session);
-        }
-        catch {
-            DisposeSession(session);
-            throw;
-        }
-
-        return session;
+        var localData = await _sessionLocalService.Get(sessionResponseEx.SessionId, cancellationToken).Vhc();
+        sessionResponseEx.ProtocolVersion = localData.ProtocolVersion;
+        return localData;
     }
 
     internal async Task<SessionResponseEx> CreateSession(HelloRequest helloRequest, IPEndPointPair ipEndPointPair,
@@ -317,8 +355,8 @@ public class SessionManager : IAsyncDisposable, IDisposable, ISessionResponseHan
             VhLogger.Instance.LogInformation("Recovering the old sessions...");
             var responseExs = await _accessManager.Session_GetAll(cancellationToken).Vhc();
             foreach (var responseEx in responseExs) {
-                // recovered by a run that a cancel ended
-                if (Sessions.ContainsKey(responseEx.SessionId))
+                // recovered by a run that a cancel ended; one an idle removal has stopped since is recovered again
+                if (!NeedsRecovery(GetSessionById(responseEx.SessionId)))
                     continue;
 
                 // one the access manager has ended, as its answer, which carries the session's identity, says
@@ -336,11 +374,15 @@ public class SessionManager : IAsyncDisposable, IDisposable, ISessionResponseHan
                 }
 
                 try {
-                    var session = await BuildSessionFromResponseEx(responseEx, true, cancellationToken).Vhc();
-                    if (!Sessions.TryAdd(session.SessionId, session)) {
-                        DisposeSession(session);
-                        throw new Exception("Could not add session to collection.");
-                    }
+                    // the check above again, under the registration lock: a request may have recovered it meanwhile.
+                    // Its record takes the terms it was made with, as a request's recovery writes them: one from before
+                    // they were kept has none, and the next restart, under another configuration, would choose again
+                    var localData = await GetLocalData(responseEx, cancellationToken).Vhc();
+                    if (TryAddSession(responseEx, localData.VirtualIps, localData, out var session))
+                        await _sessionLocalService.Update(session, cancellationToken).Vhc();
+                    else
+                        VhLogger.Instance.LogDebug("Skipping a session recovered meanwhile. SessionId: {SessionId}",
+                            VhLogger.FormatSessionId(responseEx.SessionId));
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
                     throw;
@@ -724,6 +766,18 @@ public class SessionManager : IAsyncDisposable, IDisposable, ISessionResponseHan
         return _virtualIpManager.FindSession(virtualIpAddress);
     }
 
+    // Under the registration lock, so a session's making either lists it before a close's loop or finds the close begun
+    // and lists none. False where a close has begun already
+    private bool TryBeginClose()
+    {
+        lock (_registrationLock) {
+            if (_disposing)
+                return false;
+
+            _disposing = true;
+            return true;
+        }
+    }
 
     /// <inheritdoc/>
     /// <remarks>
@@ -737,7 +791,7 @@ public class SessionManager : IAsyncDisposable, IDisposable, ISessionResponseHan
         // a second close waits for the first one's end. One after a quick close returns, unlike the server's and the
         // client's: that close leaves nothing running, and the steps below must not run after it
         using var lockResult = await _disposeLock.LockAsync(CancellationToken.None).Vhc();
-        if (Interlocked.Exchange(ref _disposing, true))
+        if (!TryBeginClose())
             return;
 
         // stop the sessions first, so the last sync carries all their bytes; they stay open, with code Ok, so
@@ -771,7 +825,7 @@ public class SessionManager : IAsyncDisposable, IDisposable, ISessionResponseHan
         if (Interlocked.Exchange(ref _disposed, true))
             return;
 
-        _disposing = true;
+        TryBeginClose(); // the graceful close may have begun it
         _heartbeatJob.Dispose();
         _sessionLocalService.Dispose();
 

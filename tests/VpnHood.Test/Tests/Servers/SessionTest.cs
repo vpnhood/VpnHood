@@ -39,10 +39,11 @@ public class SessionTest : TestBase
     private static Session CreateSession(IAccessManager accessManager, NetFilter netFilter,
         SessionOptions? options = null)
     {
-        return new Session(accessManager, vpnAdapter: null, new TestSocketFactory(), netFilter,
+        return new Session(accessManager, vpnAdapter: null, new TestSocketFactory(),
             new SessionResponseEx { ErrorCode = SessionErrorCode.Ok, SessionId = 1, SessionKey = new byte[16] },
-            options ?? new SessionOptions(), new TrackingOptions(), new SessionExtraData(),
-            new VirtualIpBundle { IpV4 = IPAddress.Parse("10.10.0.2"), IpV6 = IPAddress.Parse("fd00::2") });
+            new SessionPolicy(netFilter, options ?? new SessionOptions(), new TrackingOptions()), new SessionExtraData(),
+            new VirtualIpBundle { IpV4 = IPAddress.Parse("10.10.0.2"), IpV6 = IPAddress.Parse("fd00::2") },
+            allowTcpPacket: null, allowTcpForwarding: null, startPadding: null);
     }
 
     // the request as the server reads it, from what the client writes

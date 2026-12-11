@@ -130,6 +130,15 @@ internal class AppPersistState(Storage storage)
         }
     }
 
+    // The app's error goes, and a diagnose's result with it; the VPN service's error at that moment stays cleared, so it
+    // does not show in its place
+    public void ClearLastError(ApiError? serviceError)
+    {
+        LastError = null;
+        LastClearedError = serviceError;
+        HasDiagnoseRequested = false;
+    }
+
     internal static AppPersistState Load(Storage storage)
     {
         var ret = new AppPersistState(storage);

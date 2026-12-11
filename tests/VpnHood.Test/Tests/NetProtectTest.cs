@@ -94,7 +94,7 @@ public class NetProtectTest : TestBase
     [TestMethod]
     public void MaxTcpConnectsPerSecond_by_vpn_adapter()
     {
-        using var netProtector = new NetProtector(CreateNetProtectorOptions(maxTcpConnectsPerSecond: 2));
+        using var netProtector = new NetProtector(CreateNetProtectorOptions(maxTcpConnectsPerSecond: 2), new LogScope());
 
         // a burst of SYNs: a second's worth passes, or two as the burst may span a second's turn
         var passedCount = Enumerable.Range(0, 10)
@@ -112,7 +112,7 @@ public class NetProtectTest : TestBase
         // TCP forwarding's connection takes the second's whole budget, so the TUN's SYN after it is refused; a pair that
         // spans a second's turn has two budgets, so it is tried again
         while (true) {
-            using var netProtector = new NetProtector(CreateNetProtectorOptions(maxTcpConnectsPerSecond: 1));
+            using var netProtector = new NetProtector(CreateNetProtectorOptions(maxTcpConnectsPerSecond: 1), new LogScope());
             var windowIndex = Environment.TickCount64 / 1000;
             Assert.IsTrue(netProtector.TryAcquireTcpConnect());
             var synPassed = VerifyTcpPacket(netProtector, "10.10.10.1:80", syn: true, ack: false);
@@ -127,7 +127,7 @@ public class NetProtectTest : TestBase
     [TestMethod]
     public void NetScan_by_vpn_adapter()
     {
-        using var netProtector = new NetProtector(CreateNetProtectorOptions(netScanLimit: 1));
+        using var netProtector = new NetProtector(CreateNetProtectorOptions(netScanLimit: 1), new LogScope());
         Assert.IsTrue(VerifyTcpPacket(netProtector, "10.10.10.1:80", syn: true, ack: false));
         Assert.IsFalse(VerifyTcpPacket(netProtector, "10.10.10.2:80", syn: true, ack: false));
         Assert.AreEqual(1, netProtector.NetScanErrorCount);
@@ -139,7 +139,7 @@ public class NetProtectTest : TestBase
     [TestMethod]
     public void Unreadable_packets_are_dropped()
     {
-        using var netProtector = new NetProtector(CreateNetProtectorOptions());
+        using var netProtector = new NetProtector(CreateNetProtectorOptions(), new LogScope());
         using var tcpPacket = PacketBuilder.BuildTcp(IPEndPoint.Parse("[2001:db8::1]:50000"),
             IPEndPoint.Parse("[2001:db8::2]:80"), [], []);
 
@@ -172,7 +172,7 @@ public class NetProtectTest : TestBase
     [TestMethod]
     public void MaxTcpConnectsPerSecond_counts_syns_behind_extension_headers()
     {
-        using var netProtector = new NetProtector(CreateNetProtectorOptions(maxTcpConnectsPerSecond: 1));
+        using var netProtector = new NetProtector(CreateNetProtectorOptions(maxTcpConnectsPerSecond: 1), new LogScope());
         using var tcpPacket = PacketBuilder.BuildTcp(IPEndPoint.Parse("[2001:db8::1]:50000"),
             IPEndPoint.Parse("[2001:db8::2]:80"), [], []);
         tcpPacket.ExtractTcp().Synchronize = true;
@@ -256,8 +256,7 @@ public class NetProtectTest : TestBase
             MaxUdpDnsPacketsPerSecond = 1000,
             MaxTcpConnectsPerSecond = maxTcpConnectsPerSecond,
             NetScanLimit = netScanLimit,
-            NetScanTimeout = netScanLimit != null ? TimeSpan.FromSeconds(100) : null,
-            LogScope = new LogScope()
+            NetScanTimeout = netScanLimit != null ? TimeSpan.FromSeconds(100) : null
         };
     }
 

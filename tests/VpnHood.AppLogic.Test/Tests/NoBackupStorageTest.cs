@@ -38,7 +38,7 @@ public class NoBackupStorageTest : TestAppBase
     }
 
     [TestMethod]
-    [Obsolete("Migration (2026-10): remove with VpnHoodApp.MigrateInstallId.")]
+    [Obsolete("Migration (2026-10): remove with InstallIdStore.MigrateInstallId.")]
     public async Task An_update_moves_the_install_id_out_of_the_settings()
     {
         var root = Path.Combine(TestAppHelper.WorkingPath, "install_id_" + Guid.CreateVersion7());

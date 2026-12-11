@@ -57,6 +57,10 @@ public class TestDevice(
     // the asks to start the service so far
     public int StartVpnServiceCount { get; private set; }
 
+    // whether an ask brings up the test's service; not where a test plays the service itself, its words in the status
+    // file and its channel the message client
+    public bool StartsService { get; init; } = true;
+
     // The service's connect, held where a test plays a stop that reaches the service before it: the service is made and
     // listens, and connects once the gate opens
     public Task? ConnectGate { get; set; }
@@ -90,8 +94,11 @@ public class TestDevice(
     // each read of the service's folders, by the property's name, where a test plays a device whose getter throws
     public Action<string>? FolderRead { get; init; }
 
+    // the installed apps' read, where a test plays a device that lists them; else the device cannot
+    public Func<CancellationToken, Task<IReadOnlyList<DeviceAppInfo>>>? InstalledAppsHandler { get; init; }
+
     public Task<IReadOnlyList<DeviceAppInfo>> GetInstalledApps(CancellationToken cancellationToken) =>
-        throw new NotSupportedException();
+        InstalledAppsHandler?.Invoke(cancellationToken) ?? throw new NotSupportedException();
 
     public Task RequestVpnService(IUiContext? uiContext, TimeSpan timeout, CancellationToken cancellationToken)
     {
@@ -103,7 +110,9 @@ public class TestDevice(
     public Task StartVpnService(CancellationToken cancellationToken)
     {
         StartVpnServiceCount++;
-        Task.Run(SimulateStartService, CancellationToken.None);
+        if (StartsService)
+            Task.Run(SimulateStartService, CancellationToken.None);
+
         return StartVpnServiceHandler?.Invoke(cancellationToken) ?? Task.CompletedTask;
     }
 

@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using VpnHood.AppLogic.Api.App;
 using VpnHood.AppLogic.Api.Settings;
+using VpnHood.AppLogic.App.Connecting;
 using VpnHood.AppLogic.App.Settings;
 using VpnHood.Core.Client.VpnServices.Abstractions;
 using VpnHood.Net.Toolkit.Extensions;
@@ -99,9 +100,11 @@ internal sealed class AppKillSwitchService(VpnHoodApp app, IVpnKillSwitch killSw
         if (app.IsSessionless) {
             if (IsLockdownOn) {
                 var splitTunneling = app.UserSettings.SplitTunneling.ToEffective(app);
+                var includeIpRanges = VpnServiceOptionsBuilder.GetIncludeIpRangesByDevice(splitTunneling,
+                    app.SettingsService.SplitIpViaDeviceSettings);
+
                 await killSwitch.Block(VpnKillSwitchRules.CreateBySettings(app.Config.AdapterName,
-                    app.GetIncludeIpRangesByDevice(splitTunneling), splitTunneling.UseLocalNetwork),
-                    cancellationToken).Vhc();
+                    includeIpRanges, splitTunneling.UseLocalNetwork), cancellationToken).Vhc();
             }
             else {
                 await killSwitch.Unblock(anyApp: false, cancellationToken).Vhc();

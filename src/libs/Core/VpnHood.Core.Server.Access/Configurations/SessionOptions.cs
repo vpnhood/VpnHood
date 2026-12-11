@@ -8,8 +8,21 @@ namespace VpnHood.Core.Server.Access.Configurations;
 /// Represents the limits, timeouts and buffers of the server's sessions.
 /// </summary>
 /// <remarks>
+/// <para>
 /// A setting left <see langword="null"/> takes its default, which the property of its name ending in <c>Value</c>
 /// gives; a few have no default here and leave the server's own.
+/// </para>
+/// <para>
+/// A new configuration reaches the sessions under way at once, but for <see cref="UdpTimeout"/>,
+/// <see cref="IcmpTimeout"/>, <see cref="MaxUdpClientCount"/>, <see cref="MaxIcmpClientCount"/>,
+/// <see cref="MaxPacketChannelCount"/>, <see cref="TcpIdleTimeout"/> and the forwarding's buffer sizes, which only the
+/// sessions made after it take, and for the TCP transport, <see cref="AllowTcpPacket"/> and
+/// <see cref="AllowTcpForwarding"/>, and <see cref="StartPadding"/>, which a session keeps from its hello until its
+/// client connects again. <see cref="AllowUdpPacket"/> and <see cref="AllowQuicPacket"/> reach a session that carries
+/// TCP by forwarding; one that carries TCP as packets keeps both until its client connects again, as packet mode
+/// carries everything. A client hears of a change at its next connect, so one connected before it may still send what
+/// the server now drops.
+/// </para>
 /// </remarks>
 public class SessionOptions
 {

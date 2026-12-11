@@ -1,5 +1,6 @@
 # Latest
 
+* Security: The server runs on .NET 11.0.1, which fixes a flaw that let anyone who reached it keep its CPU busy with a crafted request (CVE-2026-128145)
 * Fix: On a server with its own access manager, a client whose key expired or ran out of traffic is told so, where it read "Invalid SessionKey"
 * Fix: The server's replies no longer carry its access manager's own data for a session, and turning the log anonymizer on no longer logs the server's addresses once more
 

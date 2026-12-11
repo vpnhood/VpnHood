@@ -1,4 +1,5 @@
-﻿using VpnHood.AppLogic.App.WebHosting;
+﻿using VpnHood.AppLogic.Api.WebHost.Listeners;
+using VpnHood.AppLogic.App.WebHosting;
 
 namespace VpnHood.AppLogic.Api.WebHost;
 
@@ -14,12 +15,15 @@ namespace VpnHood.AppLogic.Api.WebHost;
 /// </remarks>
 public class VpnHoodAppWebHostFactory : IAppWebHostFactory
 {
+    // how soon a host's watchdog brings back a listener that died or a start that bound nothing
+    private static readonly TimeSpan WatchdogInterval = TimeSpan.FromSeconds(5);
+
     /// <summary>Creates the local web host, which binds the loopback for the app itself.</summary>
     /// <param name="createParams">What the host serves, and the settings it serves it with.</param>
     /// <returns>The host, not started yet.</returns>
     public IAppWebHost CreateLocal(WebHostCreateParams createParams)
     {
-        return new VpnHoodAppWebHost(createParams, isRemote: false);
+        return new VpnHoodAppWebHost(createParams, isRemote: false, new DeviceLanAddressSource(), WatchdogInterval);
     }
 
     /// <summary>
@@ -30,6 +34,6 @@ public class VpnHoodAppWebHostFactory : IAppWebHostFactory
     /// <returns>The host, not started yet.</returns>
     public IAppWebHost CreateRemote(WebHostCreateParams createParams)
     {
-        return new VpnHoodAppWebHost(createParams, isRemote: true);
+        return new VpnHoodAppWebHost(createParams, isRemote: true, new DeviceLanAddressSource(), WatchdogInterval);
     }
 }

@@ -371,7 +371,7 @@ installed as a service from the build's own folder holds the build's files: unin
 Points that are easy to get wrong:
 
 1. **The port is not a constant.** The local listener takes 4700 when it is free and whatever the
-   OS gives when it is not (`WebHostListeners.ResolvePort`), and the address carries a token made
+   OS gives when it is not (`WebHostBindings.ResolvePort`), and the address carries a token made
    at each bind. That is why the service hands the address over its channel - a Unix socket under
    `/run/<name>/`, a named pipe on Windows - to an administrator alone, and nothing dials a
    hard-coded port.

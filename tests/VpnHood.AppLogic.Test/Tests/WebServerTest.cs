@@ -1,12 +1,12 @@
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
-using System.Net.Http.Json;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Microsoft.Extensions.Logging;
 using VpnHood.AppLogic.Api.App;
 using VpnHood.AppLogic.Api.HttpClients;
 using VpnHood.AppLogic.Api.WebHost;
@@ -17,6 +17,8 @@ using VpnHood.AppLogic.App.WebHosting;
 using VpnHood.AppLogic.Abstractions.UiContexts;
 using VpnHood.AppLogic.Test.Providers;
 using VpnHood.Net.Toolkit.Assets;
+using VpnHood.Net.Toolkit.Utils;
+using VpnHood.Test.Providers;
 // ReSharper disable ShortLivedHttpClient
 
 namespace VpnHood.AppLogic.Test.Tests;
@@ -52,6 +54,15 @@ public class WebServerTest : TestAppBase
         var appOptions = TestAppHelper.CreateAppOptions(isDebugMode);
         appOptions.WebHostFactory = new VpnHoodAppWebHostFactory();
         appOptions.WebRootZipAsset = TestAppHelper.CreateWebRootZip(PageTitle);
+        return appOptions;
+    }
+
+    // The hosts on the LAN the test gives, which it moves, fails or holds; their watchdog ticks at the test's word
+    // alone, as the timer's tick took a read a test held for its own.
+    private AppOptions CreateWebHostOptions(bool isDebugMode, TestLanAddressSource lan)
+    {
+        var appOptions = CreateWebHostOptions(isDebugMode);
+        appOptions.WebHostFactory = new TestWebHostFactory(lan, Timeout.InfiniteTimeSpan);
         return appOptions;
     }
 
@@ -435,7 +446,8 @@ public class WebServerTest : TestAppBase
         var appOptions = CreateWebHostOptions(isDebugMode: false);
         await using var app = TestAppHelper.CreateClientApp(appOptions);
         var pairUrl = await RequireHost(app.RemoteWebHost, "remote").EnsureStarted(TestCt);
-        using var http = new HttpClient { BaseAddress = new Uri($"http://{pairUrl.Host}:{pairUrl.Port}/") };
+        using var http = new HttpClient();
+        http.BaseAddress = new Uri($"http://{pairUrl.Host}:{pairUrl.Port}/");
         http.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", pairUrl.Query["?pair=".Length..]);
         var api = VpnHoodApiHttpFactory.Create(http);
@@ -459,22 +471,22 @@ public class WebServerTest : TestAppBase
     [TestMethod]
     public async Task Remote_access_asked_for_with_no_lan_comes_up_with_the_lan()
     {
+        var lan = new TestLanAddressSource();
         var appOptions = CreateWebHostOptions(isDebugMode: false);
+        appOptions.WebHostFactory = new TestWebHostFactory(lan, TimeSpan.FromSeconds(5)); // the watchdog's own timer
         await using var app = TestAppHelper.CreateClientApp(appOptions);
         var remote = (VpnHoodAppWebHost)RequireHost(app.RemoteWebHost, "remote");
-        IReadOnlyList<IPAddress> lanAddresses = [];
-        remote.GetLanAddresses = () => Task.FromResult(lanAddresses);
 
         await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => remote.EnsureStarted(TestCt));
         Assert.IsEmpty(remote.Urls);
 
         // the LAN is back: the watchdog, every 5 seconds, binds the start that failed
-        lanAddresses = [IPAddress.Loopback];
+        lan.Addresses = [IPAddress.Loopback];
         await AssertEqualsWait(1, () => remote.Urls.Count, "remote access came up with the LAN", timeout: 15000);
 
         // and a stop is still the end of it
         await remote.Stop(TestCt);
-        lanAddresses = [IPAddress.Loopback];
+        lan.Addresses = [IPAddress.Loopback];
         await Task.Delay(TimeSpan.FromSeconds(6), TestCt);
         Assert.IsEmpty(remote.Urls);
     }
@@ -484,25 +496,18 @@ public class WebServerTest : TestAppBase
     [TestMethod]
     public async Task A_stop_during_a_poll_stays_a_stop()
     {
-        var appOptions = CreateWebHostOptions(isDebugMode: false);
+        var lan = new TestLanAddressSource { Addresses = [IPAddress.Loopback] };
+        var appOptions = CreateWebHostOptions(isDebugMode: false, lan);
         await using var app = TestAppHelper.CreateClientApp(appOptions);
         var remote = (VpnHoodAppWebHost)RequireHost(app.RemoteWebHost, "remote");
-        remote.GetLanAddresses = () => Task.FromResult<IReadOnlyList<IPAddress>>([IPAddress.Loopback]);
         await app.Api.App.StartRemoteAccess(TestCt);
 
         // the poll waits in its read of the addresses as the stop comes
-        var addressRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var addressRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        remote.GetLanAddresses = async () => {
-            addressRead.TrySetResult();
-            await addressRelease.Task;
-            return [IPAddress.Loopback];
-        };
-
+        var addressRead = lan.HoldNextRead();
         var poll = app.Api.App.GetRemoteAccess(TestCt);
-        await addressRead.Task.WaitAsync(TestCt);
+        await addressRead.Started.WaitAsync(TestCt);
         var stop = app.Api.App.StopRemoteAccess(TestCt);
-        addressRelease.SetResult();
+        addressRead.Release([IPAddress.Loopback]);
         await poll;
         await stop;
 
@@ -520,16 +525,15 @@ public class WebServerTest : TestAppBase
         if (CanBind(lostAddress))
             Assert.Inconclusive($"This machine binds {lostAddress}, so its free port's lookup throws nothing.");
 
-        var appOptions = CreateWebHostOptions(isDebugMode: false);
+        var lan = new TestLanAddressSource { Addresses = [IPAddress.Loopback] };
+        var appOptions = CreateWebHostOptions(isDebugMode: false, lan);
         await using var app = TestAppHelper.CreateClientApp(appOptions);
         var remote = (VpnHoodAppWebHost)RequireHost(app.RemoteWebHost, "remote");
-        IReadOnlyList<IPAddress> lanAddresses = [IPAddress.Loopback];
-        remote.GetLanAddresses = () => Task.FromResult(lanAddresses);
         await app.Api.App.StartRemoteAccess(TestCt);
         Assert.AreEqual(1, remote.Urls.Count);
 
         // the LAN moved to an address the device does not have by the bind (TEST-NET-1)
-        lanAddresses = [lostAddress];
+        lan.Addresses = [lostAddress];
         var state = await app.Api.App.GetRemoteAccess(TestCt);
         Assert.IsEmpty(state.Urls);
         Assert.IsFalse(remote.IsActive);
@@ -545,17 +549,16 @@ public class WebServerTest : TestAppBase
         if (!CanBind(addressB) || !CanBind(addressC))
             Assert.Inconclusive("This machine cannot bind loopback addresses but 127.0.0.1.");
 
-        var appOptions = CreateWebHostOptions(isDebugMode: true);
+        var lan = new TestLanAddressSource { Addresses = [IPAddress.Loopback, addressB] };
+        var appOptions = CreateWebHostOptions(isDebugMode: true, lan);
         await using var app = TestAppHelper.CreateClientApp(appOptions);
         var remote = (VpnHoodAppWebHost)RequireHost(app.RemoteWebHost, "remote");
-        IReadOnlyList<IPAddress> lanAddresses = [IPAddress.Loopback, addressB];
-        remote.GetLanAddresses = () => Task.FromResult(lanAddresses);
         await remote.EnsureStarted(TestCt);
         await AssertEqualsWait("127.0.0.1,127.0.0.2", () => UrlHosts(remote), "The host did not take the LAN.");
 
         // the LAN moves off A and onto C; A's listener still listens, and nothing asks for the host but the watchdog
-        lanAddresses = [addressB, addressC];
-        await remote.WatchdogTick();
+        lan.Addresses = [addressB, addressC];
+        await remote.WatchdogTick(TestCt);
         Assert.AreEqual("127.0.0.2,127.0.0.3", UrlHosts(remote), "The host stayed on the addresses the LAN had left.");
     }
 
@@ -567,33 +570,22 @@ public class WebServerTest : TestAppBase
         if (!CanBind(addressB))
             Assert.Inconclusive($"This machine cannot bind {addressB}.");
 
-        var appOptions = CreateWebHostOptions(isDebugMode: true);
+        var lan = new TestLanAddressSource { Addresses = [IPAddress.Loopback] };
+        var appOptions = CreateWebHostOptions(isDebugMode: true, lan);
         await using var app = TestAppHelper.CreateClientApp(appOptions);
         var remote = (VpnHoodAppWebHost)RequireHost(app.RemoteWebHost, "remote");
-        IReadOnlyList<IPAddress> lanAddresses = [IPAddress.Loopback];
-        TaskCompletionSource<IReadOnlyList<IPAddress>>? heldRead = null;
-        var readHeld = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        remote.GetLanAddresses = () => {
-            if (heldRead == null)
-                return Task.FromResult(lanAddresses);
-
-            readHeld.TrySetResult();
-            return heldRead.Task;
-        };
         await remote.EnsureStarted(TestCt);
         await AssertEqualsWait("127.0.0.1", () => UrlHosts(remote), "The host did not take the LAN.");
 
         // a watchdog's tick, whose read is held while the LAN moves to B and a start binds it
-        var staleRead = new TaskCompletionSource<IReadOnlyList<IPAddress>>(TaskCreationOptions.RunContinuationsAsynchronously);
-        heldRead = staleRead;
-        var tick = remote.WatchdogTick();
-        heldRead = null;
-        await readHeld.Task.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
-        lanAddresses = [addressB];
+        var staleRead = lan.HoldNextRead();
+        var tick = remote.WatchdogTick(TestCt);
+        await staleRead.Started.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+        lan.Addresses = [addressB];
         await remote.EnsureStarted(TestCt);
 
         // the held read comes back with the LAN as it was
-        staleRead.SetResult([IPAddress.Loopback]);
+        staleRead.Release([IPAddress.Loopback]);
         await tick.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
         Assert.AreEqual("127.0.0.2", UrlHosts(remote), "The watchdog's older read bound the host back.");
     }
@@ -608,18 +600,18 @@ public class WebServerTest : TestAppBase
     [TestMethod]
     public async Task A_canceled_start_whose_unpacking_was_slow_leaves_nothing_bound()
     {
-        var appOptions = CreateWebHostOptions(isDebugMode: false);
+        var lan = new TestLanAddressSource { Addresses = [IPAddress.Loopback] };
+        var appOptions = CreateWebHostOptions(isDebugMode: false, lan);
         var webRoot = new HeldAsset(appOptions.WebRootZipAsset ?? throw new InvalidOperationException("No web root."));
         appOptions.WebRootZipAsset = webRoot;
         await using var app = TestAppHelper.CreateClientApp(appOptions);
         var remote = (VpnHoodAppWebHost)RequireHost(app.RemoteWebHost, "remote");
-        remote.GetLanAddresses = () => Task.FromResult<IReadOnlyList<IPAddress>>([IPAddress.Loopback]);
 
         // the watchdog ticks while the unpacking waits; then the start is canceled
         using var startCts = CancellationTokenSource.CreateLinkedTokenSource(TestCt);
         var start = remote.EnsureStarted(startCts.Token);
         await webRoot.Held.WaitAsync(TestCt);
-        await remote.WatchdogTick();
+        await remote.WatchdogTick(TestCt);
         await startCts.CancelAsync();
         await Assert.ThrowsAsync<OperationCanceledException>(() => start);
 
@@ -632,12 +624,12 @@ public class WebServerTest : TestAppBase
     [TestMethod]
     public async Task A_canceled_start_leaves_the_other_starts_ask()
     {
-        var appOptions = CreateWebHostOptions(isDebugMode: false);
+        var lan = new TestLanAddressSource { Addresses = [IPAddress.Loopback] };
+        var appOptions = CreateWebHostOptions(isDebugMode: false, lan);
         var webRoot = new HeldAsset(appOptions.WebRootZipAsset ?? throw new InvalidOperationException("No web root."));
         appOptions.WebRootZipAsset = webRoot;
         await using var app = TestAppHelper.CreateClientApp(appOptions);
         var remote = (VpnHoodAppWebHost)RequireHost(app.RemoteWebHost, "remote");
-        remote.GetLanAddresses = () => Task.FromResult<IReadOnlyList<IPAddress>>([IPAddress.Loopback]);
 
         // both wait for the unpacking; the first is canceled, then the unpacking fails the other
         using var firstCts = CancellationTokenSource.CreateLinkedTokenSource(TestCt);
@@ -650,7 +642,7 @@ public class WebServerTest : TestAppBase
         await Assert.ThrowsExactlyAsync<IOException>(() => second);
 
         // the watchdog binds the failed start, its page read at the first request
-        await remote.WatchdogTick();
+        await remote.WatchdogTick(TestCt);
         Assert.HasCount(1, remote.Urls, "The failed start was not tried again.");
     }
 
@@ -659,14 +651,15 @@ public class WebServerTest : TestAppBase
     [TestMethod]
     public async Task A_start_whose_lan_read_failed_is_tried_again()
     {
-        var appOptions = CreateWebHostOptions(isDebugMode: false);
+        var lan = new TestLanAddressSource { Failure = new NetworkInformationException() };
+        var appOptions = CreateWebHostOptions(isDebugMode: false, lan);
         await using var app = TestAppHelper.CreateClientApp(appOptions);
         var remote = (VpnHoodAppWebHost)RequireHost(app.RemoteWebHost, "remote");
-        remote.GetLanAddresses = () => Task.FromException<IReadOnlyList<IPAddress>>(new NetworkInformationException());
         await Assert.ThrowsExactlyAsync<NetworkInformationException>(() => remote.EnsureStarted(TestCt));
 
-        remote.GetLanAddresses = () => Task.FromResult<IReadOnlyList<IPAddress>>([IPAddress.Loopback]);
-        await remote.WatchdogTick();
+        lan.Failure = null;
+        lan.Addresses = [IPAddress.Loopback];
+        await remote.WatchdogTick(TestCt);
         Assert.HasCount(1, remote.Urls, "The failed start was not tried again.");
     }
 
@@ -680,13 +673,12 @@ public class WebServerTest : TestAppBase
         if (CanBind(lostAddress))
             Assert.Inconclusive($"This machine binds {lostAddress}, so the start's bind does not fail.");
 
-        var appOptions = CreateWebHostOptions(isDebugMode: false);
+        var lan = new TestLanAddressSource { Addresses = [lostAddress] };
+        var appOptions = CreateWebHostOptions(isDebugMode: false, lan);
         var webRoot = new HeldAsset(appOptions.WebRootZipAsset ?? throw new InvalidOperationException("No web root."));
         appOptions.WebRootZipAsset = webRoot;
         await using var app = TestAppHelper.CreateClientApp(appOptions);
         var remote = (VpnHoodAppWebHost)RequireHost(app.RemoteWebHost, "remote");
-        IReadOnlyList<IPAddress> lanAddresses = [lostAddress];
-        remote.GetLanAddresses = () => Task.FromResult(lanAddresses);
 
         // the stop comes while the start unpacks; then the start's bind fails
         var start = remote.EnsureStarted(TestCt);
@@ -696,10 +688,681 @@ public class WebServerTest : TestAppBase
         await Assert.ThrowsAsync<Exception>(() => start);
 
         // the LAN comes to an address that binds, under a watchdog's tick
-        lanAddresses = [IPAddress.Loopback];
-        await remote.WatchdogTick();
+        lan.Addresses = [IPAddress.Loopback];
+        await remote.WatchdogTick(TestCt);
         Assert.IsEmpty(remote.Urls);
         Assert.IsFalse(remote.IsActive);
+    }
+
+    // its other side: a start whose bind comes after a Stop during its unpacking is a start after the Stop, and serves
+    [TestMethod]
+    public async Task A_stop_during_a_start_whose_bind_works_leaves_the_start_serving()
+    {
+        var lan = new TestLanAddressSource { Addresses = [IPAddress.Loopback] };
+        var appOptions = CreateWebHostOptions(isDebugMode: false, lan);
+        var webRoot = new HeldAsset(appOptions.WebRootZipAsset ?? throw new InvalidOperationException("No web root."));
+        appOptions.WebRootZipAsset = webRoot;
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        var remote = (VpnHoodAppWebHost)RequireHost(app.RemoteWebHost, "remote");
+
+        var start = remote.EnsureStarted(TestCt);
+        await webRoot.Held.WaitAsync(TestCt);
+        await remote.Stop(TestCt);
+        webRoot.Gate.SetResult();
+        var pairUrl = await start;
+
+        Assert.IsTrue(remote.IsActive);
+        CollectionAssert.AreEqual(new[] { pairUrl }, remote.Urls.ToArray());
+        using var http = new HttpClient();
+        StringAssert.Contains(await http.GetStringAsync(pairUrl, TestCt), PageTitle,
+            "The start's listener does not serve.");
+
+        await remote.WatchdogTick(TestCt);
+        Assert.IsTrue(remote.IsActive);
+    }
+
+    // A retry's read from before a Stop bound that LAN for a start after the Stop that had failed too: a Stop ends the
+    // retries of the starts before it, and only a read after the failed start binds it
+    [TestMethod]
+    public async Task A_retry_read_from_before_a_stop_binds_nothing_for_the_next_start()
+    {
+        var addressB = IPAddress.Parse("127.0.0.2");
+        if (!CanBind(addressB))
+            Assert.Inconclusive($"This machine cannot bind {addressB}.");
+
+        var lan = new TestLanAddressSource();
+        var appOptions = CreateWebHostOptions(isDebugMode: false, lan);
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        var remote = (VpnHoodAppWebHost)RequireHost(app.RemoteWebHost, "remote");
+        var restartCount = 0;
+        remote.Restarted += (_, _) => Interlocked.Increment(ref restartCount);
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => remote.EnsureStarted(TestCt));
+
+        // the watchdog's retry reads the LAN while a stop comes, and a start that fails as well
+        var oldRead = lan.HoldNextRead();
+        var tick = remote.WatchdogTick(TestCt);
+        await oldRead.Started.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+        await remote.Stop(TestCt);
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => remote.EnsureStarted(TestCt));
+
+        // the old read comes back with the LAN as it was before the stop
+        oldRead.Release([IPAddress.Loopback]);
+        await tick.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+        Assert.IsEmpty(remote.Urls, "A read from before the stop bound the start after it.");
+        Assert.AreEqual(0, restartCount);
+
+        // a retry's own read binds the LAN as it is now
+        lan.Addresses = [addressB];
+        await remote.WatchdogTick(TestCt);
+        Assert.AreEqual("127.0.0.2", UrlHosts(remote));
+        Assert.AreEqual(1, restartCount);
+    }
+
+    // A start that confirms the address its host is bound on is newer than a watchdog's read from before it, as a bind
+    // is: that read, of a LAN since left, moves nothing, and no listener is said to come back
+    [TestMethod]
+    public async Task A_watchdog_read_older_than_a_starts_confirmation_is_left()
+    {
+        var addressB = IPAddress.Parse("127.0.0.2");
+        if (!CanBind(addressB))
+            Assert.Inconclusive($"This machine cannot bind {addressB}.");
+
+        // the app's own start binds the always-on host
+        var lan = new TestLanAddressSource { Addresses = [IPAddress.Loopback] };
+        var appOptions = CreateWebHostOptions(isDebugMode: true, lan);
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        var remote = (VpnHoodAppWebHost)RequireHost(app.RemoteWebHost, "remote");
+        await AssertEqualsWait("127.0.0.1", () => UrlHosts(remote), "The host did not take the LAN.");
+        var urls = remote.Urls;
+        var restartCount = 0;
+        remote.Restarted += (_, _) => Interlocked.Increment(ref restartCount);
+
+        // a watchdog's tick, whose read is held while a start confirms the address the host is bound on
+        var staleRead = lan.HoldNextRead();
+        var tick = remote.WatchdogTick(TestCt);
+        await staleRead.Started.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+        Assert.AreEqual(urls[0], await remote.EnsureStarted(TestCt));
+
+        // the held read comes back with B
+        staleRead.Release([addressB]);
+        await tick.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+        CollectionAssert.AreEqual(urls.ToArray(), remote.Urls.ToArray(), "The watchdog's older read moved the host.");
+        using var http = new HttpClient();
+        StringAssert.Contains(await http.GetStringAsync(urls[0], TestCt), PageTitle);
+        Assert.AreEqual(0, restartCount);
+    }
+
+    // a LAN read that keeps failing under the watchdog says so once, and again only after a tick that worked
+    [TestMethod]
+    public async Task A_lan_read_that_keeps_failing_is_said_once_until_a_tick_works()
+    {
+        var message = TestLogCapture.Instance.CreateMessage();
+        var lan = new TestLanAddressSource();
+        var appOptions = CreateWebHostOptions(isDebugMode: false, lan);
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        var remote = (VpnHoodAppWebHost)RequireHost(app.RemoteWebHost, "remote");
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => remote.EnsureStarted(TestCt));
+
+        // the retries read a LAN that fails twice, one with no address yet, then one that fails again
+        lan.Failure = new IOException(message);
+        await remote.WatchdogTick(TestCt);
+        await remote.WatchdogTick(TestCt);
+        lan.Failure = null;
+        await remote.WatchdogTick(TestCt);
+        lan.Failure = new IOException(message);
+        await remote.WatchdogTick(TestCt);
+
+        CollectionAssert.AreEqual(new[] { LogLevel.Error, LogLevel.Debug, LogLevel.Error },
+            TestLogCapture.Instance.GetLevels(message).ToArray());
+    }
+
+    // A tick canceled while it read a LAN with no address yet ended as a tick that worked, and the watchdog said its
+    // next failure as a new one, at Error
+    [TestMethod]
+    public async Task A_canceled_tick_is_no_tick_that_worked()
+    {
+        var message = TestLogCapture.Instance.CreateMessage();
+        var lan = new TestLanAddressSource();
+        var appOptions = CreateWebHostOptions(isDebugMode: false, lan);
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        var remote = (VpnHoodAppWebHost)RequireHost(app.RemoteWebHost, "remote");
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => remote.EnsureStarted(TestCt));
+        lan.Failure = new IOException(message);
+        await remote.WatchdogTick(TestCt);
+
+        // a tick canceled while its read waits, which then comes back with no address
+        lan.Failure = null;
+        var read = lan.HoldNextRead();
+        using var tickCts = CancellationTokenSource.CreateLinkedTokenSource(TestCt);
+        var tick = remote.WatchdogTick(tickCts.Token);
+        await read.Started.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+        await tickCts.CancelAsync();
+        read.Release([]);
+        await Assert.ThrowsAsync<OperationCanceledException>(() => tick);
+
+        lan.Failure = new IOException(message);
+        await remote.WatchdogTick(TestCt);
+        CollectionAssert.AreEqual(new[] { LogLevel.Error, LogLevel.Debug },
+            TestLogCapture.Instance.GetLevels(message).ToArray());
+    }
+
+    // A retry that cannot bind says so once, a resume's as the watchdog's, and again only after the host bound or
+    // stopped: the watchdog retries every few seconds
+    [TestMethod]
+    public async Task A_retry_that_cannot_bind_says_so_once_until_the_host_binds_or_stops()
+    {
+        // an address this machine cannot bind (TEST-NET-1)
+        var lostAddress = IPAddress.Parse("192.0.2.1");
+        if (CanBind(lostAddress))
+            Assert.Inconclusive($"This machine binds {lostAddress}, so a retry there does not fail.");
+
+        var warningCount = RetryWarningCount();
+        var lan = new TestLanAddressSource();
+        var appOptions = CreateWebHostOptions(isDebugMode: false, lan);
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        var remote = (VpnHoodAppWebHost)RequireHost(app.RemoteWebHost, "remote");
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => remote.EnsureStarted(TestCt));
+
+        // the resume's retry says so, the watchdog's next does not
+        lan.Addresses = [lostAddress];
+        AppUiContext.NotifyResumed();
+        await AssertEqualsWait(warningCount + 1, RetryWarningCount, "The resume's failed retry was not said.");
+        await remote.WatchdogTick(TestCt);
+        Assert.AreEqual(warningCount + 1, RetryWarningCount());
+
+        // a bind ends it: the next retries that fail say so once again
+        lan.Addresses = [IPAddress.Loopback];
+        await remote.WatchdogTick(TestCt);
+        Assert.HasCount(1, remote.Urls);
+        lan.Addresses = [lostAddress];
+        await Assert.ThrowsAsync<Exception>(() => remote.EnsureStarted(TestCt));
+        await remote.WatchdogTick(TestCt);
+        await remote.WatchdogTick(TestCt);
+        Assert.AreEqual(warningCount + 2, RetryWarningCount());
+
+        // so does a stop
+        await remote.Stop(TestCt);
+        lan.Addresses = [];
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => remote.EnsureStarted(TestCt));
+        lan.Addresses = [lostAddress];
+        await remote.WatchdogTick(TestCt);
+        Assert.AreEqual(warningCount + 3, RetryWarningCount());
+    }
+
+    // A host disposed while its watchdog's tick reads the LAN, another tick waiting, binds nothing from that read, and
+    // both ticks end
+    [TestMethod]
+    public async Task A_host_disposed_during_a_ticks_read_binds_nothing_from_it()
+    {
+        var lan = new TestLanAddressSource();
+        var appOptions = CreateWebHostOptions(isDebugMode: false, lan);
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        var remote = (VpnHoodAppWebHost)RequireHost(app.RemoteWebHost, "remote");
+        var restartCount = 0;
+        remote.Restarted += (_, _) => Interlocked.Increment(ref restartCount);
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => remote.EnsureStarted(TestCt));
+
+        var read = lan.HoldNextRead();
+        var tick = remote.WatchdogTick(TestCt);
+        await read.Started.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+        var nextTick = remote.WatchdogTick(TestCt);
+        remote.Dispose();
+        read.Release([IPAddress.Loopback]);
+        await tick.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+        await nextTick.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+
+        Assert.IsFalse(remote.IsActive);
+        Assert.IsEmpty(remote.Urls);
+        Assert.IsEmpty(remote.BoundListeners);
+        Assert.AreEqual(0, restartCount);
+    }
+
+    // Restarted comes outside the host's lock, once its addresses are published: a handler of a listener that came back
+    // on a moved address reads that address, and waits for a stop from another thread, which takes the lock
+    [TestMethod]
+    public async Task A_restarted_handler_reads_the_new_address_and_can_wait_for_a_stop()
+    {
+        var addressB = IPAddress.Parse("127.0.0.2");
+        if (!CanBind(addressB))
+            Assert.Inconclusive($"This machine cannot bind {addressB}.");
+
+        // the app's own start binds the always-on host, which follows the LAN at each tick
+        var lan = new TestLanAddressSource { Addresses = [IPAddress.Loopback] };
+        var appOptions = CreateWebHostOptions(isDebugMode: true, lan);
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        var remote = (VpnHoodAppWebHost)RequireHost(app.RemoteWebHost, "remote");
+        await AssertEqualsWait("127.0.0.1", () => UrlHosts(remote), "The host did not take the LAN.");
+        IReadOnlyList<Uri> handlerUrls = [];
+        var isStopped = false;
+        remote.Restarted += (_, _) => {
+            handlerUrls = remote.Urls;
+            isStopped = Task.Run(() => remote.Stop(TestCt), TestCt).Wait(TimeSpan.FromSeconds(10), TestCt);
+        };
+
+        // the LAN moves from A to B
+        lan.Addresses = [addressB];
+        await remote.WatchdogTick(TestCt);
+
+        Assert.AreEqual("127.0.0.2", handlerUrls.Single().Host, "The handler read the address before it moved.");
+        Assert.IsTrue(isStopped, "A stop on another thread waited for the handler.");
+    }
+
+    // A port taken on one address leaves the other on the configured port, alone; taken on all, all move to one free
+    // port, which the host keeps with its pairing across a stop, as a screen may still show it
+    [TestMethod]
+    public async Task A_remote_host_moves_its_port_only_where_no_address_can_take_it()
+    {
+        var addressB = IPAddress.Parse("127.0.0.2");
+        if (!CanBind(addressB))
+            Assert.Inconclusive($"This machine cannot bind {addressB}.");
+
+        var port = VhUtils.GetFreeTcpEndPoint(IPAddress.Loopback).Port;
+        var lan = new TestLanAddressSource { Addresses = [IPAddress.Loopback, addressB] };
+        var appOptions = CreateWebHostOptions(isDebugMode: false, lan);
+        appOptions.WebHostPort = port;
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        var remote = (VpnHoodAppWebHost)RequireHost(app.RemoteWebHost, "remote");
+
+        // taken on B: A alone, on the port
+        using var takenOnB = TakePort(addressB, port);
+        await remote.EnsureStarted(TestCt);
+        CollectionAssert.AreEqual(new[] { $"127.0.0.1:{port}" }, UrlEndPoints(remote).ToArray());
+        var listenerA = remote.BoundListeners.Single();
+
+        // free on B again: a start only confirms the addresses asked for, and the watchdog binds B, A kept ahead of it,
+        // both on the port
+        takenOnB.Dispose();
+        await remote.EnsureStarted(TestCt);
+        Assert.HasCount(1, remote.Urls);
+        await remote.WatchdogTick(TestCt);
+        CollectionAssert.AreEqual(new[] { $"127.0.0.1:{port}", $"127.0.0.2:{port}" }, UrlEndPoints(remote).ToArray());
+        Assert.AreSame(listenerA, remote.BoundListeners[0], "The listener on A was replaced.");
+
+        // taken on both: a start after a stop puts both on one free port, A first
+        await remote.Stop(TestCt);
+        using var takenOnA = TakePort(IPAddress.Loopback, port);
+        using var takenOnBAgain = TakePort(addressB, port);
+        var pairUrl = await remote.EnsureStarted(TestCt);
+        Assert.AreNotEqual(port, pairUrl.Port);
+        CollectionAssert.AreEqual(new[] { $"127.0.0.1:{pairUrl.Port}", $"127.0.0.2:{pairUrl.Port}" },
+            UrlEndPoints(remote).ToArray());
+
+        // across a stop the host keeps that port and its pairing, its configured port free again
+        await remote.Stop(TestCt);
+        takenOnA.Dispose();
+        takenOnBAgain.Dispose();
+        Assert.AreEqual(pairUrl, await remote.EnsureStarted(TestCt));
+    }
+
+    // A pairing screen's poll confirms the addresses every second, and a watchdog's repair whose read one passed was
+    // dropped: under a polling screen, a missing listener stayed down for good. A confirmation changes no listener.
+    [TestMethod]
+    public async Task A_repair_whose_read_a_confirming_poll_passed_still_binds()
+    {
+        var addressB = IPAddress.Parse("127.0.0.2");
+        if (!CanBind(addressB))
+            Assert.Inconclusive($"This machine cannot bind {addressB}.");
+
+        var port = VhUtils.GetFreeTcpEndPoint(IPAddress.Loopback).Port;
+        var lan = new TestLanAddressSource { Addresses = [IPAddress.Loopback, addressB] };
+        var appOptions = CreateWebHostOptions(isDebugMode: false, lan);
+        appOptions.WebHostPort = port;
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        var remote = (VpnHoodAppWebHost)RequireHost(app.RemoteWebHost, "remote");
+        var restartCount = 0;
+        remote.Restarted += (_, _) => Interlocked.Increment(ref restartCount);
+
+        // B's port is taken at the start, then free again: B is missing
+        using var takenOnB = TakePort(addressB, port);
+        await app.Api.App.StartRemoteAccess(TestCt);
+        Assert.HasCount(1, remote.Urls);
+        takenOnB.Dispose();
+
+        // the watchdog's repair reads the LAN while the screen's poll confirms the addresses
+        var read = lan.HoldNextRead();
+        var tick = remote.WatchdogTick(TestCt);
+        await read.Started.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+        await app.Api.App.GetRemoteAccess(TestCt);
+        read.Release([IPAddress.Loopback, addressB]);
+        await tick.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+
+        Assert.AreEqual("127.0.0.1,127.0.0.2", UrlHosts(remote), "The repair was dropped for a poll that confirmed.");
+        Assert.AreEqual(1, restartCount);
+    }
+
+    // A repair whose read, older than a poll's, left out the address that served closed its listener, failed on the
+    // other, and with no listener left took a free port: the address on the screen answered nothing for good
+    [TestMethod]
+    public async Task A_repair_keeps_the_live_listener_and_its_port_whatever_its_read()
+    {
+        var addressB = IPAddress.Parse("127.0.0.2");
+        if (!CanBind(addressB))
+            Assert.Inconclusive($"This machine cannot bind {addressB}.");
+
+        var port = VhUtils.GetFreeTcpEndPoint(IPAddress.Loopback).Port;
+        var lan = new TestLanAddressSource { Addresses = [IPAddress.Loopback, addressB] };
+        var appOptions = CreateWebHostOptions(isDebugMode: false, lan);
+        appOptions.WebHostPort = port;
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        var remote = (VpnHoodAppWebHost)RequireHost(app.RemoteWebHost, "remote");
+
+        // B's port stays taken: A alone serves, on the port
+        using var takenOnB = TakePort(addressB, port);
+        await app.Api.App.StartRemoteAccess(TestCt);
+        var listenerA = remote.BoundListeners.Single();
+        var pairUrl = remote.Urls.Single();
+
+        // the watchdog's repair reads the LAN while the screen's poll confirms; the read comes back without A
+        var read = lan.HoldNextRead();
+        var tick = remote.WatchdogTick(TestCt);
+        await read.Started.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+        await app.Api.App.GetRemoteAccess(TestCt);
+        read.Release([addressB]);
+        await tick.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+
+        Assert.AreSame(listenerA, remote.BoundListeners.Single(), "The repair closed the listener that served.");
+        Assert.AreEqual(pairUrl, remote.Urls.Single(), "The host's address moved.");
+    }
+
+    // The always-on host's follow was dropped for every poll that confirmed the addresses during its read, and a poll
+    // binds no address asked for already: on a LAN that stayed as it was, an address whose port came free stayed down
+    [TestMethod]
+    public async Task A_follow_whose_read_a_confirming_poll_passed_still_binds()
+    {
+        var addressB = IPAddress.Parse("127.0.0.2");
+        if (!CanBind(addressB))
+            Assert.Inconclusive($"This machine cannot bind {addressB}.");
+
+        var port = VhUtils.GetFreeTcpEndPoint(IPAddress.Loopback).Port;
+        var lan = new TestLanAddressSource { Addresses = [IPAddress.Loopback, addressB] };
+        var appOptions = CreateWebHostOptions(isDebugMode: true, lan);
+        appOptions.WebHostPort = port;
+
+        // B's port is taken as the app's own start binds the always-on host, then free again: B is missing
+        using var takenOnB = TakePort(addressB, port);
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        var remote = (VpnHoodAppWebHost)RequireHost(app.RemoteWebHost, "remote");
+        await AssertEqualsWait("127.0.0.1", () => UrlHosts(remote), "The host did not take the LAN.");
+        takenOnB.Dispose();
+        var restartCount = 0;
+        remote.Restarted += (_, _) => Interlocked.Increment(ref restartCount);
+
+        // the watchdog's follow reads the LAN while a poll confirms the addresses
+        var read = lan.HoldNextRead();
+        var tick = remote.WatchdogTick(TestCt);
+        await read.Started.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+        await app.Api.App.GetRemoteAccess(TestCt);
+        read.Release([IPAddress.Loopback, addressB]);
+        await tick.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+
+        Assert.AreEqual("127.0.0.1,127.0.0.2", UrlHosts(remote), "The follow was dropped for a poll that confirmed.");
+        Assert.AreEqual(1, restartCount);
+    }
+
+    // The local host's port is nobody's contract: a rebind takes the configured port back once it is free, with a new
+    // token, where a start that finds the host bound changes neither
+    [TestMethod]
+    public async Task The_local_host_takes_its_port_back_at_a_rebind_only()
+    {
+        var port = VhUtils.GetFreeTcpEndPoint(IPAddress.Loopback).Port;
+        var appOptions = CreateWebHostOptions(isDebugMode: false);
+        appOptions.WebHostPort = port;
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        var local = (VpnHoodAppWebHost)RequireHost(app.LocalWebHost, "local");
+        using var taken = TakePort(IPAddress.Loopback, port);
+        var url = await local.EnsureStarted(TestCt);
+        Assert.AreNotEqual(port, url.Port);
+
+        taken.Stop();
+        Assert.AreEqual(url, await local.EnsureStarted(TestCt), "A start that found the host bound moved it.");
+
+        local.Rebind();
+        var reboundUrl = local.Urls.Single();
+        Assert.AreEqual(port, reboundUrl.Port);
+        Assert.AreNotEqual(LocalApiToken.Read(url), LocalApiToken.Read(reboundUrl));
+    }
+
+    // A free port was looked for on the first address alone: one the device had lost by the bind threw, and the host
+    // stayed down though another address could take a free port
+    [TestMethod]
+    public async Task A_free_port_is_looked_for_on_each_address()
+    {
+        var lostAddress = IPAddress.Parse("192.0.2.1");
+        if (CanBind(lostAddress))
+            Assert.Inconclusive($"This machine binds {lostAddress}.");
+
+        var port = VhUtils.GetFreeTcpEndPoint(IPAddress.Loopback).Port;
+        var lan = new TestLanAddressSource { Addresses = [lostAddress, IPAddress.Loopback] };
+        var appOptions = CreateWebHostOptions(isDebugMode: false, lan);
+        appOptions.WebHostPort = port;
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        var remote = (VpnHoodAppWebHost)RequireHost(app.RemoteWebHost, "remote");
+        using var taken = TakePort(IPAddress.Loopback, port);
+
+        var url = await remote.EnsureStarted(TestCt);
+        Assert.AreEqual("127.0.0.1", url.Host);
+        Assert.AreNotEqual(port, url.Port);
+        Assert.HasCount(1, remote.Urls);
+    }
+
+    // A tick that only let a listener go, or failed to add one, said a listener came back, and a page reloaded for
+    // nothing: only one that came back is
+    [TestMethod]
+    public async Task Restarted_is_raised_only_where_a_listener_came_back()
+    {
+        var addressB = IPAddress.Parse("127.0.0.2");
+        var addressC = IPAddress.Parse("127.0.0.3");
+        var lostAddress = IPAddress.Parse("192.0.2.1");
+        if (!CanBind(addressB) || !CanBind(addressC) || CanBind(lostAddress))
+            Assert.Inconclusive("This machine cannot bind loopback addresses but 127.0.0.1, or binds TEST-NET-1.");
+
+        // the app's own start binds the always-on host, which follows the LAN at each tick
+        var lan = new TestLanAddressSource { Addresses = [IPAddress.Loopback, addressB] };
+        var appOptions = CreateWebHostOptions(isDebugMode: true, lan);
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        var remote = (VpnHoodAppWebHost)RequireHost(app.RemoteWebHost, "remote");
+        await AssertEqualsWait("127.0.0.1,127.0.0.2", () => UrlHosts(remote), "The host did not take the LAN.");
+        var listenerB = remote.BoundListeners[1];
+        var restartCount = 0;
+        remote.Restarted += (_, _) => Interlocked.Increment(ref restartCount);
+
+        lan.Addresses = [addressB];
+        await remote.WatchdogTick(TestCt);
+        Assert.AreEqual("127.0.0.2", UrlHosts(remote));
+        Assert.AreEqual(0, restartCount, "A listener let go was said to come back.");
+
+        // an address that cannot bind: the follow tries it at each tick, and warns of it once
+        var lostEndPoint = new IPEndPoint(lostAddress, remote.Urls.Single().Port);
+        var warningCount = BindWarningCount(lostEndPoint);
+        lan.Addresses = [addressB, lostAddress];
+        await remote.WatchdogTick(TestCt);
+        await remote.WatchdogTick(TestCt);
+        Assert.AreEqual("127.0.0.2", UrlHosts(remote));
+        Assert.AreEqual(0, restartCount, "A listener that failed to bind was said to come back.");
+        Assert.AreEqual(warningCount + 1, BindWarningCount(lostEndPoint),
+            "A bind that kept failing warned at each tick.");
+
+        lan.Addresses = [addressB, addressC];
+        await remote.WatchdogTick(TestCt);
+        CollectionAssert.AreEqual(new[] { "127.0.0.2", "127.0.0.3" }, remote.Urls.Select(x => x.Host).ToArray());
+        Assert.AreEqual(1, restartCount);
+        Assert.AreSame(listenerB, remote.BoundListeners[0], "The listener that stayed was replaced.");
+    }
+
+    // A bind failure that lasted was still taken for said once the LAN it was on was served whole again, so the first
+    // failure on an address that came after went to Debug
+    [TestMethod]
+    public async Task A_bind_failure_after_the_host_was_whole_again_is_a_new_one()
+    {
+        var lostB = IPAddress.Parse("192.0.2.1");
+        var lostC = IPAddress.Parse("192.0.2.2");
+        if (CanBind(lostB) || CanBind(lostC))
+            Assert.Inconclusive("This machine binds TEST-NET-1.");
+
+        // the app's own start binds the always-on host, which follows the LAN at each tick
+        var lan = new TestLanAddressSource { Addresses = [IPAddress.Loopback] };
+        var appOptions = CreateWebHostOptions(isDebugMode: true, lan);
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        var remote = (VpnHoodAppWebHost)RequireHost(app.RemoteWebHost, "remote");
+        await AssertEqualsWait("127.0.0.1", () => UrlHosts(remote), "The host did not take the LAN.");
+        var endPointB = new IPEndPoint(lostB, remote.Urls.Single().Port);
+        var endPointC = new IPEndPoint(lostC, remote.Urls.Single().Port);
+        var warningsOnB = BindWarningCount(endPointB);
+        var warningsOnC = BindWarningCount(endPointC);
+
+        lan.Addresses = [IPAddress.Loopback, lostB];
+        await remote.WatchdogTick(TestCt);
+        await remote.WatchdogTick(TestCt);
+        lan.Addresses = [IPAddress.Loopback];
+        await remote.WatchdogTick(TestCt);
+        lan.Addresses = [IPAddress.Loopback, lostC];
+        await remote.WatchdogTick(TestCt);
+
+        Assert.AreEqual(warningsOnB + 1, BindWarningCount(endPointB));
+        Assert.AreEqual(warningsOnC + 1, BindWarningCount(endPointC), "A new failure was said at Debug.");
+    }
+
+    // A probe that judged a listener gone, and read the LAN while that listener was replaced on its address and port,
+    // leaves the replacement: it judged another instance
+    [TestMethod]
+    public async Task A_late_probe_leaves_the_listener_that_replaced_the_one_it_judged()
+    {
+        var lan = new TestLanAddressSource { Addresses = [IPAddress.Loopback] };
+        var appOptions = CreateWebHostOptions(isDebugMode: false, lan);
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        var remote = (VpnHoodAppWebHost)RequireHost(app.RemoteWebHost, "remote");
+        var pairUrl = await remote.EnsureStarted(TestCt);
+
+        // the listener dies; a start, its caller's sign that it could not reach the host, probes it and reads the LAN
+        remote.BoundListeners.Single().Stop();
+        var startRead = lan.HoldNextRead();
+        var start = remote.EnsureStarted(TestCt);
+        await startRead.Started.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+        var probeRead = lan.HoldNextRead();
+        startRead.Release([IPAddress.Loopback]);
+        await probeRead.Started.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+
+        // meanwhile a rebind replaces it on the same address and port
+        remote.Rebind();
+        var replacement = remote.BoundListeners.Single();
+        Assert.AreEqual(pairUrl, remote.Urls.Single());
+
+        probeRead.Release([IPAddress.Loopback]);
+        Assert.AreEqual(pairUrl, await start.WaitAsync(TimeSpan.FromSeconds(10), TestCt));
+        Assert.AreSame(replacement, remote.BoundListeners.Single(), "The late probe let the replacement go.");
+        Assert.IsTrue(replacement.IsListening);
+    }
+
+    // Of two starts over a dead listener, the first one's probe read the LAN before the second bound a new address B:
+    // applied, that older read closed B's listener; dropped, the first start returned the dead listener's address,
+    // which nothing answered. It looks again instead.
+    [TestMethod]
+    public async Task Overlapping_starts_over_a_dead_listener_return_addresses_that_answer()
+    {
+        var addressB = IPAddress.Parse("127.0.0.2");
+        if (!CanBind(addressB))
+            Assert.Inconclusive($"This machine cannot bind {addressB}.");
+
+        var lan = new TestLanAddressSource { Addresses = [IPAddress.Loopback] };
+        var appOptions = CreateWebHostOptions(isDebugMode: false, lan);
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        var remote = (VpnHoodAppWebHost)RequireHost(app.RemoteWebHost, "remote");
+        await remote.EnsureStarted(TestCt);
+        remote.BoundListeners.Single().Stop();
+
+        // the first start finds A's listener dead and reads the LAN, which has A alone
+        var firstRead = lan.HoldNextRead();
+        var first = remote.EnsureStarted(TestCt);
+        await firstRead.Started.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+        var firstProbeRead = lan.HoldNextRead();
+        firstRead.Release([IPAddress.Loopback]);
+        await firstProbeRead.Started.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+
+        // the second binds B, then finds A's listener dead and reads the LAN in turn
+        lan.Addresses = [IPAddress.Loopback, addressB];
+        var secondRead = lan.HoldNextRead();
+        var second = remote.EnsureStarted(TestCt);
+        await secondRead.Started.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+        var secondProbeRead = lan.HoldNextRead();
+        secondRead.Release([IPAddress.Loopback, addressB]);
+        await secondProbeRead.Started.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+        var listenerB = remote.BoundListeners.Single(x => x.Address.Equals(addressB));
+
+        // the first start's read, older than B, comes back
+        firstProbeRead.Release([IPAddress.Loopback]);
+        var firstUrl = await first.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+        using var http = new HttpClient();
+        StringAssert.Contains(await http.GetStringAsync(firstUrl, TestCt), PageTitle,
+            "The first start's address does not answer.");
+
+        Assert.AreSame(listenerB, remote.BoundListeners.SingleOrDefault(x => x.Address.Equals(addressB)),
+            "An older read closed B's listener.");
+
+        secondProbeRead.Release([IPAddress.Loopback, addressB]);
+        var secondUrl = await second.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+        StringAssert.Contains(await http.GetStringAsync(secondUrl, TestCt), PageTitle,
+            "The second start's address does not answer.");
+
+        Assert.AreEqual("127.0.0.1,127.0.0.2", UrlHosts(remote));
+    }
+
+    // A start, as a page that failed to load sends, and a resume, after which iOS may have closed the socket, each
+    // probe the listeners and bring back one that died, saying so once
+    [TestMethod]
+    public async Task A_start_and_a_resume_bring_back_a_listener_that_died()
+    {
+        var lan = new TestLanAddressSource();
+        var appOptions = CreateWebHostOptions(isDebugMode: false, lan);
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        var local = (VpnHoodAppWebHost)RequireHost(app.LocalWebHost, "local");
+        await local.EnsureStarted(TestCt);
+        var restartCount = 0;
+        local.Restarted += (_, _) => Interlocked.Increment(ref restartCount);
+        using var http = new HttpClient();
+
+        var listener = local.BoundListeners.Single();
+        listener.Stop();
+        var url = await local.EnsureStarted(TestCt);
+        Assert.AreNotSame(listener, local.BoundListeners.Single());
+        StringAssert.Contains(await http.GetStringAsync(url, TestCt), PageTitle);
+        Assert.AreEqual(1, restartCount);
+
+        listener = local.BoundListeners.Single();
+        listener.Stop();
+        AppUiContext.NotifyResumed();
+        await AssertEqualsWait(2, () => restartCount, "The resume did not bring the listener back.");
+        Assert.AreNotSame(listener, local.BoundListeners.Single());
+        StringAssert.Contains(await http.GetStringAsync(local.Urls.Single(), TestCt), PageTitle);
+    }
+
+    // A LAN that named an address twice asked for a listener more than the host could bind, so every tick found the
+    // host short and read the LAN again; the same addresses in another order are the same LAN
+    [TestMethod]
+    public async Task An_address_named_twice_binds_once_and_leaves_the_host_whole()
+    {
+        var addressB = IPAddress.Parse("127.0.0.2");
+        if (!CanBind(addressB))
+            Assert.Inconclusive($"This machine cannot bind {addressB}.");
+
+        var lan = new TestLanAddressSource { Addresses = [IPAddress.Loopback, IPAddress.Loopback, addressB] };
+        var appOptions = CreateWebHostOptions(isDebugMode: false, lan);
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        var remote = (VpnHoodAppWebHost)RequireHost(app.RemoteWebHost, "remote");
+        await remote.EnsureStarted(TestCt);
+        CollectionAssert.AreEqual(new[] { "127.0.0.1", "127.0.0.2" }, remote.Urls.Select(x => x.Host).ToArray());
+        var listeners = remote.BoundListeners;
+
+        var readCount = lan.ReadCount;
+        await remote.WatchdogTick(TestCt);
+        Assert.AreEqual(readCount, lan.ReadCount, "A tick found the host short of a listener.");
+
+        // the same addresses in another order: the same listeners, in their order
+        lan.Addresses = [addressB, IPAddress.Loopback];
+        await remote.EnsureStarted(TestCt);
+        CollectionAssert.AreEqual(listeners.ToArray(), remote.BoundListeners.ToArray());
+        readCount = lan.ReadCount;
+        await remote.WatchdogTick(TestCt);
+        Assert.AreEqual(readCount, lan.ReadCount, "A tick found the host short of a listener.");
     }
 
     // a zip whose reads wait for the test's word, as a slow first unpacking does, or fail where the word is a failure
@@ -728,6 +1391,37 @@ public class WebServerTest : TestAppBase
         catch (SocketException) {
             return false;
         }
+    }
+
+    // a port held on an address, as another program holds it, which nothing else can bind there
+    private static TcpListener TakePort(IPAddress address, int port)
+    {
+        var listener = new TcpListener(address, port);
+        if (OperatingSystem.IsWindows())
+            listener.ExclusiveAddressUse = true; // else Windows gives it to a socket that asks to reuse the address
+
+        listener.Start();
+        return listener;
+    }
+
+    // the address and port of each URL, in the host's order
+    private static IReadOnlyList<string> UrlEndPoints(IAppWebHost host)
+    {
+        return host.Urls.Select(x => $"{x.Host}:{x.Port}").ToArray();
+    }
+
+    // the remote host's failed retries said at Warning: one host at a time makes them, as the class runs alone
+    private static int RetryWarningCount()
+    {
+        return TestLogCapture.Instance.GetWarnings()
+            .Count(x => x.StartsWith("The remote web host could not bind again", StringComparison.Ordinal));
+    }
+
+    // the failed binds on an address and port said at Warning
+    private static int BindWarningCount(IPEndPoint endPoint)
+    {
+        return TestLogCapture.Instance.GetWarnings()
+            .Count(x => x.Equals($"Could not bind the web host on {endPoint}.", StringComparison.Ordinal));
     }
 
     // a disposed always-on host said it was on, and a poll that held it across the app's close answered so
@@ -949,12 +1643,12 @@ public class WebServerTest : TestAppBase
     private async Task<HttpResponseMessage> SetRemoteAccessPassword(HttpClient http, Uri url, string? session,
         string newPassword, string? currentPassword)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(url, "api/app/remote-access/password")) {
-            Content = JsonContent.Create(new RemoteAccessPasswordRequest {
-                NewPassword = newPassword,
-                CurrentPassword = currentPassword
-            })
-        };
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(url, "api/app/remote-access/password"));
+        request.Content = JsonContent.Create(new RemoteAccessPasswordRequest {
+            NewPassword = newPassword,
+            CurrentPassword = currentPassword
+        });
+
         if (session != null)
             request.Headers.Add("Cookie", $"vh-session={session}");
         return await http.SendAsync(request, TestCt);

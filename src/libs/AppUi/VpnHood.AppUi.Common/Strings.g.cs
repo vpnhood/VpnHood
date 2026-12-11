@@ -1989,6 +1989,9 @@ public sealed partial class Strings
     /// <summary>Not supported by server</summary>
     public string NotSupportedByServer => Get("NOT_SUPPORTED_BY_SERVER");
 
+    /// <summary>Blocked on this network</summary>
+    public string BlockedOnThisNetwork => Get("BLOCKED_ON_THIS_NETWORK");
+
     /// <summary>Open VPN settings</summary>
     public string OpenVpnSettings => Get("OPEN_VPN_SETTINGS");
 

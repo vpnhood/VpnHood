@@ -55,6 +55,7 @@ internal class ConnectorService : IAsyncDisposable
     private bool _disposed;
     private bool _useWebSocket;
     private int _generation; // RetireConnections moves it on: a connection made before it is not reused
+    private readonly QuicReachability? _quicReachability; // with the QUIC factory
 
     // a connection kept too long draws a firewall's notice, so each retires at a random age between these: random,
     // so they do not retire together, as that would be a pattern too. Settable for tests
@@ -75,6 +76,14 @@ internal class ConnectorService : IAsyncDisposable
     public TimeSpan RequestTimeout { get; set; }
     public bool UseQuic { get; set; }
     public ClientInitialStreamPadding InitialPadding { get; } = new();
+
+    // QUIC did not reach the server where TCP did, as on a network that drops UDP: the requests take TCP until a QUIC
+    // handshake succeeds again (QuicReachability). The event comes at each turn, the mark's and its taking back
+    public bool IsQuicUnreachable => _quicReachability?.IsUnreachable == true;
+    public event EventHandler? QuicReachabilityChanged;
+
+    // whether the session asks for QUIC: QUIC marked unreachable is probed only while it does
+    public void SetQuicWanted(bool isWanted) => _quicReachability?.SetWanted(isWanted);
 
 
     public IPEndPoint? QuicEndPoint {
@@ -107,11 +116,18 @@ internal class ConnectorService : IAsyncDisposable
             ? new QuicStreamConnectionFactory(
                 quicClientFactory.CreateClient(),
                 options.VpnEndPoint,
-                UserCertificateValidationCallback)
+                UserCertificateValidationCallback) {
+                ConnectTimeout = options.QuicConnectTimeout
+            }
             : null;
 
-        if (_quicConnectionFactory != null)
+        if (_quicConnectionFactory != null) {
             _quicConnectionFactory.PanicRecycled += QuicConnectionFactory_PanicRecycled;
+            _quicReachability = new QuicReachability(ConnectQuicProbe, options.QuicConnectTimeout,
+                minProbeDelay: QuicReachability.DefaultMinProbeDelay, maxProbeDelay: QuicReachability.DefaultMaxProbeDelay);
+            _quicReachability.Changed += QuicReachability_Changed;
+            _quicConnectionFactory.HandshakeEnded = _quicReachability.RecordHandshake;
+        }
 
         // after quic (propagates to the QUIC factory if present)
         _idleConnectionTimeout = TimeSpan.FromSeconds(30).WhenNoDebugger();
@@ -305,9 +321,12 @@ internal class ConnectorService : IAsyncDisposable
         CancellationToken cancellationToken) => GetConnectionToServer(streamId, contentLength, isTcpPacketChannel,
             onConnectAttempt, cancellationToken, cancellationToken);
 
-    // the recovery corrects the proof's clock: the legacy protocol has no proof
+    // the recovery corrects the proof's clock: the legacy protocol has no proof, and a request that takes TCP corrects
+    // the clock by its own answer
     public Task RecoverQuicRequest(string connectionId, CancellationToken cancellationToken) =>
-        UseQuic && !IsLegacyProtocol ? _quicRequestRecovery.Recover(connectionId, cancellationToken) : Task.CompletedTask;
+        UseQuic && !IsQuicUnreachable && !IsLegacyProtocol
+            ? _quicRequestRecovery.Recover(connectionId, cancellationToken)
+            : Task.CompletedTask;
 
     public void RecordQuicRequestFailure(IStreamConnection connection, CancellationToken callerCancellationToken)
     {
@@ -348,8 +367,9 @@ internal class ConnectorService : IAsyncDisposable
             // this also keeps a finite channel lifespan meaningful
             var reuseCallback = AllowChannelReuse && !isTcpPacketChannel ? CreateReuseCallback() : null;
 
-            var rawConnection = useQuic && quicFactory != null
-                ? await quicFactory.CreateConnection(streamId, cancellationToken).Vhc()
+            var rawConnection = useQuic && quicFactory != null && _quicReachability is { IsUnreachable: false }
+                ? await CreateQuicConnection(quicFactory, _quicReachability, streamId, isTcpPacketChannel,
+                    onConnectAttempt, cancellationToken).Vhc()
                 : await _tcpConnectionFactory.CreateConnection(
                     streamId, isTcpPacketChannel, onConnectAttempt, cancellationToken).Vhc();
 
@@ -374,6 +394,40 @@ internal class ConnectorService : IAsyncDisposable
         finally {
             ConnectGate.Release();
         }
+    }
+
+    // A QUIC connect that fails, not cut off by its caller, is made on TCP in its place; where TCP connects too, QUIC may
+    // be marked unreachable (QuicReachability). Right after a failed handshake a request that would need a new one takes
+    // TCP at once, rather than wait out another, and its TCP marks nothing, as it tells nothing new; a connection that
+    // is up with room still takes it
+    private async Task<IStreamConnection> CreateQuicConnection(QuicStreamConnectionFactory quicFactory,
+        QuicReachability quicReachability, string streamId, bool isTcpPacketChannel, Action? onConnectAttempt,
+        CancellationToken cancellationToken)
+    {
+        var networkGeneration = quicReachability.NetworkGeneration;
+        QuicConnectException? quicConnectException = null;
+        if (!quicReachability.IsRecentFailure || quicFactory.HasLiveConnectionWithRoom) {
+            try {
+                return await quicFactory.CreateConnection(streamId, cancellationToken).Vhc();
+            }
+            catch (QuicConnectException ex) {
+                quicConnectException = ex;
+            }
+        }
+
+        VhLogger.Instance.LogDebug(GeneralEventId.Request, quicConnectException,
+            "QUIC did not connect to the server just now. Trying TCP... ConnectionId: {ConnectionId}", streamId);
+        var connection = await _tcpConnectionFactory.CreateConnection(
+            streamId, isTcpPacketChannel, onConnectAttempt, cancellationToken).Vhc();
+
+        // a QUIC stream kept for reuse would take a later request past TCP, so the pool goes with the mark
+        if (quicConnectException != null &&
+            quicReachability.TryMark(networkGeneration, quicFactory.HasLiveConnection, RetireConnections))
+            VhLogger.Instance.LogWarning(GeneralEventId.Request, quicConnectException,
+                "QUIC does not reach the server from this network, while TCP does. The requests take TCP, and QUIC " +
+                "is tried again in a while.");
+
+        return connection;
     }
 
     public ReusableStreamConnection? GetFreeConnection()
@@ -450,11 +504,14 @@ internal class ConnectorService : IAsyncDisposable
 
     // The host moved to other networks: every connection is from the old ones, so none goes back to the
     // pool, the idle ones close, and QUIC's pooled connections go. QUIC's go first: an idle QUIC stream's close
-    // waits for its peer's acknowledgment, which on a dead network never comes until its connection is closed
+    // waits for its peer's acknowledgment, which on a dead network never comes until its connection is closed. What
+    // the requests found of QUIC counts no more, and QUIC marked unreachable is tried at once (QuicReachability)
     public void DropConnections()
     {
+        _quicReachability?.NetworkChanging();
         _quicConnectionFactory?.DropConnections();
         RetireConnections();
+        _quicReachability?.NetworkChanged();
     }
 
     public bool AllowChannelReuse {
@@ -490,6 +547,33 @@ internal class ConnectorService : IAsyncDisposable
                LetsEncryptRoots.IsChainTrusted(certificate, chain);
     }
 
+    // QUIC again: the connections kept for reuse are TCP's, which would take the requests past it
+    private void QuicReachability_Changed(object? sender, EventArgs e)
+    {
+        if (!IsQuicUnreachable)
+            RetireConnections();
+
+        QuicReachabilityChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    // A probe's handshake takes a connect slot only where one is free, and none while memory is short: the requests come
+    // first, and a probe that finds none looks again in a second
+    private async Task ConnectQuicProbe(CancellationToken cancellationToken)
+    {
+        var quicFactory = _quicConnectionFactory ??
+                          throw new InvalidOperationException("QUIC is not supported by the current socket factory.");
+        while (VhMemory.Instance.GetInfo().ProcessFootprintMb >= ConnectMemoryLimitMb ||
+               !await ConnectGate.WaitAsync(0, cancellationToken).Vhc())
+            await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken).Vhc();
+
+        try {
+            await quicFactory.ConnectNew(cancellationToken).Vhc();
+        }
+        finally {
+            ConnectGate.Release();
+        }
+    }
+
     private void QuicConnectionFactory_PanicRecycled(object? sender, EventArgs e)
     {
         VhLogger.Instance.LogWarning(GeneralEventId.Request,
@@ -512,6 +596,11 @@ internal class ConnectorService : IAsyncDisposable
         _tcpConnectionFactory.Dispose();
         if (_quicConnectionFactory != null) {
             _quicConnectionFactory.PanicRecycled -= QuicConnectionFactory_PanicRecycled;
+            if (_quicReachability != null) {
+                _quicReachability.Changed -= QuicReachability_Changed;
+                _quicReachability.Dispose();
+            }
+
             await _quicConnectionFactory.DisposeAsync().Vhc();
         }
 

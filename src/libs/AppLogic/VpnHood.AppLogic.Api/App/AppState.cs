@@ -124,6 +124,12 @@ public class AppState
     /// <summary>Gets the protocol of the session's channel, or, while idle, the settings' one.</summary>
     public required ChannelProtocol ChannelProtocol { get; init; }
 
+    /// <summary>
+    /// Gets a value indicating whether QUIC does not reach the server from the network the session is on, so the session
+    /// takes TCP in place of a QUIC asked for; <see langword="false"/> while idle.
+    /// </summary>
+    public required bool IsQuicUnreachable { get; init; }
+
     /// <summary>Gets a value indicating whether the settings' proxy mode puts the VPN behind a proxy: the device's proxy where it has one, or the person's list whatever it holds, as the VPN then connects through it or not at all.</summary>
     public required bool IsProxyEndPointActive { get; init; }
 

@@ -69,6 +69,8 @@ internal class ClientSession : IClientSession, IDisposable, IAsyncDisposable
     private readonly Lock _filterLock = new();
     // whether a domain rule was on when the rules last changed, so the TCP connections open now were decided by name
     private bool _wasDomainFilterOn;
+    // the one asked for, and the one taken: TCP where the session can not have the one asked for
+    private ChannelProtocol _requestedChannelProtocol;
     private ChannelProtocol _channelProtocol;
     private ChannelProtocol _oldChannelProtocol;
     private bool _useTcpForwarding;
@@ -107,6 +109,7 @@ internal class ClientSession : IClientSession, IDisposable, IAsyncDisposable
     {
         _netFilter = options.NetFilter;
         _requestSender = options.RequestSender;
+        _requestedChannelProtocol = options.ChannelProtocol;
         _channelProtocol = options.ChannelProtocol;
         _oldChannelProtocol = options.ChannelProtocol;
         _useTcpForwarding = options.UseTcpForwarding;
@@ -235,6 +238,8 @@ internal class ClientSession : IClientSession, IDisposable, IAsyncDisposable
             _wasDomainFilterOn = IsDomainFilterOn;
 
         _domainFilteringService.IsEnabledChanged += DomainFilteringService_IsEnabledChanged;
+
+        _requestSender.ConnectorService.QuicReachabilityChanged += ConnectorService_QuicReachabilityChanged;
         UpdateConfig();
     }
 
@@ -386,15 +391,33 @@ internal class ClientSession : IClientSession, IDisposable, IAsyncDisposable
         }
     }
 
+    // set: the one asked for; get: the one taken
     public ChannelProtocol ChannelProtocol {
         get => _channelProtocol;
         set {
             lock (_configLock) {
-                if (_channelProtocol == value) return;
-                _channelProtocol = ChannelProtocolValidator.Validate(value, Info);
+                if (_requestedChannelProtocol == value) return;
+                _requestedChannelProtocol = value;
+                var channelProtocol = _channelProtocol;
                 UpdateConfigCore();
+
+                // a protocol that can not be had leaves the one taken as it was, which the update does not log
+                if (_channelProtocol == channelProtocol && _channelProtocol != value)
+                    LogChannelProtocol(_requestSender.ConnectorService.IsQuicUnreachable);
             }
         }
+    }
+
+    // the protocol taken, and why, where it is not the one asked for
+    private void LogChannelProtocol(bool isQuicUnreachable)
+    {
+        var unavailableReason =
+            ChannelProtocolValidator.GetUnavailableReason(_requestedChannelProtocol, Info, isQuicUnreachable);
+        if (unavailableReason != null)
+            VhLogger.Instance.LogWarning("VpnProtocol is {VpnProtocol} in place of {RequestedProtocol}, as {Reason}.",
+                _channelProtocol, _requestedChannelProtocol, unavailableReason);
+        else
+            VhLogger.Instance.LogInformation("VpnProtocol is changed to {VpnProtocol}.", _channelProtocol);
     }
 
     private bool CalcUseTcpForwarding(bool isTcpPacketSupported)
@@ -439,11 +462,16 @@ internal class ClientSession : IClientSession, IDisposable, IAsyncDisposable
         var dropQuic = (_dropQuic && isTcpForwardingChosen) || !Info.IsQuicPacketSupported;
         var dropUdp = (_dropUdp && isTcpForwardingChosen) || !Info.IsUdpPacketSupported;
 
-        // ChannelProtocol: UDP takes every packet at once, and a turn to TCP stops it before its first TCP channel
-        _channelProtocol = ChannelProtocolValidator.Validate(_channelProtocol, Info);
+        // ChannelProtocol: the one asked for, or TCP where the session can not have it, for now or for good. UDP takes
+        // every packet at once, and a turn to TCP stops it before its first TCP channel
+        // QUIC marked unreachable is probed only while the session asks for it
+        _requestSender.ConnectorService.SetQuicWanted(
+            _requestedChannelProtocol == ChannelProtocol.Quic && Info.IsQuicChannelSupported);
+        var isQuicUnreachable = _requestSender.ConnectorService.IsQuicUnreachable;
+        _channelProtocol = ChannelProtocolValidator.Validate(_requestedChannelProtocol, Info, isQuicUnreachable);
         _tunnel.UseUdp = _channelProtocol == ChannelProtocol.Udp;
         if (_channelProtocol != _oldChannelProtocol) {
-            VhLogger.Instance.LogInformation("VpnProtocol is changed to {VpnProtocol}.", _channelProtocol);
+            LogChannelProtocol(isQuicUnreachable);
             _oldChannelProtocol = _channelProtocol;
             _requestSender.ConnectorService.UseQuic = _channelProtocol == ChannelProtocol.Quic && Config.HostQuicEndPoint != null;
             _requestSender.ConnectorService.QuicEndPoint = Config.HostQuicEndPoint;
@@ -576,12 +604,26 @@ internal class ClientSession : IClientSession, IDisposable, IAsyncDisposable
             _requestSender.ConnectorService.DropConnections();
             _tunnel.RemoveChannels<IPacketChannel>();
             DropCurrentConnections();
+
+            // the protocol asked for, or TCP while QUIC stays marked, which the new network tries at once: after the old
+            // channels went, so a channel the turn adds is not removed
+            UpdateConfig();
             _packetChannelBackoff.Reset();
             Task.Run(() => ManagePacketChannels(waitForLock: true, _cancellationTokenSource.Token));
         }
         catch (Exception ex) {
             VhLogger.Instance.LogError(ex, "Could not replace the tunnel's connections after a network change.");
         }
+    }
+
+    // QUIC marked unreachable, the session takes TCP; the mark taken back, QUIC again. The mark comes on the request that
+    // found it, before its connection goes on, so a packet channel it makes is not dropped by the turn
+    private void ConnectorService_QuicReachabilityChanged(object? sender, EventArgs e)
+    {
+        if (IsClosing)
+            return;
+
+        VhInvoker.TryInvoke("follow QUIC's reachability", LogLevel.Error, UpdateConfig);
     }
 
     // The adapter stopped on its own and stays down. Without it, the device's traffic bypasses the
@@ -1016,6 +1058,7 @@ internal class ClientSession : IClientSession, IDisposable, IAsyncDisposable
         _clientTcpHost.PacketReceived -= ClientTcpHostPacketReceived;
         _forwardingManager.PacketReceived -= Forwarder_PacketReceived;
         _domainFilteringService.IsEnabledChanged -= DomainFilteringService_IsEnabledChanged;
+        _requestSender.ConnectorService.QuicReachabilityChanged -= ConnectorService_QuicReachabilityChanged;
         if (_netFilter.IpFilter != null)
             _netFilter.IpFilter.Changed -= NetFilter_Changed;
         if (_netFilter.DomainFilter != null)

@@ -835,6 +835,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             VpnProfile = vpnProfileInfo?.ToBaseInfo(),
             ChannelProtocol = connectionInfo?.SessionStatus?.ChannelProtocol.ToAppDto() ??
                               UserSettings.ChannelProtocol,
+            IsQuicUnreachable = connectionInfo?.SessionStatus?.IsQuicUnreachable == true,
             IsNotificationEnabled = AppServices.DeviceUiProvider.IsNotificationEnabled,
             IsLocalNetworkAllowed = AppServices.LocalNetworkService.IsAllowed,
             SystemPrivateDns = VhInvoker.TryInvoke("read the system's private DNS", LogLevel.Debug,

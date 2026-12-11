@@ -101,7 +101,9 @@ flowchart TB
    its UDP forwarder sends UDP through a socket for each flow, its ping forwarder sends the pings, and TCP
    goes by TCP forwarding.
 4. **The channel protocol picks the tunnel's transport**: one UDP channel, or stream channels over TLS or
-   QUIC. A packet's channel follows its source port, so each flow stays on one channel, in order.
+   QUIC. A packet's channel follows its source port, so each flow stays on one channel, in order. Where QUIC
+   does not reach the server and TCP does, as on a network that drops UDP, the session takes TCP, and goes
+   back to QUIC once a handshake it tries now and then gets through.
 5. **Replies come back three ways**, from the tunnel, the TCP stack and the bypass, and all go back into the
    adapter.
 

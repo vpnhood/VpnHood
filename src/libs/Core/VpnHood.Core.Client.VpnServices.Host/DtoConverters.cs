@@ -27,6 +27,7 @@ internal static class DtoConverters
             UserReviewRecommended = sessionStatus.UserReviewRecommended,
             IsSecureDnsDetected = sessionStatus.IsSecureDnsDetected,
             ChannelProtocol = sessionStatus.ChannelProtocol,
+            IsQuicUnreachable = sessionStatus.IsQuicUnreachable,
             IsTcpForwarding = sessionStatus.IsTcpForwarding,
             CanChangeTcpForwarding = sessionStatus.CanChangeTcpForwarding,
             IsDropQuic = sessionStatus.IsDropQuic,

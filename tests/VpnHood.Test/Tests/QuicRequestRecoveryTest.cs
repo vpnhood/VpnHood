@@ -267,9 +267,7 @@ public class QuicRequestRecoveryTest : TestBase
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public async Task A_failed_quic_connect_or_stream_open_does_not_schedule_a_clock_probe(bool failStreamOpen)
+    public async Task A_failed_quic_stream_open_does_not_schedule_a_clock_probe()
     {
         RequireQuic();
         await using var server = await TestHelper.CreateServer();
@@ -279,17 +277,38 @@ public class QuicRequestRecoveryTest : TestBase
         await using var sender = new RequestSender(CreateConnector(server, token, signer, sockets, false), signer);
         var session = await CreateSession(sender, token, TestCt);
         sender.ConnectorService.UseQuic = true;
-        if (failStreamOpen)
-            await SendStatus(sender, session, TestCt);
-        sockets.RejectQuicConnects = !failStreamOpen;
-        sockets.RejectQuicStreamOpens = failStreamOpen;
+        await SendStatus(sender, session, TestCt);
+        sockets.RejectQuicStreamOpens = true;
 
         await Assert.ThrowsExactlyAsync<IOException>(() => SendStatus(sender, session, TestCt));
         Assert.AreEqual(1, sockets.TcpCount);
-        sockets.RejectQuicConnects = false;
         sockets.RejectQuicStreamOpens = false;
         await SendStatus(sender, session, TestCt);
         Assert.AreEqual(1, sockets.TcpCount,
+            "A failure before an established request cannot establish a need for clock recovery.");
+        Assert.AreEqual(0L, signer.ClockCorrectionVersion);
+    }
+
+    // A refused QUIC connect is made on TCP in its place, and the requests after it take TCP while QUIC stays refused
+    // (QuicFallbackTest): each takes its one connection, with no clock probe beside it
+    [TestMethod]
+    public async Task A_failed_quic_connect_does_not_schedule_a_clock_probe()
+    {
+        RequireQuic();
+        await using var server = await TestHelper.CreateServer();
+        var token = await TestHelper.CreateAccessToken(server);
+        var sockets = new QuicRecoverySocketFactory();
+        var signer = CreateSigner(token);
+        await using var sender = new RequestSender(CreateConnector(server, token, signer, sockets, false), signer);
+        var session = await CreateSession(sender, token, TestCt);
+        sender.ConnectorService.UseQuic = true;
+        sockets.RejectQuicConnects = true;
+
+        await SendStatus(sender, session, TestCt);
+        Assert.AreEqual(2, sockets.TcpCount);
+        Assert.IsTrue(sender.ConnectorService.IsQuicUnreachable);
+        await SendStatus(sender, session, TestCt);
+        Assert.AreEqual(3, sockets.TcpCount,
             "A failure before an established request cannot establish a need for clock recovery.");
         Assert.AreEqual(0L, signer.ClockCorrectionVersion);
     }
@@ -433,11 +452,11 @@ public class QuicRequestRecoveryTest : TestBase
             Assert.Inconclusive("QUIC is not supported on this platform.");
     }
 
-    private static ClientRequestSigner CreateSigner(Token token) => new(
+    internal static ClientRequestSigner CreateSigner(Token token) => new(
         token.ServerToken.Secret ?? throw new InvalidOperationException("The token has no farm secret."));
 
-    private static ConnectorService CreateConnector(VpnHoodServer server, Token token, ClientRequestSigner signer,
-        QuicRecoverySocketFactory sockets, bool useWebSocket)
+    internal static ConnectorService CreateConnector(VpnHoodServer server, Token token, ClientRequestSigner signer,
+        TestSocketFactory sockets, bool useWebSocket)
     {
         var serverToken = token.ServerToken;
         var hostEndPoints = serverToken.HostEndPoints ??
@@ -447,7 +466,7 @@ public class QuicRequestRecoveryTest : TestBase
     }
 
     private static ConnectorService CreateConnector(VpnHoodServer server, ClientRequestSigner signer,
-        QuicRecoverySocketFactory sockets, bool useWebSocket, VpnEndPoint endPoint)
+        TestSocketFactory sockets, bool useWebSocket, VpnEndPoint endPoint)
     {
         var connector = new ConnectorService(new ConnectorServiceOptions {
             VpnEndPoint = endPoint,
@@ -461,7 +480,7 @@ public class QuicRequestRecoveryTest : TestBase
         return connector;
     }
 
-    private static async Task<HelloResponse> CreateSession(RequestSender sender, Token token,
+    internal static async Task<HelloResponse> CreateSession(RequestSender sender, Token token,
         CancellationToken cancellationToken)
     {
         var info = new ClientInfo {
@@ -482,7 +501,7 @@ public class QuicRequestRecoveryTest : TestBase
         return result.Response;
     }
 
-    private static async Task SendStatus(RequestSender sender, HelloResponse session, CancellationToken cancellationToken)
+    internal static async Task SendStatus(RequestSender sender, HelloResponse session, CancellationToken cancellationToken)
     {
         await using var result = await sender.SendRequest<SessionResponse>(new SessionStatusRequest {
             RequestId = Guid.NewGuid().ToString(),

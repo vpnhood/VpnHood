@@ -134,6 +134,8 @@ public partial class ProtocolsView : UserControl, IPage
             row.IsDisabled = !isEnabled;
             if (!isEnabled)
                 row.SetChip(Strings.Current.NotSupportedByServer, "on-note");
+            else if (protocol == ChannelProtocol.Quic && state.IsQuicUnreachable)
+                row.SetChip(Strings.Current.BlockedOnThisNetwork, "on-note");
             else if (protocol == ChannelProtocol.Tcp)
                 row.ChipLabel = Strings.Current.Default;
             else

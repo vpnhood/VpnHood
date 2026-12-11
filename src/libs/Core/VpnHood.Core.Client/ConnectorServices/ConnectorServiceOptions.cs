@@ -11,4 +11,5 @@ internal class ConnectorServiceOptions
     public required TimeSpan RequestTimeout { get; init; }
     public required bool AllowChannelReuse { get; init; }
     public TransferBufferSize? TcpPacketChannelKernelBufferSize { get; init; }
+    public TimeSpan QuicConnectTimeout { get; init; } = QuicStreamConnectionFactory.DefaultConnectTimeout;
 }

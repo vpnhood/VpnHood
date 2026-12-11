@@ -39,10 +39,17 @@ internal class QuicStreamConnectionFactory : IAsyncDisposable
     private readonly AsyncLock _disposeLock = new();
     private bool _disposed;
 
+    // MsQuic's own handshake limit, which other platforms' QUIC may not have
+    public static TimeSpan DefaultConnectTimeout { get; } = TimeSpan.FromSeconds(10);
+
     public int MaxStreamsPerConnection { get; set; } = 30;
     public int MaxLifetimeStreamsPerConnection { get; set; } = 500;
     public TimeSpan IdleConnectionTimeout { get; set; } = TimeSpan.FromMinutes(2);
+    public TimeSpan ConnectTimeout { get; set; } = DefaultConnectTimeout;
     public IPEndPoint? QuicEndPoint { get; set; }
+
+    // each handshake's end, once, with its start (Stopwatch) and its error, null where it got through
+    public Action<long, Exception?>? HandshakeEnded { get; set; }
 
     public QuicStreamConnectionFactory(
         IQuicClient quicClient,
@@ -127,36 +134,79 @@ internal class QuicStreamConnectionFactory : IAsyncDisposable
         }
     }
 
-    public Task<IStreamConnection> CreateConnection(string connectionId, CancellationToken cancellationToken)
+    // a connection that serves streams: QUIC reaches the server from this network, whatever a new handshake meets
+    public bool HasLiveConnection {
+        get {
+            lock (_items)
+                return _items.Any(item => item.IsLive);
+        }
+    }
+
+    // a connection up with room for a stream, which a request takes with no handshake
+    public bool HasLiveConnectionWithRoom {
+        get {
+            lock (_items)
+                return _items.Any(item => item.IsLive && item.CanOpenStream);
+        }
+    }
+
+    public async Task<IStreamConnection> CreateConnection(string connectionId, CancellationToken cancellationToken)
     {
-        var item = GetOrCreateConnectionItem();
-        return item.OpenStreamConnection(
-            _vpnEndPoint,
-            _certificateValidationCallback,
-            connectionId,
-            cancellationToken);
+        // a connection that went while the request waited for it is passed by for another
+        while (true) {
+            var item = GetOrCreateConnectionItem();
+            try {
+                return await item.OpenStreamConnection(
+                    _vpnEndPoint,
+                    _certificateValidationCallback,
+                    connectionId,
+                    cancellationToken).Vhc();
+            }
+            catch (QuicConnectionGoneException) {
+                VhLogger.Instance.LogDebug(GeneralEventId.Request,
+                    "A QUIC connection went while a request waited for it. Taking another... ConnectionId: {ConnectionId}",
+                    connectionId);
+            }
+        }
+    }
+
+    // A handshake on a connection of its own, kept in the pool for the requests: whether QUIC reaches the server now, not
+    // whether a connection made before still stands
+    public async Task ConnectNew(CancellationToken cancellationToken)
+    {
+        QuicStreamConnectionItem item;
+        lock (_items)
+            item = AddConnectionItem();
+
+        await item.Connect(_vpnEndPoint, _certificateValidationCallback, cancellationToken).Vhc();
     }
 
     private QuicStreamConnectionItem GetOrCreateConnectionItem()
     {
-        lock (_items) {
-            var item = _items.FirstOrDefault(c => c.CanOpenStream);
-            if (item != null)
-                return item;
-
-            var quicEndPoint = QuicEndPoint
-                ?? throw new InvalidOperationException("QuicEndPoint has not been set.");
-
-            item = new QuicStreamConnectionItem(
-                quicClient: _quicClient,
-                maxStreamsPerConnection: MaxStreamsPerConnection,
-                maxLifetimeStreamsPerConnection: MaxLifetimeStreamsPerConnection,
-                quicEndPoint: quicEndPoint);
-
-            _items.Add(item);
-            return item;
-        }
+        lock (_items)
+            return _items.FirstOrDefault(c => c.CanOpenStream) ?? AddConnectionItem();
     }
+
+    // under the items' lock. Closed: no item is added, as the close's own drain takes that lock, so none is left out of it
+    private QuicStreamConnectionItem AddConnectionItem()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var quicEndPoint = QuicEndPoint
+            ?? throw new InvalidOperationException("QuicEndPoint has not been set.");
+
+        var item = new QuicStreamConnectionItem(
+            quicClient: _quicClient,
+            maxStreamsPerConnection: MaxStreamsPerConnection,
+            maxLifetimeStreamsPerConnection: MaxLifetimeStreamsPerConnection,
+            quicEndPoint: quicEndPoint,
+            connectTimeout: ConnectTimeout,
+            handshakeEnded: OnHandshakeEnded);
+
+        _items.Add(item);
+        return item;
+    }
+
+    private void OnHandshakeEnded(long startTime, Exception? error) => HandshakeEnded?.Invoke(startTime, error);
 
     private ValueTask Cleanup(CancellationToken cancellationToken)
     {

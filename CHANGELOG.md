@@ -3,6 +3,7 @@
 * Update: Persian is shown in the Vazirmatn font, and Arabic in Noto Sans Arabic
 * Fix: On Windows, the setup no longer stops with "could not register its service" on a PC where others may change the app's folder #windows
 * Fix: With the kill switch on, an address you exclude in Split IPs Via Device stays reachable even when it is your VPN server's own, as for SSH to the computer that runs your server #linux #windows
+* Fix: With the QUIC protocol on a network that blocks it, the app switches to TCP on its own, and back to QUIC once QUIC gets through again, where it stayed connected with nothing going through; meanwhile the Protocols page marks QUIC "Blocked on this network"
 
 # v9.1.893
 

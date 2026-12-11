@@ -28,6 +28,18 @@ public class ClientTransportOptions
     public TimeSpan TcpConnectTimeout { get; set; } = TimeSpan.FromSeconds(30);
 
     /// <summary>
+    /// Gets or sets how long a QUIC connection to the server may take, its handshake included, before it fails: where
+    /// TCP then reaches the server, the session takes TCP in place of QUIC, and goes back to QUIC once a handshake gets
+    /// through again. The default is 10 seconds.
+    /// </summary>
+    /// <remarks>
+    /// A platform whose QUIC gives up sooner keeps its own limit: MsQuic, on Windows, Linux and Android, ends a handshake
+    /// after 10 seconds, so a longer value does not make one wait longer there. The value is also how long, after a failed
+    /// handshake, a request that would need a new one takes TCP at once.
+    /// </remarks>
+    public TimeSpan QuicConnectTimeout { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>
     /// Gets or sets how long the client tries to reach its server, unstable, before it waits. The default is 60
     /// seconds.
     /// </summary>

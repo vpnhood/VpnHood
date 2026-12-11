@@ -71,6 +71,12 @@ public interface ISessionStatus
     ChannelProtocol ChannelProtocol { get; }
 
     /// <summary>
+    /// Gets a value indicating whether QUIC does not reach the server from this network now, where TCP does: the session
+    /// takes TCP in place of QUIC until a QUIC handshake it tries now and then gets through.
+    /// </summary>
+    bool IsQuicUnreachable { get; }
+
+    /// <summary>
     /// Gets a value indicating whether the client drops the QUIC bound for the tunnel now, by the setting and the server.
     /// </summary>
     bool IsDropQuic { get; }

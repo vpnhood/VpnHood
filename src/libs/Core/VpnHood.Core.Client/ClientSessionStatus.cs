@@ -49,6 +49,7 @@ internal class ClientSessionStatus(
     public bool CanChangeTcpForwarding => // the switch acts on IPv4: IPv6 may go by forwarding anyway
         session.Info is { IsTcpForwardingSupported: true, IsTcpPacketIpV4Supported: true } && !domainFilteringService.IsEnabled;
     public ChannelProtocol ChannelProtocol => session.ChannelProtocol;
+    public bool IsQuicUnreachable => requestSender.ConnectorService.IsQuicUnreachable;
     public int UnstableCount { get; set; }
     public int WaitingCount { get; set; }
     public bool CanExtendByRewardedAd => _accessUsage.CanExtendByRewardedAd;

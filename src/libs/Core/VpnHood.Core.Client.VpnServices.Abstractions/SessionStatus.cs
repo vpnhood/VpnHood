@@ -133,6 +133,12 @@ public class SessionStatus
     /// <summary>Gets the protocol of the session's packet channels now.</summary>
     public required ChannelProtocol ChannelProtocol { get; init; }
 
+    /// <summary>
+    /// Gets a value indicating whether QUIC does not reach the server from this network now, where TCP does: the session
+    /// takes TCP in place of QUIC until a QUIC handshake it tries now and then gets through.
+    /// </summary>
+    public required bool IsQuicUnreachable { get; init; }
+
     /// <summary>Gets the error the session ended with, or <see langword="null"/>.</summary>
     public required ApiError? Error { get; init; }
 }

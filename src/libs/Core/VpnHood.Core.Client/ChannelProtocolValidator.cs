@@ -1,7 +1,5 @@
-﻿using Microsoft.Extensions.Logging;
-using VpnHood.Core.Client.Abstractions;
+﻿using VpnHood.Core.Client.Abstractions;
 using VpnHood.Core.Common.Messaging;
-using VpnHood.Net.Toolkit.Logging;
 using VpnHood.Core.Tunneling.Channels;
 using VpnHood.Core.Tunneling.Messaging;
 
@@ -27,18 +25,18 @@ internal static class ChannelProtocolValidator
         return channelProtocols;
     }
 
-    public static ChannelProtocol Validate(ChannelProtocol value, SessionInfo sessionInfo)
+    // the protocol the session takes for the one asked for: TCP where it can not have that one
+    public static ChannelProtocol Validate(ChannelProtocol value, SessionInfo sessionInfo, bool isQuicUnreachable) =>
+        GetUnavailableReason(value, sessionInfo, isQuicUnreachable) == null ? value : ChannelProtocol.Tcp;
+
+    // why the session can not have the protocol asked for, or null where it can
+    public static string? GetUnavailableReason(ChannelProtocol value, SessionInfo sessionInfo, bool isQuicUnreachable)
     {
-        if (value == ChannelProtocol.Quic && !sessionInfo.IsQuicChannelSupported) {
-            VhLogger.Instance.LogWarning("The session has no QUIC channel, so it takes TCP.");
-            value = ChannelProtocol.Tcp;
-        }
-
-        if (value == ChannelProtocol.Udp && !sessionInfo.IsUdpChannelSupported) {
-            VhLogger.Instance.LogWarning("The session has no UDP channel, so it takes TCP.");
-            return ChannelProtocol.Tcp;
-        }
-
-        return value;
+        return value switch {
+            ChannelProtocol.Quic when !sessionInfo.IsQuicChannelSupported => "the session has no QUIC channel",
+            ChannelProtocol.Quic when isQuicUnreachable => "QUIC does not reach the server from this network",
+            ChannelProtocol.Udp when !sessionInfo.IsUdpChannelSupported => "the session has no UDP channel",
+            _ => null
+        };
     }
 }

@@ -140,7 +140,8 @@ internal class ClientSessionBuilder(
                     VpnEndPoint = vpnEndPoint,
                     RequestTimeout = config.Transport.TcpConnectTimeout,
                     AllowChannelReuse = false,
-                    TcpPacketChannelKernelBufferSize = config.Transport.TcpPacketChannelKernelBufferSize
+                    TcpPacketChannelKernelBufferSize = config.Transport.TcpPacketChannelKernelBufferSize,
+                    QuicConnectTimeout = config.Transport.QuicConnectTimeout
                 }, requestSigner);
             requestSender = new RequestSender(connectorService, requestSigner);
 
@@ -232,11 +233,14 @@ internal class ClientSessionBuilder(
                 ? new IPEndPoint(connectorService.VpnEndPoint.TcpEndPoint.Address, helloResponse.QuicPort.Value)
                 : null;
 
+            // the server's QUIC, and this device's
+            var isQuicChannelSupported = hostQuicEndPoint != null && socketFactory.QuicClientFactory?.IsSupported == true;
+
             connectorService.Init(
                 channelIdleTimeout: helloResponse.ChannelIdleTimeout,
                 useWebSocket: config.UseWebSocket,
                 requestTimeout: helloResponse.RequestTimeout.WhenNoDebugger(),
-                useQuic: channelProtocol == ChannelProtocol.Quic && hostQuicEndPoint != null,
+                useQuic: channelProtocol == ChannelProtocol.Quic && isQuicChannelSupported,
                 quicEndPoint: hostQuicEndPoint);
 
             // Give the server layer its word before anything consults the pipe: the full routing
@@ -305,10 +309,10 @@ internal class ClientSessionBuilder(
                 IsTcpForwardingRequired = ClientHelper.IsTcpForwardingRequired(helloResponse),
                 IsQuicPacketSupported = helloResponse.IsQuicPacketSupported,
                 IsUdpPacketSupported = helloResponse.IsUdpPacketSupported,
-                IsQuicChannelSupported = hostQuicEndPoint != null && socketFactory.QuicClientFactory?.IsSupported == true,
+                IsQuicChannelSupported = isQuicChannelSupported,
                 ChannelProtocols = ChannelProtocolValidator.GetChannelProtocols(
                     isUdpChannelSupported: hostUdpEndPoint != null,
-                    isQuicChannelSupported: hostQuicEndPoint != null && socketFactory.QuicClientFactory?.IsSupported == true),
+                    isQuicChannelSupported: isQuicChannelSupported),
                 ServerLocationInfo = helloResponse.ServerLocation != null
                     ? ServerLocationInfo.Parse(helloResponse.ServerLocation)
                     : null

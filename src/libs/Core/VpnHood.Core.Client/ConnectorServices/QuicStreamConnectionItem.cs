@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Security;
 using Microsoft.Extensions.Logging;
@@ -23,11 +24,18 @@ internal class QuicStreamConnectionItem(
     IQuicClient quicClient,
     int maxStreamsPerConnection,
     int maxLifetimeStreamsPerConnection,
-    IPEndPoint quicEndPoint) : IAsyncDisposable
+    IPEndPoint quicEndPoint,
+    TimeSpan connectTimeout,
+    Action<long, Exception?> handshakeEnded) : IAsyncDisposable
 {
-    private IQuicConnection? _connection;
+    private IQuicConnection? _connection; // set and taken under the state lock
+    // the handshake's failure, under the connect lock: the requests that waited for it fail with it, rather than each
+    // wait for a handshake of its own on a path that gave none
+    private Exception? _connectError;
+    private bool _disposed; // under the state lock
     private readonly AsyncLock _connectLock = new();
     private readonly Lock _usageLock = new();
+    private readonly Lock _stateLock = new();
 
     public bool IsDead { get; private set; }
 
@@ -61,7 +69,38 @@ internal class QuicStreamConnectionItem(
         TotalStreamCount < maxLifetimeStreamsPerConnection;
 
     public IQuicConnection Connection =>
-        _connection ?? throw new InvalidOperationException("QUIC connection has not been established yet.");
+        Volatile.Read(ref _connection) ?? throw new InvalidOperationException("QUIC connection has not been established yet.");
+
+    // its connection is up and serves streams: not failed, and short of its lifetime's streams, as one past them is never
+    // taken again whatever its path does now
+    public bool IsLive => Volatile.Read(ref _connection) != null && !IsDead &&
+                          TotalStreamCount < maxLifetimeStreamsPerConnection;
+
+    // a handshake alone, as QUIC's probe makes: the connection stays for the streams to come, idle from now
+    public async Task Connect(
+        VpnEndPoint vpnEndPoint,
+        RemoteCertificateValidationCallback certificateValidationCallback,
+        CancellationToken cancellationToken)
+    {
+        using var asyncLock = await _connectLock.LockAsync(cancellationToken).Vhc();
+        ThrowIfUnusable();
+        if (Volatile.Read(ref _connection) != null)
+            return;
+
+        try {
+            await Handshake(vpnEndPoint, certificateValidationCallback, cancellationToken).Vhc();
+            lock (_usageLock) {
+                if (ActiveStreamCount == 0)
+                    ZeroActiveSince ??= FastDateTime.UtcNow;
+            }
+        }
+        catch (Exception ex) {
+            IsDead = true; // already protected by asyncLock
+            if (ex is not OperationCanceledException)
+                IsJammed = true;
+            throw;
+        }
+    }
 
     public async Task<IStreamConnection> OpenStreamConnection(
         VpnEndPoint vpnEndPoint,
@@ -70,10 +109,12 @@ internal class QuicStreamConnectionItem(
         CancellationToken cancellationToken)
     {
         using var asyncLock = await _connectLock.LockAsync(cancellationToken).Vhc();
+        ThrowIfUnusable();
 
         try {
-            _connection ??= await ConnectAsync(vpnEndPoint, certificateValidationCallback, cancellationToken).Vhc();
-            var stream = await _connection.OpenOutboundStreamAsync(cancellationToken).Vhc();
+            var quicConnection = Volatile.Read(ref _connection) ??
+                                 await Handshake(vpnEndPoint, certificateValidationCallback, cancellationToken).Vhc();
+            var stream = await quicConnection.OpenOutboundStreamAsync(cancellationToken).Vhc();
 
             lock (_usageLock) {
                 TotalStreamCount++;
@@ -82,8 +123,8 @@ internal class QuicStreamConnectionItem(
             }
 
             var connection = new QuicStreamConnection(stream,
-                localEndPoint: Connection.LocalEndPoint,
-                remoteEndPoint: Connection.RemoteEndPoint,
+                localEndPoint: quicConnection.LocalEndPoint,
+                remoteEndPoint: quicConnection.RemoteEndPoint,
                 connectionName: "tunnel",
                 isServer: false,
                 connectionId: connectionId);
@@ -102,6 +143,20 @@ internal class QuicStreamConnectionItem(
         }
     }
 
+    // Under the connect lock. A handshake that failed fails the requests that waited for it. Given up by the request that
+    // waited before this one, or closed, the item takes none: a handshake there would make a connection that no pool
+    // holds, so the factory takes another item
+    private void ThrowIfUnusable()
+    {
+        if (_connectError != null)
+            throw new QuicConnectException("Could not connect to the server by QUIC.", _connectError);
+
+        lock (_stateLock) {
+            if (IsDead || _disposed)
+                throw new QuicConnectionGoneException();
+        }
+    }
+
     private void Connection_Disposed(object? sender, EventArgs e)
     {
         lock (_usageLock) {
@@ -111,7 +166,10 @@ internal class QuicStreamConnectionItem(
         }
     }
 
-    private ValueTask<IQuicConnection> ConnectAsync(
+    // A handshake that fails, or does not end in time, is a QuicConnectException, the caller's own cancel excepted. The
+    // time limit is ours, as not every platform's QUIC gives up by itself where nothing answers: a network that drops
+    // UDP may leave it waiting until the request's own end, past which no TCP could take its place
+    private async Task<IQuicConnection> Handshake(
         VpnEndPoint vpnEndPoint,
         RemoteCertificateValidationCallback certificateValidationCallback,
         CancellationToken cancellationToken)
@@ -129,11 +187,46 @@ internal class QuicStreamConnectionItem(
             AllowCertificateDownloads = false
         };
 
-        return quicClient.ConnectAsync(options, cancellationToken);
+        // its end is reported once, with its start: the caller's own cancel tells nothing of the path
+        var startTime = Stopwatch.GetTimestamp();
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(connectTimeout);
+        IQuicConnection connection;
+        try {
+            connection = await quicClient.ConnectAsync(options, timeoutCts.Token).Vhc();
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested) {
+            _connectError = ex is OperationCanceledException
+                ? new TimeoutException($"The QUIC handshake did not end within {connectTimeout}.", ex)
+                : ex;
+            handshakeEnded(startTime, _connectError);
+            throw new QuicConnectException("Could not connect to the server by QUIC.", _connectError);
+        }
+
+        handshakeEnded(startTime, null);
+
+        // closed while it connected, by its pool or a network change: no one else would close it
+        lock (_stateLock) {
+            if (!_disposed) {
+                _connection = connection;
+                return connection;
+            }
+        }
+
+        _ = connection.TryDisposeAsync();
+        throw new QuicConnectionGoneException();
     }
 
+    // the connection is taken under the state lock, so one that comes up after it is closed by its connect instead
     public ValueTask DisposeAsync()
     {
-        return _connection?.DisposeAsync() ?? ValueTask.CompletedTask;
+        IQuicConnection? connection;
+        lock (_stateLock) {
+            _disposed = true;
+            connection = _connection;
+            _connection = null;
+        }
+
+        return connection?.DisposeAsync() ?? ValueTask.CompletedTask;
     }
 }

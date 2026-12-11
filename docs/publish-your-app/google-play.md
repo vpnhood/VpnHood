@@ -1,8 +1,8 @@
 # Google Play — the steps only you can do
 
 Everything on this page happens in a browser, by hand, in **your** Google accounts. The pipeline can
-upload builds and update the listing text and screenshots, but only after the app exists and the
-paperwork below is done.
+upload builds and update the listing text and screenshots, but only after the app exists, its first
+build has been uploaded by hand and the paperwork below is done.
 
 Work through it in order. Come back to [start here](README.md) when you are done.
 
@@ -83,8 +83,8 @@ Play blocks release until every one of these is complete. All are in the console
 and **Grow → Store presence**:
 
 1. **Store listing** — name, short and full description, graphics. Text and screenshots are
-   generated and uploaded for you, so you can leave these to the pipeline; the **feature graphic**
-   and **app icon** are yours to supply.
+   generated for you and uploaded by the listing publish once your first build is in (section 7);
+   the **feature graphic** and **app icon** are yours to supply.
 2. **Privacy policy URL** — a working page on your own domain.
 3. **App content declarations**, each a short questionnaire:
    - **Data safety** — what you collect and share. Answer from your own app's behaviour, not from
@@ -129,16 +129,21 @@ testing) so you can buy your own subscriptions without being charged.
 
 ## 7. The first release
 
-1. **Make your first release a pre-release.** The pipeline chooses the track for you from the kind
-   of release you ask for: a pre-release goes to a **testing** track, a normal release goes straight
-   to **production**. Publish the test build, install it on a real phone, and only then do a normal
-   release — this is your last chance to catch a broken build cheaply.
-2. Google reviews it. First reviews of a VPN app take longer than average and can come back with
-   policy questions rather than technical ones.
-3. **Roll out gradually.** The publish step accepts a percentage; start small. A bad release caught
-   at 5% is a much smaller problem than one at 100%.
-4. Note that the store *page* is a separate publish, and Google will not accept listing updates
-   until something has actually been released on the production track.
+Google's publishing API works only on an app that already has a build, so the first one goes in by
+hand, and the pipeline takes over from the second:
+
+1. **Build it in the pipeline, upload it by hand.** Publish the app as a **pre-release** with the
+   Google Play upload turned off (`publish_play` off), then download the Google build (the
+   `…-android-google-aab` file of that run) and upload it in Play Console → **Test and release →
+   Testing → Internal testing → Create new release**. Keep it a test release: install it on a real
+   phone before anything reaches the public.
+2. **Publish the listing.** With a build in, the listing publish can fill in every language's text
+   and screenshots. Play sends no release to review while the listing is incomplete.
+3. **Send it for review** in Play Console → **Publishing overview**. First reviews of a VPN app take
+   longer than average and can come back with policy questions rather than technical ones.
+4. **From then on, the pipeline uploads.** A pre-release goes to a **testing** track, a normal release
+   straight to **production**. Roll out gradually: the publish step accepts a percentage, and a bad
+   release caught at 5% is a much smaller problem than one at 100%.
 
 ---
 
@@ -219,9 +224,11 @@ install it only once that review passes. Have what the reviewer sees ready first
 
 ## 11. Afterwards
 
-Later releases are automatic: the pipeline builds, uploads and updates the listing. You return to
-the console only when Google asks you to re-confirm a declaration, or when you change something
-that needs review.
+Later releases are one button: the pipeline builds and uploads them, and never the listing. Google
+reviews a listing change together with a release, as one submission, and a listing change can hold
+the release in review for days. So publish the listing by hand, once the release is live (its new
+version shows on your store page), and never while a release is in review. You return to the console
+only when Google asks you to re-confirm a declaration, or when you change something that needs review.
 
 One recurring chore: Google raises the minimum Android version it accepts every year. When that
 happens the pipeline needs a settings change — not something you can fix in the console.

@@ -43,12 +43,10 @@ Binaries are a separate, parallel path: `publish_client.yml` / `connect_publish.
 `publish_app.yml` → build modules → TestFlight / Play / GitHub release. A release uploads the
 binary and its changelog and **never** the listing (see the `playstore` lane comments).
 
-A stable release is still one dispatch: the brand repo's publish workflow runs the listing around the binaries,
-as siblings (reusable workflows nest four levels at most):
+A stable release is still one dispatch: the brand repo's publish workflow runs the App Store listing after the
+binaries, as siblings (reusable workflows nest four levels at most):
 
 ```
-listing-play      publish_listing.yml stores=play      Play's listing BEFORE the AAB: an upload during
-                                                       Play's review of the listing would restart it
 publish           publish_app.yml                      every build, store upload and the GitHub release
 listing-appstore  publish_listing.yml stores=appstore  the App Store listing on the version the upload made
 appstore-review   publish_appstore_review.yml          store-asc-submit.mjs: What's New, build, App Review
@@ -57,6 +55,13 @@ appstore-review   publish_appstore_review.yml          store-asc-submit.mjs: Wha
 Each listing pass records what it sent (the gate and the record read the branch's tip, so the second pass sees
 the first one's record), so an unchanged listing sends nothing. `publish_listing` and `submit_appstore` (both on)
 leave either part out; a prerelease runs neither.
+
+**Play's listing never goes with a release.** Play reviews a listing change and the release as one submission and
+holds both: 9.1.885's texts and screenshots in every language kept both apps' releases in review for days
+(2026-12-06), where a release alone had taken under two days. So a release sends Play no listing, and its listing
+goes by `publish_listing.yml` (`stores: play`) once Play has published the release, as its own submission. An
+earlier design sent Play's listing first in the same run; the AAB upload 40 minutes later only merged the two
+submissions into one.
 
 **Galaxy Store is the exception**: Samsung reviews any change, text or binary, as one update, so its listing
 rides with the release. `publish_app.yml`'s `publish-galaxystore` job (`pub/lib/publish-galaxystore.mjs`) takes

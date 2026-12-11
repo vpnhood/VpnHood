@@ -309,7 +309,8 @@ upload made (`publish_listing.yml`, `stores: appstore`) and sends that version t
 (`publish_appstore_review.yml`, the same `APPSTORE_CONNECT_*` secrets): it waits for each platform's build to be
 processed, sets What's New from the caller's `fastlane/metadata/ios/<locale>/release_notes.txt`, attaches the build and
 submits, the iPhone's and the Apple TV's apart; a platform with a submission in review is left alone with a warning.
-Play's listing goes before the AAB in the same run (`stores: play`). Like every store leg it is **skip-with-warning**
+Play's listing never goes with a release: Play reviews the two as one submission and holds both, so it goes by
+`publish_listing.yml` (`stores: play`) once Play has published the release. Like every store leg it is **skip-with-warning**
 when its secrets are absent, but note two hard prerequisites:
 
 - **Runner.** The project targets `net11.0-ios` and needs the .NET 11 SDK + `ios` workload and **the exact

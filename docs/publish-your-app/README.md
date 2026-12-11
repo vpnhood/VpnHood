@@ -259,14 +259,15 @@ There are **two separate buttons**, and confusing them is the most common early 
 | Button | Ships | Run it when |
 | --- | --- | --- |
 | **Publish the app** | The program itself — Android, iOS, Windows, Linux — plus a release page with the downloads | You have a new version to ship |
-| **Publish the listing** | The store *page*: description, screenshots, "what's new" | The text or screenshots changed |
+| **Publish the listing** | The store *page*: description, screenshots, "what's new" | The text or screenshots changed; on Google Play only once the last release is live, never while one is in review |
 
 Both run in the cloud, on demand. Before publishing a listing, two helpers regenerate its content:
 one turns your change notes into every language, the other re-renders every screenshot from the
 current app. Run those first, then publish the listing.
 
 Never build or upload from your own computer — the credentials live in the cloud, and a hand-built
-upload is how mismatched, unsigned or stale builds reach a store.
+upload is how mismatched, unsigned or stale builds reach a store. The one exception is Google Play's
+first build, which you upload by hand from the pipeline's own run ([Google Play](google-play.md), section 7).
 
 Then:
 
@@ -275,9 +276,10 @@ Then:
    paperwork reason rather than a technical one.
 2. Reviewers must be able to **use the app fully**. If any part is behind a login or a purchase,
    give them a working test account in the review notes.
-3. After approval, later releases are one button: the pipeline builds, uploads and updates the
-   store listing. You only return to the consoles when you change something the store must
-   re-approve.
+3. After approval, later releases are one button: the pipeline builds and uploads them, and updates
+   the App Store's listing. Google Play's listing is the one you publish by hand, after the release
+   is live: Google reviews a listing change together with a release and can hold both for days. You
+   only return to the consoles when you change something the store must re-approve.
 
 ---
 

@@ -8,14 +8,13 @@ internal sealed class WindowRateLimiter(int maxCount, TimeSpan window)
 
     // the window's index in the high 32 bits, 136 years of uptime at one-second windows; its count in the low 32
     private long _state;
-    private int _maxCount = maxCount;
 
     // a new limit takes the window under way as it stands: the same limit again buys no fresh burst, and a lower one
     // holds at once
     public int MaxCount {
-        get => Volatile.Read(ref _maxCount);
-        set => Volatile.Write(ref _maxCount, value);
-    }
+        get => Volatile.Read(ref field);
+        set => Volatile.Write(ref field, value);
+    } = maxCount;
 
     public bool TryAcquire()
     {

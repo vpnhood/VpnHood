@@ -1,7 +1,7 @@
 using Microsoft.Extensions.Logging;
 using VpnHood.AppLogic.Api.App;
 using VpnHood.AppLogic.Api.Settings;
-using VpnHood.AppLogic.App.Connecting;
+using VpnHood.AppLogic.App.Connections;
 using VpnHood.AppLogic.App.Settings;
 using VpnHood.Core.Client.VpnServices.Abstractions;
 using VpnHood.Net.Toolkit.Extensions;

@@ -356,7 +356,7 @@ public class SessionPolicyTest : TestBase
     [TestMethod]
     public async Task A_session_recovered_after_an_idle_removal_keeps_its_hellos_tcp_transport_and_padding()
     {
-        using var vpnAdapter = new TestUdpServerVpnAdapter();
+        await using var vpnAdapter = new TestUdpServerVpnAdapter();
         using var accessManager = await TestHelper.CreateAccessManager();
         SetTcpTerms(accessManager.ServerConfig.SessionOptions, allowTcpPacket: false);
         await using var server = await TestHelper.CreateServer(accessManager, vpnAdapter: vpnAdapter);
@@ -384,7 +384,7 @@ public class SessionPolicyTest : TestBase
     {
         var fileAccessManagerOptions = TestHelper.CreateFileAccessManagerOptions();
         SetTcpTerms(fileAccessManagerOptions.SessionOptions, allowTcpPacket: true);
-        using var vpnAdapter1 = new TestUdpServerVpnAdapter();
+        await using var vpnAdapter1 = new TestUdpServerVpnAdapter();
         using var accessManager1 = await TestHelper.CreateAccessManager(fileAccessManagerOptions);
         await using var server1 = await TestHelper.CreateServer(accessManager1, vpnAdapter: vpnAdapter1);
         await using var client = await TestHelper.CreateClient(await TestHelper.CreateAccessToken(server1),
@@ -397,7 +397,7 @@ public class SessionPolicyTest : TestBase
             await TestHelper.CreateAccessManager(fileAccessManagerOptions, accessManager1.StoragePath);
 
         SetTcpTerms(accessManager2.ServerConfig.SessionOptions, allowTcpPacket: false);
-        using var vpnAdapter2 = new TestUdpServerVpnAdapter();
+        await using var vpnAdapter2 = new TestUdpServerVpnAdapter();
         await using var server2 = await TestHelper.CreateServer(accessManager2, vpnAdapter: vpnAdapter2);
 
         var recoveredSession = server2.SessionManager.GetSessionById(client.SessionId);
@@ -412,7 +412,7 @@ public class SessionPolicyTest : TestBase
     public async Task A_record_without_its_hellos_terms_keeps_those_its_first_restart_chose()
     {
         var fileAccessManagerOptions = TestHelper.CreateFileAccessManagerOptions();
-        using var vpnAdapter = new TestUdpServerVpnAdapter();
+        await using var vpnAdapter = new TestUdpServerVpnAdapter();
         using var accessManager = await TestHelper.CreateAccessManager(fileAccessManagerOptions);
         await using var server = await TestHelper.CreateServer(accessManager, vpnAdapter: vpnAdapter);
         await using var client = await TestHelper.CreateClient(await TestHelper.CreateAccessToken(server),
@@ -607,7 +607,7 @@ public class SessionPolicyTest : TestBase
             await TestHelper.CreateAccessManager(fileAccessManagerOptions, accessManagerStoragePath);
 
         SetTcpTerms(accessManager.ServerConfig.SessionOptions, allowTcpPacket);
-        using var vpnAdapter = new TestUdpServerVpnAdapter();
+        await using var vpnAdapter = new TestUdpServerVpnAdapter();
         await using var server = await TestHelper.CreateServer(accessManager, vpnAdapter: vpnAdapter);
         return server.SessionManager.GetSessionById(sessionId) ??
                throw new InvalidOperationException("The restart did not recover the session.");
@@ -630,7 +630,7 @@ public class SessionPolicyTest : TestBase
     {
         var configCode = Guid.NewGuid().ToString();
         accessManager.ServerConfig.ConfigCode = configCode;
-        await AssertEqualsWait<string?>(configCode, async () => {
+        await AssertEqualsWait(configCode, async () => {
             await server.ConfigureAndSendStatus(TestCt);
             return accessManager.LastServerStatus?.ConfigCode;
         }, timeout: 30_000);

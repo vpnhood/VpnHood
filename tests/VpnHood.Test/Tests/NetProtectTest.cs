@@ -68,7 +68,7 @@ public class NetProtectTest : TestBase
     [TestMethod]
     public async Task MaxUdpDnsPacketsPerSecond_by_vpn_adapter()
     {
-        using var vpnAdapter = new TestUdpServerVpnAdapter();
+        await using var vpnAdapter = new TestUdpServerVpnAdapter();
         await Test_MaxUdpDnsPacketsPerSecond(vpnAdapter);
 
         // the server used the adapter: by its count, as its packets have one handler, the server's

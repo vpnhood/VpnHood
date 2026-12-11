@@ -10,7 +10,7 @@ using VpnHood.Net.Toolkit.Extensions;
 using VpnHood.Net.Toolkit.Logging;
 using VpnHood.Net.Toolkit.Utils;
 
-namespace VpnHood.AppLogic.App.Connecting;
+namespace VpnHood.AppLogic.App.Connections;
 
 // What a server's answer to a connect carries for the app, whether it let the session in or refused it: a renewed access
 // key, and the client's country as the server sees it. A refusal may also reset the location, or mark the profile's

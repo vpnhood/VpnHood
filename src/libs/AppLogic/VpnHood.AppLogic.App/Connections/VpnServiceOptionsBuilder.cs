@@ -17,7 +17,7 @@ using VpnHood.Net.Toolkit.Extensions;
 using VpnHood.Net.Toolkit.Net;
 using VpnHood.Net.Toolkit.Utils;
 
-namespace VpnHood.AppLogic.App.Connecting;
+namespace VpnHood.AppLogic.App.Connections;
 
 // The options a VPN service runs with, made from the current settings for a server: the app's own connect starts the
 // service with them, and each reconfigure makes them again for the saved ones a start without the app runs with. What

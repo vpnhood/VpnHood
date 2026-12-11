@@ -1,6 +1,5 @@
 using System.Threading.Channels;
 using VpnHood.Core.Client.Abstractions;
-using VpnHood.Core.Client.VpnServices.Abstractions;
 using VpnHood.Core.Client.VpnServices.Abstractions.Exceptions;
 using VpnHood.Core.Client.VpnServices.Abstractions.Requests;
 using VpnHood.Core.Client.VpnServices.Manager;

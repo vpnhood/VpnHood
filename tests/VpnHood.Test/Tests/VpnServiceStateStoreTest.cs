@@ -12,7 +12,7 @@ namespace VpnHood.Test.Tests;
 
 // What the app sees of the VPN service's state, and when it hears of a change
 [TestClass]
-public class VpnServiceStatusTest : TestBase
+public class VpnServiceStateStoreTest : TestBase
 {
     // a runner that never runs its jobs: no background refresh of a manager comes in the middle of a test
     private static readonly JobRunner IdleJobRunner = new(Timeout.InfiniteTimeSpan);

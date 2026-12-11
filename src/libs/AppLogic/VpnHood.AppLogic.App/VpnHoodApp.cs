@@ -12,7 +12,7 @@ using VpnHood.AppLogic.Api.App;
 using VpnHood.AppLogic.Api.VpnProfiles;
 using VpnHood.AppLogic.Api.Premium;
 using VpnHood.AppLogic.Api.Settings;
-using VpnHood.AppLogic.App.Connecting;
+using VpnHood.AppLogic.App.Connections;
 using VpnHood.AppLogic.App.Cultures;
 using VpnHood.AppLogic.App.Diagnosing;
 using VpnHood.AppLogic.App.InstalledApps;

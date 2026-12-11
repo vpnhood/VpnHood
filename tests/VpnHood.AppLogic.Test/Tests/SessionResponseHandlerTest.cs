@@ -1,7 +1,7 @@
 using VpnHood.AppLogic.Abstractions.Accounts;
 using VpnHood.AppLogic.Abstractions.UiContexts;
 using VpnHood.AppLogic.Api.Premium;
-using VpnHood.AppLogic.App.Connecting;
+using VpnHood.AppLogic.App.Connections;
 using VpnHood.AppLogic.App.Settings;
 using VpnHood.AppLogic.Test.Providers;
 using VpnHood.Core.Common.Exceptions;
@@ -49,9 +49,10 @@ public class SessionResponseHandlerTest : TestAppBase
         var storagePath = Path.Combine(TestAppHelper.WorkingPath, "settings_" + Guid.CreateVersion7());
         Directory.CreateDirectory(storagePath);
         var settingsService = new AppSettingsService(new Storage(new FileSystemStorageProvider(), storagePath),
-            remoteSettingsUrl: null);
+            remoteSettingsUrl: null) {
+            UserSettings = { CountryCode = "US" }
+        };
 
-        settingsService.UserSettings.CountryCode = "US";
         var saveCount = 0;
         settingsService.BeforeSave += (_, _) => saveCount++;
         var handler = new SessionResponseHandler(app.VpnProfileService, accountService: null, settingsService);

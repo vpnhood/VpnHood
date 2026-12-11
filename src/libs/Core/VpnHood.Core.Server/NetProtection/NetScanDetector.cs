@@ -6,14 +6,13 @@ namespace VpnHood.Core.Server.NetProtection;
 internal class NetScanDetector(int itemLimit, TimeSpan itemTimeout) : IDisposable
 {
     private readonly TimeoutDictionary<IpAddressValue, NetworkIpAddressItem> _networkIpAddresses = new(itemTimeout);
-    private int _itemLimit = itemLimit;
 
     // a new limit takes the endpoints counted so far as they stand: the same limit again starts no fresh count, and a
     // lower one holds at once
     public int ItemLimit {
-        get => Volatile.Read(ref _itemLimit);
-        set => Volatile.Write(ref _itemLimit, value);
-    }
+        get => Volatile.Read(ref field);
+        set => Volatile.Write(ref field, value);
+    } = itemLimit;
 
     private static IpAddressValue GetNetworkIpAddress(IpEndPointValue ipEndPoint)
     {

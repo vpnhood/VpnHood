@@ -1,7 +1,7 @@
 using System.Reflection;
 using VpnHood.AppLogic.Abstractions.UiContexts;
 using VpnHood.AppLogic.App;
-using VpnHood.AppLogic.App.Connecting;
+using VpnHood.AppLogic.App.Connections;
 using VpnHood.Core.Client.Abstractions;
 using VpnHood.Core.Client.Abstractions.Exceptions;
 using VpnHood.Core.Client.VpnServices.Abstractions.Requests;

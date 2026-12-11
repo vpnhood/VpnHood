@@ -10,7 +10,9 @@ namespace VpnHood.Core.Client.VpnServices.Manager;
 
 // The app's one channel to the VPN service: one request at a time, as the service's requests are short. Its close ends
 // every request under way, a stop's disconnect too, as one whose caller set no time, as on iOS, would wait on after it
-internal sealed class VpnServiceRequestChannel(IMessageClient messageClient, VpnServiceStatus status) : IDisposable
+internal sealed class VpnServiceRequestChannel(
+    IMessageClient messageClient,
+    VpnServiceStateStore stateStore) : IDisposable
 {
     private readonly AsyncLock _sendLock = new();
     private readonly CancellationTokenSource _disposeCts = new();
@@ -26,7 +28,7 @@ internal sealed class VpnServiceRequestChannel(IMessageClient messageClient, Vpn
         // A state with an error takes no request, but a stop's disconnect, which a service still up must get: a
         // session's Disconnecting carries its error, and a live state a stop's reason. Read at the request's turn: the
         // state may have taken an error while it waited
-        if (status.ConnectionInfo.Error != null && request is not ApiDisconnectRequest)
+        if (stateStore.ConnectionInfo.Error != null && request is not ApiDisconnectRequest)
             throw new VpnServiceNotReadyException("VpnService is not ready.");
 
         // build the request blob: [len][requestType][len][requestBody] (StreamUtils framing)

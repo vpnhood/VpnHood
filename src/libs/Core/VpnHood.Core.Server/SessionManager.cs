@@ -24,9 +24,7 @@ using VpnHood.Core.Tunneling;
 using VpnHood.Core.Tunneling.Channels;
 using VpnHood.Core.Tunneling.Messaging;
 using VpnHood.Core.Tunneling.ProbeResistance;
-using VpnHood.Core.Tunneling.Utils;
 using VpnHood.Net.VpnAdapters.Abstractions;
-using VpnHood.Core.Common.Configuration;
 
 namespace VpnHood.Core.Server;
 

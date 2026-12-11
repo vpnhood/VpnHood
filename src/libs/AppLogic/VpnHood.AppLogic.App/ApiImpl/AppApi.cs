@@ -1,9 +1,7 @@
 ﻿using VpnHood.AppLogic.Api.App;
-using VpnHood.AppLogic.Api.Exceptions;
 using VpnHood.AppLogic.App.VpnProfiles;
 using VpnHood.AppLogic.Api.Ads;
 using VpnHood.AppLogic.Api.Device;
-using VpnHood.AppLogic.Api.Sessions;
 using VpnHood.AppLogic.Api.Settings;
 using VpnHood.AppLogic.Api.SplitTunneling;
 using VpnHood.AppLogic.Api.Updaters;

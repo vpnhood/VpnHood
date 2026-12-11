@@ -3,7 +3,7 @@ using System.Text.Json;
 using VpnHood.AppLogic.Api.App;
 using VpnHood.AppLogic.Api.Settings;
 using VpnHood.AppLogic.App;
-using VpnHood.AppLogic.App.Connecting;
+using VpnHood.AppLogic.App.Connections;
 using VpnHood.AppLogic.App.DtoConverters;
 using VpnHood.AppLogic.App.Premium;
 using VpnHood.Core.Client.VpnServices.Abstractions;

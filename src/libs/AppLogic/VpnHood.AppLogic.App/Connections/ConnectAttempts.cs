@@ -2,7 +2,7 @@ using VpnHood.Core.Client.Abstractions.Exceptions;
 using VpnHood.Net.Toolkit.ApiClients;
 using VpnHood.Net.Toolkit.Extensions;
 
-namespace VpnHood.AppLogic.App.Connecting;
+namespace VpnHood.AppLogic.App.Connections;
 
 // The app's connects, each numbered as it begins: the latest owns the connecting state and the app's error, and an
 // older one, which the newer one cancels, leaves the app to it. A disconnect cancels the one let in last.

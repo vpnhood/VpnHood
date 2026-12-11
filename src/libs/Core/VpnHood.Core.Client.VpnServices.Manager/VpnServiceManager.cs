@@ -55,10 +55,10 @@ public class VpnServiceManager : IDisposable
     private readonly TimeSpan _connectionInfoTimeSpan = TimeSpan.FromSeconds(1);
     private readonly IDevice _device;
     private readonly VpnServiceOptionsFile _serviceOptionsFile;
-    private readonly VpnServiceStatus _status;
+    private readonly VpnServiceStateStore _stateStore;
     private DateTime? _connectionInfoRefreshedTime;
     private readonly VpnServiceRequestChannel _requestChannel;
-    private readonly VpnServiceStartState _startState;
+    private readonly VpnServiceStartGuard _startGuard;
     private readonly AsyncLock _connectionInfoLock = new();
     private readonly AsyncLock _stopLock = new();
     private int _vpnServiceUnreachableCount;
@@ -109,10 +109,10 @@ public class VpnServiceManager : IDisposable
 #pragma warning restore CS0618 // Type or member is obsolete
         _serviceOptionsFile = new VpnServiceOptionsFile(configFolder);
         _device = device;
-        _status = new VpnServiceStatus(configFolder);
-        _status.StateChanged += Status_StateChanged;
-        _requestChannel = new VpnServiceRequestChannel(device.CreateMessageClient(), _status);
-        _startState = new VpnServiceStartState(_status);
+        _stateStore = new VpnServiceStateStore(configFolder);
+        _stateStore.StateChanged += StateStore_StateChanged;
+        _requestChannel = new VpnServiceRequestChannel(device.CreateMessageClient(), _stateStore);
+        _startGuard = new VpnServiceStartGuard(_stateStore);
 
         _updateConnectionInfoJob = new Job(UpdateConnectionInfoJob, new JobOptions {
             Interval = eventWatcherInterval ?? TimeSpan.MaxValue,
@@ -133,7 +133,7 @@ public class VpnServiceManager : IDisposable
     public ConnectionInfo ConnectionInfo {
         get {
             _ = TryRefreshConnectionInfo(false, CancellationToken.None);
-            return _status.PublishedConnectionInfo;
+            return _stateStore.PublishedConnectionInfo;
         }
     }
 
@@ -141,7 +141,7 @@ public class VpnServiceManager : IDisposable
     private ConnectionInfo HeldConnectionInfo {
         get {
             _ = TryRefreshConnectionInfo(false, CancellationToken.None);
-            return _status.ConnectionInfo;
+            return _stateStore.ConnectionInfo;
         }
     }
 
@@ -149,7 +149,7 @@ public class VpnServiceManager : IDisposable
     /// Gets a value indicating whether a start is under way or the connection is started
     /// (<see cref="VpnHood.Core.Client.VpnServices.Abstractions.ConnectionInfo.IsStarted"/>).
     /// </summary>
-    public bool IsStarted => _startState.IsInitializing || ConnectionInfo.IsStarted();
+    public bool IsStarted => _startGuard.IsInitializing || ConnectionInfo.IsStarted();
 
     /// <summary>
     /// Starts the VPN service with options, after it tries to stop the old one, started or still disconnecting, and
@@ -197,7 +197,7 @@ public class VpnServiceManager : IDisposable
     {
         var clientOptions = serviceOptions.ClientOptions;
 
-        await using var startScope = await _startState.Begin(cancellationToken).Vhc();
+        await using var startScope = await _startGuard.Begin(cancellationToken).Vhc();
         try {
             _vpnServiceUnreachableCount = 0;
             await _updateConnectionInfoCts.TryCancelAsync().Vhc();
@@ -298,16 +298,16 @@ public class VpnServiceManager : IDisposable
 
             // directly read file because UpdateConnection will set the state to disposed if it could not connect to the service
             // UpdateConnection will fail due to it cancellation 
-            var connectionInfo = await _status.TryRead(localCts.Token).Vhc();
+            var connectionInfo = await _stateStore.TryRead(localCts.Token).Vhc();
 
             // wait for vpn service to start
             while (connectionInfo == null ||
                    connectionInfo.ClientState is ClientState.None or ClientState.Initializing) {
                 await Task.Delay(_startVpnServicePollInterval, localCts.Token).Vhc();
-                connectionInfo = await _status.TryRead(localCts.Token).Vhc();
+                connectionInfo = await _stateStore.TryRead(localCts.Token).Vhc();
             }
 
-            _status.AcceptFile(connectionInfo);
+            _stateStore.AcceptFile(connectionInfo);
             VhLogger.Instance.LogInformation(
                 "VpnService has started. ConnectionState: {ConnectionState}",
                 connectionInfo.ClientState);
@@ -377,7 +377,7 @@ public class VpnServiceManager : IDisposable
         }
         catch (Exception ex) {
             VhLogger.Instance.LogError(ex, "Could not update connection info.");
-            return _status.ConnectionInfo;
+            return _stateStore.ConnectionInfo;
         }
     }
 
@@ -387,11 +387,11 @@ public class VpnServiceManager : IDisposable
         CancellationToken cancellationToken)
     {
         if (_disposed)
-            return _status.ConnectionInfo;
+            return _stateStore.ConnectionInfo;
 
         // if it is locked, we are already updating the connection info
         if (!force && _connectionInfoLock.IsLocked)
-            return _status.ConnectionInfo;
+            return _stateStore.ConnectionInfo;
 
         // build a new token source to cancel the previous request
         using var updateCts =
@@ -400,31 +400,32 @@ public class VpnServiceManager : IDisposable
 
         // read from cache if not expired
         if (!force && FastDateTime.UtcNow - _connectionInfoRefreshedTime < _connectionInfoTimeSpan)
-            return _status.ConnectionInfo;
+            return _stateStore.ConnectionInfo;
 
         // A start owns the state until the service has written its own, which the service may do long before the start
         // ends: Windows' VPN plug-in dial returns only once the channel is up, its session finding and connecting to the
         // server meanwhile. The start wrote Initializing to the file, so a state of a service at work there is this
         // service's; a Disposed may be an older one's, should the start's write have failed, and is left to the start's
         // end. No request: a failed one would end the start's state.
-        if (_startState.IsInitializing) {
-            if (await _status.TryRead(cancellationToken).Vhc() is { } serviceInfo &&
+        if (_startGuard.IsInitializing) {
+            if (await _stateStore.TryRead(cancellationToken).Vhc() is { } serviceInfo &&
                 (serviceInfo.ClientState is not (ClientState.None or ClientState.Initializing or ClientState.Disposed) ||
                  isStopWait && IsNotOlderServiceWord(serviceInfo)))
-                _status.AcceptFile(serviceInfo);
+                _stateStore.AcceptFile(serviceInfo);
 
             _connectionInfoRefreshedTime = FastDateTime.UtcNow;
-            return _status.ConnectionInfo;
+            return _stateStore.ConnectionInfo;
         }
 
         // update from file to make sure there is no error
         // VpnClient always update the file when ConnectionState changes
         // Should send request if service is in initializing state, because SendRequest will set the state to disposed if failed
-        var fileInfo = await _status.TryRead(cancellationToken).Vhc();
+        var fileInfo = await _stateStore.TryRead(cancellationToken).Vhc();
         AcceptLook(fileInfo);
         _connectionInfoRefreshedTime = FastDateTime.UtcNow;
-        if (_startState.IsInitializing || _status.ConnectionInfo.Error != null || !_status.ConnectionInfo.IsStarted())
-            return _status.ConnectionInfo;
+        if (_startGuard.IsInitializing || _stateStore.ConnectionInfo.Error != null ||
+            !_stateStore.ConnectionInfo.IsStarted())
+            return _stateStore.ConnectionInfo;
 
         // connect to the server and get the connection info
         try {
@@ -435,7 +436,7 @@ public class VpnServiceManager : IDisposable
             // it is a dead request from previous session
             VhLogger.Instance.LogWarning(ex, "Previous UpdateConnection Info has been ignored due to the new service.");
         }
-        catch (Exception) when (_startState.IsInitializing) {
+        catch (Exception) when (_startGuard.IsInitializing) {
             throw; // initializing state, discard any log or setting new connection info
         }
         catch (VpnServiceNotReadyException ex) when (_stopLock.IsLocked && !isStopWait) {
@@ -444,14 +445,14 @@ public class VpnServiceManager : IDisposable
             VhLogger.Instance.LogDebug(ex, "A status request found the service not ready while a stop is under way.");
         }
         catch (VpnServiceNotReadyException ex) {
-            if (_status.ConnectionInfo.ClientState != ClientState.Disposed) {
+            if (_stateStore.ConnectionInfo.ClientState != ClientState.Disposed) {
                 VhLogger.Instance.LogDebug(ex, "Could not update connection info.");
-                await _status.Set(ClientState.Disposed, _status.ConnectionInfo.Error?.ToException()).Vhc();
+                await _stateStore.Set(ClientState.Disposed, _stateStore.ConnectionInfo.Error?.ToException()).Vhc();
             }
         }
         catch (VpnServiceUnreachableException) when (isStopWait) {
             // the stop's own look, after its disconnect: a service it cannot reach has ended
-            await _status.Set(ClientState.None, ex: null).Vhc();
+            await _stateStore.Set(ClientState.None, ex: null).Vhc();
         }
         catch (VpnServiceUnreachableException ex) when (_stopLock.IsLocked) {
             // a look the stop did not make, whose failure tells nothing of its disconnect: its own looks decide the end
@@ -469,7 +470,7 @@ public class VpnServiceManager : IDisposable
 
             // update connection info and set error
             if (_vpnServiceUnreachableCount == VpnServiceUnreachableThreshold)
-                await _status.Set(ClientState.Disposed, ex).Vhc();
+                await _stateStore.Set(ClientState.Disposed, ex).Vhc();
 
             // report it first time
             if (_vpnServiceUnreachableCount == 1)
@@ -481,7 +482,7 @@ public class VpnServiceManager : IDisposable
         }
 
         _connectionInfoRefreshedTime = FastDateTime.UtcNow;
-        return _status.ConnectionInfo;
+        return _stateStore.ConnectionInfo;
     }
 
     // A look's word from the status file, or null where it had none, classed before it shows. One that shows up the
@@ -491,31 +492,31 @@ public class VpnServiceManager : IDisposable
     private void AcceptLook(ConnectionInfo? fileInfo)
     {
         if (fileInfo == null) {
-            _status.AcceptFileBeforeAnswer(null);
+            _stateStore.AcceptFileBeforeAnswer(null);
             return;
         }
 
-        if (_startState.FindServiceAsk(fileInfo, FastDateTime.UtcNow, AskedServiceLateLimit) is not { } serviceAskedTime) {
+        if (_startGuard.FindServiceAsk(fileInfo, FastDateTime.UtcNow, AskedServiceLateLimit) is not { } serviceAskedTime) {
             // A live word made before the open ask is an earlier service's left in the file, no word of the asked one:
             // shown, it would read as a session to the app, which then drops the failed start's error. Held all the
             // same, so the look's status request goes, whose answer may show the asked service up
-            if (fileInfo.IsStarted() && _startState.IsBeforeOpenAsk(fileInfo))
-                _status.AcceptPrivate(fileInfo);
+            if (fileInfo.IsStarted() && _startGuard.IsBeforeOpenAsk(fileInfo))
+                _stateStore.AcceptPrivate(fileInfo);
             else
-                _status.AcceptFileBeforeAnswer(fileInfo);
+                _stateStore.AcceptFileBeforeAnswer(fileInfo);
 
             return;
         }
 
         if (!fileInfo.IsStarted()) {
-            _status.AcceptFile(fileInfo);
+            _stateStore.AcceptFile(fileInfo);
             if (fileInfo.ClientState is ClientState.None or ClientState.Disposed && !_stopLock.IsLocked)
-                _startState.CloseServiceAsk(serviceAskedTime);
+                _startGuard.CloseServiceAsk(serviceAskedTime);
 
             return;
         }
 
-        _status.AcceptPrivate(fileInfo);
+        _stateStore.AcceptPrivate(fileInfo);
         ArrangeAskedServiceStop(serviceAskedTime);
     }
 
@@ -524,7 +525,7 @@ public class VpnServiceManager : IDisposable
     // (EndStop)
     private void ArrangeAskedServiceStop(DateTime serviceAskedTime)
     {
-        if (_startState.ClaimServiceAsk(serviceAskedTime))
+        if (_startGuard.ClaimServiceAsk(serviceAskedTime))
             _ = Task.Run(() => TryStopLateAskedService(serviceAskedTime), CancellationToken.None);
     }
 
@@ -533,11 +534,11 @@ public class VpnServiceManager : IDisposable
     private async Task TryStopLateAskedService(DateTime serviceAskedTime)
     {
         using var scopeLock = await _stopLock.LockAsync(CancellationToken.None).Vhc();
-        if (!_startState.IsServiceAskOpen(serviceAskedTime))
+        if (!_startGuard.IsServiceAskOpen(serviceAskedTime))
             return;
 
         VhLogger.Instance.LogInformation("The VpnService a start asked for came up after the start. Stopping it...");
-        _startState.BeginStop();
+        _startGuard.BeginStop();
         try {
             EndStop(await StopAskedService(serviceAskedTime, timeout: null).Vhc());
         }
@@ -552,7 +553,7 @@ public class VpnServiceManager : IDisposable
     private DateTime? FindAskOfServiceUp(ConnectionInfo connectionInfo)
     {
         return connectionInfo.IsStarted()
-            ? _startState.FindServiceAsk(connectionInfo, FastDateTime.UtcNow, AskedServiceLateLimit)
+            ? _startGuard.FindServiceAsk(connectionInfo, FastDateTime.UtcNow, AskedServiceLateLimit)
             : null;
     }
 
@@ -593,7 +594,7 @@ public class VpnServiceManager : IDisposable
         using var requestCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, requestsToken);
         var response = await _requestChannel.Send(request, answerTimeout, requestCts.Token).Vhc();
         var askOfServiceUp = FindAskOfServiceUp(response.ConnectionInfo);
-        if (_status.TryAcceptReply(response.ConnectionInfo, isPrivate: askOfServiceUp != null)) {
+        if (_stateStore.TryAcceptReply(response.ConnectionInfo, isPrivate: askOfServiceUp != null)) {
             _connectionInfoRefreshedTime = FastDateTime.UtcNow;
             if (askOfServiceUp is { } serviceAskedTime)
                 ArrangeAskedServiceStop(serviceAskedTime);
@@ -639,7 +640,7 @@ public class VpnServiceManager : IDisposable
     {
         // Initialize cll this method, so it must be finished to make sure the service is not interrupted
         using var scopeLock = await _stopLock.LockAsync(CancellationToken.None).Vhc();
-        _startState.BeginStop();
+        _startGuard.BeginStop();
         try {
             var isStopped = await StopUnderLock(timeout).Vhc();
             EndStop(isStopped);
@@ -656,8 +657,8 @@ public class VpnServiceManager : IDisposable
     // that checks the state after the failed stop
     private void EndStop(bool isStopped)
     {
-        if (_startState.EndStop() && !isStopped)
-            _status.PublishHeld();
+        if (_startGuard.EndStop() && !isStopped)
+            _stateStore.PublishHeld();
     }
 
     private async Task<bool> StopUnderLock(TimeSpan? timeout)
@@ -665,7 +666,7 @@ public class VpnServiceManager : IDisposable
         // A start under way ends first, as its caller has canceled it, a disconnect does: its end tells whether it
         // asked the device for the service. One that does not end soon goes on beside the stop
         try {
-            await _startState.CurrentEnd.WaitAsync(StartEndWaitTimeout).Vhc();
+            await _startGuard.CurrentEnd.WaitAsync(StartEndWaitTimeout).Vhc();
         }
         catch (TimeoutException) {
             VhLogger.Instance.LogDebug("A start of the VpnService goes on beside its stop.");
@@ -675,15 +676,15 @@ public class VpnServiceManager : IDisposable
         // service it asked the device for may still come up and connect: the stop waits for its word, within the
         // start's time for it, and stops it. Where the word does not come, the ask stays, and the refresh that reads a
         // later word stops that service
-        if (_startState.ServiceAskedTime is { } serviceAskedTime &&
+        if (_startGuard.ServiceAskedTime is { } serviceAskedTime &&
             await WaitForAskedService(serviceAskedTime).Vhc() is { } serviceInfo) {
             if (FindAskOfServiceUp(serviceInfo) is { } askOfServiceUp) {
-                _status.AcceptPrivate(serviceInfo);
+                _stateStore.AcceptPrivate(serviceInfo);
                 return await StopAskedService(askOfServiceUp, timeout).Vhc();
             }
 
-            _status.AcceptFile(serviceInfo);
-            _startState.CloseServiceAsk(serviceAskedTime);
+            _stateStore.AcceptFile(serviceInfo);
+            _startGuard.CloseServiceAsk(serviceAskedTime);
         }
 
         return await StopHeldService(timeout).Vhc();
@@ -693,7 +694,7 @@ public class VpnServiceManager : IDisposable
     // from the app until the stop is over, when its ask closes (EndStop); the claim keeps the ask past its late limit
     private Task<bool> StopAskedService(DateTime serviceAskedTime, TimeSpan? timeout)
     {
-        _startState.ClaimServiceAsk(serviceAskedTime);
+        _startGuard.ClaimServiceAsk(serviceAskedTime);
         return StopHeldService(timeout);
     }
 
@@ -781,8 +782,8 @@ public class VpnServiceManager : IDisposable
         using var deadlineCts = new CancellationTokenSource(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero);
         try {
             while (!_disposed && FastDateTime.UtcNow < deadline) {
-                if (await _status.TryRead(deadlineCts.Token).Vhc() is { } serviceInfo &&
-                    VpnServiceStartState.IsAskedServiceWord(serviceAskedTime, serviceInfo))
+                if (await _stateStore.TryRead(deadlineCts.Token).Vhc() is { } serviceInfo &&
+                    VpnServiceStartGuard.IsAskedServiceWord(serviceAskedTime, serviceInfo))
                     return serviceInfo;
 
                 await Task.Delay(_startVpnServicePollInterval, deadlineCts.Token).Vhc();
@@ -801,21 +802,21 @@ public class VpnServiceManager : IDisposable
     // answer and its end, which its own looks then take, replace it
     private async Task<bool> IsServiceSilentOrEndedBesideStart(ConnectionInfo connectionInfo)
     {
-        if (!_startState.IsInitializing ||
+        if (!_startGuard.IsInitializing ||
             connectionInfo is not { ClientState: ClientState.Initializing, CreatedTime: null })
             return false;
 
         if (await TryReadStatusNow().Vhc() is not { CreatedTime: not null } serviceWord)
             return true;
 
-        _status.AcceptFile(serviceWord);
+        _stateStore.AcceptFile(serviceWord);
         return serviceWord.ClientState is ClientState.None or ClientState.Disposed;
     }
 
     // the service's word, no older than the one the state holds, during a start: the stop's own look takes its end
     private bool IsNotOlderServiceWord(ConnectionInfo serviceInfo)
     {
-        return serviceInfo.CreatedTime is { } createdTime && _status.ConnectionInfo.CreatedTime is { } heldTime &&
+        return serviceInfo.CreatedTime is { } createdTime && _stateStore.ConnectionInfo.CreatedTime is { } heldTime &&
                createdTime >= heldTime;
     }
 
@@ -830,9 +831,9 @@ public class VpnServiceManager : IDisposable
     {
         if (await TryReadStatusNow().Vhc() is
             { CreatedTime: not null, ClientState: ClientState.None or ClientState.Disposed } endWord)
-            _status.AcceptFile(endWord);
+            _stateStore.AcceptFile(endWord);
         else
-            await _status.Set(ClientState.None, ex: null).Vhc();
+            await _stateStore.Set(ClientState.None, ex: null).Vhc();
     }
 
     // the status file as it is now, or null where it cannot be read in a moment: a stop throws nothing of its reads
@@ -840,7 +841,7 @@ public class VpnServiceManager : IDisposable
     {
         using var readTimeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
         try {
-            return await _status.TryRead(readTimeoutCts.Token).Vhc();
+            return await _stateStore.TryRead(readTimeoutCts.Token).Vhc();
         }
         catch (OperationCanceledException) when (readTimeoutCts.IsCancellationRequested) {
             return null;
@@ -848,7 +849,7 @@ public class VpnServiceManager : IDisposable
     }
 
     // the status's change, told as the manager's
-    private void Status_StateChanged(object? sender, EventArgs e)
+    private void StateStore_StateChanged(object? sender, EventArgs e)
     {
         StateChanged?.Invoke(this, e);
     }
@@ -899,7 +900,7 @@ public class VpnServiceManager : IDisposable
             await SendRequest(new ApiReconfigureRequest { Params = reconfigureParams }, cancellationToken).Vhc();
             Reconfigured?.Invoke(this, reconfigureParams);
         }
-        catch (Exception ex) when (_startState.IsInitializing &&
+        catch (Exception ex) when (_startGuard.IsInitializing &&
                                    ex is VpnServiceNotReadyException or VpnServiceUnreachableException) {
             // A start still bringing its service up, whose channel is not open yet: no file, or an ended
             // service's, which a VPN host its service's job ended leaves (Windows). The service reads its

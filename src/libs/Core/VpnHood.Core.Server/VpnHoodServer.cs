@@ -26,7 +26,6 @@ using VpnHood.Net.Toolkit.Utils;
 using VpnHood.Core.Tunneling;
 using VpnHood.Core.Tunneling.ProbeResistance;
 using VpnHood.Core.Tunneling.Sockets;
-using VpnHood.Core.Common.Configuration;
 
 namespace VpnHood.Core.Server;
 

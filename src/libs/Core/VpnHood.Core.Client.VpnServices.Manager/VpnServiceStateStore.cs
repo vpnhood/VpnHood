@@ -11,7 +11,7 @@ namespace VpnHood.Core.Client.VpnServices.Manager;
 // What the manager knows of the VPN service's state: the status file the service rewrites at each state change, and the
 // last word read, answered or made. The app sees each word but a private one, which the manager keeps for itself, and
 // hears of a change of what it acts on, raised on the thread pool once the word shows, outside the lock
-internal sealed class VpnServiceStatus
+internal sealed class VpnServiceStateStore
 {
     private static readonly TimeSpan WriteTimeout = TimeSpan.FromSeconds(5);
     private readonly Lock _lock = new();
@@ -22,7 +22,7 @@ internal sealed class VpnServiceStatus
 
     public event EventHandler? StateChanged;
 
-    public VpnServiceStatus(string configFolder)
+    public VpnServiceStateStore(string configFolder)
     {
         _filePath = Path.Combine(configFolder, ClientOptions.VpnStatusFileName);
         _connectionInfo = TryReadAtStart() ?? Build(ClientState.None);

@@ -16,7 +16,7 @@ public class AppCultureTest : TestAppBase
 {
     private sealed class OsCultureProvider : IAppCultureProvider
     {
-        public string[] SystemCultures { get; set; } = ["en-US"];
+        public string[] SystemCultures { get; } = ["en-US"];
         public IReadOnlyList<string> AvailableCultures { get; set; } = ["de", "en", "pt", "pt-BR", "zh"];
         public string[] SelectedCultures { get; set; } = [];
     }

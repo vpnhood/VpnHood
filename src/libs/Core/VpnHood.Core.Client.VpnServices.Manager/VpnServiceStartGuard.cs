@@ -5,9 +5,11 @@ using VpnHood.Net.Toolkit.Utils;
 
 namespace VpnHood.Core.Client.VpnServices.Manager;
 
-// Which start owns the VPN service's state while it initializes: the latest. Under the lock, an older start's end
-// comes either before a newer start's Initializing, or after it and leaves the state alone
-internal sealed class VpnServiceStartState(VpnServiceStatus status)
+// Guards the VPN service's state at its starts: the latest start owns it while the service initializes, and a canceled
+// start's ask for the service, which may still come up, stays open until that service is seen, stopped or too late.
+// Under the lock, an older start's end comes either before a newer start's Initializing, or after it and leaves the
+// state alone
+internal sealed class VpnServiceStartGuard(VpnServiceStateStore stateStore)
 {
     // how much earlier than the ask an asked service's word may say it was made: each process's cached clock
     // (FastDateTime) runs up to a second behind
@@ -18,7 +20,7 @@ internal sealed class VpnServiceStartState(VpnServiceStatus status)
     // Begin's and End's turns at the status file, one at a time, held across its read and write, so an async lock. The
     // lock above is never held across them, so the sync members never wait for a file
     private readonly AsyncLock _fileLock = new();
-    private Scope? _current;
+    private VpnServiceStartScope? _current;
 
     // when a start that ended before the service's first word had asked the device for the service, which may come up
     // all the same, until it is seen ended or its stop is over, it passes its late limit unclaimed, or a start ends
@@ -58,18 +60,18 @@ internal sealed class VpnServiceStartState(VpnServiceStatus status)
     // A start cancelled while its stop ran takes nothing over. The start owns the state before the file says
     // Initializing: a refresh that reads it then knows a start, not the service, wrote it. An older ask's claim goes:
     // the stop it arranged finds the ask not open, and a look after the start claims the ask again
-    public async Task<Scope> Begin(CancellationToken cancellationToken)
+    public async Task<VpnServiceStartScope> Begin(CancellationToken cancellationToken)
     {
         using var lockResult = await _fileLock.LockAsync(cancellationToken).Vhc();
         cancellationToken.ThrowIfCancellationRequested();
-        var scope = new Scope(this);
+        var scope = new VpnServiceStartScope(this);
         lock (_lock) {
             _current = scope;
             _isServiceAskClaimed = false;
         }
 
         try {
-            await status.Set(ClientState.Initializing, ex: null).Vhc();
+            await stateStore.Set(ClientState.Initializing, ex: null).Vhc();
         }
         catch {
             // the caller never gets the scope, whose end would never come: a stop would wait for it until its limit
@@ -180,9 +182,9 @@ internal sealed class VpnServiceStartState(VpnServiceStatus status)
         return connectionInfo.CreatedTime is { } createdTime && createdTime >= serviceAskedTime - AskedWordClockMargin;
     }
 
-    // No token: a start's end always records how it ended. Its own until the file has its end: a refresh meanwhile
-    // would take the start's Initializing for the service's
-    private async Task End(Scope scope, Exception? error)
+    // The scope's disposal. No token: a start's end always records how it ended. Its own until the file has its end: a
+    // refresh meanwhile would take the start's Initializing for the service's
+    internal async Task End(VpnServiceStartScope scope, Exception? error)
     {
         using var lockResult = await _fileLock.LockAsync(CancellationToken.None).Vhc();
         lock (_lock) {
@@ -203,9 +205,9 @@ internal sealed class VpnServiceStartState(VpnServiceStatus status)
         // state is the start's end even where the file's write fails, which the caller hears of
         try {
             if (error != null &&
-                await status.TryRead(CancellationToken.None).Vhc() is
+                await stateStore.TryRead(CancellationToken.None).Vhc() is
                     { ClientState: ClientState.Initializing, CreatedTime: null })
-                await status.Set(ClientState.Disposed, error).Vhc();
+                await stateStore.Set(ClientState.Disposed, error).Vhc();
         }
         finally {
             // a start that ended with its service's word has the one service there is, which every earlier ask reached
@@ -225,36 +227,5 @@ internal sealed class VpnServiceStartState(VpnServiceStatus status)
     {
         _serviceAskedTime = serviceAskedTime;
         _isServiceAskClaimed = false;
-    }
-
-    // one start's hold on the state: it keeps the start's failure for its end, and when it asked the device for the
-    // service
-    public sealed class Scope(VpnServiceStartState owner) : IAsyncDisposable
-    {
-        private readonly TaskCompletionSource _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private Exception? _error;
-
-        public DateTime? ServiceAskedTime { get; private set; }
-        public Task Ended => _ended.Task;
-
-        public void MarkServiceAsked() => ServiceAskedTime = FastDateTime.UtcNow;
-
-        // the device refused to start the service, which then never comes
-        public void ClearServiceAsked() => ServiceAskedTime = null;
-
-        public void Fail(Exception error) => _error = error;
-
-        // a scope whose start never began: no end to record
-        internal void EndUnstarted() => _ended.TrySetResult();
-
-        public async ValueTask DisposeAsync()
-        {
-            try {
-                await owner.End(this, _error).Vhc();
-            }
-            finally {
-                _ended.TrySetResult();
-            }
-        }
     }
 }

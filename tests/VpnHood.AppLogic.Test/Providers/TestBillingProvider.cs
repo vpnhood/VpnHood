@@ -25,13 +25,25 @@ internal class TestBillingProvider : IBillingProvider
     /// <summary>The product ids the catalog asked to be priced, as the store received them.</summary>
     public IReadOnlyList<string>? LastRequestedProductIds { get; private set; }
 
-    /// <summary>The store answers without error but prices none of the products, as one whose items are not on sale.</summary>
+    /// <summary>
+    /// The store answers without error but prices none of the products, as one whose items are not on sale.
+    /// </summary>
     public bool OffersNone { get; set; }
+
+    /// <summary>The currency the plans are priced in, as a store that prices for the person signed in.</summary>
+    public string PlanCurrencySymbol { get; set; } = "$";
+    public string PlanCurrencyCode { get; set; } = "USD";
+
+    /// <summary>The page each plan is bought on, as the web store's, or null for a purchase in the app.</summary>
+    public Uri? PlanCheckoutUrl { get; set; }
+
+    public int PricingCount { get; private set; }
 
     public async Task<IReadOnlyList<SubscriptionPlan>> GetSubscriptionPlans(IReadOnlyList<string> productIds,
         CancellationToken cancellationToken)
     {
         LastRequestedProductIds = productIds;
+        PricingCount++;
         cancellationToken.ThrowIfCancellationRequested(); // as a store's call, which a cancel ends
         if (SubscriptionPlanException != null)
             throw SubscriptionPlanException;
@@ -46,8 +58,9 @@ internal class TestBillingProvider : IBillingProvider
                 CurrentPrice = 9,
                 Period = "P1M",
                 PlanToken = "test_plan_1m",
-                CurrencySymbol = "$",
-                CurrencyCode = "USD"
+                CurrencySymbol = PlanCurrencySymbol,
+                CurrencyCode = PlanCurrencyCode,
+                CheckoutUrl = PlanCheckoutUrl
             }
         ];
     }
@@ -55,9 +68,13 @@ internal class TestBillingProvider : IBillingProvider
     /// <summary>Runs while the store's sheet would be open — the window a real one leaves the app in.</summary>
     public Func<Task>? WhileStoreIsAnswering { get; set; }
 
+    /// <summary>The store's sheets opened, a purchase each.</summary>
+    public int PurchaseCount { get; private set; }
+
     public async Task<PurchaseProof> Purchase(IUiContext? uiContext, PurchaseParams purchaseParams,
         PurchaseAttribution attribution, CancellationToken cancellationToken)
     {
+        PurchaseCount++;
         LastPurchaseParams = purchaseParams;
         LastAttribution = attribution;
         if (PurchaseException != null)
@@ -69,11 +86,22 @@ internal class TestBillingProvider : IBillingProvider
         return new PurchaseProof { Value = "test_purchase_data" };
     }
 
-    public Task<PurchaseProof?> RestorePurchase(IUiContext? uiContext, PurchaseAttribution attribution,
+    /// <summary>
+    /// Set to hold each restore until it completes, as a store slow to answer; a cancel ends the wait.
+    /// </summary>
+    public TaskCompletionSource? RestoreGate { get; set; }
+    public TaskCompletionSource RestoreHeld { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public async Task<PurchaseProof?> RestorePurchase(IUiContext? uiContext, PurchaseAttribution attribution,
         CancellationToken cancellationToken)
     {
         LastRestoreAttribution = attribution;
-        return Task.FromResult(RestoreResult);
+        if (RestoreGate is { } gate) {
+            RestoreHeld.TrySetResult();
+            await gate.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return RestoreResult;
     }
 
     /// <summary>The proofs the store was told are delivered, in order.</summary>
@@ -91,7 +119,15 @@ internal class TestBillingProvider : IBillingProvider
 
     public PurchaseState PurchaseState => PurchaseState.None;
 
+    /// <summary>Set to make the dispose fail, as a head's provider whose close throws.</summary>
+    public Exception? DisposeException { get; init; }
+
+    public int DisposeCount { get; private set; }
+
     public void Dispose()
     {
+        DisposeCount++;
+        if (DisposeException != null)
+            throw DisposeException;
     }
 }

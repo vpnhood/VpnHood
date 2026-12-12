@@ -55,13 +55,14 @@ internal sealed class DevAccountProvider : IAccountProvider, IOrderProcessor
         return Task.CompletedTask;
     }
 
-    public Task<PurchaseAttribution> PreparePurchase(CancellationToken cancellationToken)
+    public Task<IPreparedOrder> PreparePurchase(CancellationToken cancellationToken)
     {
         var userId = _authentication.UserId ?? throw new InvalidOperationException("Sign in before buying.");
-        return Task.FromResult(new PurchaseAttribution { UserId = userId });
+        return Task.FromResult<IPreparedOrder>(new DevPreparedOrder(this, new PurchaseAttribution { UserId = userId }));
     }
 
-    public Task CompleteOrder(PurchaseProof purchaseProof, CancellationToken cancellationToken)
+    // the order's completion: the sample subscription on the account signed in
+    internal Task CompleteOrder(PurchaseProof purchaseProof, CancellationToken cancellationToken)
     {
         var account = SignedInAccount() ?? throw new InvalidOperationException("There is no account to complete the order for.");
         var isYearly = purchaseProof.Value == "dev_yearly";

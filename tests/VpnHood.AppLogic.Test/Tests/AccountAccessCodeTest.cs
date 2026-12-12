@@ -460,6 +460,27 @@ public class AccountAccessCodeTest : TestAppBase
             "a code the account never took never became the account's, so it is not the account's to take away");
     }
 
+    // A sign-out the provider could not begin was followed by a refresh, which read the account it never left, and
+    // whose own failure would have hidden why
+    [TestMethod]
+    public async Task A_sign_out_that_could_not_begin_reports_its_timeout_and_refreshes_nothing()
+    {
+        var accountProvider = new TestAccountProvider { Account = CreateFreeAccount() };
+        await using var app = CreateAppWithAccount(accountProvider);
+        var accountService = GetAccountService(app);
+        await SignIn(accountService);
+        var getAccountCalls = accountProvider.GetAccountCalls;
+
+        accountProvider.TestAuthenticationProvider.SignOutException =
+            new TimeoutException("Test: a sign-in under way keeps the credentials.");
+
+        await Assert.ThrowsExactlyAsync<TimeoutException>(() =>
+            accountService.AuthenticationService.SignOut(AppUiContext.RequiredContext, TestCt));
+
+        Assert.AreEqual(getAccountCalls, accountProvider.GetAccountCalls, "The sign-out that never began refreshed.");
+        Assert.IsNotNull(accountService.AuthenticationService.UserId);
+    }
+
     // A code typed while the portal is out of reach waits for the account signed in when it was typed: another
     // account signed in on the device before the upload, a shared device's say, never gets it, while the device goes on
     // using it, and the account it waits for gets it once back (finding 390)
@@ -500,6 +521,94 @@ public class AccountAccessCodeTest : TestAppBase
         await SignIn(accountService);
         AssertUpload(accountProvider, "user-a", typedCode);
         Assert.IsTrue(app.VpnProfileService.Get(profileId).IsAccessCodeSynced);
+    }
+
+    // The account held answered for whoever signed in after it was read: a sign-in the account service had not heard of
+    // yet was shown the account, and served the code, of the person before
+    [TestMethod]
+    public async Task A_held_account_answers_only_for_its_own_person()
+    {
+        var accountCode = TestAppHelper.BuildAccessCode();
+        var accountProvider = new TestAccountProvider { Account = CreateFreeAccount(accountCode, userId: "user-a") };
+        var authenticationProvider = accountProvider.TestAuthenticationProvider;
+        await using var app = CreateAppWithAccount(accountProvider);
+        var accountService = GetAccountService(app);
+        authenticationProvider.NextUserId = "user-a";
+        await SignIn(accountService);
+        var accountA = await accountService.GetAccount(TestCt);
+        Assert.AreEqual("user-a", accountA?.UserId);
+
+        // B signs in at the provider, and the account service has not refreshed for it yet
+        authenticationProvider.NextUserId = "user-b";
+        accountProvider.Account = CreateFreeAccount(userId: "user-b");
+        await authenticationProvider.SignIn(AppUiContext.RequiredContext,
+            new SignInOptions { ProviderId = AuthProviders.Google }, TestCt);
+
+        Assert.IsNull(await accountService.GetHeldAccount(TestCt), "B was shown A's account.");
+        var accountB = await accountService.GetAccount(TestCt);
+        Assert.AreEqual("user-b", accountB?.UserId);
+        var profileId = app.VpnProfileService.List().First().VpnProfileId;
+        Assert.IsNull(app.VpnProfileService.Get(profileId).AccessCode, "B's free account was served A's code.");
+    }
+
+    // The same where B's read fails: the account held, and the code it gave the profile, were A's still
+    [TestMethod]
+    public async Task A_failed_read_for_the_next_person_leaves_nothing_of_the_one_before()
+    {
+        var accountCode = TestAppHelper.BuildAccessCode();
+        var accountProvider = new TestAccountProvider { Account = CreateFreeAccount(accountCode, userId: "user-a") };
+        var authenticationProvider = accountProvider.TestAuthenticationProvider;
+        await using var app = CreateAppWithAccount(accountProvider);
+        var accountService = GetAccountService(app);
+        authenticationProvider.NextUserId = "user-a";
+        await SignIn(accountService);
+        var profileId = app.VpnProfileService.List().First().VpnProfileId;
+        Assert.AreEqual(accountCode, app.VpnProfileService.Get(profileId).AccessCode);
+
+        // B signs in at the provider, and B's read fails
+        authenticationProvider.NextUserId = "user-b";
+        await authenticationProvider.SignIn(AppUiContext.RequiredContext,
+            new SignInOptions { ProviderId = AuthProviders.Google }, TestCt);
+
+        accountProvider.GetAccountException = new HttpRequestException("portal unreachable");
+        var accountTime = accountService.AccountTime;
+        await Assert.ThrowsAsync<HttpRequestException>(() => accountService.GetAccount(TestCt));
+
+        Assert.IsNull(app.VpnProfileService.Get(profileId).AccessCode, "B was served A's code.");
+        Assert.IsNull(await accountService.GetHeldAccount(TestCt));
+        Assert.IsGreaterThan(accountTime, accountService.AccountTime, "The UI was not told the account changed.");
+    }
+
+    // A sign-in during a refresh's read gave the next person's free account, which took the place of the one held while
+    // the profile kept that one's code: the next person was served the premium of the person before
+    [TestMethod]
+    public async Task A_sign_in_during_a_refresh_leaves_nothing_of_the_person_before()
+    {
+        var accountCode = TestAppHelper.BuildAccessCode();
+        var accountProvider = new TestAccountProvider { Account = CreateFreeAccount(accountCode, userId: "user-a") };
+        var authenticationProvider = accountProvider.TestAuthenticationProvider;
+        await using var app = CreateAppWithAccount(accountProvider);
+        var accountService = GetAccountService(app);
+        authenticationProvider.NextUserId = "user-a";
+        await SignIn(accountService);
+        var profileId = app.VpnProfileService.List().First().VpnProfileId;
+        Assert.AreEqual(accountCode, app.VpnProfileService.Get(profileId).AccessCode);
+
+        // a refresh reads the account, and B, with a free account, signs in at the provider before it answers
+        var getAccountEnd = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        accountProvider.GetAccountEnd = getAccountEnd;
+        var refresh = accountService.Refresh(TestCt);
+        await accountProvider.GetAccountHeld.Task.WaitAsync(TestCt);
+        authenticationProvider.NextUserId = "user-b";
+        await authenticationProvider.SignIn(AppUiContext.RequiredContext,
+            new SignInOptions { ProviderId = AuthProviders.Google }, TestCt);
+
+        accountProvider.Account = CreateFreeAccount(userId: "user-b");
+        getAccountEnd.SetResult();
+        await refresh;
+
+        Assert.IsNull(app.VpnProfileService.Get(profileId).AccessCode, "B was served A's code.");
+        Assert.AreEqual("user-b", (await accountService.GetHeldAccount(TestCt))?.UserId);
     }
 
     // A code typed while nobody is signed in goes to the first account it is offered to, which claims it before the

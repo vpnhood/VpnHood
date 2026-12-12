@@ -20,6 +20,12 @@ public sealed class TestPortalServer : IDisposable
     public Uri BaseUrl { get; }
     public List<RecordedRequest> Requests { get; } = [];
 
+    /// <summary>
+    /// Called as each request is recorded, before it is answered, as a test's moment between two calls of a client; it
+    /// must not call the portal, which answers one request at a time.
+    /// </summary>
+    public Action<RecordedRequest>? RequestRecorded { get; set; }
+
     /// <summary>The marker for a 204 answer (DELETE /auth/sessions/current).</summary>
     public static readonly object NoContent = new();
 
@@ -62,6 +68,7 @@ public sealed class TestPortalServer : IDisposable
     {
         public required object Value { get; init; }
         public int StatusCode { get; init; }
+        public TimeSpan Delay { get; init; }
     }
 
     public TestPortalServer()
@@ -94,15 +101,16 @@ public sealed class TestPortalServer : IDisposable
 
     /// <summary>
     /// Enqueue the next answer for a route: the resource itself, an ErrorScript,
-    /// or NoContent. statusCode 0 lets the route decide (POST creates → 201).
+    /// or NoContent. statusCode 0 lets the route decide (POST creates → 201). delay: the time the answer takes, as a
+    /// slow portal's; the portal answers one request at a time, so the next waits for it too.
     /// </summary>
-    public void Enqueue(string route, object dataOrError, int statusCode = 0)
+    public void Enqueue(string route, object dataOrError, int statusCode = 0, TimeSpan delay = default)
     {
         if (!_scripts.TryGetValue(route, out var queue)) {
             queue = new Queue<Script>();
             _scripts[route] = queue;
         }
-        queue.Enqueue(new Script { Value = dataOrError, StatusCode = statusCode });
+        queue.Enqueue(new Script { Value = dataOrError, StatusCode = statusCode, Delay = delay });
     }
 
     private async Task AcceptLoop()
@@ -153,17 +161,20 @@ public sealed class TestPortalServer : IDisposable
 
         var bodyText = await new StreamReader(context.Request.InputStream, Encoding.UTF8)
             .ReadToEndAsync(cancellationToken);
-        lock (Requests) {
-            Requests.Add(new RecordedRequest {
-                Route = route,
-                Path = path,
-                Query = context.Request.Url?.Query,
-                Body = string.IsNullOrEmpty(bodyText) ? default : JsonSerializer.Deserialize<JsonElement>(bodyText),
-                Authorization = context.Request.Headers["Authorization"],
-                PortalToken = context.Request.Headers["X-Portal-Token"],
-                AcceptLanguage = context.Request.Headers["Accept-Language"]
-            });
-        }
+        var recordedRequest = new RecordedRequest {
+            Route = route,
+            Path = path,
+            Query = context.Request.Url?.Query,
+            Body = string.IsNullOrEmpty(bodyText) ? default : JsonSerializer.Deserialize<JsonElement>(bodyText),
+            Authorization = context.Request.Headers["Authorization"],
+            PortalToken = context.Request.Headers["X-Portal-Token"],
+            AcceptLanguage = context.Request.Headers["Accept-Language"]
+        };
+
+        lock (Requests)
+            Requests.Add(recordedRequest);
+
+        RequestRecorded?.Invoke(recordedRequest);
 
         // a protected route without a bearer never reaches its script — the real server rejects
         // before routing, and the enqueued answer must stay queued for the properly-auth'd retry
@@ -177,6 +188,9 @@ public sealed class TestPortalServer : IDisposable
         Script? script = null;
         if (_scripts.TryGetValue(route, out var queue) && queue.Count > 0)
             script = queue.Dequeue();
+
+        if (script is { Delay: var delay } && delay > TimeSpan.Zero)
+            await Task.Delay(delay, cancellationToken);
 
         var (statusCode, payload, isProblem) = script switch {
             null => (500, Problem(500, "internal_error", $"No scripted response for route: {route}"), true),

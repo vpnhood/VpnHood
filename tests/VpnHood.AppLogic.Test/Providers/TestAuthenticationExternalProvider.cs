@@ -14,10 +14,26 @@ internal class TestAuthenticationExternalProvider(string idToken,
     /// <summary>Set to make the sign-out fail, as Google's does with no window to clear it in.</summary>
     public Exception? SignOutException { get; init; }
 
-    public Task<string> SignIn(IUiContext? uiContext, bool isSilentLogin, CancellationToken cancellationToken)
+    /// <summary>Set to make the dispose fail, as a head's provider whose close throws.</summary>
+    public Exception? DisposeException { get; init; }
+
+    public int DisposeCount { get; private set; }
+
+    /// <summary>
+    /// Set to hold each sign-in's sheet until it completes, as a person still choosing; a cancel ends it.
+    /// </summary>
+    public TaskCompletionSource? SignInGate { get; set; }
+    public TaskCompletionSource SignInHeld { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public async Task<string> SignIn(IUiContext? uiContext, bool isSilentLogin, CancellationToken cancellationToken)
     {
         SignInCalls++;
-        return Task.FromResult(idToken);
+        if (SignInGate is { } gate) {
+            SignInHeld.TrySetResult();
+            await gate.Task.WaitAsync(cancellationToken);
+        }
+
+        return idToken;
     }
 
     public Task SignOut(IUiContext? uiContext, CancellationToken cancellationToken)
@@ -30,5 +46,8 @@ internal class TestAuthenticationExternalProvider(string idToken,
 
     public void Dispose()
     {
+        DisposeCount++;
+        if (DisposeException != null)
+            throw DisposeException;
     }
 }

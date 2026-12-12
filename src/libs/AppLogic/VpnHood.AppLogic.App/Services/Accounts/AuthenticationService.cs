@@ -6,10 +6,10 @@ using VpnHood.Net.Toolkit.Logging;
 
 namespace VpnHood.AppLogic.App.Services.Accounts;
 
+// The account provider's sign-in, which its provider owns and disposes
 internal class AuthenticationService(
     AccountService accountService,
     IAuthenticationProvider accountProvider)
-    : IDisposable
 {
     public IReadOnlyList<string> ProviderIds => accountProvider.ProviderIds;
     public string? UserId => accountProvider.UserId;
@@ -29,8 +29,14 @@ internal class AuthenticationService(
     {
         if (UserId != null)
             return true;
-        var accessToken = await accountProvider.GetAccessToken(cancellationToken).Vhc();
-        return accessToken != null;
+        var session = await accountProvider.GetSession(cancellationToken).Vhc();
+        return session != null;
+    }
+
+    // the signed-in account with its credential, read together, or null
+    public Task<AuthenticationSession?> GetSession(CancellationToken cancellationToken)
+    {
+        return accountProvider.GetSession(cancellationToken);
     }
 
     public async Task<SignInResult> SignIn(IUiContext? uiContext, SignInOptions signInOptions,
@@ -81,17 +87,24 @@ internal class AuthenticationService(
         try {
             await accountProvider.SignOut(uiContext, cancellationToken).Vhc();
         }
-        finally {
-            // The refresh finds no account and takes the account-sourced access code with it: to its end, on a limit of
-            // its own, also after a canceled sign-out, whose provider has forgotten the session by then. On the caller's
-            // token it was cut short, and the device kept using the account's premium code
-            using var refreshCancellationTokenSource = new CancellationTokenSource(SignOutRefreshTimeout);
-            await accountService.Refresh(refreshCancellationTokenSource.Token).Vhc();
+        catch (TimeoutException) {
+            // the provider could not begin the sign-out, and nothing changed: a refresh would only hide why
+            throw;
         }
+        catch (Exception) {
+            await RefreshAfterSignOut().Vhc();
+            throw;
+        }
+
+        await RefreshAfterSignOut().Vhc();
     }
 
-    public void Dispose()
+    // The refresh finds no account and takes the account-sourced access code with it: to its end, on a limit of its
+    // own, also after a canceled sign-out, whose provider has forgotten the session by then. On the caller's token it
+    // was cut short, and the device kept using the account's premium code
+    private async Task RefreshAfterSignOut()
     {
-        accountProvider.Dispose();
+        using var refreshCancellationTokenSource = new CancellationTokenSource(SignOutRefreshTimeout);
+        await accountService.Refresh(refreshCancellationTokenSource.Token).Vhc();
     }
 }

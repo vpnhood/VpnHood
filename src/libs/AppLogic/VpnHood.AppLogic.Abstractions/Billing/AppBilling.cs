@@ -13,6 +13,8 @@ public sealed class AppBilling
     /// <summary>The store: prices the products, collects the payment.</summary>
     public required IBillingProvider Provider { get; init; }
 
-    /// <summary>The backend: turns a completed purchase into delivered access.</summary>
+    /// <summary>
+    /// The backend: makes each purchase's order, which turns the completed purchase into delivered access.
+    /// </summary>
     public required IOrderProcessor OrderProcessor { get; init; }
 }

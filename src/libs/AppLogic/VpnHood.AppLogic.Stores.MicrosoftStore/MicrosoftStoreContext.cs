@@ -19,6 +19,9 @@ namespace VpnHood.AppLogic.Stores.MicrosoftStore;
 /// </remarks>
 public sealed class MicrosoftStoreContext
 {
+    // the person's time in the Store's purchase dialog, which answers as it closes
+    private static readonly TimeSpan PurchaseDialogTimeout = TimeSpan.FromMinutes(30);
+
     private readonly IWindowHandleUiContext _uiContext;
     private readonly StoreContext _storeContext;
 
@@ -107,13 +110,29 @@ public sealed class MicrosoftStoreContext
 
     /// <summary>Opens the Store's purchase dialog for an add-on.</summary>
     /// <param name="storeId">The add-on's Store ID.</param>
-    /// <param name="cancellationToken">Ends the wait.</param>
+    /// <param name="cancellationToken">
+    /// Ends the purchase while its dialog waits for the window's thread, and the dialog then never opens; once it is
+    /// open the person may pay, so only its answer, or 30 minutes, ends the wait.
+    /// </param>
     /// <returns>The Store's result.</returns>
+    /// <exception cref="TimeoutException">The dialog did not answer in 30 minutes.</exception>
+    /// <exception cref="OperationCanceledException">
+    /// <paramref name="cancellationToken"/> was canceled before the dialog opened.
+    /// </exception>
     public async Task<StorePurchaseResult> RequestPurchase(string storeId, CancellationToken cancellationToken)
     {
-        return await RunOnUiThread(
-            () => _storeContext.RequestPurchaseAsync(storeId).AsTask(cancellationToken),
-            cancellationToken).Vhc();
+        using var dialogCancellationTokenSource = new CancellationTokenSource(PurchaseDialogTimeout);
+        var dialogToken = dialogCancellationTokenSource.Token;
+        var dialog = new QueuedStoreDialog<StorePurchaseResult>(cancellationToken, dialogToken);
+        var queueTask = _uiContext.RunOnUiThread(() => dialog.TryLaunch(
+            () => _storeContext.RequestPurchaseAsync(storeId).AsTask(dialogToken)));
+
+        try {
+            return await dialog.Wait(queueTask).Vhc();
+        }
+        catch (OperationCanceledException ex) when (dialogToken.IsCancellationRequested) {
+            throw new TimeoutException("The Microsoft Store's purchase dialog did not answer in 30 minutes.", ex);
+        }
     }
 
     /// <summary>Gets the app's license, with the add-ons the person holds.</summary>

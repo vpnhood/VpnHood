@@ -134,6 +134,11 @@ public partial class MainView : UserControl
         var app = Application.Current as VpnHoodAvaloniaAppBase ??
                   throw new InvalidOperationException($"The UI is no {nameof(VpnHoodAvaloniaAppBase)}, so it cannot make its view again.");
         ViewModel.Dispose();
+
+        // its pages go with it, as at GoHome: none outlives the view, its work and its subscriptions with it
+        foreach (var page in _pages)
+            (page as IDisposable)?.Dispose();
+
         app.ReloadMainView();
     }
 

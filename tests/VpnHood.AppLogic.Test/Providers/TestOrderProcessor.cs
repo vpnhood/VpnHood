@@ -1,10 +1,16 @@
+using System.Security.Authentication;
 using VpnHood.AppLogic.Abstractions.Billing;
 
 namespace VpnHood.AppLogic.Test.Providers;
 
-internal class TestOrderProcessor : IOrderProcessor
+// The backend's orders as the contract has them: each made for the person signed in, and refused where nobody is
+internal class TestOrderProcessor(TestAuthenticationProvider authenticationProvider) : IOrderProcessor
 {
-    public PurchaseAttribution Attribution { get; set; } = new() { UserId = Guid.Empty.ToString() };
+    /// <summary>The backend's grant each order carries, as the Microsoft Store's service ticket.</summary>
+    public string? ServiceTicket { get; set; }
+
+    /// <summary>The attribution of the last order prepared.</summary>
+    public PurchaseAttribution? LastAttribution { get; private set; }
 
     public List<PurchaseProof> CompletedOrders { get; } = [];
 
@@ -14,12 +20,18 @@ internal class TestOrderProcessor : IOrderProcessor
     /// </summary>
     public Func<PurchaseProof, Task>? OnCompleteOrder { get; set; }
 
-    public Task<PurchaseAttribution> PreparePurchase(CancellationToken cancellationToken)
+    public Task<IPreparedOrder> PreparePurchase(CancellationToken cancellationToken)
     {
-        return Task.FromResult(Attribution);
+        var userId = authenticationProvider.UserId ??
+                     throw new AuthenticationException("Nobody is signed in to prepare the purchase for.");
+
+        var attribution = new PurchaseAttribution { UserId = userId, ServiceTicket = ServiceTicket };
+        LastAttribution = attribution;
+        return Task.FromResult<IPreparedOrder>(new TestPreparedOrder(this, attribution));
     }
 
-    public async Task CompleteOrder(PurchaseProof purchaseProof, CancellationToken cancellationToken)
+    // an order's completion, as the backend's
+    internal async Task CompleteOrder(PurchaseProof purchaseProof, CancellationToken cancellationToken)
     {
         // as the portal's call, which a canceled token ends
         cancellationToken.ThrowIfCancellationRequested();

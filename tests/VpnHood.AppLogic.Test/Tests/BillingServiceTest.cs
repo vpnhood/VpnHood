@@ -10,6 +10,7 @@ using VpnHood.Core.Common.Tokens;
 using VpnHood.Net.Toolkit.Exceptions;
 using VpnHood.Net.Toolkit.Utils;
 using VpnHood.AppLogic.Abstractions.UiContexts;
+using ApiSessionErrorCode = VpnHood.AppLogic.Api.Sessions.SessionErrorCode;
 using ApiSignInOptions = VpnHood.AppLogic.Api.Accounts.SignInOptions;
 
 namespace VpnHood.AppLogic.Test.Tests;
@@ -86,6 +87,14 @@ public class BillingServiceTest : TestAppBase
             new SignInOptions { ProviderId = AuthProviders.Google }, TestCt);
     }
 
+    // A buyer signed in at the provider: the service's own sign-in starts a store restore it does not wait for, which a
+    // purchase's state would then see
+    private Task SignInAtProvider(TestAccountProvider accountProvider)
+    {
+        return accountProvider.TestAuthenticationProvider.SignIn(AppUiContext.RequiredContext,
+            new SignInOptions { ProviderId = AuthProviders.Google }, TestCt);
+    }
+
     [TestMethod]
     public async Task GetSubscriptionPlans_prices_exactly_what_the_account_provider_sells()
     {
@@ -108,6 +117,7 @@ public class BillingServiceTest : TestAppBase
         var accountProvider = new TestAccountProvider();
         await using var app = CreateAppWithAccount(accountProvider);
         var billingService = GetBillingService(app);
+        await SignInAtProvider(accountProvider);
 
         var purchaseParams = new PurchaseParams { PlanToken = "test_plan_1m" };
 
@@ -116,7 +126,8 @@ public class BillingServiceTest : TestAppBase
         // the store is told whose account pays, and the order processor is the only one who says so
         var lastAttribution = accountProvider.TestBillingProvider.LastAttribution
                               ?? throw new InvalidOperationException("Billing provider did not receive an attribution.");
-        Assert.AreEqual(accountProvider.TestOrderProcessor.Attribution.UserId, lastAttribution.UserId);
+        Assert.AreSame(accountProvider.TestOrderProcessor.LastAttribution, lastAttribution);
+        Assert.AreEqual(accountProvider.TestAuthenticationProvider.UserId, lastAttribution.UserId);
 
         // the store's proof is what reaches the backend — and it never travels back to the caller
         Assert.HasCount(1, accountProvider.TestOrderProcessor.CompletedOrders);
@@ -137,6 +148,7 @@ public class BillingServiceTest : TestAppBase
         };
         await using var app = CreateAppWithAccount(accountProvider);
         var billingService = GetBillingService(app);
+        await SignInAtProvider(accountProvider);
 
         await Assert.ThrowsExactlyAsync<HttpRequestException>(() =>
             billingService.Purchase(AppUiContext.RequiredContext,
@@ -156,6 +168,7 @@ public class BillingServiceTest : TestAppBase
         };
         await using var app = CreateAppWithAccount(accountProvider);
         var billingService = GetBillingService(app);
+        await SignInAtProvider(accountProvider);
 
         // the money has moved and the account has the purchase: the person sees no error for it
         await billingService.Purchase(AppUiContext.RequiredContext,
@@ -175,8 +188,7 @@ public class BillingServiceTest : TestAppBase
 
         // Signed in at the provider: the service's own sign-in starts a store restore it does not wait for, which on a
         // loaded machine took the store after the purchase, and the state read below was that restore's (Started)
-        await accountProvider.TestAuthenticationProvider.SignIn(AppUiContext.RequiredContext,
-            new SignInOptions { ProviderId = AuthProviders.Google }, TestCt);
+        await SignInAtProvider(accountProvider);
 
         // the store's sheet outlives the session that opened it: someone signs out mid-purchase.
         // Whoever is signed in when the store finally answers is not who bought, so the proof must
@@ -193,6 +205,36 @@ public class BillingServiceTest : TestAppBase
         Assert.IsEmpty(accountProvider.TestBillingProvider.FinishedPurchases,
             "an unredeemed purchase stays open at the store");
         Assert.AreEqual(PurchaseState.None, billingService.PurchaseState);
+    }
+
+    // A purchase that waited for the store behind a silent restore was prepared for whoever was signed in once the
+    // store came free: one person's tap opened the store's sheet for the next person's account
+    [TestMethod]
+    public async Task A_purchase_waiting_for_the_store_never_opens_for_the_next_person()
+    {
+        var accountProvider = new TestAccountProvider();
+        var authenticationProvider = accountProvider.TestAuthenticationProvider;
+        await using var app = CreateAppWithAccount(accountProvider);
+        var billingService = GetBillingService(app);
+        authenticationProvider.NextUserId = "user-a";
+        await SignInAtProvider(accountProvider);
+
+        // a silent restore keeps the store, and A asks for a purchase behind it
+        var restoreGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        accountProvider.TestBillingProvider.RestoreGate = restoreGate;
+        var restore = billingService.RestorePurchase(AppUiContext.RequiredContext, TestCt);
+        await accountProvider.TestBillingProvider.RestoreHeld.Task.WaitAsync(TestCt);
+        var purchase = billingService.Purchase(AppUiContext.RequiredContext,
+            new PurchaseParams { PlanToken = "test_plan_1m" }, TestCt);
+
+        // B signs in before the store comes free
+        authenticationProvider.NextUserId = "user-b";
+        await SignInAtProvider(accountProvider);
+        restoreGate.SetResult();
+        await restore;
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => purchase);
+        Assert.AreEqual(0, accountProvider.TestBillingProvider.PurchaseCount, "The store's sheet opened for B.");
     }
 
     // No subscription is nothing for a store to manage: a stale page that still asked for a free account was handed to
@@ -228,6 +270,27 @@ public class BillingServiceTest : TestAppBase
             billingService.GetStoreInfo(cancellationTokenSource.Token));
     }
 
+    // A store that prices for the person signed in, as the web store does in their currency, had its plans taken for
+    // whoever was signed in once they came: the catalog says whose prices it holds, the person's signed in as it is asked
+    [TestMethod]
+    public async Task A_catalog_says_whose_prices_it_holds()
+    {
+        var accountProvider = new TestAccountProvider();
+        var authenticationProvider = accountProvider.TestAuthenticationProvider;
+        await using var app = CreateAppWithAccount(accountProvider);
+        var billingService = GetBillingService(app);
+        await SignInAtProvider(accountProvider);
+        var storeInfo = await billingService.GetStoreInfo(TestCt);
+        Assert.AreEqual(authenticationProvider.UserId, storeInfo.UserId);
+
+        // another person signs in, and the next catalog is theirs, asked once
+        authenticationProvider.NextUserId = "user-b";
+        await SignInAtProvider(accountProvider);
+        storeInfo = await billingService.GetStoreInfo(TestCt);
+        Assert.AreEqual("user-b", storeInfo.UserId);
+        Assert.AreEqual(2, accountProvider.TestBillingProvider.PricingCount);
+    }
+
     // A backend that cannot be asked is no answer to whether the account is served: the free account held here went on
     // to the store, though it may have been served since on another device, and its person paid twice
     [TestMethod]
@@ -255,8 +318,7 @@ public class BillingServiceTest : TestAppBase
         var accountProvider = new TestAccountProvider();
         await using var app = CreateAppWithAccount(accountProvider);
         var billingService = GetBillingService(app);
-        await accountProvider.TestAuthenticationProvider.SignIn(AppUiContext.RequiredContext,
-            new SignInOptions { ProviderId = AuthProviders.Google }, TestCt);
+        await SignInAtProvider(accountProvider);
 
         using var cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(TestCt);
         accountProvider.TestBillingProvider.WhileStoreIsAnswering = () => {
@@ -376,6 +438,7 @@ public class BillingServiceTest : TestAppBase
         };
         await using var app = CreateAppWithAccount(accountProvider);
         var billingService = GetBillingService(app);
+        await SignInAtProvider(accountProvider);
 
         var purchaseParams = new PurchaseParams { PlanToken = "test_plan_1m" };
         await Assert.ThrowsExactlyAsync<Exception>(() =>
@@ -391,6 +454,7 @@ public class BillingServiceTest : TestAppBase
         var accountProvider = new TestAccountProvider();
         await using var app = CreateAppWithAccount(accountProvider);
         var billingService = GetBillingService(app);
+        await SignInAtProvider(accountProvider);
 
         var restored = await billingService.RestorePurchase(AppUiContext.RequiredContext, TestCt);
 
@@ -406,16 +470,17 @@ public class BillingServiceTest : TestAppBase
         // restore too: for the account restoring, with the backend's ticket
         var accountProvider = new TestAccountProvider {
             TestBillingProvider = { RestoreResult = new PurchaseProof { Value = "restored_purchase_data" } },
-            TestOrderProcessor = {
-                Attribution = new PurchaseAttribution { UserId = Guid.NewGuid().ToString(), ServiceTicket = "ticket-1" }
-            }
+            TestOrderProcessor = { ServiceTicket = "ticket-1" }
         };
         await using var app = CreateAppWithAccount(accountProvider);
         var billingService = GetBillingService(app);
+        await SignInAtProvider(accountProvider);
 
         await billingService.RestorePurchase(AppUiContext.RequiredContext, TestCt);
 
-        Assert.AreSame(accountProvider.TestOrderProcessor.Attribution, accountProvider.TestBillingProvider.LastRestoreAttribution);
+        Assert.AreSame(accountProvider.TestOrderProcessor.LastAttribution,
+            accountProvider.TestBillingProvider.LastRestoreAttribution);
+
         Assert.AreEqual("ticket-1", accountProvider.TestBillingProvider.LastRestoreAttribution?.ServiceTicket);
     }
 
@@ -427,6 +492,7 @@ public class BillingServiceTest : TestAppBase
         };
         await using var app = CreateAppWithAccount(accountProvider);
         var billingService = GetBillingService(app);
+        await SignInAtProvider(accountProvider);
 
         var restored = await billingService.RestorePurchase(AppUiContext.RequiredContext, TestCt);
 
@@ -605,7 +671,7 @@ public class BillingServiceTest : TestAppBase
 
         profile = app.CurrentVpnProfileInfo;
         Assert.IsNotNull(profile);
-        Assert.AreEqual(VpnHood.AppLogic.Api.Sessions.SessionErrorCode.AccessExpired,
+        Assert.AreEqual(ApiSessionErrorCode.AccessExpired,
             profile.AccessCodeRefusal?.ErrorCode,
             "the refusal is the record that premium ended; no second flag carries the same news");
     }

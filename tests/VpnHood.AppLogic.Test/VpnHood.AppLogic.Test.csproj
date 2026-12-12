@@ -36,6 +36,20 @@
 
 		<!-- as are the film's plays, which its screens end -->
 		<Compile Include="..\..\src\libs\AppLogic\VpnHood.AppLogic.App.Android\Activities\AssetVideoPlays.cs" Link="Android\AssetVideoPlays.cs" />
+
+		<!-- and the stores' waits for their payment dialogs, from projects only Windows and Apple heads build -->
+		<Compile Include="..\..\src\libs\AppLogic\VpnHood.AppLogic.Stores.MicrosoftStore\QueuedStoreDialog.cs" Link="Stores\QueuedStoreDialog.cs" />
+		<Compile Include="..\..\src\libs\AppLogic\VpnHood.AppLogic.Stores.AppStore.Billing\PaymentSheetWait.cs" Link="Stores\PaymentSheetWait.cs" />
+
+		<!-- and Play billing's connection, whose client is made again where its connect never answers -->
+		<Compile Include="..\..\src\libs\AppLogic\VpnHood.AppLogic.Stores.GooglePlay.Billing\BillingConnection.cs" Link="Stores\BillingConnection.cs" />
+		<Compile Include="..\..\src\libs\AppLogic\VpnHood.AppLogic.Stores.GooglePlay.Billing\IBillingClientSource.cs" Link="Stores\IBillingClientSource.cs" />
+		<Compile Include="..\..\src\libs\AppLogic\VpnHood.AppLogic.Stores.GooglePlay.Billing\PurchaseFlowSlot.cs" Link="Stores\PurchaseFlowSlot.cs" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<!-- the account and store doubles, which the UI's tests drive the pages with too -->
+		<InternalsVisibleTo Include="VpnHood.AppUi.Test" />
 	</ItemGroup>
 
 	<ItemGroup>

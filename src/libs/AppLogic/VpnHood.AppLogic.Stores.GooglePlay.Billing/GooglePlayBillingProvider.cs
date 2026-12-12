@@ -1,7 +1,6 @@
 using System.Text.Json;
 using Android.BillingClient.Api;
 using Android.Content;
-using Android.Gms.Common;
 using Microsoft.Extensions.Logging;
 using VpnHood.AppLogic.Abstractions.Billing;
 using VpnHood.AppLogic.Stores.GooglePlay.Billing.Exceptions;
@@ -20,18 +19,16 @@ namespace VpnHood.AppLogic.Stores.GooglePlay.Billing;
 /// <summary>Provides Google Play's billing, through the Play Billing Library.</summary>
 public class GooglePlayBillingProvider : IBillingProvider
 {
-    private readonly Lazy<BillingClient> _billingClient;
-
-    // the connection under way, which every caller joins: a caller's cancel ends its own wait, never the connection
-    private readonly Lock _connectionLock = new();
-    private Task<BillingResult>? _connectionTask;
-    private readonly Lock _purchaseLock = new();
-    private TaskCompletionSource<PurchaseProof>? _purchaseCompletionSource; // the flow Play answers, until its answer
-    private bool _isPurchaseAbandoned; // the flow's wait ended at its limit: Play's late answer is redeemed by no one
-
-    // Play answers a connection in a moment; each caller's wait ends here, so one Play never answers holds no caller
-    // for good. The connection itself has no cancel, so a later caller joins it again
+    // Play answers a connection in a moment: one it never answers retires its client at this limit, for the next
+    // request's new one
     private static readonly TimeSpan ConnectionTimeout = TimeSpan.FromSeconds(30);
+
+    // Play answers a query in a moment: one it never answers ends at this limit, as its caller keeps the store's queue,
+    // a silent restore's included, which every purchase waits behind
+    private static readonly TimeSpan PlayCallTimeout = TimeSpan.FromSeconds(30);
+
+    private readonly PlayPurchaseFlow _purchaseFlow = new();
+    private readonly BillingConnection<BillingClient> _connection;
 
     // the person's time on Play's payment sheet, which shows only with the app in front, and Play answers as it closes
     private static readonly TimeSpan PaymentSheetTimeout = TimeSpan.FromMinutes(30);
@@ -57,10 +54,10 @@ public class GooglePlayBillingProvider : IBillingProvider
 
     /// <inheritdoc/>
     /// <remarks>
-    /// It opens Play's subscriptions screen by its deep link: at the app's own subscription where the store account owns
-    /// one, and at the account's list otherwise or where that one cannot be named. It returns once the link is handed
-    /// to Android. Play's calls take no token: a cancel ends the wait for each, and the wait for its connection ends at
-    /// 30 seconds with a <see cref="TimeoutException"/>.
+    /// It opens Play's subscriptions screen by its deep link: at the app's own subscription where the store account
+    /// owns one, and at the account's list otherwise or where that one cannot be named. It returns once the link is
+    /// handed to Android. Play's calls take no token: a cancel ends the wait for each, and each, its connection's
+    /// included, ends at 30 seconds with a <see cref="TimeoutException"/>.
     /// </remarks>
     public async Task OpenSubscriptionManagement(IUiContext? uiContext, CancellationToken cancellationToken)
     {
@@ -102,71 +99,15 @@ public class GooglePlayBillingProvider : IBillingProvider
     /// <remarks>It connects to Play's billing service at its first call that needs it.</remarks>
     public GooglePlayBillingProvider()
     {
-        _billingClient = new Lazy<BillingClient>(() => {
-            var builder = BillingClient.NewBuilder(Application.Context);
-            builder.SetListener(PurchasesUpdatedListener);
-
-            // We don't have the On-Time Purchase in this app, but if EnablePendingPurchases is not implemented,
-            // we get the error "Pending purchases for one-time products must be supported."
-            return builder.EnablePendingPurchases(
-                PendingPurchasesParams.NewBuilder().EnableOneTimeProducts().Build()
-            ).Build();
-        });
-    }
-
-    // Play's listener contract: the list is null on every non-Ok result and may be null or empty
-    // even with Ok. GoogleBillingErrors.Create refuses an Ok result by design, so the order-less
-    // Ok outcomes below are named here explicitly rather than routed through it.
-    private void PurchasesUpdatedListener(BillingResult billingResult, IList<Purchase>? purchases)
-    {
-        TaskCompletionSource<PurchaseProof>? purchaseCompletionSource;
-        bool isPurchaseAbandoned;
-        lock (_purchaseLock) {
-            purchaseCompletionSource = _purchaseCompletionSource;
-            isPurchaseAbandoned = _isPurchaseAbandoned;
-        }
-
-        if (isPurchaseAbandoned)
-            VhLogger.Instance.LogWarning(
-                "Google Play answered a purchase the app no longer waited for; a Restore delivers a payment made. " +
-                "ResponseCode: {ResponseCode}", billingResult.ResponseCode);
-
-        if (billingResult.ResponseCode != BillingResponseCode.Ok) {
-            purchaseCompletionSource?.TrySetException(GoogleBillingErrors.Create(billingResult));
-            return;
-        }
-
-        var purchasedItem = purchases?.FirstOrDefault();
-        if (purchasedItem == null) {
-            purchaseCompletionSource?.TrySetException(new BillingException(BillingErrorCode.Unknown,
-                "Google Play returned OK without a purchase."));
-            return;
-        }
-
-        // Play sets no order id while a purchase is still pending; the token alone cannot
-        // tell the two apart, so the order id stays the pending probe even though only the
-        // token travels onward
-        if (purchasedItem.OrderId != null) {
-            purchaseCompletionSource?.TrySetResult(new PurchaseProof { Value = purchasedItem.PurchaseToken });
-            return;
-        }
-
-        // Based on Google document, orderId is null on pending state.
-        // The pending state must be handled in the UI to let the user know their subscription will be
-        // available when Google accepts payment and changes the purchase state to PURCHASED.
-        // Any other order-less purchase is a state Play does not document; it must not throw on us.
-        purchaseCompletionSource?.TrySetException(
-            purchasedItem.PurchaseState == Android.BillingClient.Api.PurchaseState.Pending
-                ? GoogleBillingErrors.Create(billingResult, purchasedItem.PurchaseState)
-                : new BillingException(BillingErrorCode.Unknown,
-                    $"Google Play returned a purchase without an order id. PurchaseState: {purchasedItem.PurchaseState}"));
+        _connection = new BillingConnection<BillingClient>(new PlayBillingClientSource(_purchaseFlow),
+            ConnectionTimeout);
     }
 
     /// <inheritdoc/>
     /// <remarks>
     /// A plan's token names the product and its offer; a device whose Play does not sell subscriptions throws a
-    /// <see cref="BillingException"/>. Play's calls take no token: a cancel ends the wait for each, and the wait for its
-    /// connection ends at 30 seconds with a <see cref="TimeoutException"/>.
+    /// <see cref="BillingException"/>. Play's calls take no token: a cancel ends the wait for each, and each, its
+    /// connection's included, ends at 30 seconds with a <see cref="TimeoutException"/>.
     /// </remarks>
     public async Task<IReadOnlyList<SubscriptionPlan>> GetSubscriptionPlans(IReadOnlyList<string> productIds,
         CancellationToken cancellationToken)
@@ -266,10 +207,10 @@ public class GooglePlayBillingProvider : IBillingProvider
             .Build();
 
         // Query Google Play Billing for Product Details
-        // Play's call takes no token: the cancel ends the wait
+        // Play's call takes no token: the cancel ends the wait, as its own limit does
         var productDetailsResult = await billingClient
             .QueryProductDetailsAsync(productDetailsParams)
-            .WaitAsync(cancellationToken)
+            .WaitAsync(PlayCallTimeout, cancellationToken)
             .Vhc();
 
         // Play's own error, where its empty list read as products it does not know
@@ -286,8 +227,9 @@ public class GooglePlayBillingProvider : IBillingProvider
     /// every purchase to one listener, so callers must not run two purchases at once; one that finds an unfinished flow
     /// throws <see cref="InvalidOperationException"/>. The sheet opens on the UI thread, never after a cancel. Play's
     /// calls take no token: a cancel ends the wait for each but the sheet's, as the person may still pay, which Play's
-    /// answer ends, or 30 minutes with a <see cref="TimeoutException"/>; the wait for its connection ends at 30 seconds
-    /// with a <see cref="TimeoutException"/>.
+    /// answer ends, or 30 minutes with a <see cref="TimeoutException"/>, after which the next purchase begins on a new
+    /// billing client; each call before the sheet, its connection's included, ends at 30 seconds with a
+    /// <see cref="TimeoutException"/>.
     /// </remarks>
     /// <exception cref="System.Text.Json.JsonException">
     /// The plan token is malformed JSON, or cannot be read as a plan token.
@@ -321,21 +263,11 @@ public class GooglePlayBillingProvider : IBillingProvider
             .SetProductDetailsParamsList([productParam])
             .Build();
 
-        // Play reports every purchase to ONE listener, so this provider tracks one flow at a time: a second would
-        // leave the first caller waiting on a source nothing completes. The app serializes store calls, so this is the
-        // fail-loud backstop for a caller that does not. Taken under the lock and before any state of the purchase's,
-        // so a refused call leaves the other's alone. Completed from Android's main thread by the listener: whatever
-        // awaits the purchase must not resume inside that callback frame
-        var purchaseCompletionSource =
-            new TaskCompletionSource<PurchaseProof>(TaskCreationOptions.RunContinuationsAsynchronously);
-        lock (_purchaseLock) {
-            if (_purchaseCompletionSource is { Task.IsCompleted: false })
-                throw new InvalidOperationException("A purchase is already in progress.");
-
-            _purchaseCompletionSource = purchaseCompletionSource;
-            _isPurchaseAbandoned = false;
-        }
-
+        // The payment keeps its client, as one retired would leave its answer with no listener. Then one flow at a
+        // time, which the app's serialized store calls keep, so this is the fail-loud backstop for a caller that does
+        // not; taken before any state of the purchase's, so a refused call leaves the other's alone
+        using var paymentScope = _connection.BeginPayment(billingClient);
+        var purchaseCompletionSource = _purchaseFlow.Begin(billingClient);
         var isLaunched = false;
         try {
             PurchaseState = PurchaseState.Started;
@@ -356,12 +288,13 @@ public class GooglePlayBillingProvider : IBillingProvider
             // person may still pay, and a proof nobody waited for was never redeemed; so no second flow starts under it
             isLaunched = true;
             try {
-                return await purchaseCompletionSource.Task.WaitAsync(PaymentSheetTimeout).Vhc();
+                return await purchaseCompletionSource.Task.WaitAsync(PaymentSheetTimeout, CancellationToken.None).Vhc();
             }
             catch (TimeoutException) {
-                lock (_purchaseLock)
-                    _isPurchaseAbandoned = true;
-
+                // Play may still answer the abandoned flow, on its client's listener alone: the flow is let go, and the
+                // client goes as the payment ends, so the next purchase begins on a new one and never takes that answer
+                _purchaseFlow.Abandon(purchaseCompletionSource);
+                paymentScope.RetireClient();
                 throw;
             }
         }
@@ -381,8 +314,8 @@ public class GooglePlayBillingProvider : IBillingProvider
     /// <inheritdoc/>
     /// <remarks>
     /// It queries the store account's subscriptions, without a prompt, and presents the newest one Play has given an
-    /// order ID, so not one still pending. Play's calls take no token: a cancel ends the wait for each, and the wait for
-    /// its connection ends at 30 seconds with a <see cref="TimeoutException"/>.
+    /// order ID, so not one still pending. Play's calls take no token: a cancel ends the wait for each, and each, its
+    /// connection's included, ends at 30 seconds with a <see cref="TimeoutException"/>.
     /// </remarks>
     public async Task<PurchaseProof?> RestorePurchase(IUiContext? uiContext, PurchaseAttribution attribution,
         CancellationToken cancellationToken)
@@ -412,8 +345,9 @@ public class GooglePlayBillingProvider : IBillingProvider
             .SetProductType(BillingClient.ProductType.Subs)
             .Build();
 
-        var queryResult = await billingClient.QueryPurchasesAsync(queryPurchasesParams).WaitAsync(cancellationToken)
-            .Vhc();
+        var queryResult = await billingClient.QueryPurchasesAsync(queryPurchasesParams)
+            .WaitAsync(PlayCallTimeout, cancellationToken).Vhc();
+
         if (queryResult.Result.ResponseCode != BillingResponseCode.Ok)
             throw GoogleBillingErrors.Create(queryResult.Result);
 
@@ -423,38 +357,12 @@ public class GooglePlayBillingProvider : IBillingProvider
             .FirstOrDefault();
     }
 
-    // Play's connection takes no token: a cancel or ConnectionTimeout ends the wait, and the connection goes on for the
-    // next caller to join
+    // Play's connection takes no token: a cancel ends the caller's wait, and ConnectionTimeout the connection, whose
+    // client is then made again
     private async Task<BillingClient> GetSafeBillingClient(CancellationToken cancellationToken)
     {
-        // a caller canceled already makes no client and starts no connection
-        cancellationToken.ThrowIfCancellationRequested();
-        if (_billingClient.Value.IsReady)
-            return _billingClient.Value;
-
         try {
-            var googleApiAvailability = GoogleApiAvailability.Instance;
-            var result = googleApiAvailability.IsGooglePlayServicesAvailable(Application.Context);
-            if (result != ConnectionResult.Success)
-                throw GoogleBillingErrors.PlayUnavailable();
-
-            Task<BillingResult> connectionTask;
-            lock (_connectionLock) {
-                // a connection made since the look above
-                if (_billingClient.Value.IsReady)
-                    return _billingClient.Value;
-
-                if (_connectionTask is null or { IsCompleted: true })
-                    _connectionTask = _billingClient.Value.StartConnectionAsync();
-
-                connectionTask = _connectionTask;
-            }
-
-            var billingResult = await connectionTask.WaitAsync(ConnectionTimeout, cancellationToken).Vhc();
-            if (billingResult.ResponseCode != BillingResponseCode.Ok)
-                throw GoogleBillingErrors.Create(billingResult);
-
-            return _billingClient.Value;
+            return await _connection.GetReadyClient(cancellationToken).Vhc();
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
             throw;
@@ -468,7 +376,6 @@ public class GooglePlayBillingProvider : IBillingProvider
     /// <inheritdoc/>
     public void Dispose()
     {
-        if (_billingClient.IsValueCreated)
-            _billingClient.Value.Dispose();
+        _connection.Dispose();
     }
 }

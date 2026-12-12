@@ -35,7 +35,12 @@ public class PortalTest
     private const string SignInRoute = "POST /auth/sessions";
     private const string SignOutRoute = "DELETE /auth/sessions/current";
     private const string RestoreOptionsRoute = "POST /auth/restore-credentials/assertion-options";
+    private const string RegistrationOptionsRoute = "POST /auth/restore-credentials/registration-options";
+    private const string RegistrationRoute = "POST /auth/restore-credentials";
+    private const string RetireRoute = "DELETE /auth/restore-credentials";
+    private const string PurchaseRoute = "POST /billing/purchases";
     private static readonly Guid ExternalUid = Guid.Parse("c0ffee00-0000-4000-8000-000000000001");
+    private static readonly Guid OtherUid = Guid.Parse("c0ffee00-0000-4000-8000-000000000002");
 
     private TestPortalServer _portal = null!;
     private string _storageFolder = null!;
@@ -57,12 +62,12 @@ public class PortalTest
     }
 
     /// <summary>The sign-in answer: identity and lifetime only — who the person is comes from GET /account.</summary>
-    private static object SignInData(string accessToken = "session-token-1")
+    private static object SignInData(string accessToken = "session-token-1", Guid? userId = null)
     {
         return new {
             accessToken,
             expiresAt = DateTime.UtcNow.AddDays(30).ToString("O"),
-            userId = ExternalUid.ToString()
+            userId = (userId ?? ExternalUid).ToString()
         };
     }
 
@@ -232,14 +237,13 @@ public class PortalTest
         await authenticationProvider.SignIn(new TestUiContext(), new SignInOptions { ProviderId = AuthProviders.Google },
             TestCt);
 
-        var attribution = await orderProcessor.PreparePurchase(TestCt);
+        var order = await orderProcessor.PreparePurchase(TestCt);
         // one value for every store: the portal's uid, a UUID so Apple can take it as its
         // appAccountToken without the abstraction carrying a field per store
-        Assert.AreEqual(ExternalUid.ToString(), attribution.UserId);
-        Assert.IsTrue(Guid.TryParse(attribution.UserId, out _), "every store needs it parseable as a UUID");
+        Assert.AreEqual(ExternalUid.ToString(), order.Attribution.UserId);
+        Assert.IsTrue(Guid.TryParse(order.Attribution.UserId, out _), "every store needs it parseable as a UUID");
 
-        await orderProcessor.CompleteOrder(new PurchaseProof { Value = "purchase-token-xyz" },
-            TestCt);
+        await order.CompleteOrder(new PurchaseProof { Value = "purchase-token-xyz" }, TestCt);
 
         var request = _portal.Requests.Single(x => x.Route == "POST /billing/purchases");
         Assert.AreEqual(StoreIds.GooglePlay, request.Body.GetProperty("storeId").GetString());
@@ -265,15 +269,15 @@ public class PortalTest
             TestCt);
 
         // the Microsoft Store gives no receipt: the app makes the proof from the portal's ticket
-        var attribution = await orderProcessor.PreparePurchase(TestCt);
-        Assert.AreEqual(ExternalUid.ToString(), attribution.UserId);
-        Assert.AreEqual("ticket-xyz", attribution.ServiceTicket);
+        var order = await orderProcessor.PreparePurchase(TestCt);
+        Assert.AreEqual(ExternalUid.ToString(), order.Attribution.UserId);
+        Assert.AreEqual("ticket-xyz", order.Attribution.ServiceTicket);
         var ticketRequest = _portal.Requests.Single(x => x.Route == "POST /billing/service-tickets");
         Assert.AreEqual(StoreIds.Microsoft, ticketRequest.Body.GetProperty("storeId").GetString());
         Assert.AreEqual(PackageName, ticketRequest.Body.GetProperty("packageName").GetString());
 
         // the key names the buyer: the product bought says which of their subscriptions it is
-        await orderProcessor.CompleteOrder(new PurchaseProof { Value = "store-id-key", ProductId = "9NMONTHLY" }, TestCt);
+        await order.CompleteOrder(new PurchaseProof { Value = "store-id-key", ProductId = "9NMONTHLY" }, TestCt);
         var purchase = _portal.Requests.Single(x => x.Route == "POST /billing/purchases");
         var proof = purchase.Body.GetProperty("proof");
         Assert.AreEqual("store-id-key", proof.GetProperty("storeIdKey").GetString());
@@ -293,8 +297,8 @@ public class PortalTest
         await authenticationProvider.SignIn(new TestUiContext(), new SignInOptions { ProviderId = AuthProviders.Google },
             TestCt);
 
-        var attribution = await orderProcessor.PreparePurchase(TestCt);
-        Assert.IsNull(attribution.ServiceTicket);
+        var order = await orderProcessor.PreparePurchase(TestCt);
+        Assert.IsNull(order.Attribution.ServiceTicket);
         Assert.IsFalse(_portal.Requests.Any(x => x.Route == "POST /billing/service-tickets"));
     }
 
@@ -425,9 +429,9 @@ public class PortalTest
         var externalProvider = new TestAuthenticationExternalProvider("google-id-token");
         using var authenticationProvider = CreateAuthenticationProvider(externalProvider);
 
-        var accessToken = await authenticationProvider.GetAccessToken(TestCt);
+        var session = await authenticationProvider.GetSession(TestCt);
 
-        Assert.AreEqual("old-session-token", accessToken);
+        Assert.AreEqual("old-session-token", session?.AccessToken);
         Assert.AreEqual(0, externalProvider.SignInCalls);
         Assert.IsFalse(_portal.Requests.Any(x => x.Route == SignInRoute));
     }
@@ -802,12 +806,56 @@ public class PortalTest
         Assert.AreEqual(0, (await accountProvider.GetProductIds(TestCt)).Count);
     }
 
+    // the token a request would carry, as the provider gives it with its account
+    private static async Task<string?> GetAccessToken(IAuthenticationProvider authenticationProvider,
+        CancellationToken cancellationToken)
+    {
+        var session = await authenticationProvider.GetSession(cancellationToken);
+        return session?.AccessToken;
+    }
+
     private PortalAuthenticationProvider CreateRestoringProvider(string? assertionResponseJson)
+    {
+        return CreateRestoringProvider(new TestRestoreCredentialProvider(assertionResponseJson));
+    }
+
+    private PortalAuthenticationProvider CreateRestoringProvider(
+        TestRestoreCredentialProvider restoreCredentialProvider,
+        TestAuthenticationExternalProvider? externalProvider = null)
     {
         return new PortalAuthenticationProvider(
             new Storage(new FileSystemStorageProvider(), _storageFolder), _portal.BaseUrl, PackageName,
-            [new TestAuthenticationExternalProvider("google-id-token")],
-            restoreCredentialProvider: new TestRestoreCredentialProvider(assertionResponseJson));
+            [externalProvider ?? new TestAuthenticationExternalProvider("google-id-token")],
+            restoreCredentialProvider: restoreCredentialProvider);
+    }
+
+    // a provider whose own limits are short, for a test of what comes past them
+    private PortalAuthenticationProvider CreateProviderWithLimits(
+        TestRestoreCredentialProvider? restoreCredentialProvider, TimeSpan limit,
+        TestAuthenticationExternalProvider? externalProvider = null)
+    {
+        return new PortalAuthenticationProvider(
+            new Storage(new FileSystemStorageProvider(), _storageFolder), _portal.BaseUrl, PackageName,
+            [externalProvider ?? new TestAuthenticationExternalProvider("google-id-token")],
+            restoreCredentialProvider: restoreCredentialProvider) {
+            SignOutStepTimeout = limit,
+            EnrolTimeout = limit,
+            RestoreProbeTimeout = limit
+        };
+    }
+
+    private Task SignInWithGoogle(IAuthenticationProvider authenticationProvider)
+    {
+        return authenticationProvider.SignIn(new TestUiContext(),
+            new SignInOptions { ProviderId = AuthProviders.Google }, TestCt);
+    }
+
+    // a sign-in's answer with the enrolment of the device's key that follows it
+    private void EnqueueSignInWithEnrolment(string accessToken, Guid userId, string credentialId)
+    {
+        _portal.Enqueue(SignInRoute, SignInData(accessToken, userId));
+        _portal.Enqueue(RegistrationOptionsRoute, new { requestJson = "{}" });
+        _portal.Enqueue(RegistrationRoute, new { credentialId });
     }
 
     // The zero-tap check takes the app's window, which is process-wide: never beside a test that clears it.
@@ -820,9 +868,9 @@ public class PortalTest
 
         // no key on this device, a final answer: the next process asks nothing
         using var firstProcess = CreateRestoringProvider(assertionResponseJson: null);
-        Assert.IsNull(await firstProcess.GetAccessToken(TestCt));
+        Assert.IsNull(await firstProcess.GetSession(TestCt));
         using var secondProcess = CreateRestoringProvider(assertionResponseJson: null);
-        Assert.IsNull(await secondProcess.GetAccessToken(TestCt));
+        Assert.IsNull(await secondProcess.GetSession(TestCt));
 
         Assert.ContainsSingle(_portal.Requests.Where(x => x.Route == RestoreOptionsRoute));
     }
@@ -835,10 +883,10 @@ public class PortalTest
 
         // nothing scripted, so the portal answers 500: the next process asks again
         using var firstProcess = CreateRestoringProvider(assertionResponseJson: null);
-        Assert.IsNull(await firstProcess.GetAccessToken(TestCt));
+        Assert.IsNull(await firstProcess.GetSession(TestCt));
         _portal.Enqueue(RestoreOptionsRoute, new { requestJson = "{}" });
         using var secondProcess = CreateRestoringProvider(assertionResponseJson: null);
-        Assert.IsNull(await secondProcess.GetAccessToken(TestCt));
+        Assert.IsNull(await secondProcess.GetSession(TestCt));
 
         Assert.AreEqual(2, _portal.Requests.Count(x => x.Route == RestoreOptionsRoute));
     }
@@ -862,9 +910,9 @@ public class PortalTest
         _portal.Enqueue(SignInRoute, RestoreRefusal());
 
         using var firstProcess = CreateRestoringProvider(assertionResponseJson: """{"id":"key-1"}""");
-        Assert.IsNull(await firstProcess.GetAccessToken(TestCt));
+        Assert.IsNull(await firstProcess.GetSession(TestCt));
         using var secondProcess = CreateRestoringProvider(assertionResponseJson: """{"id":"key-1"}""");
-        Assert.IsNull(await secondProcess.GetAccessToken(TestCt));
+        Assert.IsNull(await secondProcess.GetSession(TestCt));
 
         Assert.AreEqual(2, _portal.Requests.Count(x => x.Route == RestoreOptionsRoute));
         Assert.AreEqual(2, _portal.Requests.Count(x => x.Route == SignInRoute));
@@ -883,7 +931,7 @@ public class PortalTest
         _portal.Enqueue(SignInRoute, SignInData());
 
         using var authenticationProvider = CreateRestoringProvider(assertionResponseJson: """{"id":"key-1"}""");
-        Assert.AreEqual("session-token-1", await authenticationProvider.GetAccessToken(TestCt));
+        Assert.AreEqual("session-token-1", await GetAccessToken(authenticationProvider, TestCt));
         Assert.AreEqual(2, _portal.Requests.Count(x => x.Route == RestoreOptionsRoute));
     }
 
@@ -900,7 +948,7 @@ public class PortalTest
         _portal.Enqueue("POST /auth/restore-credentials/registration-options", new { requestJson = "{}" });
         _portal.Enqueue("POST /auth/restore-credentials", new { credentialId = "key-1" });
         using var authenticationProvider = CreateRestoringProvider(assertionResponseJson: """{"id":"key-1"}""");
-        Assert.AreEqual("session-token-1", await authenticationProvider.GetAccessToken(TestCt));
+        Assert.AreEqual("session-token-1", await GetAccessToken(authenticationProvider, TestCt));
 
         _portal.Enqueue("DELETE /auth/restore-credentials", new TestPortalServer.ErrorScript {
             Code = "internal_error", Detail = "The portal could not retire the key.", StatusCode = 500
@@ -951,5 +999,673 @@ public class PortalTest
                 new TestAuthenticationExternalProvider("token-1"),
                 new TestAuthenticationExternalProvider("token-2"));
         });
+    }
+
+    // A zero-tap restore that answered after a sign-in put its own session in the sign-in's place; once it no longer
+    // could, it still had the portal make one, never revoked
+    [TestMethod]
+    [DoNotParallelize]
+    public async Task An_interactive_sign_in_wins_over_a_late_zero_tap_restore()
+    {
+        AppUiContext.Context = new TestUiContext();
+        var restoreCredentialProvider = new TestRestoreCredentialProvider("""{"id":"key-1"}""") {
+            TryGetGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)
+        };
+
+        _portal.Enqueue(RestoreOptionsRoute, new { requestJson = "{}" });
+        using var authenticationProvider = CreateRestoringProvider(restoreCredentialProvider);
+        var read = GetAccessToken(authenticationProvider, TestCt);
+        await restoreCredentialProvider.TryGetHeld.Task.WaitAsync(TestCt);
+
+        // the person signs in while the platform answers the restore
+        EnqueueSignInWithEnrolment("interactive-token", OtherUid, "key-2");
+        await SignInWithGoogle(authenticationProvider);
+        _portal.Enqueue(SignInRoute, SignInData("restored-token"));
+        restoreCredentialProvider.TryGetGate.SetResult();
+
+        Assert.AreEqual("interactive-token", await read);
+        Assert.AreEqual(OtherUid.ToString(), authenticationProvider.UserId);
+        using var reloadedProvider = CreateAuthenticationProvider();
+        Assert.AreEqual(OtherUid.ToString(), reloadedProvider.UserId);
+        Assert.AreEqual("Bearer interactive-token",
+            _portal.Requests.Single(x => x.Route == RegistrationRoute).Authorization);
+
+        // the restore, its turn lost, asked the portal for no session it could not keep
+        Assert.ContainsSingle(_portal.Requests.Where(x => x.Route == SignInRoute));
+    }
+
+    // A reader during the zero-tap restore read nobody signed in, as the restore's turn was taken before its answer;
+    // one without a window did not even wait for it
+    [TestMethod]
+    [DoNotParallelize]
+    public async Task Readers_during_a_zero_tap_restore_share_its_answer()
+    {
+        AppUiContext.Context = new TestUiContext();
+        var restoreCredentialProvider = new TestRestoreCredentialProvider("""{"id":"key-1"}""") {
+            TryGetGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)
+        };
+
+        _portal.Enqueue(RestoreOptionsRoute, new { requestJson = "{}" });
+        using var authenticationProvider = CreateRestoringProvider(restoreCredentialProvider);
+        var firstRead = GetAccessToken(authenticationProvider, TestCt);
+        await restoreCredentialProvider.TryGetHeld.Task.WaitAsync(TestCt);
+
+        // the window goes, as an Android activity between two; a second reader waits for the answer all the same, and a
+        // third gives up its wait. The window comes back as the test ends, for the tests after it
+        AppUiContext.Context = null;
+        try {
+            var secondRead = GetAccessToken(authenticationProvider, TestCt);
+            using var thirdCancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(TestCt);
+            var thirdRead = GetAccessToken(authenticationProvider, thirdCancellationTokenSource.Token);
+            await thirdCancellationTokenSource.CancelAsync();
+            await Assert.ThrowsAsync<OperationCanceledException>(() => thirdRead);
+
+            EnqueueSignInWithEnrolment("session-token-1", ExternalUid, "key-1");
+            restoreCredentialProvider.TryGetGate.SetResult();
+
+            Assert.AreEqual("session-token-1", await firstRead);
+            Assert.AreEqual("session-token-1", await secondRead);
+            Assert.AreEqual(1, restoreCredentialProvider.TryGetCount);
+            Assert.ContainsSingle(_portal.Requests.Where(x => x.Route == SignInRoute));
+        }
+        finally {
+            AppUiContext.Context = new TestUiContext();
+        }
+    }
+
+    // A sign-in and sign-out during the zero-tap restore were followed by the restore's own sign-in: a person who
+    // signed out deliberately was signed back in
+    [TestMethod]
+    [DoNotParallelize]
+    public async Task A_sign_out_during_a_zero_tap_restore_keeps_the_device_signed_out()
+    {
+        AppUiContext.Context = new TestUiContext();
+        var restoreCredentialProvider = new TestRestoreCredentialProvider("""{"id":"key-1"}""") {
+            TryGetGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)
+        };
+
+        _portal.Enqueue(RestoreOptionsRoute, new { requestJson = "{}" });
+        using var authenticationProvider = CreateRestoringProvider(restoreCredentialProvider);
+        var read = GetAccessToken(authenticationProvider, TestCt);
+        await restoreCredentialProvider.TryGetHeld.Task.WaitAsync(TestCt);
+
+        EnqueueSignInWithEnrolment("interactive-token", ExternalUid, "key-2");
+        await SignInWithGoogle(authenticationProvider);
+        _portal.Enqueue(RetireRoute, TestPortalServer.NoContent);
+        _portal.Enqueue(SignOutRoute, TestPortalServer.NoContent);
+        await authenticationProvider.SignOut(new TestUiContext(), TestCt);
+
+        _portal.Enqueue(SignInRoute, SignInData("restored-token"));
+        restoreCredentialProvider.TryGetGate.SetResult();
+
+        Assert.IsNull(await read);
+        Assert.IsNull(authenticationProvider.UserId);
+        using var reloadedProvider = CreateAuthenticationProvider();
+        Assert.IsNull(reloadedProvider.UserId, "the session file must be gone");
+    }
+
+    // A caller that gave up during the restored session's enrolment got the token all the same, its cancel absorbed;
+    // the session stays for the next ask, which asks the restore nothing again
+    [TestMethod]
+    [DoNotParallelize]
+    public async Task A_cancel_during_the_restores_enrolment_keeps_the_session_and_ends_the_wait()
+    {
+        AppUiContext.Context = new TestUiContext();
+        var restoreCredentialProvider = new TestRestoreCredentialProvider("""{"id":"key-1"}""") {
+            CreateGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)
+        };
+
+        _portal.Enqueue(RestoreOptionsRoute, new { requestJson = "{}" });
+        _portal.Enqueue(SignInRoute, SignInData());
+        _portal.Enqueue(RegistrationOptionsRoute, new { requestJson = "{}" });
+        using var authenticationProvider = CreateRestoringProvider(restoreCredentialProvider);
+
+        using var cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(TestCt);
+        var read = GetAccessToken(authenticationProvider, cancellationTokenSource.Token);
+        await restoreCredentialProvider.CreateHeld.Task.WaitAsync(TestCt);
+        await cancellationTokenSource.CancelAsync();
+        await Assert.ThrowsAsync<OperationCanceledException>(() => read);
+
+        Assert.AreEqual("session-token-1", await GetAccessToken(authenticationProvider, TestCt));
+        Assert.AreEqual(1, restoreCredentialProvider.TryGetCount);
+        Assert.ContainsSingle(_portal.Requests.Where(x => x.Route == RestoreOptionsRoute));
+    }
+
+    // A sign-in during a sign-out's clear of the device's key made its own key first, which that clear then took
+    [TestMethod]
+    [DoNotParallelize]
+    public async Task A_sign_in_during_a_sign_outs_clear_keeps_its_own_key()
+    {
+        AppUiContext.Context = new TestUiContext();
+        var restoreCredentialProvider = new TestRestoreCredentialProvider(null);
+        var externalProvider = new TestAuthenticationExternalProvider("google-id-token");
+        using var authenticationProvider = CreateRestoringProvider(restoreCredentialProvider, externalProvider);
+        EnqueueSignInWithEnrolment("token-a", ExternalUid, "key-a");
+        await SignInWithGoogle(authenticationProvider);
+
+        // the device's key takes its time to clear, and another person signs in meanwhile
+        restoreCredentialProvider.ClearGate =
+            new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        _portal.Enqueue(RetireRoute, TestPortalServer.NoContent);
+        _portal.Enqueue(SignOutRoute, TestPortalServer.NoContent);
+        var signOut = authenticationProvider.SignOut(new TestUiContext(), TestCt);
+        await restoreCredentialProvider.ClearHeld.Task.WaitAsync(TestCt);
+        EnqueueSignInWithEnrolment("token-b", OtherUid, "key-b");
+        var signIn = SignInWithGoogle(authenticationProvider);
+
+        // the sign-in waits for the clear, its sheet not opened yet
+        Assert.AreEqual(1, externalProvider.SignInCalls, "The sign-in went beside the sign-out's clear.");
+        restoreCredentialProvider.ClearGate.SetResult();
+        await signOut;
+        await signIn;
+
+        CollectionAssert.AreEqual(
+            new[] { TestRestoreCredentialProvider.CreateCall, TestRestoreCredentialProvider.ClearCall,
+                TestRestoreCredentialProvider.CreateCall },
+            restoreCredentialProvider.EndedCalls.ToArray());
+
+        Assert.AreEqual(OtherUid.ToString(), authenticationProvider.UserId);
+    }
+
+    // A sign-out during the device key's enrolment read the session before the key's ID came, so the key it should
+    // retire stayed valid at the portal, and on the device, for a later restore to sign the person back in
+    [TestMethod]
+    [DoNotParallelize]
+    public async Task A_sign_out_retires_the_key_whose_enrolment_was_under_way()
+    {
+        AppUiContext.Context = new TestUiContext();
+        var restoreCredentialProvider = new TestRestoreCredentialProvider(null) {
+            CreateGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)
+        };
+
+        using var authenticationProvider = CreateRestoringProvider(restoreCredentialProvider);
+        EnqueueSignInWithEnrolment("token-a", ExternalUid, "key-a");
+        var signIn = SignInWithGoogle(authenticationProvider);
+        await restoreCredentialProvider.CreateHeld.Task.WaitAsync(TestCt);
+
+        _portal.Enqueue(RetireRoute, TestPortalServer.NoContent);
+        _portal.Enqueue(SignOutRoute, TestPortalServer.NoContent);
+        var signOut = authenticationProvider.SignOut(new TestUiContext(), TestCt);
+        restoreCredentialProvider.CreateGate.SetResult();
+        await signIn;
+        await signOut;
+
+        var retire = _portal.Requests.Single(x => x.Route == RetireRoute);
+        StringAssert.Contains(retire.Query, "credentialId=key-a");
+        Assert.AreEqual("Bearer token-a", retire.Authorization);
+        Assert.IsNull(authenticationProvider.UserId);
+    }
+
+    // The enrolment asked for the session at each request, so a sign-in during it registered one person's key under
+    // the next person's session
+    [TestMethod]
+    [DoNotParallelize]
+    public async Task An_enrolment_registers_its_key_by_its_own_session()
+    {
+        AppUiContext.Context = new TestUiContext();
+        var restoreCredentialProvider = new TestRestoreCredentialProvider(null) {
+            CreateGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)
+        };
+
+        var externalProvider = new TestAuthenticationExternalProvider("google-id-token");
+        using var authenticationProvider = CreateRestoringProvider(restoreCredentialProvider, externalProvider);
+        _portal.Enqueue(SignInRoute, SignInData("token-a"));
+        _portal.Enqueue(RegistrationOptionsRoute, new { requestJson = "{}" });
+        var firstSignIn = SignInWithGoogle(authenticationProvider);
+        await restoreCredentialProvider.CreateHeld.Task.WaitAsync(TestCt);
+
+        // another person signs in while the first person's key is made, and waits for it, its sheet not opened yet
+        _portal.Enqueue(SignInRoute, SignInData("token-b", OtherUid));
+        var secondSignIn = SignInWithGoogle(authenticationProvider);
+        Assert.AreEqual(1, externalProvider.SignInCalls, "The sign-in went beside the enrolment.");
+        _portal.Enqueue(RegistrationRoute, new { credentialId = "key-a" });
+        _portal.Enqueue(RegistrationOptionsRoute, new { requestJson = "{}" });
+        _portal.Enqueue(RegistrationRoute, new { credentialId = "key-b" });
+        restoreCredentialProvider.CreateGate.SetResult();
+        await firstSignIn;
+        await secondSignIn;
+
+        var registrations = _portal.Requests.Where(x => x.Route == RegistrationRoute).ToArray();
+        Assert.HasCount(2, registrations);
+        Assert.AreEqual("Bearer token-a", registrations[0].Authorization);
+        Assert.AreEqual("Bearer token-b", registrations[1].Authorization);
+        Assert.AreEqual(OtherUid.ToString(), authenticationProvider.UserId);
+    }
+
+    // A key's retirement that used up the sign-out's one limit left the session's revoke none: the session stayed valid
+    // at the portal
+    [TestMethod]
+    public async Task A_timed_out_key_retirement_still_revokes_the_session()
+    {
+        using var authenticationProvider = CreateProviderWithLimits(new TestRestoreCredentialProvider(null),
+            limit: TimeSpan.FromSeconds(3));
+
+        EnqueueSignInWithEnrolment("token-a", ExternalUid, "key-a");
+        await SignInWithGoogle(authenticationProvider);
+
+        // the portal answers the retirement past its limit, then the revoke at once
+        _portal.Enqueue(RetireRoute, TestPortalServer.NoContent, delay: TimeSpan.FromSeconds(4));
+        _portal.Enqueue(SignOutRoute, TestPortalServer.NoContent);
+        await authenticationProvider.SignOut(new TestUiContext(), TestCt);
+
+        Assert.AreEqual("Bearer token-a", _portal.Requests.Single(x => x.Route == SignOutRoute).Authorization);
+        Assert.IsNull(authenticationProvider.UserId);
+    }
+
+    // A sign-out whose key's retirement and device clear both failed left the key, which the next process restored the
+    // person with
+    [TestMethod]
+    [DoNotParallelize]
+    public async Task A_sign_out_whose_cleanup_failed_is_not_undone_by_a_later_restore()
+    {
+        AppUiContext.Context = new TestUiContext();
+        var restoreCredentialProvider = new TestRestoreCredentialProvider("""{"id":"key-a"}""") {
+            ClearException = new InvalidOperationException("Test: the platform cannot clear the key.")
+        };
+
+        using var firstProcess = CreateRestoringProvider(restoreCredentialProvider);
+        EnqueueSignInWithEnrolment("token-a", ExternalUid, "key-a");
+        await SignInWithGoogle(firstProcess);
+
+        // nothing scripted: the portal fails the key's retirement and the session's revoke
+        await firstProcess.SignOut(new TestUiContext(), TestCt);
+
+        // the next process, whose platform still holds the key, and a portal that would take it
+        _portal.Enqueue(RestoreOptionsRoute, new { requestJson = "{}" });
+        _portal.Enqueue(SignInRoute, SignInData("restored-token"));
+        using var secondProcess = CreateRestoringProvider(new TestRestoreCredentialProvider("""{"id":"key-a"}"""));
+        Assert.IsNull(await secondProcess.GetSession(TestCt));
+        Assert.IsEmpty(_portal.Requests.Where(x => x.Route == RestoreOptionsRoute));
+    }
+
+    // A sign-out that could not take the device's credentials from a sign-in under way gives up at its limit, having
+    // changed nothing
+    [TestMethod]
+    public async Task A_sign_out_that_cannot_take_the_credentials_throws_its_own_timeout_and_changes_nothing()
+    {
+        var externalProvider = new TestAuthenticationExternalProvider("google-id-token");
+        using var authenticationProvider = CreateProviderWithLimits(restoreCredentialProvider: null,
+            limit: TimeSpan.FromSeconds(1), externalProvider);
+
+        _portal.Enqueue(SignInRoute, SignInData("token-a"));
+        await SignInWithGoogle(authenticationProvider);
+
+        // another sign-in's sheet keeps the credentials
+        externalProvider.SignInGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var signInCancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(TestCt);
+        var signIn = authenticationProvider.SignIn(new TestUiContext(),
+            new SignInOptions { ProviderId = AuthProviders.Google }, signInCancellationTokenSource.Token);
+
+        await externalProvider.SignInHeld.Task.WaitAsync(TestCt);
+
+        await Assert.ThrowsExactlyAsync<TimeoutException>(() =>
+            authenticationProvider.SignOut(new TestUiContext(), TestCt));
+
+        Assert.AreEqual(ExternalUid.ToString(), authenticationProvider.UserId);
+        Assert.IsEmpty(_portal.Requests.Where(x => x.Route == SignOutRoute));
+        await signInCancellationTokenSource.CancelAsync();
+        await Assert.ThrowsAsync<OperationCanceledException>(() => signIn);
+    }
+
+    // A platform that never answered a canceled enrolment kept the device's credentials for the rest of the run: every
+    // later sign-in waited for good, and every sign-out timed out
+    [TestMethod]
+    public async Task An_enrolment_that_never_answers_frees_the_credentials_at_its_limit()
+    {
+        var createGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var restoreCredentialProvider = new TestRestoreCredentialProvider(null) {
+            CreateGate = createGate,
+            IsCancelIgnored = true
+        };
+
+        using var authenticationProvider = CreateProviderWithLimits(restoreCredentialProvider,
+            limit: TimeSpan.FromSeconds(1));
+
+        try {
+            _portal.Enqueue(SignInRoute, SignInData("token-a"));
+            _portal.Enqueue(RegistrationOptionsRoute, new { requestJson = "{}" });
+            await SignInWithGoogle(authenticationProvider).WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+
+            // the next sign-in goes through, its own enrolment ended at its limit too
+            _portal.Enqueue(SignInRoute, SignInData("token-b", OtherUid));
+            _portal.Enqueue(RegistrationOptionsRoute, new { requestJson = "{}" });
+            await SignInWithGoogle(authenticationProvider).WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+            Assert.AreEqual(OtherUid.ToString(), authenticationProvider.UserId);
+        }
+        finally {
+            createGate.TrySetResult();
+        }
+    }
+
+    // A platform that never answered the restore's ask kept its readers waiting for good: every signed-out read with a
+    // window, an account's, a store's or a purchase's, where it used to read nobody signed in at once
+    [TestMethod]
+    [DoNotParallelize]
+    public async Task A_restore_that_never_answers_frees_its_readers_at_its_limit()
+    {
+        AppUiContext.Context = new TestUiContext();
+        var tryGetGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var restoreCredentialProvider = new TestRestoreCredentialProvider("""{"id":"key-1"}""") {
+            TryGetGate = tryGetGate,
+            IsCancelIgnored = true
+        };
+
+        _portal.Enqueue(RestoreOptionsRoute, new { requestJson = "{}" });
+        using var authenticationProvider = CreateProviderWithLimits(restoreCredentialProvider,
+            limit: TimeSpan.FromSeconds(1));
+
+        try {
+            var firstRead = GetAccessToken(authenticationProvider, TestCt);
+            await restoreCredentialProvider.TryGetHeld.Task.WaitAsync(TestCt);
+            var secondRead = GetAccessToken(authenticationProvider, TestCt);
+
+            Assert.IsNull(await firstRead.WaitAsync(TimeSpan.FromSeconds(10), TestCt));
+            Assert.IsNull(await secondRead.WaitAsync(TimeSpan.FromSeconds(10), TestCt));
+        }
+        finally {
+            tryGetGate.TrySetResult();
+        }
+
+        // no answer, so the next process asks again
+        _portal.Enqueue(RestoreOptionsRoute, new { requestJson = "{}" });
+        using var nextProcess = CreateRestoringProvider(assertionResponseJson: null);
+        Assert.IsNull(await nextProcess.GetSession(TestCt));
+        Assert.AreEqual(2, _portal.Requests.Count(x => x.Route == RestoreOptionsRoute));
+    }
+
+    // A restore whose session the portal was making when a sign-out came dropped that session unrevoked: valid at the
+    // portal for good
+    [TestMethod]
+    [DoNotParallelize]
+    public async Task A_restored_session_that_lost_to_a_sign_out_is_revoked_by_its_own_token()
+    {
+        AppUiContext.Context = new TestUiContext();
+        _portal.Enqueue(RestoreOptionsRoute, new { requestJson = "{}" });
+        _portal.Enqueue(SignInRoute, SignInData("restored-token"));
+        _portal.Enqueue(SignOutRoute, TestPortalServer.NoContent);
+        using var authenticationProvider = CreateRestoringProvider(assertionResponseJson: """{"id":"key-1"}""");
+
+        // the person signs out while the portal makes the restore's session; nobody is signed in, so the sign-out
+        // asks the portal nothing. The revoke that follows is fire-and-forget: the portal's record of it says it came
+        var revoke = new TaskCompletionSource<TestPortalServer.RecordedRequest>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+
+        _portal.RequestRecorded = request => {
+            if (request.Route == SignInRoute)
+                authenticationProvider.SignOut(new TestUiContext(), TestCt).GetAwaiter().GetResult();
+            else if (request.Route == SignOutRoute)
+                revoke.TrySetResult(request);
+        };
+
+        Assert.IsNull(await GetAccessToken(authenticationProvider, TestCt));
+        var revokeRequest = await revoke.Task.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+        Assert.AreEqual("Bearer restored-token", revokeRequest.Authorization);
+        Assert.IsNull(authenticationProvider.UserId);
+    }
+
+    // A restore whose final answer could not be recorded dropped the session it got, valid at the portal for good
+    [TestMethod]
+    [DoNotParallelize]
+    public async Task A_restore_whose_answer_cannot_be_recorded_keeps_its_session()
+    {
+        AppUiContext.Context = new TestUiContext();
+        _portal.Enqueue(RestoreOptionsRoute, new { requestJson = "{}" });
+        EnqueueSignInWithEnrolment("restored-token", ExternalUid, "key-1");
+        using var authenticationProvider = new PortalAuthenticationProvider(
+            new Storage(new FailingWriteStorageProvider("restoreChecked.txt"), _storageFolder), _portal.BaseUrl,
+            PackageName, [new TestAuthenticationExternalProvider("google-id-token")],
+            new TestRestoreCredentialProvider("""{"id":"key-1"}"""));
+
+        Assert.AreEqual("restored-token", await GetAccessToken(authenticationProvider, TestCt));
+    }
+
+    // A password sign-in's second step from before completed over another sign-in, or after a sign-out: an earlier
+    // person's sign-in finished on this device
+    [TestMethod]
+    public async Task An_old_second_step_cannot_complete_after_another_sign_in_or_a_sign_out()
+    {
+        using var authenticationProvider = CreateAuthenticationProvider();
+        var firstStep = new SignInOptions {
+            ProviderId = AuthProviders.Password, UserName = "buyer@example.com", Password = "the-password"
+        };
+
+        var secondStep = new SignInOptions { ProviderId = AuthProviders.Password, TwoFactorCode = "123456" };
+
+        // a challenge waits, and another person's sign-in passes
+        _portal.Enqueue(SignInRoute, new { challenge = new { token = "challenge-1", type = "totp" } });
+        await authenticationProvider.SignIn(new TestUiContext(), firstStep, TestCt);
+        _portal.Enqueue(SignInRoute, SignInData("token-b", OtherUid));
+        await SignInWithGoogle(authenticationProvider);
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            authenticationProvider.SignIn(new TestUiContext(), secondStep, TestCt));
+
+        // a challenge waits, and the person signs out
+        _portal.Enqueue(SignInRoute, new { challenge = new { token = "challenge-2", type = "totp" } });
+        await authenticationProvider.SignIn(new TestUiContext(), firstStep, TestCt);
+        _portal.Enqueue(SignOutRoute, TestPortalServer.NoContent);
+        await authenticationProvider.SignOut(new TestUiContext(), TestCt);
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            authenticationProvider.SignIn(new TestUiContext(), secondStep, TestCt));
+
+        // refused here, never asked of the portal
+        Assert.IsFalse(_portal.Requests.Any(x => x.Body.ValueKind == JsonValueKind.Object &&
+                                                 x.Body.TryGetProperty("challengeToken", out _)));
+    }
+
+    // The identity providers' list was the caller's own: changed later, it changed what the provider disposed
+    [TestMethod]
+    public void A_later_change_to_the_identity_providers_list_changes_nothing()
+    {
+        var googleProvider = new TestAuthenticationExternalProvider("google-id-token");
+        var identityProviders = new List<IAuthenticationExternalProvider> { googleProvider };
+        var authenticationProvider = new PortalAuthenticationProvider(
+            new Storage(new FileSystemStorageProvider(), _storageFolder), _portal.BaseUrl, PackageName,
+            identityProviders);
+
+        identityProviders.Clear();
+        authenticationProvider.Dispose();
+
+        Assert.AreEqual(1, googleProvider.DisposeCount);
+        CollectionAssert.AreEqual(new[] { AuthProviders.Google, AuthProviders.Password },
+            authenticationProvider.ProviderIds.ToArray());
+    }
+
+    // An identity provider whose dispose threw left the rest of the sign-in's parts open, for good
+    [TestMethod]
+    public void A_throwing_identity_provider_leaves_none_of_the_others_open()
+    {
+        var throwingProvider = new TestAuthenticationExternalProvider("google-id-token") {
+            DisposeException = new InvalidOperationException("Test: the provider's close fails.")
+        };
+
+        var otherProvider = new TestAuthenticationExternalProvider("apple-id-token", AuthProviders.Apple);
+        var restoreCredentialProvider = new TestRestoreCredentialProvider(null);
+        var authenticationProvider = new PortalAuthenticationProvider(
+            new Storage(new FileSystemStorageProvider(), _storageFolder), _portal.BaseUrl, PackageName,
+            [throwingProvider, otherProvider], restoreCredentialProvider);
+
+        authenticationProvider.Dispose();
+        authenticationProvider.Dispose();
+
+        Assert.AreEqual(1, throwingProvider.DisposeCount);
+        Assert.AreEqual(1, otherProvider.DisposeCount);
+        Assert.AreEqual(1, restoreCredentialProvider.DisposeCount);
+    }
+
+    // A billing provider whose dispose threw left the sign-in open, and a second dispose closed the parts again
+    [TestMethod]
+    public void A_throwing_billing_provider_leaves_the_sign_in_to_be_closed()
+    {
+        var authenticationProvider = new TestAuthenticationProvider();
+        var billingProvider = new TestBillingProvider {
+            DisposeException = new InvalidOperationException("Test: the store's close fails.")
+        };
+
+        var accountProvider = new PortalAccountProvider(authenticationProvider, billingProvider, _portal.BaseUrl,
+            PackageName);
+
+        accountProvider.Dispose();
+        accountProvider.Dispose();
+
+        Assert.AreEqual(1, billingProvider.DisposeCount);
+        Assert.AreEqual(1, authenticationProvider.DisposeCount);
+    }
+
+    // The order asked for the session at each request, so another person signed in before the store answered took the
+    // purchase into their account, by their bearer
+    [TestMethod]
+    public async Task An_order_never_redeems_by_another_persons_bearer()
+    {
+        _portal.Enqueue(SignInRoute, SignInData("token-a"));
+        using var authenticationProvider = CreateAuthenticationProvider();
+        using var accountProvider = new PortalAccountProvider(authenticationProvider, new TestBillingProvider(),
+            _portal.BaseUrl, PackageName);
+
+        await SignInWithGoogle(authenticationProvider);
+        var orderProcessor = accountProvider.Billing?.OrderProcessor
+            ?? throw new InvalidOperationException("Billing must exist when a provider is given.");
+
+        var order = await orderProcessor.PreparePurchase(TestCt);
+
+        // another person signs in before the store answers
+        _portal.Enqueue(SignOutRoute, TestPortalServer.NoContent);
+        _portal.Enqueue(SignInRoute, SignInData("token-b", OtherUid));
+        await authenticationProvider.SignOut(new TestUiContext(), TestCt);
+        await SignInWithGoogle(authenticationProvider);
+        _portal.Enqueue(PurchaseRoute, "provisioned");
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            order.CompleteOrder(new PurchaseProof { Value = "purchase-token-xyz" }, TestCt));
+
+        Assert.IsFalse(_portal.Requests.Any(x => x.Route == PurchaseRoute), "another person took the purchase");
+    }
+
+    // The order's retry after a pending answer went by the session it was prepared with, where the same person had
+    // signed in again since: the session the portal had ended
+    [TestMethod]
+    public async Task An_orders_retry_goes_by_the_buyers_session_as_it_stands()
+    {
+        var authenticationProvider = new TestAuthenticationProvider { AccessToken = "token-1" };
+        await authenticationProvider.SignIn(uiContext: null, new SignInOptions { ProviderId = AuthProviders.Google },
+            TestCt);
+
+        using var accountProvider = new PortalAccountProvider(authenticationProvider, new TestBillingProvider(),
+            _portal.BaseUrl, PackageName);
+
+        var orderProcessor = accountProvider.Billing?.OrderProcessor
+            ?? throw new InvalidOperationException("Billing must exist when a provider is given.");
+
+        var order = await orderProcessor.PreparePurchase(TestCt);
+        _portal.Enqueue(PurchaseRoute, "pending");
+        _portal.Enqueue(PurchaseRoute, "provisioned");
+
+        // the person signs in again while the store settles the payment
+        _portal.RequestRecorded = request => {
+            if (request.Route == PurchaseRoute)
+                authenticationProvider.AccessToken = "token-2";
+        };
+
+        await order.CompleteOrder(new PurchaseProof { Value = "purchase-token-xyz" }, TestCt);
+
+        var purchases = _portal.Requests.Where(x => x.Route == PurchaseRoute).ToArray();
+        CollectionAssert.AreEqual(new[] { "Bearer token-1", "Bearer token-2" },
+            purchases.Select(x => x.Authorization).ToArray());
+    }
+
+    // The Microsoft Store's ticket was asked by one person's session and the purchase redeemed by whichever came after
+    // it, another person's too
+    [TestMethod]
+    public async Task A_Microsoft_purchase_is_never_redeemed_by_another_persons_session()
+    {
+        var authenticationProvider = new TestAuthenticationProvider { AccessToken = "token-1" };
+        await authenticationProvider.SignIn(uiContext: null, new SignInOptions { ProviderId = AuthProviders.Google },
+            TestCt);
+
+        using var accountProvider = new PortalAccountProvider(authenticationProvider,
+            new TestBillingProvider { ProviderId = StoreIds.Microsoft }, _portal.BaseUrl, PackageName);
+
+        var orderProcessor = accountProvider.Billing?.OrderProcessor
+            ?? throw new InvalidOperationException("Billing must exist when a provider is given.");
+
+        _portal.Enqueue("POST /billing/service-tickets",
+            new { serviceTicket = "ticket-xyz", expiresAt = DateTime.UtcNow.AddHours(1).ToString("O") });
+
+        var order = await orderProcessor.PreparePurchase(TestCt);
+
+        // another person signs in before the store answers
+        authenticationProvider.NextUserId = OtherUid.ToString();
+        authenticationProvider.AccessToken = "token-2";
+        await authenticationProvider.SignIn(uiContext: null, new SignInOptions { ProviderId = AuthProviders.Google },
+            TestCt);
+
+        _portal.Enqueue(PurchaseRoute, "provisioned");
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            order.CompleteOrder(new PurchaseProof { Value = "store-id-key", ProductId = "9NMONTHLY" }, TestCt));
+
+        Assert.AreEqual("Bearer token-1",
+            _portal.Requests.Single(x => x.Route == "POST /billing/service-tickets").Authorization);
+
+        Assert.IsFalse(_portal.Requests.Any(x => x.Route == PurchaseRoute), "another person took the purchase");
+    }
+
+    // A refused redemption signed out the session signed in by the time the portal answered, not the one it went by
+    [TestMethod]
+    public async Task A_refused_redemption_signs_out_only_the_session_it_went_by()
+    {
+        var authenticationProvider = new TestAuthenticationProvider { AccessToken = "token-1" };
+        await authenticationProvider.SignIn(uiContext: null, new SignInOptions { ProviderId = AuthProviders.Google },
+            TestCt);
+
+        using var accountProvider = new PortalAccountProvider(authenticationProvider, new TestBillingProvider(),
+            _portal.BaseUrl, PackageName);
+
+        var orderProcessor = accountProvider.Billing?.OrderProcessor
+            ?? throw new InvalidOperationException("Billing must exist when a provider is given.");
+
+        var order = await orderProcessor.PreparePurchase(TestCt);
+
+        // the portal refuses the session the redemption goes by, while the person signs in again
+        _portal.Enqueue(PurchaseRoute,
+            new TestPortalServer.ErrorScript { Code = "unauthorized", Detail = "Unauthorized.", StatusCode = 401 });
+
+        _portal.RequestRecorded = request => {
+            if (request.Route == PurchaseRoute)
+                authenticationProvider.AccessToken = "token-2";
+        };
+
+        await Assert.ThrowsExactlyAsync<ApiException>(() =>
+            order.CompleteOrder(new PurchaseProof { Value = "purchase-token-xyz" }, TestCt));
+
+        Assert.AreEqual("Bearer token-1", _portal.Requests.Single(x => x.Route == PurchaseRoute).Authorization);
+        Assert.IsNotNull(authenticationProvider.UserId, "The session signed in since was signed out.");
+    }
+
+    // The order went by the session it was prepared with, where the same person signed out and in again while the
+    // store's sheet was up: the portal refused the ended session, and the purchase waited for a Restore
+    [TestMethod]
+    public async Task An_order_redeems_by_the_buyers_new_session()
+    {
+        _portal.Enqueue(SignInRoute, SignInData("token-1"));
+        using var authenticationProvider = CreateAuthenticationProvider();
+        using var accountProvider = new PortalAccountProvider(authenticationProvider, new TestBillingProvider(),
+            _portal.BaseUrl, PackageName);
+
+        await SignInWithGoogle(authenticationProvider);
+        var orderProcessor = accountProvider.Billing?.OrderProcessor
+            ?? throw new InvalidOperationException("Billing must exist when a provider is given.");
+
+        var order = await orderProcessor.PreparePurchase(TestCt);
+
+        // the person signs out and in again while the store's sheet is up
+        _portal.Enqueue(SignOutRoute, TestPortalServer.NoContent);
+        _portal.Enqueue(SignInRoute, SignInData("token-2"));
+        await authenticationProvider.SignOut(new TestUiContext(), TestCt);
+        await SignInWithGoogle(authenticationProvider);
+        _portal.Enqueue(PurchaseRoute, "provisioned");
+
+        await order.CompleteOrder(new PurchaseProof { Value = "purchase-token-xyz" }, TestCt);
+
+        Assert.AreEqual("Bearer token-2", _portal.Requests.Single(x => x.Route == PurchaseRoute).Authorization);
     }
 }

@@ -1,7 +1,6 @@
 ﻿using System.Net;
 using System.Runtime.ExceptionServices;
 using Microsoft.Extensions.Logging;
-using VpnHood.AppLogic.Api.Exceptions;
 using VpnHood.AppLogic.Abstractions.Ads;
 using VpnHood.AppLogic.Abstractions.Device;
 using VpnHood.AppLogic.App.Services.Ads;
@@ -29,7 +28,9 @@ internal class AppAdManager(
     string[]? allowedPrivateDnsProviders,
     IAdConsentProvider? consentProvider)
 {
-    public bool IsShowing { get; private set; }
+    private int _isShowing; // one show at a time, reserved before anything changes the session's wait for the ad
+
+    public bool IsShowing => Volatile.Read(ref _isShowing) != 0;
     public AppAdService AdService => adService;
     public bool IsWaitingForPostDelay { get; private set; }
     public bool IsAdSupported => adService.CanShowInterstitial || adService.CanShowRewarded;
@@ -68,11 +69,12 @@ internal class AppAdManager(
         return consentProvider.ShowPrivacyOptions(uiContext, cancellationToken);
     }
 
-    // Shows the ad the session waits for, on its route, and again on each route the session moves to after a failed
-    // try (AdRoute): the session owns their order and decides what a failure means, a stop ending a connect at once.
-    // Returns the failure, which the session has been told, or null where an ad showed. Throws what the session was
-    // not told: no window (uiContext null, where none is open), so the session keeps waiting for one, or a result that
-    // never reached it, which the app's caller ends the connection for
+    // Shows the ad the session waits for, on its route, and again on each route the session moves to after a failed try
+    // (AdRoute): the session owns their order and decides what a failure means, a stop ending a connect at once.
+    // Returns the failure, which the session has been told, or null where an ad showed, or where a show under way, as
+    // an extension's, has the session's wait. Throws what the session was not told: no window (uiContext null, where
+    // none is open), so the session keeps waiting for one, or a result that never reached it, which the app's caller
+    // ends the connection for
     public Task<Exception?> ShowAd(
         IUiContext? uiContext,
         string sessionId,
@@ -89,10 +91,28 @@ internal class AppAdManager(
         if (adRequirement == AdRequirement.None)
             return null;
 
-        // check if ad is already showing
-        if (IsShowing)
-            throw new InvalidOperationException("An ad is already being shown.");
+        // One show at a time, reserved before anything changes the session's wait: two that both passed a look would
+        // show two ads, and the second's end would stop the first's wait. A second extension is the person's ask,
+        // refused at once; a second automatic show comes for the same wait, which the one under way has
+        if (Interlocked.CompareExchange(ref _isShowing, 1, 0) != 0) {
+            if (isExtension)
+                throw new InvalidOperationException("An ad is already being shown.");
 
+            return null;
+        }
+
+        try {
+            return await ShowReserved(uiContext, sessionId, adRequirement, isExtension, cancellationToken).Vhc();
+        }
+        finally {
+            IsWaitingForPostDelay = false;
+            Volatile.Write(ref _isShowing, 0);
+        }
+    }
+
+    private async Task<Exception?> ShowReserved(IUiContext? uiContext, string sessionId, AdRequirement adRequirement,
+        bool isExtension, CancellationToken cancellationToken)
+    {
         VhLogger.Instance.LogDebug("Showing ad. Session: {SessionId}, AdRequirement: {AdRequirement}", sessionId,
             adRequirement);
 
@@ -109,20 +129,15 @@ internal class AppAdManager(
         if (uiContext == null)
             throw new ShowAdNoUiException();
 
-        await SetWaitForAd(cancellationToken).Vhc();
-
         try {
-            IsShowing = true;
+            await SetWaitForAd(cancellationToken).Vhc();
             return await ShowOnRoutes(uiContext, sessionId, adRequirement, cancellationToken).Vhc();
         }
         catch (Exception ex) when (isExtension) {
-            // no window comes back for it, and its wait would keep the session's new traffic around the tunnel
+            // No window comes back for it, and its wait would keep the session's new traffic around the tunnel. Its
+            // request among them: the service starts the wait whether or not its answer comes back
             await TryStopWait(ex).Vhc();
             throw;
-        }
-        finally {
-            IsWaitingForPostDelay = false;
-            IsShowing = false;
         }
     }
 
@@ -135,9 +150,10 @@ internal class AppAdManager(
         if (vpnServiceManager.ConnectionInfo.SessionStatus is not { AdRoute: { } route } sessionStatus)
             throw new InvalidOperationException("The session waits for no ad.");
 
-        var isLastRoute = sessionStatus.IsLastAdRoute;
+        var isLastRoute = IsLastRoute(route, sessionStatus.IsLastAdRoute, adRequirement);
+        Exception? failure = null;
         while (true) {
-            var failure = await TryShowOnRoute(uiContext, sessionId, adRequirement, route, isLastRoute,
+            failure = await TryShowOnRoute(uiContext, sessionId, adRequirement, route, isLastRoute, failure,
                 cancellationToken).Vhc();
 
             if (failure == null)
@@ -152,15 +168,44 @@ internal class AppAdManager(
                 ExceptionDispatchInfo.Throw(failure);
 
             route = nextRoute;
-            isLastRoute = nextStatus.IsLastAdRoute;
+            isLastRoute = IsLastRoute(route, nextStatus.IsLastAdRoute, adRequirement);
         }
+    }
+
+    // The app's own rule decides each try, beside the session's routes: a session made from options an older build
+    // saved, as an always-on start's, may offer a route through the tunnel the app no longer fills, and it then shows
+    // its ad as a fresh session would. A Passthrough try that only such a route follows is the last, so the internal
+    // ad has its turn there
+    private bool IsLastRoute(AdRoute route, bool isLastAdRoute, AdRequirement adRequirement)
+    {
+        return isLastAdRoute || route == AdRoute.Passthrough && !CanFillOverVpn(adRequirement);
+    }
+
+    private bool CanFillOverVpn(AdRequirement adRequirement)
+    {
+        return adRequirement == AdRequirement.Rewarded
+            ? adService.CanShowRewardedOverVpn
+            : adService.CanShowInterstitialOverVpn;
     }
 
     // One try: null where the ad showed and the session took it; else the ad's failure, which the session has been
     // told, or the session's refusal of an ad that showed, as a rewarded ad's server refused, which it knows already
+    // priorFailure: the failure of the route tried before it, in the same show, or null
     private async Task<Exception?> TryShowOnRoute(IUiContext uiContext, string sessionId,
-        AdRequirement adRequirement, AdRoute route, bool isLastRoute, CancellationToken cancellationToken)
+        AdRequirement adRequirement, AdRoute route, bool isLastRoute, Exception? priorFailure,
+        CancellationToken cancellationToken)
     {
+        // A route through the tunnel the app does not fill fails at once, before a consent form or a load: the session
+        // takes it as any route that showed nothing, so a flexible connect goes on and a rewarded one fails. With the
+        // failure of the route tried before it, which is the ad's own, as a network's that does not load
+        if (route == AdRoute.OverVpn && !CanFillOverVpn(adRequirement)) {
+            var unfilledException = priorFailure ??
+                                    new AdException("This app has no ad network that shows this ad through the VPN.");
+
+            await vpnServiceManager.SetAdFailed(unfilledException, tryNextRoute: true, cancellationToken).Vhc();
+            return unfilledException;
+        }
+
         try {
             var adResult = await ShowOnRoute(uiContext, sessionId, adRequirement, route, isLastRoute, cancellationToken)
                 .Vhc();

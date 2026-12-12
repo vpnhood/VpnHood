@@ -1759,6 +1759,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
         var purchaseOptions = new AppPurchaseOptions {
             IsStoreAvailable = storeInfo.IsAvailable,
             SubscriptionPlans = storeInfo.SubscriptionPlans.Select(x => x.ToAppDto()).ToArray(),
+            UserId = storeInfo.UserId,
             StoreError = storeInfo.StoreError,
             PurchaseUrl = purchaseUrl,
             // the remote policy offers it; the BUILD must also be allowed to take a typed code at

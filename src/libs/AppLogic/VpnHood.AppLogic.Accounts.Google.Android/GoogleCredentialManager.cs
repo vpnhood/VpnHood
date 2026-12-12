@@ -6,6 +6,8 @@ namespace VpnHood.AppLogic.Accounts.Google.Android;
 // keeps calling them on the main executor for as long as it holds them, and disposing the managed
 // peer first forces .NET to re-create it on the next call — which fails (no activation
 // constructor) and crashes the process. The GC bridge releases them once the Java side lets go.
+// Each wait ends on the token too: Credential Manager may never call back once its signal is canceled, and a caller
+// waits under a lock its credentials' other calls take.
 internal class GoogleCredentialManager(ICredentialManager credentialManager) : IDisposable
 {
     public static GoogleCredentialManager Create(Activity activity)
@@ -22,7 +24,10 @@ internal class GoogleCredentialManager(ICredentialManager credentialManager) : I
         var cancellationSignal = cancellationToken.ToCancellationSignal(); // do not dispose this
         credentialManager.GetCredentialAsync(activity, credentialRequest, cancellationSignal,
             mainExecutor, credentialManagerCallback);
-        var credentialResponse = await credentialManagerCallback.GetResultAsync().ConfigureAwait(false);
+
+        var credentialResponse = await credentialManagerCallback.GetResultAsync()
+            .WaitAsync(cancellationToken).ConfigureAwait(false);
+
         return credentialResponse;
     }
 
@@ -34,7 +39,10 @@ internal class GoogleCredentialManager(ICredentialManager credentialManager) : I
         var cancellationSignal = cancellationToken.ToCancellationSignal(); // do not dispose this
         credentialManager.CreateCredentialAsync(activity, credentialRequest, cancellationSignal,
             mainExecutor, createCredentialCallback);
-        var credentialResponse = await createCredentialCallback.GetResultAsync().ConfigureAwait(false);
+
+        var credentialResponse = await createCredentialCallback.GetResultAsync()
+            .WaitAsync(cancellationToken).ConfigureAwait(false);
+
         return credentialResponse;
     }
 
@@ -52,7 +60,8 @@ internal class GoogleCredentialManager(ICredentialManager credentialManager) : I
         var cancellationSignal = cancellationToken.ToCancellationSignal(); // do not dispose this
         credentialManager.ClearCredentialStateAsync(request, cancellationSignal,
             mainExecutor, clearCredentialCallback);
-        await clearCredentialCallback.GetResultAsync().ConfigureAwait(false);
+
+        await clearCredentialCallback.GetResultAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     public void Dispose()

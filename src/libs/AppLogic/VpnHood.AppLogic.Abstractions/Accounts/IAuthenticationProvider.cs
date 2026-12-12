@@ -1,4 +1,3 @@
-using VpnHood.AppLogic.Abstractions.Accounts;
 using VpnHood.Core.Client.Devices.Abstractions.UiContexts;
 
 namespace VpnHood.AppLogic.Abstractions.Accounts;
@@ -37,15 +36,22 @@ public interface IAuthenticationProvider : IDisposable
     string? UserId { get; }
 
     /// <summary>
-    /// The credential for the current session, or null when nobody is signed in; an anonymous call
-    /// simply never asks for one. Async, and hence not a property beside <see cref="UserId" />, as a
-    /// provider may have to work for it: the portal's tries a zero-tap restore of the sign-in where
-    /// nobody is signed in. The portal never renews it: its sessions have no time limit and last
-    /// until the backend refuses them (<see cref="InvalidateAccessToken" />).
+    /// Gets the signed-in account with its session's credential, read together, or null when nobody is signed in; an
+    /// anonymous call simply never asks for one. Async, and hence not a property beside <see cref="UserId" />, as a
+    /// provider may have to work for it: the portal's tries a zero-tap restore of the sign-in where nobody is signed
+    /// in. The portal never renews the credential: its sessions have no time limit and last until the backend refuses
+    /// them (<see cref="InvalidateAccessToken" />).
     /// </summary>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
-    /// <returns>A task whose result is the credential, or <see langword="null"/> where nobody is signed in.</returns>
-    Task<string?> GetAccessToken(CancellationToken cancellationToken);
+    /// <returns>
+    /// A task whose result is the account and its credential, or <see langword="null"/> where nobody is signed in.
+    /// </returns>
+    /// <remarks>
+    /// The account and the credential come from one read, so a caller that must act for one account, as a purchase
+    /// does, checks the account the credential it sends belongs to: a credential read alone after a sign-in would be
+    /// another person's.
+    /// </remarks>
+    Task<AuthenticationSession?> GetSession(CancellationToken cancellationToken);
 
     /// <summary>
     /// The backend refused this token: the session is over. The token is passed back so a stale
@@ -87,8 +93,12 @@ public interface IAuthenticationProvider : IDisposable
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>A task that represents the asynchronous operation.</returns>
     /// <remarks>
-    /// The session ends on the device either way; what only a window can clear on the device is left where none is
-    /// open.
+    /// Once begun, the session ends on the device either way; what only a window can clear on the device is left where
+    /// none is open. A provider may throw <see cref="TimeoutException"/> where it could not begin, having changed
+    /// nothing.
     /// </remarks>
+    /// <exception cref="TimeoutException">
+    /// The sign-out could not begin, as a sign-in under way kept the credentials; nothing changed.
+    /// </exception>
     Task SignOut(IUiContext? uiContext, CancellationToken cancellationToken);
 }

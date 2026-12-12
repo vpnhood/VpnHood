@@ -18,10 +18,11 @@ public class TestAdProvider(TestAccessManager accessManager, AdType adType = AdT
     public AdType AdType => adType;
     public bool IsInternal { get; init; }
     public DateTime? AdLoadedTime { get; private set; }
-    public TimeSpan AdLifeSpan { get; } = TimeSpan.FromMinutes(60);
+    public TimeSpan AdLifeSpan { get; init; } = TimeSpan.FromMinutes(60);
     public TaskCompletionSource<ShowAdResult>? ShowAdCompletionSource { get; set; }
     public TaskCompletionSource? LoadAdCompletionSource { get; set; }
     public int LoadAdCount { get; private set; }
+    public int ShowAdCount { get; private set; }
     public Func<Task> LoadAdCallback { get; set; } = () => Task.CompletedTask;
 
     public async Task LoadAd(IUiContext uiContext, CancellationToken cancellationToken)
@@ -47,6 +48,7 @@ public class TestAdProvider(TestAccessManager accessManager, AdType adType = AdT
         string? customData,
         CancellationToken cancellationToken)
     {
+        ShowAdCount++;
         if (AdLoadedTime == null)
             throw new ShowAdException("Not Ad has been loaded.");
 

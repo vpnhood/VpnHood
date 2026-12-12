@@ -71,6 +71,19 @@ internal class PortalApiClient : ApiClientBase
         _accessToken = accessToken;
     }
 
+    /// <summary>
+    /// Creates a client of one session that goes on, as a purchase's order or a restore key's enrolment: every call
+    /// carries that session's credential, and a refusal ends that session alone, never one signed in meanwhile.
+    /// </summary>
+    /// <param name="httpClient">The HTTP client used to make requests to the portal API.</param>
+    /// <param name="accessToken">The session's credential.</param>
+    /// <param name="authenticationProvider">The sign-in told of a refusal, by the refused credential.</param>
+    public PortalApiClient(HttpClient httpClient, string accessToken, IAuthenticationProvider authenticationProvider)
+        : this(httpClient, authenticationProvider)
+    {
+        _accessToken = accessToken;
+    }
+
     /// <summary>POST /auth/sessions — sign in with a provider id token; returns the opaque session.</summary>
     public Task<PortalSignInResponse> CreateSession(string provider, string idToken, string packageName,
         CancellationToken cancellationToken)
@@ -316,24 +329,26 @@ internal class PortalApiClient : ApiClientBase
         if (language != "")
             request.Headers.AcceptLanguage.Add(new StringWithQualityHeaderValue(language));
 
-        if (_accessToken != null) {
-            SetAccessToken(request, _accessToken);
-            return await base.HttpClientSendAsync(client, request, responseHeadersRead, cancellationToken).Vhc();
-        }
-
-        var authenticationProvider = _authenticationProvider;
-        if (authenticationProvider == null)
-            return await base.HttpClientSendAsync(client, request, responseHeadersRead, cancellationToken).Vhc();
-
-        var accessToken = await authenticationProvider.GetAccessToken(cancellationToken).Vhc();
+        var accessToken = await GetAccessToken(cancellationToken).Vhc();
         if (accessToken != null)
             SetAccessToken(request, accessToken);
 
+        // the refused credential alone ends: a sign-out's own client, given no sign-in, ends nothing
         var response = await base.HttpClientSendAsync(client, request, responseHeadersRead, cancellationToken).Vhc();
         if (accessToken != null && response.StatusCode == HttpStatusCode.Unauthorized)
-            authenticationProvider.InvalidateAccessToken(accessToken);
+            _authenticationProvider?.InvalidateAccessToken(accessToken);
 
         return response;
+    }
+
+    // the client's own session's credential, else the one signed in at the call, or none for an anonymous call
+    private async Task<string?> GetAccessToken(CancellationToken cancellationToken)
+    {
+        if (_accessToken != null || _authenticationProvider == null)
+            return _accessToken;
+
+        var session = await _authenticationProvider.GetSession(cancellationToken).Vhc();
+        return session?.AccessToken;
     }
 
     private static void SetAccessToken(HttpRequestMessage request, string accessToken)

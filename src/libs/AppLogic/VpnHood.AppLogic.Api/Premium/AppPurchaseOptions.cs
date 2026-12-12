@@ -23,6 +23,13 @@ public class AppPurchaseOptions
     public required IReadOnlyList<SubscriptionPlan> SubscriptionPlans { get; init; }
 
     /// <summary>
+    /// Gets the signed-in account the store's plans are priced for, or <see langword="null"/> for plans priced with
+    /// nobody signed in: a store may price for the person, as the web store does in their own currency, which each
+    /// plan's checkout page names.
+    /// </summary>
+    public required string? UserId { get; init; }
+
+    /// <summary>
     /// Gets the server operator's own shop, or <see langword="null"/> where it names none or the build may not open one,
     /// as a store's build.
     /// </summary>

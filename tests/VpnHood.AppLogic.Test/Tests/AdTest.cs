@@ -1,7 +1,6 @@
 ﻿using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
-using VpnHood.AppLogic.Api.Exceptions;
 using VpnHood.AppLogic.Abstractions.Ads;
 using VpnHood.AppLogic.Api.App;
 using VpnHood.AppLogic.App;
@@ -13,7 +12,6 @@ using VpnHood.Core.Client;
 using VpnHood.Core.Client.Abstractions.Exceptions;
 using VpnHood.Core.Common.Exceptions;
 using VpnHood.Core.Common.Messaging;
-using VpnHood.Core.Common.Tokens;
 using ConnectPlanId = VpnHood.AppLogic.Api.App.ConnectPlanId;
 using VpnHood.AppLogic.Abstractions.Ads.AdExceptions;
 using VpnHood.AppLogic.Abstractions.Device;
@@ -21,7 +19,11 @@ using VpnHood.Test.AccessManagers;
 using VpnHood.Test.Device;
 using VpnHood.Test.Providers;
 using VpnHood.AppLogic.Abstractions.UiContexts;
+using VpnHood.Core.Client.VpnServices.Abstractions;
+using VpnHood.Core.Client.VpnServices.Abstractions.Messaging;
+using VpnHood.Core.Client.VpnServices.Abstractions.Requests;
 using AdRoute = VpnHood.Core.Client.Abstractions.AdRoute;
+using TestAppUiContext = VpnHood.Test.TestHelper.TestAppUiContext;
 
 namespace VpnHood.AppLogic.Test.Tests;
 
@@ -385,8 +387,8 @@ public class AdTest : TestAppBase
 
     }
 
-    // A connect's ad: before the VPN, then around the tunnel, then through it where a network can show over the VPN. Only
-    // such networks load through the tunnel, and the internal ad only on the last route
+    // A connect's ad: before the VPN, then around the tunnel, then through it where a network can show over the VPN.
+    // Only such networks load through the tunnel, and the internal ad only on the last route
     [TestMethod]
     [DataRow(true)]
     [DataRow(false)]
@@ -581,8 +583,10 @@ public class AdTest : TestAppBase
         appOptions.AdOptions.PreloadAd = true;
         appOptions.AdProviderItems = [new AppAdProviderItem { AdProvider = adProvider }];
 
+        // the app's own preload at a window may hold the loader, which a second preload leaves to it
         await using var app = TestAppHelper.CreateClientApp(appOptions: appOptions);
         await app.AdManager.PreloadAd(AppUiContext.RequiredContext, TestCt);
+        await AssertEqualsWait(true, () => adProvider.AdLoadedTime != null);
         Assert.AreEqual(1, adProvider.LoadAdCount);
         Assert.AreEqual(DateTimeKind.Utc, adProvider.AdLoadedTime?.Kind, "the contract's load time is in UTC");
 
@@ -686,6 +690,400 @@ public class AdTest : TestAppBase
         await app.WaitForState(AppConnectionState.Connected, TestCt);
     }
 
+    // Two extensions asked together both passed the look at a show under way before either marked it, and showed two
+    // ads, each with a wait of its own
+    [TestMethod]
+    public async Task Two_extensions_asked_together_show_one_ad()
+    {
+        using var accessManager = await TestHelper.CreateAccessManager();
+        await using var server = await TestHelper.CreateServer(accessManager);
+        accessManager.CanExtendPremiumByAd = true;
+        var adProvider = new TestAdProvider(accessManager);
+        var appOptions = TestAppHelper.CreateAppOptions();
+        appOptions.AdProviderItems = [new AppAdProviderItem { AdProvider = adProvider }];
+        HoldingMessageClient? messageClient = null;
+        var device = new TestDevice(TestAppHelper, _ => new TestNullVpnAdapter()) {
+            MessageClientFactory = () => messageClient ?? throw new InvalidOperationException("No channel yet.")
+        };
+
+        messageClient = new HoldingMessageClient(new TcpMessageClient(device.VpnServiceConfigFolder));
+        await using var app = TestAppHelper.CreateClientApp(appOptions: appOptions, device: device);
+        var token = await accessManager.CreateToken(TestCt);
+        token.IsPublic = true;
+        var vpnProfile = app.VpnProfileService.ImportAccessKey(token.ToAccessKey());
+        await app.Connect(vpnProfile.VpnProfileId, TestCt, ConnectPlanId.PremiumByTrial);
+
+        // the first's ask for the session's wait held before the service has it: the session still reads connected
+        messageClient.Hold(nameof(ApiSetWaitForAdRequest));
+        var firstExtension = app.Api.App.ExtendByRewardedAd(TestCt);
+
+        // refused at once by the show under way, not by the session's state; the first let go either way
+        try {
+            await messageClient.Held.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+            var exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+                app.Api.App.ExtendByRewardedAd(TestCt).WaitAsync(TimeSpan.FromSeconds(10), TestCt));
+
+            Assert.AreEqual("An ad is already being shown.", exception.Message);
+        }
+        finally {
+            messageClient.Release();
+        }
+
+        await firstExtension;
+        Assert.AreEqual(1, adProvider.LoadAdCount);
+        Assert.IsNull(app.State.SessionStatus?.SessionExpirationTime, "The reward must be granted.");
+    }
+
+    // A show the session's state set off during an extension's ad failed for the show under way, and the app ended
+    // the connection for that failure
+    [TestMethod]
+    public async Task An_automatic_show_during_an_extension_leaves_the_wait_to_it()
+    {
+        using var accessManager = await TestHelper.CreateAccessManager();
+        await using var server = await TestHelper.CreateServer(accessManager);
+        accessManager.CanExtendPremiumByAd = true;
+        var adProvider = new TestAdProvider(accessManager);
+        var appOptions = TestAppHelper.CreateAppOptions();
+        appOptions.AdProviderItems = [new AppAdProviderItem { AdProvider = adProvider }];
+        VpnHoodClient? client = null;
+        var device = new TestDevice(TestAppHelper,
+            _ => new TestVpnAdapter(TestAppHelper.CreateTestVpnAdapterOptions())) {
+            ClientCreated = x => client = x
+        };
+
+        await using var app = TestAppHelper.CreateClientApp(appOptions: appOptions, device: device);
+        var token = await accessManager.CreateToken(TestCt);
+        token.IsPublic = true;
+        var vpnProfile = app.VpnProfileService.ImportAccessKey(token.ToAccessKey());
+        await app.Connect(vpnProfile.VpnProfileId, TestCt, ConnectPlanId.PremiumByTrial);
+        var sessionId = client?.Session?.Info.SessionId ?? throw new InvalidOperationException("No session.");
+        adProvider.LoadAdCompletionSource =
+            new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var extension = app.Api.App.ExtendByRewardedAd(TestCt);
+        var automaticShow = app.AdManager.ShowAd(AppUiContext.RequiredContext, sessionId, AdRequirement.Rewarded,
+            TestCt);
+
+        // answered at once, while the extension's ad still loads; the load let go either way
+        try {
+            Assert.IsNull(await automaticShow.WaitAsync(TimeSpan.FromSeconds(10), TestCt));
+        }
+        finally {
+            adProvider.LoadAdCompletionSource.TrySetResult();
+        }
+
+        await extension;
+        Assert.AreEqual(1, adProvider.LoadAdCount);
+        Assert.IsNull(app.State.SessionStatus?.SessionExpirationTime, "The reward must be granted.");
+        Assert.AreEqual(AppConnectionState.Connected, app.State.ConnectionState);
+    }
+
+    // A preload during a show, as in the wait between its load and its show, cleared the item the show was to show, or
+    // loaded over it: the loader is the show's from its load to its end
+    [TestMethod]
+    public async Task A_preload_during_a_show_leaves_its_ad_alone()
+    {
+        using var accessManager = await TestHelper.CreateAccessManager();
+        var showCompletionSource =
+            new TaskCompletionSource<ShowAdResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var adProvider = new TestAdProvider(accessManager, AdType.InterstitialAd) {
+            ShowAdCompletionSource = showCompletionSource
+        };
+
+        // a window of its own: no app here sets the process's
+        var uiContext = new TestAppUiContext();
+        var compositeAdService = new AppCompositeAdService([new AppAdProviderItem { AdProvider = adProvider }],
+            loadAdTimeout: TimeSpan.FromSeconds(30), tracker: null);
+
+        var show = compositeAdService.LoadAndShowAd(uiContext, customData: "", countryCode: null, AdRoute.Passthrough,
+            loadAdPostDelay: TimeSpan.Zero, TestCt);
+
+        // the show holds its ad on screen, and a preload's load would fail
+        await AssertEqualsWait(1, () => adProvider.ShowAdCount);
+        adProvider.FailLoad = true;
+        await compositeAdService.PreloadAd(uiContext, countryCode: null, AdRoute.BeforeVpn, TestCt);
+
+        showCompletionSource.SetResult(ShowAdResult.Closed);
+        var result = await show;
+        Assert.AreEqual(ShowAdResult.Closed, result.ShowAdResult);
+        Assert.AreEqual(1, adProvider.LoadAdCount);
+    }
+
+    // A cancel a network answered with an error of its own was tracked and counted as the network's failed load
+    [TestMethod]
+    public async Task A_cancel_answered_with_a_networks_error_tracks_no_failed_load()
+    {
+        using var accessManager = await TestHelper.CreateAccessManager();
+        var adProvider = new TestAdProvider(accessManager, AdType.InterstitialAd);
+        var tracker = new TestTracker { IsEnabled = true };
+        var uiContext = new TestAppUiContext(); // a window of its own: no app here sets the process's
+        var compositeAdService = new AppCompositeAdService([new AppAdProviderItem { AdProvider = adProvider }],
+            loadAdTimeout: TimeSpan.FromMilliseconds(200), tracker);
+
+        using var cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(TestCt);
+        adProvider.LoadAdCallback = () => {
+            cancellationTokenSource.Cancel();
+            throw new LoadAdException("Test: the network's own error, as the caller gave up.");
+        };
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() => compositeAdService.PreloadAd(
+            uiContext, countryCode: null, AdRoute.BeforeVpn, cancellationTokenSource.Token));
+
+        Assert.IsFalse(tracker.TrackEvents.Any(x => x.EventName == "vh_ad_load_failed"));
+
+        // a network's own timeout is a failed load all the same
+        adProvider.LoadAdCallback = () => Task.Delay(Timeout.InfiniteTimeSpan, TestCt);
+        await Assert.ThrowsAsync<LoadAdException>(() => compositeAdService.PreloadAd(
+            uiContext, countryCode: null, AdRoute.BeforeVpn, TestCt));
+
+        Assert.ContainsSingle(tracker.TrackEvents.Where(x => x.EventName == "vh_ad_load_failed"));
+    }
+
+    // A start without the app ran on options an older build saved, whose flexible ad's last try went through the
+    // tunnel, where none of the app's networks may show: the internal ad had its turn there, not on the route before
+    // it, which it shows on
+    [TestMethod]
+    public async Task A_tunnel_route_the_app_no_longer_fills_leaves_the_internal_ad_its_turn_before_it()
+    {
+        using var accessManager = await TestAppHelper.CreateAccessManager();
+        await using var server = await TestAppHelper.CreateServer(accessManager: accessManager);
+        var accessToken = await accessManager.AccessTokenService.Create(TestCt, adRequirement: AdRequirement.Flexible);
+        VpnHoodClient? client = null;
+        var clientCount = 0;
+        var device = new TestDevice(TestAppHelper,
+            _ => new TestVpnAdapter(TestAppHelper.CreateTestVpnAdapterOptions())) {
+            ClientCreated = x => {
+                client = x;
+                Interlocked.Increment(ref clientCount);
+            }
+        };
+
+        var networkRoutes = new List<AdRoute?>();
+        var internalRoutes = new List<AdRoute?>();
+        var consentRoutes = new List<AdRoute?>();
+        var passthroughIsLastRoutes = new List<bool>();
+        var appOptions = CreateRouteRecordingAppOptions(accessManager, () => client, AdType.InterstitialAd,
+            canShowInternalAd: true, networkRoutes, internalRoutes, consentRoutes, passthroughIsLastRoutes);
+
+        await using var app = TestAppHelper.CreateClientApp(appOptions: appOptions, device: device);
+        var vpnProfile = app.VpnProfileService.ImportAccessKey(accessManager.GetToken(accessToken).ToAccessKey());
+        await app.Connect(vpnProfile.VpnProfileId, cancellationToken: TestCt);
+        await app.Disconnect();
+        await MarkSavedAdsOverVpn(app, device, isRewarded: false);
+        networkRoutes.Clear();
+        internalRoutes.Clear();
+        consentRoutes.Clear();
+        passthroughIsLastRoutes.Clear();
+        Volatile.Write(ref clientCount, 0);
+
+        // a start from them without the app, as Android's always-on after an update
+        await device.StartVpnService(TestCt);
+        await app.WaitForState(AppConnectionState.Connected, TestCt, timeout: 30000);
+
+        AssertTunnelRouteOffered(passthroughIsLastRoutes);
+        Assert.AreEqual(1, Volatile.Read(ref clientCount), "The session must be kept.");
+        CollectionAssert.AreEqual(new AdRoute?[] { AdRoute.Passthrough }, internalRoutes);
+        CollectionAssert.DoesNotContain(networkRoutes, AdRoute.OverVpn);
+        CollectionAssert.DoesNotContain(consentRoutes, AdRoute.OverVpn);
+    }
+
+    // The same for an extension's rewarded ad on such a session: its internal ad had no route it could show on, and the
+    // reward was lost
+    [TestMethod]
+    public async Task An_extensions_tunnel_route_the_app_no_longer_fills_leaves_the_internal_ad_its_turn_before_it()
+    {
+        using var accessManager = await TestHelper.CreateAccessManager();
+        await using var server = await TestHelper.CreateServer(accessManager);
+        accessManager.CanExtendPremiumByAd = true;
+        VpnHoodClient? client = null;
+        var clientCount = 0;
+        var device = new TestDevice(TestAppHelper,
+            _ => new TestVpnAdapter(TestAppHelper.CreateTestVpnAdapterOptions())) {
+            ClientCreated = x => {
+                client = x;
+                Interlocked.Increment(ref clientCount);
+            }
+        };
+
+        var networkRoutes = new List<AdRoute?>();
+        var internalRoutes = new List<AdRoute?>();
+        var consentRoutes = new List<AdRoute?>();
+        var passthroughIsLastRoutes = new List<bool>();
+        var appOptions = CreateRouteRecordingAppOptions(accessManager, () => client, AdType.RewardedAd,
+            canShowInternalAd: true, networkRoutes, internalRoutes, consentRoutes, passthroughIsLastRoutes);
+
+        await using var app = TestAppHelper.CreateClientApp(appOptions: appOptions, device: device);
+        var token = await accessManager.CreateToken(TestCt);
+        token.IsPublic = true;
+        var vpnProfile = app.VpnProfileService.ImportAccessKey(token.ToAccessKey());
+        await app.Connect(vpnProfile.VpnProfileId, TestCt, ConnectPlanId.PremiumByTrial);
+        await app.Disconnect();
+        await MarkSavedAdsOverVpn(app, device, isRewarded: true);
+        Volatile.Write(ref clientCount, 0);
+        await device.StartVpnService(TestCt);
+        await app.WaitForState(AppConnectionState.Connected, TestCt);
+        networkRoutes.Clear();
+        internalRoutes.Clear();
+        consentRoutes.Clear();
+        passthroughIsLastRoutes.Clear();
+
+        await app.Api.App.ExtendByRewardedAd(TestCt);
+
+        AssertTunnelRouteOffered(passthroughIsLastRoutes);
+        Assert.AreEqual(1, Volatile.Read(ref clientCount), "The session must be kept.");
+        CollectionAssert.AreEqual(new AdRoute?[] { AdRoute.Passthrough }, internalRoutes);
+        CollectionAssert.DoesNotContain(networkRoutes, AdRoute.OverVpn);
+        CollectionAssert.DoesNotContain(consentRoutes, AdRoute.OverVpn);
+        Assert.IsNull(app.State.SessionStatus?.SessionExpirationTime, "The reward must be granted.");
+    }
+
+    // The tunnel's try on such a session asked for the consent form and loaded, where nothing of the app's may show
+    [TestMethod]
+    public async Task A_tunnel_route_the_app_does_not_fill_fails_before_a_consent_form_or_a_load()
+    {
+        using var accessManager = await TestAppHelper.CreateAccessManager();
+        await using var server = await TestAppHelper.CreateServer(accessManager: accessManager);
+        var accessToken = await accessManager.AccessTokenService.Create(TestCt, adRequirement: AdRequirement.Flexible);
+        VpnHoodClient? client = null;
+        var clientCount = 0;
+        var device = new TestDevice(TestAppHelper,
+            _ => new TestVpnAdapter(TestAppHelper.CreateTestVpnAdapterOptions())) {
+            ClientCreated = x => {
+                client = x;
+                Interlocked.Increment(ref clientCount);
+            }
+        };
+
+        var networkRoutes = new List<AdRoute?>();
+        var internalRoutes = new List<AdRoute?>();
+        var consentRoutes = new List<AdRoute?>();
+        var passthroughIsLastRoutes = new List<bool>();
+        var appOptions = CreateRouteRecordingAppOptions(accessManager, () => client, AdType.InterstitialAd,
+            canShowInternalAd: false, networkRoutes, internalRoutes, consentRoutes, passthroughIsLastRoutes);
+
+        await using var app = TestAppHelper.CreateClientApp(appOptions: appOptions, device: device);
+        var vpnProfile = app.VpnProfileService.ImportAccessKey(accessManager.GetToken(accessToken).ToAccessKey());
+        await app.Connect(vpnProfile.VpnProfileId, cancellationToken: TestCt);
+        await app.Disconnect();
+        await MarkSavedAdsOverVpn(app, device, isRewarded: false);
+        networkRoutes.Clear();
+        internalRoutes.Clear();
+        consentRoutes.Clear();
+        passthroughIsLastRoutes.Clear();
+        Volatile.Write(ref clientCount, 0);
+
+        // the flexible connect goes on without its ad, on the same session
+        await device.StartVpnService(TestCt);
+        await app.WaitForState(AppConnectionState.Connected, TestCt, timeout: 30000);
+
+        AssertTunnelRouteOffered(passthroughIsLastRoutes);
+        Assert.AreEqual(1, Volatile.Read(ref clientCount), "The session must be kept.");
+        CollectionAssert.Contains(internalRoutes, AdRoute.Passthrough);
+        CollectionAssert.DoesNotContain(internalRoutes, AdRoute.OverVpn);
+        CollectionAssert.DoesNotContain(networkRoutes, AdRoute.OverVpn);
+        CollectionAssert.DoesNotContain(consentRoutes, AdRoute.OverVpn);
+    }
+
+    // An extension on such a session whose Passthrough try failed, its networks' and its internal ad's, went on to the
+    // tunnel route the app does not fill, and threw that route's failure in place of the ad's own
+    [TestMethod]
+    public async Task An_extensions_blocked_tunnel_route_reports_the_failure_of_the_route_before_it()
+    {
+        using var accessManager = await TestHelper.CreateAccessManager();
+        await using var server = await TestHelper.CreateServer(accessManager);
+        accessManager.CanExtendPremiumByAd = true;
+        VpnHoodClient? client = null;
+        var device = new TestDevice(TestAppHelper,
+            _ => new TestVpnAdapter(TestAppHelper.CreateTestVpnAdapterOptions())) {
+            ClientCreated = x => client = x
+        };
+
+        var networkRoutes = new List<AdRoute?>();
+        var internalRoutes = new List<AdRoute?>();
+        var consentRoutes = new List<AdRoute?>();
+        var passthroughIsLastRoutes = new List<bool>();
+        var appOptions = CreateRouteRecordingAppOptions(accessManager, () => client, AdType.RewardedAd,
+            canShowInternalAd: false, networkRoutes, internalRoutes, consentRoutes, passthroughIsLastRoutes);
+
+        await using var app = TestAppHelper.CreateClientApp(appOptions: appOptions, device: device);
+        var token = await accessManager.CreateToken(TestCt);
+        token.IsPublic = true;
+        var vpnProfile = app.VpnProfileService.ImportAccessKey(token.ToAccessKey());
+        await app.Connect(vpnProfile.VpnProfileId, TestCt, ConnectPlanId.PremiumByTrial);
+        await app.Disconnect();
+        await MarkSavedAdsOverVpn(app, device, isRewarded: true);
+        await device.StartVpnService(TestCt);
+        await app.WaitForState(AppConnectionState.Connected, TestCt);
+        passthroughIsLastRoutes.Clear();
+
+        var exception = await Assert.ThrowsExactlyAsync<LoadAdException>(() =>
+            app.Api.App.ExtendByRewardedAd(TestCt));
+
+        AssertTunnelRouteOffered(passthroughIsLastRoutes);
+        Assert.IsFalse(exception.Message.Contains("through the VPN"),
+            "The tunnel route's failure took the ad's place.");
+    }
+
+    // A network that may not show the ad and the internal ad, each recording the route of its loads, with a consent
+    // form recording the route of each ask; passthroughIsLastRoutes: the session's own word, at each Passthrough load
+    // of the network, on whether a route follows it
+    private AppOptions CreateRouteRecordingAppOptions(TestAccessManager accessManager, Func<VpnHoodClient?> getClient,
+        AdType adType, bool canShowInternalAd, List<AdRoute?> networkRoutes, List<AdRoute?> internalRoutes,
+        List<AdRoute?> consentRoutes, List<bool> passthroughIsLastRoutes)
+    {
+        var appOptions = TestAppHelper.CreateAppOptions();
+        appOptions.AdOptions.PreloadAd = false;
+        appOptions.AdOptions.ConsentProvider = new TestAdConsentProvider {
+            GatherCallback = () => consentRoutes.Add(getClient()?.Session?.Status.AdRoute)
+        };
+
+        var networkProvider = CreateRouteRecordingAdProvider(accessManager, networkRoutes, getClient, canShow: false,
+            adType: adType);
+
+        var recordLoad = networkProvider.LoadAdCallback;
+        networkProvider.LoadAdCallback = () => {
+            if (getClient()?.Session?.Status is { AdRoute: AdRoute.Passthrough } status)
+                passthroughIsLastRoutes.Add(status.IsLastAdRoute);
+
+            return recordLoad();
+        };
+
+        appOptions.AdProviderItems = [
+            new AppAdProviderItem { AdProvider = networkProvider, ProviderName = "network" },
+            new AppAdProviderItem {
+                AdProvider = CreateRouteRecordingAdProvider(accessManager, internalRoutes, getClient,
+                    canShow: canShowInternalAd, isInternal: true, adType: adType),
+                ProviderName = "internal"
+            }
+        ];
+
+        return appOptions;
+    }
+
+    // the premise of a test of a session from options an older build saved: the session itself offered the tunnel
+    // route after Passthrough
+    private static void AssertTunnelRouteOffered(List<bool> passthroughIsLastRoutes)
+    {
+        Assert.IsTrue(passthroughIsLastRoutes.Count > 0 && passthroughIsLastRoutes.All(x => !x),
+            "The session did not offer the tunnel route after Passthrough.");
+    }
+
+    // The saved options as an older build saved them, whose networks could show that kind of ad through the tunnel;
+    // after the reconfigures the connect set off, which write them again
+    private async Task MarkSavedAdsOverVpn(VpnHoodApp app, TestDevice device, bool isRewarded)
+    {
+        using var reconfigureLock = await app.ReconfigureLock.LockAsync(TestCt);
+        var serviceOptionsFile = new VpnServiceOptionsFile(device.VpnServiceConfigFolder);
+        var serviceOptions = await serviceOptionsFile.Read(TestCt);
+        if (isRewarded)
+            serviceOptions.ClientOptions.CanShowRewardedAdOverVpn = true;
+        else
+            serviceOptions.ClientOptions.CanShowFlexibleAdOverVpn = true;
+
+        await serviceOptionsFile.Write(serviceOptions, TestCt);
+    }
+
     // A reward the server refused before the VPN was followed by a second rewarded ad once the VPN was up
     [TestMethod]
     public async Task A_reward_the_server_refuses_asks_for_no_second_ad()
@@ -753,8 +1151,8 @@ public class AdTest : TestAppBase
         Assert.IsNull(appDom.App.State.SessionStatus?.SessionExpirationTime, "The reward must be granted.");
     }
 
-    // An ad blocker the app refuses, met by an ad during a session, left the session waiting for the ad, its new traffic
-    // around the tunnel. No route helps it, so the wait ends at once
+    // An ad blocker the app refuses, met by an ad during a session, left the session waiting for the ad, its new
+    // traffic around the tunnel. No route helps it, so the wait ends at once
     [TestMethod]
     public async Task An_ad_blocker_met_during_a_session_ends_its_wait_for_the_ad()
     {
@@ -1008,9 +1406,10 @@ public class AdTest : TestAppBase
 
     // a network that records the route of each of its loads, which fail where it may not show
     private static TestAdProvider CreateRouteRecordingAdProvider(TestAccessManager accessManager,
-        List<AdRoute?> routes, Func<VpnHoodClient?> getClient, bool canShow, bool isInternal = false)
+        List<AdRoute?> routes, Func<VpnHoodClient?> getClient, bool canShow, bool isInternal = false,
+        AdType adType = AdType.InterstitialAd)
     {
-        var adProvider = new TestAdProvider(accessManager, AdType.InterstitialAd) { IsInternal = isInternal };
+        var adProvider = new TestAdProvider(accessManager, adType) { IsInternal = isInternal };
         adProvider.LoadAdCallback = () => {
             routes.Add(getClient()?.Session?.Status.AdRoute);
             return canShow ? Task.CompletedTask : throw new LoadAdException("The load fails for the test.");

@@ -1,10 +1,8 @@
-﻿using System.Net;
-using System.Text.Json;
-using Microsoft.Extensions.Logging;
+﻿using Microsoft.Extensions.Logging;
 using VpnHood.AppLogic.Abstractions.Accounts;
+using VpnHood.AppLogic.Portal.Authentication;
 using VpnHood.AppLogic.Portal.Dto;
 using VpnHood.Core.Client.Devices.Abstractions.UiContexts;
-using VpnHood.Net.Toolkit.ApiClients;
 using VpnHood.Net.Toolkit.Extensions;
 using VpnHood.Net.Toolkit.Logging;
 using VpnHood.Net.Toolkit.Storages;
@@ -21,46 +19,41 @@ namespace VpnHood.AppLogic.Portal;
 /// </summary>
 public class PortalAuthenticationProvider : IAuthenticationProvider
 {
-    /// <summary>
-    /// The method id a restore-credential session is recorded under. Local bookkeeping only - it is
-    /// never a wire discriminator (the restore form has its own request shape) and never a UI
-    /// choice, so it deliberately does not appear in AuthProviders.
-    /// </summary>
-    private const string RestoreCredentialMethodId = "restorecredential";
-    private const string SessionFileName = "portalSession.json";
-
-    /// <summary>
-    /// Written once this install has had its final answer to zero-tap restoration. It must live where
-    /// a device restore never copies it, as the session does: a copied mark would skip the one check
-    /// that can find a key, on the restored device.
-    /// </summary>
-    private const string RestoreCheckedFileName = "restoreChecked.txt";
-
     private bool _disposed;
-    private bool _restoreSignInAttempted;
-    private bool _restoreEnrolAttempted;
-    private Task? _restoreEnrolTask;
+    private bool _isEnrolTried; // once a run: the session from before the restore keys gets its one try
     private readonly IRestoreCredentialProvider? _restoreCredentialProvider;
     private readonly IReadOnlyList<IAuthenticationExternalProvider> _authenticationExternalProviders;
-    private readonly Storage _accountStorage;
     private readonly HttpClient _httpClient;
     private readonly string _packageName;
-    private readonly Lock _sessionLock = new();
+    private readonly PortalSessionStore _sessionStore;
+    private readonly PortalRestoreSignIn? _restoreSignIn;
 
-    // a sign-out's own limit for its revokes and for its device's credentials, each of which takes seconds
-    private static readonly TimeSpan SignOutStepTimeout = TimeSpan.FromSeconds(30);
-    private PortalSession? _session;
-    private PortalSignInChallenge? _pendingChallenge;
+    // The device's credentials change one at a time: a sign-in, from its sheet to its restore key, an enrolment, and a
+    // sign-out. So a sign-out's clear never takes a successor's key, and an enrolment under way is done, its key known,
+    // before a sign-out retires the session's key
+    private readonly AsyncLock _credentialLock = new();
+    private PortalSignInChallenge? _pendingChallenge; // under the credential lock
+
+    // Each step of a sign-out's own limit, on its own: the wait for a sign-in or enrolment under way, the key's
+    // retirement, the session's revoke, and each clear of the device's credentials, which take seconds
+    internal TimeSpan SignOutStepTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
+    // an enrolment's own limit, as it holds the device's credentials meanwhile: the platform answers in seconds, and a
+    // sign-out waits for it
+    internal TimeSpan EnrolTimeout { get; init; } = TimeSpan.FromSeconds(20);
+
+    // the zero-tap restore's limit for the platform's answer, which every signed-out reader waits for
+    internal TimeSpan RestoreProbeTimeout { get; init; } = TimeSpan.FromSeconds(30);
 
     /// <inheritdoc/>
     /// <remarks>
-    /// They are the external providers' own IDs, in their order, then <see cref="AuthProviders.Password"/>, the portal's
-    /// own email and password sign-in; an identity provider's ID reaches the portal as it is.
+    /// They are the external providers' own IDs, in their order, then <see cref="AuthProviders.Password"/>, the
+    /// portal's own email and password sign-in; an identity provider's ID reaches the portal as it is.
     /// </remarks>
     public IReadOnlyList<string> ProviderIds { get; }
 
     /// <inheritdoc/>
-    public string? UserId => Session?.UserId;
+    public string? UserId => _sessionStore.Session?.UserId;
 
     /// <summary>Initializes a new instance of the <see cref="PortalAuthenticationProvider"/> class.</summary>
     /// <param name="storage">
@@ -93,11 +86,13 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
         IRestoreCredentialProvider? restoreCredentialProvider = null,
         bool ignoreSslVerification = false)
     {
-        _accountStorage = storage.OpenStorage("account");
+        var accountStorage = storage.OpenStorage("account");
         _packageName = packageName;
-        _authenticationExternalProviders = authenticationExternalProviders;
+
+        // a copy: the caller's list, changed later, changes neither the methods offered nor what is disposed
+        _authenticationExternalProviders = authenticationExternalProviders.ToArray();
         _restoreCredentialProvider = restoreCredentialProvider;
-        ProviderIds = authenticationExternalProviders.Select(x => x.ProviderId)
+        ProviderIds = _authenticationExternalProviders.Select(x => x.ProviderId)
             .Append(AuthProviders.Password)
             .ToArray();
         if (ProviderIds.Distinct().Count() != ProviderIds.Count)
@@ -109,22 +104,11 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
         if (ignoreSslVerification) handler.ServerCertificateCustomValidationCallback = (_, _, _, _) => true;
         _httpClient = new HttpClient(handler) { BaseAddress = portalBaseUrl };
 
-        _session = _accountStorage.TryReadJson<PortalSession>(SessionFileName, logger: VhLogger.Instance);
-    }
-
-    private PortalSession? Session {
-        get => _session;
-        set {
-            // the file and the field must not disagree: a rejected session can now be dropped from an
-            // in-flight request while the UI thread is signing in or out
-            lock (_sessionLock) {
-                _session = value;
-                if (value == null)
-                    _accountStorage.Delete(SessionFileName);
-                else
-                    _accountStorage.Write(SessionFileName, JsonSerializer.Serialize(value));
-            }
-        }
+        _sessionStore = new PortalSessionStore(accountStorage);
+        _restoreSignIn = restoreCredentialProvider != null
+            ? new PortalRestoreSignIn(_httpClient, _sessionStore, accountStorage, restoreCredentialProvider,
+                packageName)
+            : null;
     }
 
     /// <inheritdoc/>
@@ -141,55 +125,55 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
     /// </remarks>
     public void InvalidateAccessToken(string accessToken)
     {
-        lock (_sessionLock) {
-            // a sign-in may have replaced the session while that request was in flight; only the
-            // session the portal actually rejected is dropped
-            if (_session == null || _session.AccessToken != accessToken)
-                return;
-
-            VhLogger.Instance.LogWarning(
-                "The portal no longer accepts this session. Signing out on this device.");
-            Session = null;
-        }
-    }
-
-    private async Task<PortalSession?> TryGetSession(IUiContext? uiContext, CancellationToken cancellationToken)
-    {
-        // nobody is signed in: the one chance for zero-tap sign-in restoration - a restored
-        // device may hold a credential that signs back in with no interaction at all
-        if (Session == null)
-            return await TryRestoreSignIn(uiContext, cancellationToken).Vhc();
-
-        // opportunistic enrolment for sessions that predate zero-tap restoration: a device that is
-        // already signed in never signs in again, so this is its only chance to grow a restore key.
-        // Once per process, fire-and-forget - enrolment is silent and must never delay a caller.
-        if (Session.RestoreCredentialId == null && !_restoreEnrolAttempted &&
-            _restoreCredentialProvider != null && uiContext != null) {
-            _restoreEnrolAttempted = true;
-            _ = TryRegisterRestoreCredential(uiContext, CancellationToken.None);
-        }
-
-        // Never renewed: a session has no time limit at the portal and lasts until the portal refuses
-        // it (InvalidateAccessToken). A silent sign-in here would make a new account for a person who
-        // deleted theirs on another device.
-        return Session;
+        // a sign-in may have replaced the session while that request was in flight; only the session the portal
+        // actually rejected is dropped
+        if (_sessionStore.TryForget(accessToken))
+            VhLogger.Instance.LogWarning("The portal no longer accepts this session. Signing out on this device.");
     }
 
     /// <inheritdoc/>
     /// <remarks>
-    /// It gives the portal's session token. Where nobody is signed in, it first tries a zero-tap restore of the
-    /// sign-in, at most once per run, and only with a restore credential provider, a window, and no final answer
-    /// recorded in an earlier run; it gives <see langword="null"/> where that fails, and throws for a caller's cancel,
-    /// which leaves the try to the next ask. Sign-in itself must not go through here: its 401 means "wrong
-    /// credentials", not "dead session".
+    /// It gives the portal's session. Where nobody is signed in, it first tries a zero-tap restore of the sign-in, at
+    /// most once per run, and only with a restore credential provider, a window, and no final answer recorded in an
+    /// earlier run or by a sign-out; a caller that comes during that restore waits for its answer, with or without a
+    /// window. It gives <see langword="null"/> where that fails, and throws for a caller's cancel, which leaves the try
+    /// to the next ask, or, once the restore has signed in, keeps its session for the next. Sign-in itself must not go
+    /// through here: its 401 means "wrong credentials", not "dead session".
     /// </remarks>
-    public async Task<string?> GetAccessToken(CancellationToken cancellationToken)
+    public async Task<AuthenticationSession?> GetSession(CancellationToken cancellationToken)
     {
-        // The one window read below the API: every portal request asks for the token, and none of
-        // their callers holds a window to pass. Only a zero-tap restore or a restore-credential
-        // enrolment uses it.
-        var session = await TryGetSession(AppUiContext.Context, cancellationToken).Vhc();
-        return session?.AccessToken;
+        // The one window read below the API: every portal request asks for the session, and none of their callers holds
+        // a window to pass. Only a zero-tap restore or a restore-credential enrolment uses it.
+        var uiContext = AppUiContext.Context;
+        var session = _sessionStore.Session ?? await TryRestoreSignIn(uiContext, cancellationToken).Vhc();
+        if (session == null)
+            return null;
+
+        TryStartEnrolment(session, uiContext);
+
+        // Never renewed: a session has no time limit at the portal and lasts until the portal refuses it
+        // (InvalidateAccessToken). A silent sign-in here would make a new account for a person who deleted theirs on
+        // another device.
+        return new AuthenticationSession { UserId = session.UserId, AccessToken = session.AccessToken };
+    }
+
+    // The session signed in once the zero-tap restore has answered: the restored one where it won, or a sign-in's made
+    // meanwhile
+    private async Task<PortalSession?> TryRestoreSignIn(IUiContext? uiContext, CancellationToken cancellationToken)
+    {
+        if (_restoreSignIn == null)
+            return null;
+
+        // a session restored only where a window started the restore
+        var restoredSession = await _restoreSignIn.TryRestore(uiContext, RestoreProbeTimeout, cancellationToken).Vhc();
+        if (restoredSession != null && uiContext != null) {
+            // Re-register so the chain continues from THIS device, and so the session learns the key a sign-out
+            // retires. The restored session stays for the next caller, whatever this one's cancel
+            await Enrol(restoredSession, uiContext, cancellationToken).Vhc();
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+
+        return _sessionStore.Session;
     }
 
     // The portal names its own page: only its website knows its address and URL scheme.
@@ -206,7 +190,8 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
     /// <remarks>
     /// The password sign-in goes to the portal itself. Another method asks its identity provider for an ID token, never
     /// silently, and hands it to the portal. A sign-in that passes also tries to register the device's restore
-    /// credential, which does not fail the sign-in.
+    /// credential, which does not fail the sign-in. A sign-out or another sign-in under way is done first. A password
+    /// sign-in's second step waits only until another sign-in passes, a new first step starts, or a sign-out.
     /// </remarks>
     /// <exception cref="InvalidOperationException">
     /// A second step's code came with no sign-in waiting for one, or the portal's answer carries no session token or
@@ -215,16 +200,22 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
     public async Task<SignInResult> SignIn(IUiContext? uiContext, SignInOptions signInOptions,
         CancellationToken cancellationToken)
     {
-        if (signInOptions.ProviderId == AuthProviders.Password)
+        // Method selects among the wired providers by their self-declared ids — never a hardcoded one.
+        var externalProvider = signInOptions.ProviderId == AuthProviders.Password
+            ? null
+            : FindExternalProvider(signInOptions.ProviderId) ?? throw new NotSupportedException(
+                $"Sign-in provider is not supported. ProviderId: {signInOptions.ProviderId}");
+
+        using var credentialLock = await _credentialLock.LockAsync(cancellationToken).Vhc();
+        if (externalProvider == null)
             return await SignInWithPassword(uiContext, signInOptions, cancellationToken).Vhc();
 
-        // Method selects among the wired providers by their self-declared ids — never a hardcoded one.
-        var externalProvider = FindExternalProvider(signInOptions.ProviderId)
-            ?? throw new NotSupportedException($"Sign-in provider is not supported. ProviderId: {signInOptions.ProviderId}");
-
         var idToken = await externalProvider.SignIn(uiContext, false, cancellationToken).Vhc();
-        await SignInToPortal(externalProvider, idToken, cancellationToken).Vhc();
-        await TryRegisterRestoreCredential(uiContext, cancellationToken).Vhc();
+        var session = await SignInToPortal(externalProvider, idToken, cancellationToken).Vhc();
+
+        // a password sign-in's second step from before is another sign-in's, which must not complete over this one
+        _pendingChallenge = null;
+        await TryRegisterRestoreCredential(session, uiContext, cancellationToken).Vhc();
         return new SignInResult { State = SignInState.SignedIn };
     }
 
@@ -232,7 +223,7 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
     /// The portal's own credential form (the account website's email + password) — two calls when
     /// the account uses a second factor: the first returns the challenge, the repeat carries only
     /// TwoFactorCode and completes the challenge held here. The portal never creates an account for
-    /// this method, and its 401 is one answer for unknown email and wrong password alike.
+    /// this method, and its 401 is one answer for unknown email and wrong password alike. Under the credential lock.
     /// </summary>
     private async Task<SignInResult> SignInWithPassword(IUiContext? uiContext, SignInOptions signInOptions,
         CancellationToken cancellationToken)
@@ -250,6 +241,9 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
             if (string.IsNullOrEmpty(signInOptions.UserName) || string.IsNullOrEmpty(signInOptions.Password))
                 throw new ArgumentException("The password sign-in needs the email and the password.",
                     nameof(signInOptions));
+
+            // a new first step: the second step waiting from before is no longer this sign-in's
+            _pendingChallenge = null;
             response = await apiClient.CreateSessionWithPassword(signInOptions.UserName,
                 signInOptions.Password, _packageName, cancellationToken).Vhc();
         }
@@ -267,8 +261,8 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
         }
 
         _pendingChallenge = null;
-        Session = BuildSession(response, AuthProviders.Password);
-        await TryRegisterRestoreCredential(uiContext, cancellationToken).Vhc();
+        var session = _sessionStore.Install(response, AuthProviders.Password);
+        await TryRegisterRestoreCredential(session, uiContext, cancellationToken).Vhc();
         return new SignInResult {
             State = SignInState.SignedIn,
             NewBackupCode = response.NewBackupCode
@@ -291,74 +285,91 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
 
     /// <inheritdoc/>
     /// <remarks>
-    /// It asks the portal to retire the device's restore key, then to revoke the session, each on its own, logging a
-    /// failure; both carry that session's credential, whatever is signed in by then. Then it forgets that session, not
-    /// one signed in meanwhile, clears the device's restore credential, and signs out of the session's identity
-    /// provider, or of every one where there was no session, logging their failures too; those local steps run to
-    /// their end, and a cancel comes back after them.
+    /// It waits for a sign-in or a restore key's enrolment under way, so the key that enrolment made is the one
+    /// retired, at most 30 seconds, and throws <see cref="TimeoutException"/> past them, having changed nothing. Then
+    /// it records that no zero-tap restore signs the person back in on this install, and drops a password sign-in's
+    /// second step waiting. It asks the portal to retire the device's restore key, then to revoke the session, each on
+    /// its own, logging a failure; both carry that session's credential. Then it forgets the session, clears the
+    /// device's restore credential, and signs out of the session's identity provider, or of every one where there was
+    /// no session, logging their failures too; no sign-in comes in between. Each of those steps has 30 seconds of its
+    /// own, a platform that never answers included; they run to their end, and a cancel comes back after them.
     /// </remarks>
+    /// <exception cref="TimeoutException">A sign-in under way kept the credentials for 30 seconds.</exception>
     public async Task SignOut(IUiContext? uiContext, CancellationToken cancellationToken)
     {
-        // Best-effort server-side revoke; local sign-out must succeed regardless. By the session's own credential: the
-        // current one is a sign-in's made meanwhile, or none once the portal refused the first call, which asked a
-        // zero-tap restore for the second
-        var session = Session;
-        if (session != null) {
-            // on a limit of their own, not the caller's: a sign-out canceled halfway forgot the session here and left
-            // it valid at the portal for good
-            var apiClient = new PortalApiClient(_httpClient, session.AccessToken);
-            using var revokeCancellationTokenSource = new CancellationTokenSource(SignOutStepTimeout);
-            var revokeToken = revokeCancellationTokenSource.Token;
+        // on a limit of its own, not the caller's, as every step below: a sign-out canceled halfway left a key that
+        // signs the person back in, or the session valid at the portal for good
+        using var credentialLock = await LockCredentialsForSignOut().Vhc();
 
-            // retire this device's restore key first - it needs the session that is about to die; a key the portal
-            // fails to retire must not keep the session alive there
-            if (session.RestoreCredentialId != null) {
-                try {
-                    await apiClient.DeleteRestoreCredential(session.RestoreCredentialId, revokeToken).Vhc();
-                }
-                catch (Exception ex) {
-                    VhLogger.Instance.LogWarning(ex, "Could not retire the device's restore key at the portal.");
-                }
-            }
+        // No zero-tap restore signs the person back in from here on: not one under way, nor one of a later process
+        // where the steps below fail to retire or clear the key. A second step waiting is the person's signed out
+        var session = _sessionStore.BeginSignOut();
+        _restoreSignIn?.MarkChecked();
+        _pendingChallenge = null;
+        if (session != null)
+            await RevokeSession(session).Vhc();
 
-            try {
-                await apiClient.DeleteCurrentSession(revokeToken).Vhc();
-            }
-            catch (Exception ex) {
-                VhLogger.Instance.LogWarning(ex, "Could not revoke the portal session.");
-            }
-        }
-
-        // That session forgotten, by its credential, as a restore key's enrolment meanwhile renews the session's
-        // object with the same one; the setter deletes the session file. A sign-in made during the revokes is
-        // another's, which keeps the device's credentials too
-        bool isForgotten;
-        lock (_sessionLock) {
-            // none by now, as when a refused request dropped it, is no successor either
-            isForgotten = _session == null || _session.AccessToken == session?.AccessToken;
-            if (isForgotten)
-                Session = null;
-        }
-
-        if (isForgotten)
-            await ClearDeviceCredentials(uiContext, session).Vhc();
+        _sessionStore.Forget();
+        await ClearDeviceCredentials(uiContext, session).Vhc();
 
         // the local part done, a caller's cancel comes back as it came
         cancellationToken.ThrowIfCancellationRequested();
     }
 
-    // The device's credentials, after a sign-out, cleared on a limit of their own, not the caller's: one stopped halfway
-    // would leave a key that signs the person back in. Each step is quick, and logged where it fails or times out
+    private async Task<AsyncLock.ILockAsyncResult> LockCredentialsForSignOut()
+    {
+        using var lockCancellationTokenSource = new CancellationTokenSource(SignOutStepTimeout);
+        try {
+            return await _credentialLock.LockAsync(lockCancellationTokenSource.Token).Vhc();
+        }
+        catch (OperationCanceledException ex) {
+            throw new TimeoutException("A sign-in under way kept the device's credentials; the sign-out did not start.",
+                ex);
+        }
+    }
+
+    // Best-effort server-side revoke; the local sign-out goes on regardless. By the session's own credential, each
+    // request on a limit of its own: a sign-out canceled halfway left the session valid at the portal for good, and a
+    // retirement that used up a shared limit left the revoke none
+    private async Task RevokeSession(PortalSession session)
+    {
+        var apiClient = new PortalApiClient(_httpClient, session.AccessToken);
+
+        // retire this device's restore key first - it needs the session that is about to die; a key the portal fails to
+        // retire must not keep the session alive there
+        if (session.RestoreCredentialId != null) {
+            try {
+                using var retireCancellationTokenSource = new CancellationTokenSource(SignOutStepTimeout);
+                await apiClient.DeleteRestoreCredential(session.RestoreCredentialId,
+                    retireCancellationTokenSource.Token).Vhc();
+            }
+            catch (Exception ex) {
+                VhLogger.Instance.LogWarning(ex, "Could not retire the device's restore key at the portal.");
+            }
+        }
+
+        try {
+            using var revokeCancellationTokenSource = new CancellationTokenSource(SignOutStepTimeout);
+            await apiClient.DeleteCurrentSession(revokeCancellationTokenSource.Token).Vhc();
+        }
+        catch (Exception ex) {
+            VhLogger.Instance.LogWarning(ex, "Could not revoke the portal session.");
+        }
+    }
+
+    // The device's credentials, after a sign-out, cleared on limits of their own, not the caller's: one stopped halfway
+    // would leave a key that signs the person back in. Each step is quick, has its own limit, a platform that never
+    // answers included, and is logged where it fails or times out
     private async Task ClearDeviceCredentials(IUiContext? uiContext, PortalSession? session)
     {
-        using var clearCancellationTokenSource = new CancellationTokenSource(SignOutStepTimeout);
-        var clearToken = clearCancellationTokenSource.Token;
-
         // the device-held restore key must not outlive a deliberate sign-out: it would silently
         // sign the person back in on the next restored device
         if (_restoreCredentialProvider != null) {
             try {
-                await _restoreCredentialProvider.Clear(uiContext, clearToken).Vhc();
+                using var clearCancellationTokenSource = new CancellationTokenSource(SignOutStepTimeout);
+                var clearToken = clearCancellationTokenSource.Token;
+                await PlatformCallWait.WaitAsync(_restoreCredentialProvider.Clear(uiContext, clearToken),
+                    nameof(IRestoreCredentialProvider.Clear), clearToken).Vhc();
             }
             catch (Exception ex) {
                 VhLogger.Instance.LogWarning(ex, "Could not clear the device's restore credential.");
@@ -374,7 +385,10 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
             .Where(x => session == null || x.ProviderId == session.ProviderId);
         foreach (var externalProvider in externalProviders) {
             try {
-                await externalProvider.SignOut(uiContext, clearToken).Vhc();
+                using var signOutCancellationTokenSource = new CancellationTokenSource(SignOutStepTimeout);
+                var signOutToken = signOutCancellationTokenSource.Token;
+                await PlatformCallWait.WaitAsync(externalProvider.SignOut(uiContext, signOutToken),
+                    nameof(IAuthenticationExternalProvider.SignOut), signOutToken).Vhc();
             }
             catch (Exception ex) {
                 VhLogger.Instance.LogWarning(ex, "Could not sign out of the identity provider. ProviderId: {ProviderId}",
@@ -394,158 +408,80 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
         var response = await apiClient
             .CreateSession(externalProvider.ProviderId, idToken, _packageName, cancellationToken).Vhc();
 
-        var session = BuildSession(response, externalProvider.ProviderId);
-        Session = session;
-        return session;
+        return _sessionStore.Install(response, externalProvider.ProviderId);
     }
 
-    /// <summary>A sign-in answer that must BE a session (never a challenge) becomes the persisted one.</summary>
-    private static PortalSession BuildSession(PortalSignInResponse response, string providerId)
+    // Opportunistic enrolment for a session from before zero-tap restoration: a device that is already signed in never
+    // signs in again, so this is its only chance to grow a restore key. Once per process, fire-and-forget - enrolment
+    // is silent and must never delay a caller
+    private void TryStartEnrolment(PortalSession session, IUiContext? uiContext)
     {
-        return new PortalSession {
-            AccessToken = response.AccessToken
-                ?? throw new InvalidOperationException("The portal sign-in answer carries no session token."),
-            UserId = response.UserId
-                ?? throw new InvalidOperationException("The portal sign-in answer carries no user id."),
-            ProviderId = providerId
-        };
-    }
-
-    /// <summary>
-    /// The one automatic attempt at zero-tap sign-in restoration, made the first time anything asks
-    /// for a session while nobody is signed in. Once per install: a restore key reaches a device only
-    /// through the device's own restore, before the app's first start, so no later start can find one,
-    /// and asking on each would cost a portal call per start of every signed-out install. Only an
-    /// attempt that got no answer is made again, by the next process. A person who signed out
-    /// deliberately must stay signed out: the sign-out cleared the key.
-    /// </summary>
-    private async Task<PortalSession?> TryRestoreSignIn(IUiContext? uiContext, CancellationToken cancellationToken)
-    {
-        if (_restoreSignInAttempted || _restoreCredentialProvider == null || uiContext == null)
-            return null;
-        _restoreSignInAttempted = true;
-
-        if (_accountStorage.Read(RestoreCheckedFileName) != null)
-            return null;
-
-        try {
-            PortalSession? session;
-            try {
-                session = await SignInWithRestoreCredential(uiContext, cancellationToken).Vhc();
-            }
-            // The portal answers a challenge past its ten minutes, as after a suspended app, with the same 401 as a
-            // retired key: once more, with fresh options and a fresh assertion, before the refusal counts as final
-            catch (ApiException ex) when (ex.StatusCode == (int)HttpStatusCode.Unauthorized) {
-                VhLogger.Instance.LogInformation(ex, "The portal refused the restore credential. Asking once more.");
-                session = await SignInWithRestoreCredential(uiContext, cancellationToken).Vhc();
-            }
-
-            _accountStorage.Write(RestoreCheckedFileName, DateTime.UtcNow.ToString("O"));
-            if (session != null)
-                VhLogger.Instance.LogInformation("Signed in via the restored credential (zero-tap).");
-            return session;
-        }
-        // a caller that gave up leaves the attempt to the next ask, where it spent the run's only one
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
-            _restoreSignInAttempted = false;
-            throw;
-        }
-        catch (Exception ex) {
-            // the portal's refusal, twice, is final (a retired key, a deleted account): every later start
-            // would be refused the same way; no network or a busy portal is worth another try
-            if (ex is ApiException { StatusCode: (int)HttpStatusCode.Unauthorized })
-                _accountStorage.Write(RestoreCheckedFileName, DateTime.UtcNow.ToString("O"));
-
-            VhLogger.Instance.LogWarning(ex, "The restore-credential sign-in did not complete.");
-            return null;
-        }
-    }
-
-    /// <summary>
-    /// The restore-credential ceremony: the portal's request options go to the platform verbatim,
-    /// its assertion comes back verbatim, and the answer is the same session every other form
-    /// returns. Null when this device holds no restore credential.
-    /// </summary>
-    private async Task<PortalSession?> SignInWithRestoreCredential(IUiContext? uiContext,
-        CancellationToken cancellationToken)
-    {
-        if (_restoreCredentialProvider == null)
-            return null;
-
-        // The options take no session: their refusal is no answer about the key, so it counts as no answer, for the
-        // next process to ask again, never as the key's refusal that ends the asking for good
-        var apiClient = new PortalApiClient(_httpClient);
-        PortalRestoreCredentialOptions options;
-        try {
-            options = await apiClient.CreateRestoreCredentialAssertionOptions(_packageName, cancellationToken).Vhc();
-        }
-        catch (ApiException ex) when (ex.StatusCode == (int)HttpStatusCode.Unauthorized) {
-            throw new InvalidOperationException("The portal refused the restore's options.", ex);
-        }
-        var assertionResponseJson = await _restoreCredentialProvider
-            .TryGet(uiContext, options.RequestJson, cancellationToken).Vhc();
-        if (assertionResponseJson == null)
-            return null;
-
-        var response = await apiClient
-            .CreateSessionWithRestoreCredential(assertionResponseJson, _packageName, cancellationToken).Vhc();
-        Session = BuildSession(response, RestoreCredentialMethodId);
-
-        // re-register so the chain continues from THIS device - and so the session learns the
-        // credential id it must retire on sign-out
-        await TryRegisterRestoreCredential(uiContext, cancellationToken).Vhc();
-        return Session;
-    }
-
-    /// <summary>
-    /// Register (or silently replace) this device's restore credential for the signed-in session -
-    /// what makes the NEXT device's zero-tap sign-in possible. Best-effort by design: a person who
-    /// just signed in must never be signed out again because a background enrolment failed.
-    /// </summary>
-    private Task TryRegisterRestoreCredential(IUiContext? uiContext, CancellationToken cancellationToken)
-    {
-        // Single-flight: the zero-tap path and the opportunistic path can both ask for enrolment in
-        // the same startup, and each platform Create mints a NEW key - two racing enrolments leave a
-        // dead credential row behind. One at a time, and a session that already carries its
-        // credential id needs nothing.
-        lock (_sessionLock) {
-            if (_restoreEnrolTask is { IsCompleted: false })
-                return _restoreEnrolTask;
-            if (_restoreCredentialProvider == null || Session == null || Session.RestoreCredentialId != null)
-                return Task.CompletedTask;
-            // before the core runs: its own authenticated calls re-enter TryGetSession on this very
-            // thread (the lock is reentrant), and without the flag the opportunistic trigger there
-            // would start a SECOND enrolment before this one's task is even assigned
-            _restoreEnrolAttempted = true;
-            _restoreEnrolTask = RegisterRestoreCredentialCore(uiContext, cancellationToken);
-            return _restoreEnrolTask;
-        }
-    }
-
-    private async Task RegisterRestoreCredentialCore(IUiContext? uiContext, CancellationToken cancellationToken)
-    {
-        var session = Session;
-        if (_restoreCredentialProvider == null || session == null)
+        if (session.RestoreCredentialId != null || _restoreCredentialProvider == null || uiContext == null ||
+            Interlocked.Exchange(ref _isEnrolTried, true))
             return;
 
-        try {
-            var apiClient = new PortalApiClient(_httpClient, this);
-            var options = await apiClient.CreateRestoreCredentialRegistrationOptions(cancellationToken).Vhc();
-            var responseJson = await _restoreCredentialProvider
-                .Create(uiContext, options.RequestJson, cancellationToken).Vhc();
-            var registered = await apiClient.CreateRestoreCredential(responseJson, cancellationToken).Vhc();
+        _ = Enrol(session, uiContext, CancellationToken.None);
+    }
 
-            lock (_sessionLock) {
-                // a sign-in may have replaced the session while the enrolment was in flight; the
-                // credential id belongs only to the session it was registered under
-                if (_session?.AccessToken == session.AccessToken)
-                    Session = new PortalSession {
-                        AccessToken = session.AccessToken,
-                        UserId = session.UserId,
-                        ProviderId = session.ProviderId,
-                        RestoreCredentialId = registered.CredentialId
-                    };
-            }
+    // Behind the sign-in or sign-out under way, which may have replaced the session, and a sign-in's sheet may keep the
+    // credentials for long: its wait has a limit of its own. Best-effort, as the registration
+    private async Task Enrol(PortalSession session, IUiContext uiContext, CancellationToken cancellationToken)
+    {
+        try {
+            using var timeoutCancellationTokenSource = new CancellationTokenSource(EnrolTimeout);
+            using var linkedCancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(
+                cancellationToken, timeoutCancellationTokenSource.Token);
+
+            using var credentialLock = await _credentialLock.LockAsync(linkedCancellationTokenSource.Token).Vhc();
+            await TryRegisterRestoreCredential(session, uiContext, cancellationToken).Vhc();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+            VhLogger.Instance.LogInformation("The restore credential's registration was canceled.");
+        }
+        catch (Exception ex) {
+            VhLogger.Instance.LogWarning(ex, "Could not start the restore credential's registration.");
+        }
+    }
+
+    /// <summary>
+    /// Register (or silently replace) this device's restore credential for the session, under the credential lock -
+    /// what makes the NEXT device's zero-tap sign-in possible. Only the session signed in now, by its own credential,
+    /// and its key's ID recorded against it alone: a successor enrols its own. Best-effort by design: a person who just
+    /// signed in must never be signed out again because a background enrolment failed.
+    /// </summary>
+    private async Task TryRegisterRestoreCredential(PortalSession session, IUiContext? uiContext,
+        CancellationToken cancellationToken)
+    {
+        var restoreCredentialProvider = _restoreCredentialProvider;
+        if (restoreCredentialProvider == null)
+            return;
+
+        Volatile.Write(ref _isEnrolTried, true);
+        if (_sessionStore.Session is not { RestoreCredentialId: null } currentSession ||
+            currentSession.AccessToken != session.AccessToken)
+            return;
+
+        // on a limit of its own too, a platform that never answers included: the credentials wait for it
+        using var timeoutCancellationTokenSource = new CancellationTokenSource(EnrolTimeout);
+        using var linkedCancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(
+            cancellationToken, timeoutCancellationTokenSource.Token);
+
+        var linkedToken = linkedCancellationTokenSource.Token;
+        try {
+            // its own client never asks for the session, so it neither reaches a session signed in later nor starts
+            // another enrolment
+            var apiClient = new PortalApiClient(_httpClient, session.AccessToken, this);
+            var options = await apiClient.CreateRestoreCredentialRegistrationOptions(linkedToken).Vhc();
+            var responseJson = await PlatformCallWait.WaitAsync(
+                restoreCredentialProvider.Create(uiContext, options.RequestJson, linkedToken),
+                nameof(IRestoreCredentialProvider.Create), linkedToken).Vhc();
+
+            var registered = await apiClient.CreateRestoreCredential(responseJson, linkedToken).Vhc();
+            _sessionStore.TrySetRestoreCredentialId(session, registered.CredentialId);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+            // the caller's cancel, which the caller takes back; the next run tries again
+            VhLogger.Instance.LogInformation("The restore credential's registration was canceled.");
         }
         catch (Exception ex) {
             VhLogger.Instance.LogWarning(ex,
@@ -560,17 +496,19 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
 
     /// <inheritdoc/>
     /// <remarks>
-    /// It disposes the identity providers, the restore credential's provider and its HTTP client; a second call does
-    /// nothing.
+    /// It disposes the identity providers, the restore credential's provider and its HTTP client, each on its own, a
+    /// failure logged; a second call does nothing.
     /// </remarks>
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, true))
             return;
 
+        // the head's parts, each on its own: one whose close throws leaves none of the others open
         foreach (var externalProvider in _authenticationExternalProviders)
-            externalProvider.Dispose();
-        _restoreCredentialProvider?.Dispose();
+            externalProvider.TryDispose(LogLevel.Warning);
+
+        _restoreCredentialProvider.TryDispose(LogLevel.Warning);
         _httpClient.Dispose();
     }
 }

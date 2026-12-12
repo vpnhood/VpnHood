@@ -50,6 +50,9 @@ public interface IAccountApi
     /// <exception cref="InvalidOperationException">
     /// The account's refresh found no current VPN profile, or several and none selected.
     /// </exception>
+    /// <exception cref="TimeoutException">
+    /// The sign-out could not begin, as a sign-in under way kept the device's credentials; nothing changed.
+    /// </exception>
     /// <exception cref="VpnHood.Net.Toolkit.ApiClients.ApiException">
     /// The account backend refused the request; or, over HTTP, the app failed with an exception of a type the transport
     /// does not rebuild, or answered with an error it does not name.

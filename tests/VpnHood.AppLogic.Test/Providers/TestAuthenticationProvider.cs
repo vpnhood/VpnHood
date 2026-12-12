@@ -17,9 +17,24 @@ internal class TestAuthenticationProvider : IAuthenticationProvider
     /// <summary>The user the next sign-in signs in, as another person signing in on the same device.</summary>
     public string NextUserId { get; set; } = Guid.Empty.ToString();
 
-    public Task<string?> GetAccessToken(CancellationToken cancellationToken)
+    /// <summary>The session's credential: a sign-in of the same person makes a new one, as a test sets.</summary>
+    public string AccessToken { get; set; } = "test-access-token";
+
+    /// <summary>Set to make the dispose fail, as a head's provider whose close throws.</summary>
+    public Exception? DisposeException { get; init; }
+
+    public int DisposeCount { get; private set; }
+
+    /// <summary>
+    /// Set to make the sign-out fail before it begins, as a provider whose credentials a sign-in keeps.
+    /// </summary>
+    public Exception? SignOutException { get; set; }
+
+    public Task<AuthenticationSession?> GetSession(CancellationToken cancellationToken)
     {
-        return Task.FromResult(UserId == null ? null : "test-access-token");
+        return Task.FromResult(UserId is { } userId
+            ? new AuthenticationSession { UserId = userId, AccessToken = AccessToken }
+            : null);
     }
 
     public Task<Uri?> GetPasswordResetUrl(CancellationToken cancellationToken)
@@ -27,9 +42,11 @@ internal class TestAuthenticationProvider : IAuthenticationProvider
         return Task.FromResult<Uri?>(null);
     }
 
+    // only the session the backend refused, as the portal's provider does: one signed in since stays
     public void InvalidateAccessToken(string accessToken)
     {
-        UserId = null;
+        if (accessToken == AccessToken)
+            UserId = null;
     }
 
     public Task<SignInResult> SignIn(IUiContext? uiContext, SignInOptions signInOptions,
@@ -41,11 +58,17 @@ internal class TestAuthenticationProvider : IAuthenticationProvider
 
     public Task SignOut(IUiContext? uiContext, CancellationToken cancellationToken)
     {
+        if (SignOutException != null)
+            return Task.FromException(SignOutException);
+
         UserId = null;
         return Task.CompletedTask;
     }
 
     public void Dispose()
     {
+        DisposeCount++;
+        if (DisposeException != null)
+            throw DisposeException;
     }
 }

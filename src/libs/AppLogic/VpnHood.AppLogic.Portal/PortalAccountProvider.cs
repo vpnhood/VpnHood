@@ -14,6 +14,7 @@ namespace VpnHood.AppLogic.Portal;
 /// </summary>
 public class PortalAccountProvider : IAccountProvider, IDisposable
 {
+    private bool _disposed;
     private readonly IAuthenticationProvider _authenticationProvider;
     private readonly IBillingProvider? _billingProvider;
     private readonly string _packageName;
@@ -170,11 +171,18 @@ public class PortalAccountProvider : IAccountProvider, IDisposable
     }
 
     /// <inheritdoc/>
-    /// <remarks>It disposes the billing provider, the sign-in and its HTTP client.</remarks>
+    /// <remarks>
+    /// It disposes the billing provider, the sign-in and its HTTP client, each on its own, a failure logged; a second
+    /// call does nothing.
+    /// </remarks>
     public void Dispose()
     {
-        Billing?.Provider.Dispose();
-        _authenticationProvider.Dispose();
+        if (Interlocked.Exchange(ref _disposed, true))
+            return;
+
+        // the head's parts, each on its own: one whose close throws leaves none of the others open
+        _billingProvider.TryDispose(LogLevel.Warning);
+        _authenticationProvider.TryDispose(LogLevel.Warning);
         _httpClient.Dispose();
     }
 }

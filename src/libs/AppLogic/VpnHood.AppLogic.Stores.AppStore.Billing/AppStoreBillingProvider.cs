@@ -129,9 +129,11 @@ public class AppStoreBillingProvider(IStoreKitBridge? bridge = null)
         using var sheetCancellationTokenSource = new CancellationTokenSource(PaymentSheetTimeout);
         var sheetToken = sheetCancellationTokenSource.Token;
         try {
-            var purchase = await CallBridge(
-                () => _bridge.Purchase(purchaseParams.PlanToken, appAccountToken, sheetToken), sheetToken).Vhc();
+            // the sheet's deadline holds whether or not the bridge watches its token
+            var purchaseTask = CallBridge(
+                () => _bridge.Purchase(purchaseParams.PlanToken, appAccountToken, sheetToken), sheetToken);
 
+            var purchase = await PaymentSheetWait.WaitAsync(purchaseTask, sheetToken).Vhc();
             return purchase.State switch {
                 StoreKitPurchase.StatePurchased => ToPurchaseProof(purchase.Transaction
                     ?? throw new InvalidOperationException("StoreKit returned no transaction.")),

@@ -95,14 +95,26 @@ internal class AccountService
         if (AuthenticationService.UserId == null)
             return null;
 
-        if (_account == null) {
-            using var fileLock = await _fileLock.LockAsync(cancellationToken).Vhc();
-            _account ??= await JsonUtils.TryDeserializeFileAsync<Account>(_accountFilePath, cancellationToken).Vhc();
-        }
+        if (_account == null)
+            await ReadHeldAccount(cancellationToken).Vhc();
 
-        // the person signed in now: one held from before a sign-in whose refresh is still under way is another's
-        var userId = AuthenticationService.UserId;
-        return _account?.UserId == userId ? _account : null;
+        return FindSignedInAccount();
+    }
+
+    // the account held here, read from its file where need be, whoever's it is
+    private async Task<Account?> ReadHeldAccount(CancellationToken cancellationToken)
+    {
+        using var fileLock = await _fileLock.LockAsync(cancellationToken).Vhc();
+        _account ??= await JsonUtils.TryDeserializeFileAsync<Account>(_accountFilePath, cancellationToken).Vhc();
+        return _account;
+    }
+
+    // The account held, where it is the person's signed in now: one held from before a sign-in whose refresh is still
+    // under way, or read for someone who has signed out since, is another's
+    private Account? FindSignedInAccount()
+    {
+        var account = _account;
+        return account != null && account.UserId == AuthenticationService.UserId ? account : null;
     }
 
     internal Task<Account?> GetAccount(CancellationToken cancellationToken)
@@ -119,14 +131,8 @@ internal class AccountService
             return null;
         }
 
-        // Get from local cache
-        if (useCache) {
-            if (_account == null) {
-                using var fileLock = await _fileLock.LockAsync(cancellationToken).Vhc();
-                _account ??= await JsonUtils.TryDeserializeFileAsync<Account>(_accountFilePath, cancellationToken)
-                    .Vhc();
-            }
-
+        // Get from local cache: the account held for the person signed in now, another's being no cache of theirs
+        if (useCache && await GetHeldAccount(cancellationToken).Vhc() is { } heldAccount) {
             // Trust the cache while nothing it carries has expired, and ask NOTHING in the meantime.
             // A working credential needs no permission to go on working, and the portal is precisely
             // the thing this app's users often cannot reach — so a device that is fine says nothing
@@ -134,13 +140,13 @@ internal class AccountService
             // which is the point: they are the many.
             // What the account gained meanwhile — a website purchase, a code from support — arrives
             // when something asks: an explicit refresh, a code typed here, a refusal, or a purchase.
-            if (_account != null && IsCacheCurrent(_account))
-                return _account;
+            if (IsCacheCurrent(heldAccount))
+                return heldAccount;
 
             // Expired, but the portal may simply be unreachable. One attempt per interval, then the
             // stale account stands: hammering a blocked portal helps nobody.
-            if (_account != null && IsRetryThrottled())
-                return _account;
+            if (IsRetryThrottled())
+                return heldAccount;
         }
 
         // Update cache from server and update local cache. If the server is
@@ -163,9 +169,14 @@ internal class AccountService
                 return null;
             }
 
+            // the account held is another's: nothing of this person's stands in for the refresh
+            if (FindSignedInAccount() == null)
+                throw;
+
             VhLogger.Instance.LogWarning(ex, "Could not refresh the account. Using the cached one.");
         }
-        return _account;
+
+        return FindSignedInAccount();
     }
 
     // The cached account is current while nothing it holds has expired: the subscription's period
@@ -292,13 +303,27 @@ internal class AccountService
         // the loser's access code.
         using var refreshLock = await _refreshLock.LockAsync(cancellationToken).Vhc();
 
+        // Another person's account held here, as one from before a sign-in, goes first, with the code it gave the
+        // profile: a read for the person signed in now that fails, or that answers with no code, kept their premium on
+        // this one, and the UI showing them
+        await ClearHeldAccountOfAnother(AuthenticationService.UserId, cancellationToken).Vhc();
+
         // A code typed here while the portal was unreachable is offered BEFORE the account is read,
         // so the answer applied below already accounts for it. Without this the refresh would
         // silently throw away a decision the person made (keyring plan §6).
         await UploadPendingAccessCode(cancellationToken).Vhc();
 
         _lastRefreshAttemptTime = FastDateTime.UtcNow;
-        await SaveAccount(await _accountProvider.GetAccount(cancellationToken).Vhc(), cancellationToken).Vhc();
+        var account = await _accountProvider.GetAccount(cancellationToken).Vhc();
+
+        // The account of the person signed in now, alone, is held and gives the profile its code: one read for someone
+        // who signed out meanwhile, or before a sign-in, would carry another's premium onto this one
+        if (account != null && account.UserId != AuthenticationService.UserId)
+            throw new InvalidOperationException("The signed-in account changed while the account was read.");
+
+        // and again for the account accepted, as a sign-in during the read gave the next person's
+        await ClearHeldAccountOfAnother(account?.UserId, cancellationToken).Vhc();
+        await SaveAccount(account, cancellationToken).Vhc();
 
         // the current profile is what carries premium on this device
         var currentProfile = GetCurrentProfile();
@@ -306,6 +331,13 @@ internal class AccountService
             throw new InvalidOperationException("Could not refresh account when there is no current VPN profile.");
 
         ApplyAccountAccessCode(currentProfile);
+    }
+
+    // the account held here goes, with the code it gave the profile, where it is another's than that user's
+    private async Task ClearHeldAccountOfAnother(string? userId, CancellationToken cancellationToken)
+    {
+        if (await ReadHeldAccount(cancellationToken).Vhc() is { } heldAccount && heldAccount.UserId != userId)
+            await ClearAccount(cancellationToken).Vhc();
     }
 
     private async Task SaveAccount(Account? account, CancellationToken cancellationToken)

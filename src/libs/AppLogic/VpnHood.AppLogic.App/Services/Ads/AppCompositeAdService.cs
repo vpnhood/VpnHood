@@ -1,6 +1,5 @@
 ﻿using Ga4.Trackers;
 using Microsoft.Extensions.Logging;
-using VpnHood.AppLogic.Api.Exceptions;
 using VpnHood.AppLogic.Abstractions.Ads;
 using VpnHood.Core.Client.Abstractions;
 using VpnHood.Core.Client.Devices.Abstractions.UiContexts;
@@ -13,31 +12,25 @@ using VpnHood.AppLogic.Abstractions.Ads.AdExceptions;
 
 namespace VpnHood.AppLogic.App.Services.Ads;
 
-internal class AppCompositeAdService
+// loadAdTimeout: each provider's, or Timeout.InfiniteTimeSpan for none of the app's. The app has checked the items'
+// country lists at its start
+internal class AppCompositeAdService(AppAdProviderItem[] adProviderItems, TimeSpan loadAdTimeout, ITracker? tracker)
 {
     // Without a limit of the app's, the network's own ends a stuck load: AdMob gives each of its network
     // calls 60 seconds, which paces the loading bar.
     private static readonly TimeSpan NetworkLoadAdTimeout = TimeSpan.FromSeconds(60);
 
+    // One preload, or one whole load-and-show, at a time, so the ad loaded is theirs alone: a network may hold only
+    // one loaded ad, which another load replaces
+    private readonly AsyncLock _loadAdLock = new();
+
     private AppAdProviderItem? _loadedAdProviderItem;
-    private readonly AppAdProviderItem[] _adProviderItems;
-    private readonly TimeSpan _loadAdTimeout;
-    private readonly ITracker? _tracker;
     private ProgressMonitor? _progressMonitor;
     public bool IsPreload { get; private set; }
 
     public readonly record struct ShowLoadedAdResult(string NetworkName, ShowAdResult ShowAdResult);
 
     public ProgressStatus? LoadAdProgress => _progressMonitor?.Progress;
-
-    // loadAdTimeout: each provider's, or Timeout.InfiniteTimeSpan for none of the app's. The app has checked the
-    // items' country lists at its start
-    public AppCompositeAdService(AppAdProviderItem[] adProviderItems, TimeSpan loadAdTimeout, ITracker? tracker)
-    {
-        _adProviderItems = adProviderItems;
-        _loadAdTimeout = loadAdTimeout;
-        _tracker = tracker;
-    }
 
     private bool ShouldLoadAd()
     {
@@ -66,7 +59,7 @@ internal class AppCompositeAdService
     // the providers that may fill a route where the person is, in the head's order
     private IEnumerable<AppAdProviderItem> GetRouteItems(AdRoute route, string? countryCode)
     {
-        return _adProviderItems
+        return adProviderItems
             .Where(x => x.IsEnabled)
             .Where(x => countryCode is null || IsCountrySupported(x, countryCode))
             .Where(x => CanFillRoute(x, route));
@@ -78,17 +71,18 @@ internal class AppCompositeAdService
         return GetRouteItems(route, countryCode).Any();
     }
 
-    private readonly AsyncLock _loadAdLock = new();
-
-    // the next ad, ahead of its try
-    public Task PreloadAd(IUiContext uiContext, string? countryCode, AdRoute route,
+    // the next ad, ahead of its try; a loader busy with a show or another preload is left to it
+    public async Task PreloadAd(IUiContext uiContext, string? countryCode, AdRoute route,
         CancellationToken cancellationToken)
     {
-        return LoadAd(uiContext, isPreload: true, countryCode, route, failures: [], cancellationToken);
+        using var loadAdLock = await _loadAdLock.LockAsync(TimeSpan.Zero, cancellationToken).Vhc();
+        if (loadAdLock.Succeeded)
+            await LoadAd(uiContext, isPreload: true, countryCode, route, failures: [], cancellationToken).Vhc();
     }
 
     // Loads the route's first provider that loads, but those that failed in the try (failures, which its own failures
-    // join), whose errors the exception lists where none loads; a route with no provider throws the same
+    // join), whose errors the exception lists where none loads; a route with no provider throws the same. Under the
+    // loader's lock
     private async Task LoadAd(IUiContext uiContext, bool isPreload, string? countryCode, AdRoute route,
         Dictionary<AppAdProviderItem, Exception> failures, CancellationToken cancellationToken)
     {
@@ -97,7 +91,6 @@ internal class AppCompositeAdService
             .ToArray();
 
         // an ad loaded before, by a preload say, serves only a route its network may fill
-        using var lockAsync = await _loadAdLock.LockAsync(cancellationToken).Vhc();
         if (!ShouldLoadAd() && _loadedAdProviderItem != null && routeItems.Contains(_loadedAdProviderItem))
             return;
 
@@ -106,7 +99,7 @@ internal class AppCompositeAdService
 
         _progressMonitor = new ProgressMonitor(
             totalTaskCount: routeItems.Length,
-            taskTimeout: _loadAdTimeout == Timeout.InfiniteTimeSpan ? NetworkLoadAdTimeout : _loadAdTimeout);
+            taskTimeout: loadAdTimeout == Timeout.InfiniteTimeSpan ? NetworkLoadAdTimeout : loadAdTimeout);
 
         try {
             foreach (var adProviderItem in routeItems) {
@@ -115,7 +108,7 @@ internal class AppCompositeAdService
                 // find first successful ad network
                 try {
                     VhLogger.Instance.LogInformation("Trying to load ad. ItemName: {ItemName}", adProviderItem.Name);
-                    using var timeoutCts = new CancellationTokenSource(_loadAdTimeout);
+                    using var timeoutCts = new CancellationTokenSource(loadAdTimeout);
                     using var linkedCts =
                         CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
                     await adProviderItem.AdProvider.LoadAd(uiContext, linkedCts.Token).Vhc();
@@ -128,6 +121,11 @@ internal class AppCompositeAdService
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
                     throw; // do not report cancellation
                 }
+                catch (Exception ex) when (cancellationToken.IsCancellationRequested) {
+                    // a network's own error as the caller gave up is still the caller's cancel: no load failure to
+                    // track, log or count; a network's own timeout is one
+                    throw new OperationCanceledException("The ad's load was canceled.", ex, cancellationToken);
+                }
                 catch (Exception ex) {
                     _progressMonitor?.IncrementCompleted();
                     var message = string.IsNullOrWhiteSpace(ex.Message)
@@ -135,8 +133,8 @@ internal class AppCompositeAdService
                         : ex.Message;
 
                     // track the error
-                    if (_tracker != null)
-                        await _tracker.TryTrack(AppTrackerBuilder.BuildLoadAdFailed(
+                    if (tracker != null)
+                        await tracker.TryTrack(AppTrackerBuilder.BuildLoadAdFailed(
                                 adNetwork: adProviderItem.Name, errorMessage: message, countryCode: countryCode,
                                 isPreload: isPreload),
                             cancellationToken).Vhc();
@@ -163,10 +161,11 @@ internal class AppCompositeAdService
     }
 
     // Loads and shows the route's first provider that does both: one whose ad loaded but did not show gives its turn to
-    // the next. loadAdPostDelay: the wait between a load and its show
+    // the next. loadAdPostDelay: the wait between a load and its show, in which a preload would replace the ad loaded
     public async Task<ShowLoadedAdResult> LoadAndShowAd(IUiContext uiContext, string customData, string? countryCode,
         AdRoute route, TimeSpan loadAdPostDelay, CancellationToken cancellationToken)
     {
+        using var loadAdLock = await _loadAdLock.LockAsync(cancellationToken).Vhc();
         var failures = new Dictionary<AppAdProviderItem, Exception>();
         while (true) {
             await LoadAd(uiContext, isPreload: false, countryCode, route, failures, cancellationToken).Vhc();
@@ -186,14 +185,14 @@ internal class AppCompositeAdService
         string? countryCode, Dictionary<AppAdProviderItem, Exception> failures,
         CancellationToken cancellationToken)
     {
-        // the loaded item gone, as a preload in the wait cleared it and failed: the route's providers are not exhausted
+        // the load just made, under the same lock, leaves its item
         var adProviderItem = _loadedAdProviderItem ?? throw new AdException("There is no loaded ad.");
         try {
             return await ShowLoadedAd(adProviderItem, uiContext, customData, cancellationToken).Vhc();
         }
         catch (ShowAdException ex) when (!cancellationToken.IsCancellationRequested) {
-            if (_tracker != null)
-                await _tracker.TryTrack(AppTrackerBuilder.BuildShowAdFailed(adNetwork: adProviderItem.Name,
+            if (tracker != null)
+                await tracker.TryTrack(AppTrackerBuilder.BuildShowAdFailed(adNetwork: adProviderItem.Name,
                         errorMessage: ex.Message, countryCode: countryCode, isPreload: IsPreload),
                     cancellationToken).Vhc();
 
@@ -208,8 +207,7 @@ internal class AppCompositeAdService
         }
     }
 
-    // The loaded item's show: the item this show took, as a load during its await may replace the field, which this
-    // show then leaves to that load
+    // the loaded item's show, which uses its ad up
     private async Task<ShowLoadedAdResult> ShowLoadedAd(AppAdProviderItem adProviderItem, IUiContext uiContext,
         string? customData, CancellationToken cancellationToken)
     {
@@ -243,8 +241,7 @@ internal class AppCompositeAdService
             throw new ShowAdException("Could not show any ad.", ex) { AdNetworkName = adProviderItem.Name };
         }
         finally {
-            if (_loadedAdProviderItem == adProviderItem)
-                _loadedAdProviderItem = null;
+            _loadedAdProviderItem = null;
         }
     }
 }

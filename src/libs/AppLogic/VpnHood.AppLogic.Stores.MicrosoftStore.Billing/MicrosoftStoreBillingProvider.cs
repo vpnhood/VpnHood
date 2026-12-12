@@ -25,9 +25,6 @@ public class MicrosoftStoreBillingProvider : IBillingProvider
     // the Store ID key's own limit, once the purchase has gone through: the Store answers it in seconds
     private static readonly TimeSpan ProofTimeout = TimeSpan.FromMinutes(1);
 
-    // the person's time in the Store's purchase dialog, which answers as it closes
-    private static readonly TimeSpan PaymentDialogTimeout = TimeSpan.FromMinutes(30);
-
     // Where a Microsoft account manages its subscriptions: the Store has no in-app surface for it.
     private static readonly Uri SubscriptionManagementUrl = new("https://account.microsoft.com/services");
 
@@ -88,21 +85,11 @@ public class MicrosoftStoreBillingProvider : IBillingProvider
 
         PurchaseState = PurchaseState.Started;
         try {
-            // The caller's cancel ends the purchase before the Store's dialog; once it is up the person may still pay,
-            // so its wait is the purchase's own: one a caller left ended with the payment made and no proof
+            // The caller's cancel ends the purchase before the Store's dialog opens; once it is up the person may still
+            // pay, so its wait is the purchase's own, on the dialog's deadline: one a caller left ended with the
+            // payment made and no proof
             var storeContext = await MicrosoftStoreContext.Create(uiContext, cancellationToken).Vhc();
-            cancellationToken.ThrowIfCancellationRequested();
-            StorePurchaseResult result;
-            using (var dialogCancellationTokenSource = new CancellationTokenSource(PaymentDialogTimeout)) {
-                try {
-                    result = await storeContext.RequestPurchase(purchaseParams.PlanToken,
-                        dialogCancellationTokenSource.Token).Vhc();
-                }
-                catch (OperationCanceledException ex) when (dialogCancellationTokenSource.IsCancellationRequested) {
-                    throw new TimeoutException("The Microsoft Store's purchase dialog did not answer in 30 minutes.", ex);
-                }
-            }
-
+            var result = await storeContext.RequestPurchase(purchaseParams.PlanToken, cancellationToken).Vhc();
             switch (result.Status) {
                 case StorePurchaseStatus.Succeeded:
                 case StorePurchaseStatus.AlreadyPurchased:

@@ -9,4 +9,8 @@
 	  <ProjectReference Include="..\VpnHood.AppLogic.Abstractions\VpnHood.AppLogic.Abstractions.csproj" />
 	</ItemGroup>
 
+	<ItemGroup>
+	  <InternalsVisibleTo Include="VpnHood.AppLogic.Test" />
+	</ItemGroup>
+
 </Project>

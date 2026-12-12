@@ -12,7 +12,7 @@ internal class TestAccountProvider : IAccountProvider
     public IReadOnlyList<string> ProductIds { get; set; } = ["test_plan_1m"];
     public TestAuthenticationProvider TestAuthenticationProvider { get; } = new();
     public TestBillingProvider TestBillingProvider { get; } = new();
-    public TestOrderProcessor TestOrderProcessor { get; } = new();
+    public TestOrderProcessor TestOrderProcessor { get; }
 
     public IAuthenticationProvider AuthenticationProvider => TestAuthenticationProvider;
 
@@ -20,6 +20,7 @@ internal class TestAccountProvider : IAccountProvider
 
     public TestAccountProvider()
     {
+        TestOrderProcessor = new TestOrderProcessor(TestAuthenticationProvider);
         Billing = new AppBilling {
             Provider = TestBillingProvider,
             OrderProcessor = TestOrderProcessor

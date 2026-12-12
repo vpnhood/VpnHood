@@ -15,9 +15,11 @@ internal sealed class DevAuthenticationProvider(string storeAuthProviderId) : IA
     public IReadOnlyList<string> ProviderIds { get; } = [storeAuthProviderId, AuthProviders.Password];
     public string? UserId { get; private set; }
 
-    public Task<string?> GetAccessToken(CancellationToken cancellationToken)
+    public Task<AuthenticationSession?> GetSession(CancellationToken cancellationToken)
     {
-        return Task.FromResult(UserId == null ? null : "dev-access-token");
+        return Task.FromResult(UserId is { } userId
+            ? new AuthenticationSession { UserId = userId, AccessToken = "dev-access-token" }
+            : null);
     }
 
     public Task<Uri?> GetPasswordResetUrl(CancellationToken cancellationToken)

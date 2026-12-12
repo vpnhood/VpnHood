@@ -9,7 +9,7 @@ const ownEvents = ['keydown', 'keyup', 'keypress', 'beforeinput', 'input', 'comp
 // the colours only a rule can give: the placeholder's and the selection's
 let ruled = false;
 
-export function create(multiline, acceptsReturn, onInput, onKey, onFocus) {
+export function create(multiline, acceptsReturn, isWrapped, onInput, onKey, onFocus) {
     if (!ruled) {
         const rule = document.createElement('style');
         rule.textContent = '.vh-text-input::placeholder { color: var(--vh-placeholder); opacity: 1; } ' +
@@ -28,6 +28,12 @@ export function create(multiline, acceptsReturn, onInput, onKey, onFocus) {
         userSelect: 'text', webkitUserSelect: 'text', touchAction: 'manipulation', resize: 'none',
         overflowWrap: 'anywhere', scrollbarWidth: 'thin'
     });
+
+    // a box that takes Enter but does not wrap keeps each line whole, scrolled, as the box does
+    if (multiline && !isWrapped) {
+        input.wrap = 'off';
+        Object.assign(input.style, { whiteSpace: 'pre', overflowWrap: 'normal', overflowX: 'auto' });
+    }
 
     for (const type of ownEvents)
         input.addEventListener(type, e => e.stopPropagation());

@@ -1,5 +1,4 @@
-﻿using Avalonia;
-using VpnHood.AppHosting.Desktop.Abstractions;
+﻿using VpnHood.AppHosting.Desktop.Abstractions;
 
 namespace VpnHood.AppHosting.Avalonia.Desktop;
 
@@ -31,7 +30,7 @@ public class AvaloniaDesktopUi<TUi> : IDesktopUi
 
         using var registration = cancellationToken.Register(AvaloniaDesktopHost.Shutdown);
         if (uiParams.AccessKey is { } accessKey)
-            AvaloniaDesktopHost.ImportAccessKey(accessKey);
+            AvaloniaDesktopHost.ImportRunAccessKey(accessKey);
         if (uiParams.IsQuickLaunch)
             AvaloniaDesktopHost.QuickLaunch();
         AvaloniaDesktopHost.Run<TUi>([], uiParams.Api, uiParams.UiAssetProvider, useTray: uiParams.UseTray,

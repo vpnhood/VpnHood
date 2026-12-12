@@ -16,12 +16,13 @@ using Avalonia.VisualTree;
 
 namespace VpnHood.AppHosting.Avalonia.Browser;
 
-// The page's own <input> over the text of a box a person types words or pastes into
-// (NativeTextInput.IsPreferred), where the page cannot read the clipboard: plain http on a LAN address,
-// the paired phone's page. The browser draws what is typed in the phone's own fonts, where Avalonia has
-// only the faces the page ships, which leave a rare character a box; and it takes the phone's paste and
-// autofill, where on such a page Avalonia pastes only by a keyboard's Ctrl+V and a phone pastes from its
-// menu. The box keeps its frame, its focus and its Text; Enter, Tab and Escape reach it as its own keys.
+// The page's own <input> over the text of a box a person types words or pastes into (NativeTextInput.IsPreferred),
+// where the page cannot read the clipboard: plain http on a LAN address, the paired phone's page. The browser draws
+// what is typed in the phone's own fonts, where Avalonia has only the faces the page ships, which leave a rare
+// character a box; and it takes the phone's paste and autofill, where on such a page Avalonia pastes only by a
+// keyboard's Ctrl+V and a phone pastes from its menu. The box keeps its frame, its focus and its Text; Enter, Tab and
+// Escape reach it as its own keys. A masked box on more than one line keeps Avalonia's own editor: a browser masks no
+// textarea, and its masked input takes one line.
 internal sealed class BrowserTextInput : NativeControlHost
 {
     private readonly TextBox _textBox;
@@ -86,8 +87,13 @@ internal sealed class BrowserTextInput : NativeControlHost
         cell.Children.Add(input);
     }
 
+    // masked and on more than one line: Avalonia's own editor, the input method its own, and no text on the page
+    private bool IsOwnEditor => _textBox.PasswordChar != '\0' && IsMultiline;
+    private bool IsMultiline => _textBox.TextWrapping != TextWrapping.NoWrap || _textBox.AcceptsReturn;
+
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        InputMethod.SetIsInputMethodEnabled(_textBox, IsOwnEditor);
         _textBox.GotFocus += OnTextBoxGotFocus;
         _textBox.LostFocus += OnTextBoxLostFocus;
         _textBox.PropertyChanged += OnTextBoxPropertyChanged;
@@ -135,13 +141,16 @@ internal sealed class BrowserTextInput : NativeControlHost
             bottom: size.Height - shown.Bottom, left: shown.Left);
     }
 
-    // A box that wraps or takes Enter gets the page's textarea, which keeps its lines; a masked one an <input>, the one
-    // element a browser masks
+    // A box that wraps or takes Enter gets the page's textarea, which keeps its lines and wraps as the box does; a
+    // masked one an <input>, the one element a browser masks. A box with its own editor gets an empty element, hidden
     protected override IPlatformHandle CreateNativeControlCore(IPlatformHandle parent)
     {
-        var isMultiline = (_textBox.TextWrapping != TextWrapping.NoWrap || _textBox.AcceptsReturn) &&
-                          _textBox.PasswordChar == default;
-        var input = BrowserTextInputInterop.Create(isMultiline, _textBox.AcceptsReturn, OnInput, OnKey, OnFocus);
+        if (IsOwnEditor)
+            return base.CreateNativeControlCore(parent);
+
+        var input = BrowserTextInputInterop.Create(IsMultiline, _textBox.AcceptsReturn,
+            isWrapped: _textBox.TextWrapping != TextWrapping.NoWrap, OnInput, OnKey, OnFocus);
+
         BrowserTextInputInterop.SetText(input, _textBox.Text ?? "");
         SetLook(input);
         BrowserTextInputInterop.SetWords(input, _textBox.PlaceholderText ?? "", GetAccessibleName());
@@ -166,10 +175,10 @@ internal sealed class BrowserTextInput : NativeControlHost
 
     private static bool IsLookProperty(AvaloniaProperty property)
     {
-        return property == TextBox.ForegroundProperty || property == TextBox.CaretBrushProperty ||
+        return property == TemplatedControl.ForegroundProperty || property == TextBox.CaretBrushProperty ||
                property == TextBox.PlaceholderForegroundProperty || property == TextBox.SelectionBrushProperty ||
-               property == TextBox.FontFamilyProperty || property == TextBox.FontSizeProperty ||
-               property == TextBox.FontWeightProperty || property == TextBox.FontStyleProperty ||
+               property == TemplatedControl.FontFamilyProperty || property == TemplatedControl.FontSizeProperty ||
+               property == TemplatedControl.FontWeightProperty || property == TemplatedControl.FontStyleProperty ||
                property == TextBox.TextAlignmentProperty || property == FlowDirectionProperty;
     }
 
@@ -201,7 +210,7 @@ internal sealed class BrowserTextInput : NativeControlHost
         };
 
         // masked as the box masks its own text, which its eye may show (RevealPassword), and read only as it is
-        BrowserTextInputInterop.SetOptions(input, isPassword: _textBox.PasswordChar != default && !_textBox.RevealPassword,
+        BrowserTextInputInterop.SetOptions(input, isPassword: _textBox.PasswordChar != '\0' && !_textBox.RevealPassword,
             isReadOnly: _textBox.IsReadOnly, inputMode,
             NativeTextInput.GetAutoComplete(_textBox) ?? "off",
             suggestions: TextInputOptions.GetShowSuggestions(_textBox) == true,
@@ -215,10 +224,10 @@ internal sealed class BrowserTextInput : NativeControlHost
     }
 
     // A disabled box sits under a dialog or the drawer, and the page's input, drawn over everything
-    // Avalonia draws, would show through it: there the box's own text shows instead.
+    // Avalonia draws, would show through it: there the box's own text shows instead, as for a box with its own editor.
     private void UpdateShown()
     {
-        IsVisible = _textBox.IsEffectivelyEnabled;
+        IsVisible = _textBox.IsEffectivelyEnabled && !IsOwnEditor;
         _textArea.Opacity = IsVisible ? 0 : 1;
     }
 
@@ -228,14 +237,38 @@ internal sealed class BrowserTextInput : NativeControlHost
             BrowserTextInputInterop.SetText(_input, _textBox.Text ?? "");
         else if (e.Property == IsEffectivelyEnabledProperty)
             UpdateShown();
+        else if (IsEditorProperty(e.Property))
+            Rebuild();
         else if (_input != null && IsLookProperty(e.Property))
             SetLook(_input);
-        else if (_input != null && (e.Property == TextBox.IsReadOnlyProperty || e.Property == TextBox.RevealPasswordProperty))
+        else if (_input != null && (e.Property == TextBox.IsReadOnlyProperty ||
+                                    e.Property == TextBox.RevealPasswordProperty ||
+                                    e.Property == NativeTextInput.AutoCompleteProperty))
             SetOptions(_input);
         else if (e.Property == AutomationProperties.LabeledByProperty)
             FollowLabel(AutomationProperties.GetLabeledBy(_textBox));
         else if (e.Property == AutomationProperties.NameProperty || e.Property == TextBox.PlaceholderTextProperty)
             UpdateWords();
+    }
+
+    private static bool IsEditorProperty(AvaloniaProperty property)
+    {
+        return property == TextBox.PasswordCharProperty || property == TextBox.TextWrappingProperty ||
+               property == TextBox.AcceptsReturnProperty;
+    }
+
+    // A change of what decides the editor: another is made in this one's place, and this one's element leaves the page
+    // at once, so a box masked now leaves no text in the clear there. The new one takes the box's text, and its focus.
+    private void Rebuild()
+    {
+        if (this.GetVisualParent() is not Grid cell)
+            return;
+
+        var index = cell.Children.IndexOf(this);
+        var input = new BrowserTextInput(_textBox, _textArea, _placeholder);
+        Grid.SetColumn(input, Grid.GetColumn(this));
+        cell.Children.RemoveAt(index);
+        cell.Children.Insert(index, input);
     }
 
     // The label's words name the box until it has a name of its own, and they may come after the input is made: a
@@ -275,7 +308,9 @@ internal sealed class BrowserTextInput : NativeControlHost
         if (!string.IsNullOrEmpty(name))
             return name;
 
+        // null for a box no label names, whatever Avalonia's signature says
         var label = AutomationProperties.GetLabeledBy(_textBox);
+        // ReSharper disable once ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract
         if (label == null)
             return null;
 

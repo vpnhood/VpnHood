@@ -9,9 +9,9 @@ namespace VpnHood.AppHosting.Avalonia;
 /// </summary>
 /// <remarks>
 /// There the browser draws what is typed in the phone's own fonts, and takes the phone's paste and autofill, which
-/// Avalonia cannot. It is for a box a person types words or pastes into; a host without such input ignores it. Both are
-/// read once, as the UI's markup sets them: <c>IsPreferred</c> when it turns on, <c>AutoComplete</c> when the platform's
-/// input is made; a later change is not followed.
+/// Avalonia cannot. It is for a box a person types words or pastes into; a host without such input ignores it.
+/// <c>IsPreferred</c> is read once, as the UI's markup sets it, when it turns on; <c>AutoComplete</c> is followed as it
+/// changes. A masked box on more than one line keeps Avalonia's own input, as a browser masks no box of many lines.
 /// </remarks>
 public static class NativeTextInput
 {

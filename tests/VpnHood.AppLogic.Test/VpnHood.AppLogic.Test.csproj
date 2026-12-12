@@ -30,6 +30,15 @@
 	</ItemGroup>
 
 	<ItemGroup>
+		<!-- the Android app's report copies are plain .NET in a project only Android builds: compiled here too, so a
+		     late reader's copy is tested off the device -->
+		<Compile Include="..\..\src\libs\AppLogic\VpnHood.AppLogic.App.Android\ReportCopies.cs" Link="Android\ReportCopies.cs" />
+
+		<!-- as are the film's plays, which its screens end -->
+		<Compile Include="..\..\src\libs\AppLogic\VpnHood.AppLogic.App.Android\Activities\AssetVideoPlays.cs" Link="Android\AssetVideoPlays.cs" />
+	</ItemGroup>
+
+	<ItemGroup>
 		<!-- the shape vectors the portal's unit suite reads too: the two validators must not drift -->
 		<None Update="Fixtures/access-code-vectors.json">
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

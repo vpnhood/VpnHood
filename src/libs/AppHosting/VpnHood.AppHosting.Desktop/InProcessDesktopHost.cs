@@ -31,11 +31,13 @@ public static class InProcessDesktopHost
     /// <param name="initParams">The head's init params.</param>
     /// <param name="platform">What the platform says for itself.</param>
     /// <returns>
-    /// The process's exit code: 0, or 1 where the run failed or an access key it was given could not be read.
+    /// The process's exit code: 0, or 1 where the run failed, or an access key it was given could not be read or is not
+    /// taken, as by a head that takes none.
     /// </returns>
     /// <remarks>
-    /// A window's process ends with its window: nothing cancels it from outside. A second launch hands its access key or
-    /// Quick Launch to the running one, and returns 0.
+    /// A window's process ends with its window: nothing cancels it from outside. A second launch hands its access key
+    /// or Quick Launch to the running one, and returns 0. A failure shows in the UI's message, or, where that fails
+    /// too, in Windows' own message box.
     /// </remarks>
     public static int Run(string[] args, DesktopInitParams initParams, IInProcessDesktopPlatform platform)
     {
@@ -85,6 +87,7 @@ public static class InProcessDesktopHost
                 VhLogger.Instance.LogError(ex, "{InstanceName} could not run.", platform.Paths.InstanceName);
                 await DesktopUiWindow.RunMessage(platform.Paths, initParams, mainThread, DesktopUiMessageKind.Failure,
                     ex.Message, cancellationToken).Vhc();
+
                 return 1;
             }
         }

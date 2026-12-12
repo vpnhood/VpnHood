@@ -12,32 +12,44 @@ namespace VpnHood.AppHosting.Desktop.Window;
 internal static class DesktopUiWindow
 {
     // The key a launch was given, out of its file; or null once the person has been told why the file
-    // could not be read, in the UI's one message - in the window's place, or beside the open one.
+    // could not be read, or that the head takes no keys, in the UI's one message - in the window's place,
+    // or beside the open one.
     internal static async Task<string?> TryReadAccessKey(IDesktopUiPaths paths, DesktopInitParams initParams,
         MainThreadQueue mainThread, string accessKeyInput, CancellationToken cancellationToken)
     {
         try {
-            return AccessKeyInput.Read(accessKeyInput);
+            return AccessKeyInput.ReadForLaunch(accessKeyInput, initParams.IsAddAccessKeySupported);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
-            VhLogger.Instance.LogError(ex, "Could not read the access key's file.");
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException) {
+            VhLogger.Instance.LogError(ex, "Could not take the access key the app was opened with.");
             await RunMessage(paths, initParams, mainThread, DesktopUiMessageKind.Failure, ex.Message,
                 cancellationToken).Vhc();
             return null;
         }
     }
 
-    // The UI's one message in the window's place, on the host's main thread as the window would run,
-    // until the person closes it.
-    internal static Task RunMessage(IDesktopUiPaths paths, DesktopInitParams initParams, MainThreadQueue mainThread,
-        DesktopUiMessageKind kind, string text, CancellationToken cancellationToken)
+    // The UI's one message in the window's place, on the host's main thread as the window would run, until the person
+    // closes it. Where the UI's fails too, as after a UI start that failed half way, which Avalonia cannot set up
+    // again, Windows' own box shows the text, as it loads nothing of the UI: the person reads why the app could not
+    // run, not why its message could not show. Only the host's own cancel ends it unshown.
+    internal static async Task RunMessage(IDesktopUiPaths paths, DesktopInitParams initParams,
+        MainThreadQueue mainThread, DesktopUiMessageKind kind, string text, CancellationToken cancellationToken)
     {
-        return mainThread.Run(() => initParams.Ui.RunMessage(new DesktopUiMessageParams {
-            Kind = kind,
-            AppName = initParams.AppName,
-            Text = text,
-            UiAssetProvider = CreateUiAssets(paths, initParams)
-        }, cancellationToken));
+        try {
+            await mainThread.Run(() => initParams.Ui.RunMessage(new DesktopUiMessageParams {
+                Kind = kind,
+                AppName = initParams.AppName,
+                Text = text,
+                UiAssetProvider = CreateUiAssets(paths, initParams)
+            }, cancellationToken)).Vhc();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+            throw;
+        }
+        catch (Exception ex) {
+            VhLogger.Instance.LogError(ex, "Could not show the UI's message, so Windows' own box shows its text.");
+            await mainThread.Run(() => WindowsFailureMessage.Show(initParams.AppName, text)).Vhc();
+        }
     }
 
     // The UI over a connection to the app, until it ends: the service's app, or the one this process
@@ -72,6 +84,10 @@ internal static class DesktopUiWindow
         try {
             // ReSharper disable once AccessToDisposedClosure
             await mainThread.Run(() => initParams.Ui.Run(uiParams, uiCancellation.Token)).Vhc();
+        }
+        catch (OperationCanceledException) when (serviceNewer.IsCancellationRequested &&
+                                                 !cancellationToken.IsCancellationRequested) {
+            // the newer service's, as the run was starting: it ends as the window's own end does, and starts again
         }
         finally {
             connection.NewerServiceAnswered -= OnNewerServiceAnswered;

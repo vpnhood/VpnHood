@@ -10,8 +10,8 @@ using VpnHood.Net.Toolkit.Utils;
 namespace VpnHood.Net.Quic.Ios;
 
 /// <summary>
-/// Provides the QUIC client for iOS, on Apple's Network.framework (iOS 15 or later): one multiplexed QUIC connection
-/// whose streams are opened and accepted as with the desktop MsQuic client.
+/// Provides the QUIC client for iOS and tvOS, on Apple's Network.framework (iOS 15 or later, tvOS 17 or later): one
+/// multiplexed QUIC connection whose streams are opened and accepted as with the desktop MsQuic client.
 /// </summary>
 /// <remarks>
 /// Network.framework does the TLS handshake and evaluates the system's trust; then
@@ -35,10 +35,11 @@ public sealed class IosQuicClient(
     : IQuicClient
 {
     /// <summary>
-    /// Gets a value indicating whether Network.framework QUIC is supported: on iOS 15 or later. It is
-    /// <see langword="false"/> on tvOS.
+    /// Gets a value indicating whether Network.framework QUIC is supported: on iOS 15 or later, and on tvOS 17 or
+    /// later.
     /// </summary>
-    public static bool IsSupported => OperatingSystem.IsIOSVersionAtLeast(15);
+    public static bool IsSupported =>
+        OperatingSystem.IsIOSVersionAtLeast(15) || OperatingSystem.IsTvOSVersionAtLeast(17);
 
     // DIAGNOSTIC counters (live QUIC stream count, in-flight send bytes, teardown timing, [VHQUIC] logs)
     // live in IosQuicDiagnostics — maintained only when that switch is on.

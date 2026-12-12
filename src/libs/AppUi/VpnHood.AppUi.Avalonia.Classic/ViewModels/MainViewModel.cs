@@ -941,9 +941,14 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     // and the snackbar says it was added or updated, or that the key could not be read. While the consent page holds
     // the app the key waits, as the update notice does: nothing is added before the person accepts the terms, and
     // the page would hide the message. It is added at the first refresh after Accept (RefreshPrompts), in memory
-    // only: an app closed on the page drops it, and the link opens it again.
+    // only: an app closed on the page drops it, and the link opens it again. A head that takes no keys keeps none.
     public async Task ImportAccessKey(string accessKey, CancellationToken cancellationToken)
     {
+        if (!CanAddServer) {
+            ShowKeysNotTaken();
+            return;
+        }
+
         if (IsConsentPending(VhApp.State)) {
             _consentPendingAccessKeys.Add(accessKey);
             return;
@@ -959,9 +964,14 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     }
 
     // The same for the file itself, as iOS hands it over: read at once, while the file is ours to read, and one it
-    // cannot read is said as a key it cannot.
+    // cannot read is said as a key it cannot. A head that takes no keys opens no file, whatever it holds.
     public async Task ImportAccessKeyFile(IStorageFile file, CancellationToken cancellationToken)
     {
+        if (!CanAddServer) {
+            ShowKeysNotTaken();
+            return;
+        }
+
         try {
             await using var stream = await file.OpenReadAsync();
             using var reader = new StreamReader(stream);
@@ -983,13 +993,13 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     }
 
     // A head that takes no keys says so of the file: it holds nothing a key could be added to.
+    private void ShowKeysNotTaken()
+    {
+        Host?.ShowSnackbar(Strings.Current.MsgUnsupportedContent, SnackbarKind.Warning);
+    }
+
     private async Task AddAndChooseAccessKey(string accessKey, CancellationToken cancellationToken)
     {
-        if (!CanAddServer) {
-            Host?.ShowSnackbar(Strings.Current.MsgUnsupportedContent, SnackbarKind.Warning);
-            return;
-        }
-
         // the profiles before the add, which a configuration read during it would already show
         var knownIds = VhApp.VpnProfileInfos.Select(x => x.VpnProfileId).ToArray();
         var profile = await VhApp.Api.VpnProfiles.AddByAccessKey(accessKey.Trim(), cancellationToken);

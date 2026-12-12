@@ -30,7 +30,9 @@ public class VpnHoodAppMaui : Singleton<VpnHoodAppMaui>, IVpnHoodAppMaui
     /// <exception cref="InvalidOperationException">
     /// The app has not started or was disposed, as in an Android process other than the app's own.
     /// </exception>
-    public VpnHoodApi Api => VpnHoodApp.Instance.Api;
+    public VpnHoodApi Api => _disposed
+        ? throw new InvalidOperationException("The app under the MAUI UI has been disposed.")
+        : VpnHoodApp.Instance.Api;
 
     /// <summary>Starts the app under a MAUI UI, once: a disposed host lets another start.</summary>
     /// <param name="initParams">The head's init params.</param>

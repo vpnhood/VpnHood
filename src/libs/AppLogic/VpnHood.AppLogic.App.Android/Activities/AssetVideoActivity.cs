@@ -7,7 +7,6 @@ using Android.Media;
 using Android.Runtime;
 using Android.Util;
 using Android.Views;
-using Android.Widget;
 using Microsoft.Extensions.Logging;
 using VpnHood.AppLogic.App.Android.Utils;
 using VpnHood.Core.Client.Devices.Android.ActivityEvents;
@@ -53,25 +52,27 @@ namespace VpnHood.AppLogic.App.Android.Activities;
 [Activity(
     // Material: an older theme leaves the system bars' backgrounds to the system, black
     Theme = "@android:style/Theme.Material.NoActionBar.Fullscreen",
-    ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.KeyboardHidden,
+    // a fold and a split screen too: the layout refits (FitVideo), where a screen made again starts the film over
+    ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.KeyboardHidden |
+                           ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize,
     ExcludeFromRecents = true)]
 public class AssetVideoActivity : Activity, ISurfaceHolderCallback, View.IOnApplyWindowInsetsListener
 {
+    private const string PlayIdExtra = "playId";
     private const string AssetPathExtra = "assetPath";
     private const string BackgroundColorExtra = "backgroundColor";
     private const string CloseTextExtra = "closeText";
     private const string ActionTextExtra = "actionText";
     private const string CanCloseEarlyExtra = "canCloseEarly";
-    private const string ResultExtra = "result";
-    private const int RequestCodeBase = 0x5600; // 'V' and a play's count: AndroidX takes the low 16 bits only
     private const long TickMilliseconds = 250;
     private const string CloseMark = "✕";
     private const float PillRadius = 10000; // more than half of any height: the ends are round
 
     private static readonly Color WhiteTonal = Color.Argb(0x29, 0xFF, 0xFF, 0xFF);
     private static readonly Color RippleColor = Color.Argb(0x40, 0x80, 0x80, 0x80);
-    private static int _playCount;
+    private static readonly AssetVideoPlays<AssetVideoActivity, AssetVideoResult> Plays = new();
 
+    private Guid _playId;
     private MediaPlayer? _mediaPlayer;
     private FrameLayout? _videoFrame;
     private SurfaceView? _surfaceView;
@@ -116,69 +117,46 @@ public class AssetVideoActivity : Activity, ISurfaceHolderCallback, View.IOnAppl
         ArgumentException.ThrowIfNullOrWhiteSpace(videoParams.AssetPath);
         cancellationToken.ThrowIfCancellationRequested();
 
-        // a code of the play's own: a screen a canceled play left, or one beside, answers its own play alone
-        var requestCode = RequestCodeBase + (Interlocked.Increment(ref _playCount) & 0xFF);
-
-        // the caller goes on off the result's callback, which runs on the UI thread
-        var completion = new TaskCompletionSource<AssetVideoResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        void OnResult(object? sender, ActivityResultEventArgs args)
-        {
-            if (args.RequestCode != requestCode)
-                return;
-
-            activityEvent.ActivityResultEvent -= OnResult;
-
-            var error = args.Data?.GetStringExtra(nameof(Exception));
-            if (error != null)
-                completion.TrySetException(new InvalidOperationException(error));
-            else
-                completion.TrySetResult(ReadResult(args));
-        }
-
-        var activity = activityEvent.Activity;
-        activityEvent.ActivityResultEvent += OnResult;
+        // the caller goes on off the screen's end, which runs on the UI thread
+        var result = new TaskCompletionSource<AssetVideoResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var playId = Plays.Begin(result);
         try {
+            var activity = activityEvent.Activity;
             var intent = new Intent(activity, typeof(AssetVideoActivity));
+            intent.PutExtra(PlayIdExtra, playId.ToString("N"));
             intent.PutExtra(AssetPathExtra, videoParams.AssetPath);
             intent.PutExtra(BackgroundColorExtra, videoParams.BackgroundColor.ToArgb());
             intent.PutExtra(CloseTextExtra, videoParams.CloseText);
             intent.PutExtra(ActionTextExtra, videoParams.ActionText);
             intent.PutExtra(CanCloseEarlyExtra, videoParams.CanCloseEarly);
-            // on the UI thread, as AdMob shows its ads: a caller may be on any thread
-            await AndroidUtils.RunOnUiThread(activity, () => activity.StartActivityForResult(intent, requestCode))
-                .ConfigureAwait(false);
-            return await completion.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+            // On the UI thread, as AdMob shows its ads: a caller may be on any thread. No result to wait for: its code
+            // would meet a head's own, and go to the activity that started the screen, which Android may have made
+            // again meanwhile. The screen ends its play itself
+            await AndroidUtils.RunOnUiThread(activity, () => activity.StartActivity(intent)).ConfigureAwait(false);
+            return await result.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) {
             // the screen goes with its play, or the next play would open over a film no one waits for
-            activityEvent.ActivityResultEvent -= OnResult;
-            await TryFinishPlay(activity, requestCode).ConfigureAwait(false);
+            if (Plays.Abandon(playId) is { } screen)
+                await TryFinish(screen).ConfigureAwait(false);
             throw;
         }
         catch {
-            activityEvent.ActivityResultEvent -= OnResult;
+            Plays.Abandon(playId);
             throw;
         }
     }
 
     // the finish asked of the UI thread before the play's cancel is told; a failure is logged, as the cancel stands
-    private static async Task TryFinishPlay(Activity activity, int requestCode)
+    private static async Task TryFinish(AssetVideoActivity screen)
     {
         try {
-            await AndroidUtils.RunOnUiThread(activity, () => activity.FinishActivity(requestCode)).ConfigureAwait(false);
+            await AndroidUtils.RunOnUiThread(screen, screen.Finish).ConfigureAwait(false);
         }
         catch (Exception ex) {
             VhLogger.Instance.LogError(ex, "Could not close the screen of a canceled video.");
         }
-    }
-
-    // the answer the screen gave; a finish it did not make itself - the system's - is a leave
-    private static AssetVideoResult ReadResult(ActivityResultEventArgs args)
-    {
-        return args is { ResultCode: Result.Ok, Data: { } data }
-            ? (AssetVideoResult)data.GetIntExtra(ResultExtra, (int)AssetVideoResult.Left)
-            : AssetVideoResult.Left;
     }
 
     /// <inheritdoc/>
@@ -186,7 +164,15 @@ public class AssetVideoActivity : Activity, ISurfaceHolderCallback, View.IOnAppl
     {
         base.OnCreate(savedInstanceState);
 
+        // a screen whose play has ended, as one canceled before the screen came, or one Android brings back after the
+        // process ended, closes at once: nobody waits for it
         var intent = Intent;
+        _playId = Guid.TryParseExact(intent?.GetStringExtra(PlayIdExtra), "N", out var playId) ? playId : Guid.Empty;
+        if (!Plays.Attach(_playId, this)) {
+            Finish();
+            return;
+        }
+
         _assetPath = intent?.GetStringExtra(AssetPathExtra);
         if (intent == null || string.IsNullOrWhiteSpace(_assetPath)) {
             Finish(new InvalidOperationException($"{nameof(AssetVideoActivity)} was started with no asset path."));
@@ -518,7 +504,9 @@ public class AssetVideoActivity : Activity, ISurfaceHolderCallback, View.IOnAppl
     protected override void OnPause()
     {
         base.OnPause();
-        if (IsFinishing)
+
+        // a screen made again for a change takes the play over (OnDestroy): the person has not left
+        if (IsFinishing || IsChangingConfigurations)
             return;
 
         if (_isEnded) {
@@ -559,29 +547,35 @@ public class AssetVideoActivity : Activity, ISurfaceHolderCallback, View.IOnAppl
         }
 
         _surfaceView?.Holder?.RemoveCallback(this);
+
+        // Finished, the play ends here: a leave, where the screen gave no answer of its own, as where the system
+        // finished it. Destroyed without its finish, for a change it does not handle or while the person is away, the
+        // screen Android makes again takes the play over
+        if (IsFinishing)
+            Plays.Complete(_playId, this, AssetVideoResult.Left);
+        else
+            Plays.Detach(_playId, this);
+
         base.OnDestroy();
     }
 
     private void Finish(AssetVideoResult result)
     {
-        var data = new Intent();
-        data.PutExtra(ResultExtra, (int)result);
-        Finish(Result.Ok, data);
+        if (IsFinishing)
+            return;
+
+        Plays.Complete(_playId, this, result);
+        Finish();
     }
 
     private void Finish(Exception exception)
     {
-        var data = new Intent();
-        data.PutExtra(nameof(Exception), exception.Message);
-        Finish(Result.Canceled, data);
-    }
-
-    private void Finish(Result result, Intent data)
-    {
         if (IsFinishing)
             return;
 
-        SetResult(result, data);
+        Plays.Fail(_playId, this, exception as InvalidOperationException ??
+                            new InvalidOperationException(exception.Message, exception));
+
         Finish();
     }
 }

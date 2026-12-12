@@ -70,22 +70,33 @@ internal sealed class WindowsWebView(WebView2Window window, string userDataPath,
     }
 
     // A link to the page's own server - the log - asks for the token, which no browser can send, so it
-    // opens in a window of its own, loaded with the header. Any other link goes to the system browser,
-    // another server on this machine too, which the token is not for.
-    // Only http and https go to the system browser, as on iOS: the shell would run what any other scheme names.
+    // opens in a window of its own, loaded with the header. Any other link goes to the shell: a web page's
+    // to the system browser, another server on this machine too, which the token is not for, and a mail's
+    // to the mail app.
     private void OnNewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs e)
     {
         e.Handled = true;
-        if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri) ||
-            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)) {
-            VhLogger.Instance.LogWarning("The page asked for a window of a link that is no web page's; it is dropped.");
+        if (ToShellLink(e.Uri) is not { } uri) {
+            VhLogger.Instance.LogWarning(
+                "The page asked for a window of a link that is no web page's or mail's; it is dropped.");
+
             return;
         }
 
         if (_pageServer.IsOwn(uri))
             _ = ShowLoopbackWindow(uri);
         else
-            WindowsShell.OpenUrl(uri);
+            VhInvoker.TryInvoke("open a link the page asked for", LogLevel.Warning, () => WindowsShell.OpenUrl(uri));
+    }
+
+    // Only http, https and mailto, as written: the shell would run what any other scheme names
+    internal static Uri? ToShellLink(string uriString)
+    {
+        return Uri.TryCreate(uriString, UriKind.Absolute, out var uri) &&
+               (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps ||
+                uri.Scheme == Uri.UriSchemeMailto)
+            ? uri
+            : null;
     }
 
     // the window checks the page's server again, and takes its token, right before it loads

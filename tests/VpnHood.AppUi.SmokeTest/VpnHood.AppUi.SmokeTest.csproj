@@ -19,6 +19,14 @@
 		<!-- The desktop's Windows half - the service's pipe and the loopback check - which the
 		     platform-free test project cannot reference; the pipe's tests need an elevated run. -->
 		<ProjectReference Include="..\..\src\libs\AppHosting\VpnHood.AppHosting.Desktop.WindowsTun\VpnHood.AppHosting.Desktop.WindowsTun.csproj" />
+		<!-- The web view UI's run and links, which only Windows builds. -->
+		<ProjectReference Include="..\..\src\libs\AppHosting\VpnHood.AppHosting.WebView.Windows\VpnHood.AppHosting.WebView.Windows.csproj" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<!-- The paired page's text input, run in Edge on a blank page. -->
+		<EmbeddedResource Include="..\..\src\libs\AppHosting\VpnHood.AppHosting.Avalonia.Browser\BrowserTextInput.js"
+		                  LogicalName="BrowserTextInput.js" />
 	</ItemGroup>
 
 	<ItemGroup>

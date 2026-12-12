@@ -18,11 +18,23 @@ internal class VpnHoodAppMauiAndroid : Singleton<VpnHoodAppMauiAndroid>, IVpnHoo
         Register();
     }
 
-    // The platform starts the app - only in the app's own process, with its own defaults - as it
-    // does under any other UI.
+    // The platform starts the app - only in the app's own process, with its own defaults - as it does under any other
+    // UI. Its host is this one's to dispose, so one a head started itself fails the start rather than being taken over
     public static VpnHoodAppMauiAndroid Init(AppInitParams initParams)
     {
-        return new VpnHoodAppMauiAndroid(VpnHoodAndroidApp.Init(() => initParams));
+        if (VpnHoodAndroidApp.IsInit)
+            throw new InvalidOperationException("The app has started already, outside the MAUI host.");
+
+        var androidApp = VpnHoodAndroidApp.Init(() => initParams);
+
+        // a host that fails, as one whose registration loses to another's, ends the platform's host it started
+        try {
+            return new VpnHoodAppMauiAndroid(androidApp);
+        }
+        catch {
+            androidApp.Dispose();
+            throw;
+        }
     }
 
     protected override void Dispose(bool disposing)

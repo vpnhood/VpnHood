@@ -1,4 +1,5 @@
 using System.Security.Principal;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
@@ -22,7 +23,8 @@ namespace VpnHood.AppLogic.App.WindowsTun;
 /// <remarks>
 /// It runs only as LocalSystem, as the service does, and only where the service's storage has no settings yet. It
 /// copies only the known files, skipping those that are links, and only from an administrator's folder, as those
-/// releases ran elevated; the settings go last, so a start cut short before them copies again.
+/// releases ran elevated; the settings go last, once the others are on the disk, so a start cut short before them, by a
+/// crash or a power cut, copies again.
 /// </remarks>
 [Obsolete("Migration (2026-09): drop a few months after it ships, with its calls in Connect.Windows.Web " +
           "and Client.Windows.Web and LegacyStorageMigrationTest.")]
@@ -41,6 +43,7 @@ public static class LegacyStorageMigration
 
     // A person's debug commands stay behind: the service is every administrator's.
     private static readonly string[] DroppedUserSettings = ["DebugData1", "DebugData2"];
+    private static readonly TimeSpan MoveHoldTimeout = TimeSpan.FromSeconds(1);
 
     /// <summary>Copies the newest such folder's files into the service's storage, logging a failure.</summary>
     /// <param name="storagePath">The service's storage.</param>
@@ -73,7 +76,7 @@ public static class LegacyStorageMigration
             var filePath = Path.Combine(storagePath, fileName);
             Directory.CreateDirectory(Path.GetDirectoryName(filePath) ??
                                       throw new InvalidOperationException($"The file has no folder: {filePath}"));
-            File.WriteAllBytes(filePath, File.ReadAllBytes(sourcePath));
+            WriteFlushed(filePath, File.ReadAllBytes(sourcePath));
         }
 
         var settings = JsonNode.Parse(File.ReadAllText(legacy.SettingsFilePath)) ??
@@ -83,12 +86,51 @@ public static class LegacyStorageMigration
             foreach (var name in DroppedUserSettings)
                 userSettings.Remove(name);
 
-        // whole or not at all: a settings file cut off by a crash would count as copied and never be copied again
         Directory.CreateDirectory(storagePath);
-        FileUtils.WriteAllTextAtomic(settingsFilePath,
-            settings.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-
+        WriteSettings(settingsFilePath, settings.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
         VhLogger.Instance.LogInformation("Copied the settings of an earlier release from {ProfilePath}.", legacy.ProfilePath);
+    }
+
+    // Whole or not at all, and on the disk before their name: the settings file marks the copy done, so one a crash or
+    // a power cut left in part would count as copied and never be copied again
+    private static void WriteSettings(string settingsFilePath, string json)
+    {
+        var tempFilePath = $"{settingsFilePath}.{Guid.NewGuid():N}.tmp";
+        try {
+            WriteFlushed(tempFilePath, Encoding.UTF8.GetBytes(json));
+            MoveWaitingOutHold(tempFilePath, settingsFilePath);
+        }
+        catch {
+            VhUtils.TryDeleteFile(tempFilePath);
+            throw;
+        }
+    }
+
+    // A scanner may hold a new file a moment, which the move meets as a conflict: it is tried again for a second, as
+    // FileUtils' own atomic write does, so the copy is not lost to defaults the app would write next
+    private static void MoveWaitingOutHold(string tempFilePath, string filePath)
+    {
+        // don't use fast date time, it's not accurate enough
+        var startTime = DateTime.UtcNow;
+        while (true) {
+            try {
+                File.Move(tempFilePath, filePath, overwrite: true);
+                return;
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException and not FileNotFoundException
+                                           and not DirectoryNotFoundException &&
+                                       DateTime.UtcNow - startTime < MoveHoldTimeout) {
+                Thread.Sleep(50);
+            }
+        }
+    }
+
+    // On the disk when it returns, not in the system's cache: the settings, written last, must not reach it first
+    private static void WriteFlushed(string filePath, ReadOnlySpan<byte> bytes)
+    {
+        using var stream = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None);
+        stream.Write(bytes);
+        stream.Flush(flushToDisk: true);
     }
 
     // Windows' profile list, which pairs each profile folder with its person's SID.

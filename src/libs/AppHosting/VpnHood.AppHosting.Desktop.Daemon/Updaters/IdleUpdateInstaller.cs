@@ -23,7 +23,7 @@ public sealed class IdleUpdateInstaller : IDisposable
     private readonly TimeSpan _idleWait;
     private readonly Lock _lock = new();
     private CancellationTokenSource? _waitCts;
-    private bool _hasBeenInUse;
+    private int _takenSessionEndCount; // the app's session ends taken so far: one try for each later one
     private bool _disposed;
 
     /// <summary>
@@ -37,11 +37,22 @@ public sealed class IdleUpdateInstaller : IDisposable
         _app = app;
         _updater = updater;
         _idleWait = idleWait;
+        _takenSessionEndCount = app.SessionEndCount; // nothing installs for a session before this
         app.ConnectionStateChanged += App_ConnectionStateChanged;
+
+        // a session that ended before the handler was on, as its change would have
+        FollowState();
     }
 
-    // raised on a thread of its own for each change, so the state is read as it is now
+    // raised on a thread of its own for each change
     private void App_ConnectionStateChanged(object? sender, EventArgs e)
+    {
+        FollowState();
+    }
+
+    // The state read as it is now. A session's end is the app's own count, as both changes of a session shorter than
+    // their delivery read the app idle
+    private void FollowState()
     {
         lock (_lock) {
             var connectionState = _app.ConnectionState;
@@ -50,25 +61,29 @@ public sealed class IdleUpdateInstaller : IDisposable
                 return;
 
             if (connectionState != AppConnectionState.None) {
-                _hasBeenInUse = true;
                 CancelWait();
                 return;
             }
 
-            if (!_hasBeenInUse || _waitCts != null)
+            // a session's end not taken yet: its wait starts now, over one an earlier end began
+            var sessionEndCount = _app.SessionEndCount;
+            if (sessionEndCount == _takenSessionEndCount)
                 return;
+
+            _takenSessionEndCount = sessionEndCount;
+            CancelWait();
 
             // the connects so far: one begun later, whose state change may come after the wait, or one still under way
             // with the app idle, puts the install off
             _waitCts = new CancellationTokenSource();
-            _ = InstallAfterWait(_app.ConnectCount, _waitCts);
+            _ = InstallAfterWait(sessionEndCount, _app.ConnectCount, _waitCts);
         }
     }
 
-    private async Task InstallAfterWait(int connectCount, CancellationTokenSource waitCts)
+    private async Task InstallAfterWait(int sessionEndCount, int connectCount, CancellationTokenSource waitCts)
     {
         try {
-            await InstallAfterWait(connectCount, waitCts.Token).Vhc();
+            await InstallAfterWait(sessionEndCount, connectCount, waitCts.Token).Vhc();
         }
         finally {
             lock (_lock) {
@@ -81,7 +96,7 @@ public sealed class IdleUpdateInstaller : IDisposable
         }
     }
 
-    private async Task InstallAfterWait(int connectCount, CancellationToken cancellationToken)
+    private async Task InstallAfterWait(int sessionEndCount, int connectCount, CancellationToken cancellationToken)
     {
         try {
             await Task.Delay(_idleWait, cancellationToken).Vhc();
@@ -91,24 +106,26 @@ public sealed class IdleUpdateInstaller : IDisposable
         }
 
         lock (_lock) {
-            if (_disposed || cancellationToken.IsCancellationRequested ||
-                _app.ConnectionState != AppConnectionState.None)
+            if (_disposed || cancellationToken.IsCancellationRequested || !IsIdleSince(sessionEndCount, connectCount))
                 return;
-
-            // the next try waits for the next session's end
-            _hasBeenInUse = false;
         }
 
         // under the wait's token until the installer starts, so a connect or a stop by then puts the install off
         try {
-            // and the app idle still, as a connect counted before the wait may have connected since, its change late
-            await _updater.InstallDownloadedUpdate(
-                () => !_app.IsConnectBegunSince(connectCount) && _app.ConnectionState == AppConnectionState.None,
-                cancellationToken).Vhc();
+            await _updater.InstallDownloadedUpdate(() => IsIdleSince(sessionEndCount, connectCount), cancellationToken)
+                .Vhc();
         }
         catch (OperationCanceledException) {
             // put off
         }
+    }
+
+    // The app idle since the session's end the wait is for: no connect begun since, and no later end, whose own wait
+    // has its turn, as a connect counted before the wait may have connected and ended since, its changes late
+    private bool IsIdleSince(int sessionEndCount, int connectCount)
+    {
+        return _app.SessionEndCount == sessionEndCount && !_app.IsConnectBegunSince(connectCount) &&
+               _app.ConnectionState == AppConnectionState.None;
     }
 
     // under the lock

@@ -1,12 +1,7 @@
-using System.IO;
-using Microsoft.Extensions.Logging;
-using VpnHood.AppLogic.Api;
-using VpnHood.AppLogic.Api.App;
 using VpnHood.AppHosting.Common;
 using VpnHood.AppHosting.Desktop.Abstractions;
 using VpnHood.AppHosting.WebView.Windows.WinNative;
 using VpnHood.Net.Toolkit.Extensions;
-using VpnHood.Net.Toolkit.Logging;
 using VpnHood.AppLogic.Abstractions.UiContexts;
 
 namespace VpnHood.AppHosting.WebView.Windows;
@@ -23,30 +18,25 @@ namespace VpnHood.AppHosting.WebView.Windows;
 /// <param name="windowFit">The shape the web UI's layout needs of the window, which a page cannot state.</param>
 public class WindowsWebViewUi(DesktopWindowFitOptions windowFit) : IDesktopUi
 {
-    // how often a canceled message asks its box to close until the box has gone
-    private static readonly TimeSpan MessageCloseInterval = TimeSpan.FromMilliseconds(100);
-
     // the running window, which BringToFront reaches from another thread; or the thread showing the
-    // message in its place, and that message's number while it shows
+    // message in its place, while it shows
     private volatile WebViewMainWindow? _window;
     private volatile uint _messageThreadId;
-    private int _messageNumber;
-    private volatile int _shownMessageNumber;
 
-    // The app, once a run has it. Access keys a second launch gave before that, and a Quick Launch, wait for the run's
-    // start, as Avalonia's UI keeps them
-    private readonly Lock _apiLock = new();
+    // The run's launches, once it has the app. Access keys a second launch gave before that, and a Quick Launch, wait
+    // for the run's start, as Avalonia's UI keeps them
+    private readonly Lock _launchLock = new();
     private readonly List<string> _pendingAccessKeys = [];
     private bool _isQuickLaunchPending;
-    private VpnHoodApi? _api;
+    private WebViewLaunches? _launches;
 
     /// <inheritdoc/>
     /// <remarks>
-    /// A start in the tray, or a token canceled before the call, returns at once, as it keeps no tray. An access key the
-    /// launch was given, and those a second launch gave before, are imported before the window is made, and a Quick
-    /// Launch connects beside it; a failure of either is logged. A cancel closes the window. Where WebView2 is missing,
-    /// the page opens in the browser and the run ends; where the app runs in this process, the window stays on the
-    /// taskbar, minimized, until it is closed.
+    /// A start in the tray, or a token canceled before the call, returns at once, as it keeps no tray. An access key
+    /// the launch was given, and those a second launch gave before, are imported before the window is made, and a Quick
+    /// Launch connects beside it; a failure of either is logged, and a second launch's from then on follow them in
+    /// turn. A cancel closes the window. Where WebView2 is missing, the page opens in the browser and the run ends;
+    /// where the app runs in this process, the window stays on the taskbar, minimized, until it is closed.
     /// </remarks>
     /// <exception cref="InvalidOperationException">The window's icon could not be made.</exception>
     /// <exception cref="System.ComponentModel.Win32Exception">Windows refused the window.</exception>
@@ -59,31 +49,25 @@ public class WindowsWebViewUi(DesktopWindowFitOptions windowFit) : IDesktopUi
         if (cancellationToken.IsCancellationRequested || uiParams.StartHidden)
             return;
 
-        var launch = TakeLaunch(uiParams);
+        var imports = StartLaunches(uiParams, cancellationToken);
         try {
             // the run's one wait, on this thread, which has no loop running yet for an await to come back to
-            var windowParams = PrepareWindow(uiParams, launch, cancellationToken).VhWaitSync();
+            var windowParams = PrepareWindow(uiParams, imports, cancellationToken).VhWaitSync();
             RunWindow(windowParams, cancellationToken);
         }
         finally {
             // a launch after the run, which no window shows, waits for the next run
-            lock (_apiLock)
-                _api = null;
+            lock (_launchLock)
+                _launches = null;
         }
     }
 
-    // The launch's access keys imported and its Quick Launch begun, then what the window draws with, read before it is
-    // made: a window that changes colour under the person is seen, one that appears a moment later is not
-    private async Task<WebViewWindowParams> PrepareWindow(DesktopUiParams uiParams, WebViewUiLaunch launch,
+    // The launch's access keys imported, then what the window draws with, read before it is made: a window that
+    // changes colour under the person is seen, one that appears a moment later is not
+    private async Task<WebViewWindowParams> PrepareWindow(DesktopUiParams uiParams, Task imports,
         CancellationToken cancellationToken)
     {
-        foreach (var accessKey in launch.AccessKeys)
-            await ImportAccessKey(uiParams.Api, accessKey, cancellationToken).ConfigureAwait(false);
-
-        // beside the window, which a connect would keep waiting for its whole length
-        if (launch.IsQuickLaunch)
-            _ = QuickLaunch(uiParams.Api, cancellationToken);
-
+        await imports.ConfigureAwait(false);
         var info = await uiParams.Api.App.GetInfo(cancellationToken).ConfigureAwait(false);
         var colors = await ThemeColors.LoadAsync(uiParams.UiAssetProvider, info.Descriptor.UiTheme, cancellationToken)
             .ConfigureAwait(false);
@@ -131,45 +115,52 @@ public class WindowsWebViewUi(DesktopWindowFitOptions windowFit) : IDesktopUi
             return;
 
         var threadId = Win32MessageBox.CurrentThreadId;
-        var messageNumber = Interlocked.Increment(ref _messageNumber);
         _messageThreadId = threadId;
-        _shownMessageNumber = messageNumber;
+        using var closerStop = new CancellationTokenSource();
+        var closer = new MessageCloser(threadId, closerStop.Token);
         try {
-            using var registration =
-                cancellationToken.Register(() => _ = CloseMessage(threadId, messageNumber, CancellationToken.None));
-            Win32MessageBox.Show(messageParams.AppName, messageParams.Text, messageParams.Kind);
+            ShowMessage(messageParams, closer, cancellationToken);
         }
         finally {
-            _shownMessageNumber = 0;
             _messageThreadId = 0;
+
+            // The closer ends before this thread can show another box, which a close it was about to ask would end too.
+            // It waits on no window of this thread, so the join needs no message loop
+            closerStop.Cancel();
+            closer.Task.VhWaitSync();
         }
     }
 
-    // A cancel may come before Windows has made the box, which a close then finds nowhere: the close is asked again until
-    // this message's run has ended
-    private async Task CloseMessage(uint threadId, int messageNumber, CancellationToken cancellationToken)
+    // the box, until the person or the closer a cancel starts closes it; the cancel's registration goes with it, so no
+    // closer starts later
+    private static void ShowMessage(DesktopUiMessageParams messageParams, MessageCloser closer,
+        CancellationToken cancellationToken)
     {
-        while (_shownMessageNumber == messageNumber) {
-            Win32MessageBox.Close(threadId);
-            await Task.Delay(MessageCloseInterval, cancellationToken).ConfigureAwait(false);
-        }
+        using var registration = cancellationToken.Register(closer.Start);
+        Win32MessageBox.Show(messageParams.AppName, messageParams.Text, messageParams.Kind);
     }
 
-    // the run's access keys, the launch's own first, and whether it is a Quick Launch; from here a second launch's go
-    // straight to the app
-    private WebViewUiLaunch TakeLaunch(DesktopUiParams uiParams)
+    // The run's launches, the launch's own key first, then those a second launch gave before, then a Quick Launch, all
+    // ahead of a second launch's from here on; the imports' end, which the window waits for, as a Quick Launch runs
+    // beside it
+    private Task StartLaunches(DesktopUiParams uiParams, CancellationToken cancellationToken)
     {
-        lock (_apiLock) {
-            _api = uiParams.Api;
-            var accessKeys = new List<string>();
+        lock (_launchLock) {
+            var launches = new WebViewLaunches(uiParams.Api);
+            var imports = new List<Task>();
             if (uiParams.AccessKey != null)
-                accessKeys.Add(uiParams.AccessKey);
+                imports.Add(launches.ImportAccessKey(uiParams.AccessKey, cancellationToken));
 
-            accessKeys.AddRange(_pendingAccessKeys);
+            foreach (var accessKey in _pendingAccessKeys)
+                imports.Add(launches.ImportAccessKey(accessKey, cancellationToken));
+
+            if (uiParams.IsQuickLaunch || _isQuickLaunchPending)
+                _ = launches.QuickLaunch(cancellationToken);
+
             _pendingAccessKeys.Clear();
-            var isQuickLaunch = uiParams.IsQuickLaunch || _isQuickLaunchPending;
             _isQuickLaunchPending = false;
-            return new WebViewUiLaunch { AccessKeys = accessKeys, IsQuickLaunch = isQuickLaunch };
+            _launches = launches;
+            return Task.WhenAll(imports);
         }
     }
 
@@ -191,68 +182,37 @@ public class WindowsWebViewUi(DesktopWindowFitOptions windowFit) : IDesktopUi
 
     /// <inheritdoc/>
     /// <remarks>
-    /// It asks the app to import the key and make its server the chosen one, which the page then shows; before a run has
-    /// the app, the key waits for the run's start. A key the app refuses, or a call that fails, is logged only.
+    /// It asks the app to import the key and make its server the chosen one, which the page then shows, after the
+    /// launches before it; before a run has the app, the key waits for the run's start. A key the app refuses, or a
+    /// call that fails, is logged only.
     /// </remarks>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
     public Task ImportAccessKey(string accessKey, CancellationToken cancellationToken)
     {
-        VpnHoodApi? api;
-        lock (_apiLock) {
-            api = _api;
-            if (api == null)
-                _pendingAccessKeys.Add(accessKey);
-        }
+        lock (_launchLock) {
+            if (_launches is { } launches)
+                return launches.ImportAccessKey(accessKey, cancellationToken);
 
-        return api == null ? Task.CompletedTask : ImportAccessKey(api, accessKey, cancellationToken);
-    }
-
-    // Through the app, the key's server made the chosen one: the page has the words, and it shows the server as it
-    // reads the configuration again. One the app refuses is in the log only, as the page has no way to be told.
-    private static async Task ImportAccessKey(VpnHoodApi api, string accessKey, CancellationToken cancellationToken)
-    {
-        try {
-            var profile = await api.VpnProfiles.AddByAccessKey(accessKey.Trim(), cancellationToken).ConfigureAwait(false);
-            var info = await api.App.GetInfo(cancellationToken).ConfigureAwait(false);
-            var userSettings = info.UserSettings;
-            userSettings.VpnProfileId = profile.VpnProfileId;
-            await api.App.SetUserSettings(userSettings, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException) {
-            VhLogger.Instance.LogError(ex, "Could not import the access key the app was opened with.");
+            _pendingAccessKeys.Add(accessKey);
+            return Task.CompletedTask;
         }
     }
 
     /// <inheritdoc/>
     /// <remarks>
-    /// It asks the app to connect with its chosen location where it can connect; unlike the page's Connect, it does not
-    /// adjust the location first. Before a run has the app, it waits for the run's start. A failure is logged, and the
-    /// page shows it where the app keeps it as the state's last error.
+    /// It asks the app to connect with its chosen location where it can connect, after the launches before it; unlike
+    /// the page's Connect, it does not adjust the location first. Before a run has the app, it waits for the run's
+    /// start. A failure is logged, and the page shows it where the app keeps it as the state's last error.
     /// </remarks>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
     public Task QuickLaunch(CancellationToken cancellationToken)
     {
-        VpnHoodApi? api;
-        lock (_apiLock) {
-            api = _api;
-            if (api == null)
-                _isQuickLaunchPending = true;
-        }
+        lock (_launchLock) {
+            if (_launches is { } launches)
+                return launches.QuickLaunch(cancellationToken);
 
-        return api == null ? Task.CompletedTask : QuickLaunch(api, cancellationToken);
-    }
-
-    // Through the app, with its chosen server, as the page's Connect does when it has nothing to ask; the page shows
-    // the connect as it reads the state. A failure is in the log, and in the state's last error the page shows.
-    private static async Task QuickLaunch(VpnHoodApi api, CancellationToken cancellationToken)
-    {
-        try {
-            var state = await api.App.GetState(cancellationToken).ConfigureAwait(false);
-            if (state.CanConnect)
-                await api.App.Connect(null, null, ConnectPlanId.Normal, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException) {
-            VhLogger.Instance.LogError(ex, "Could not connect for a Quick Launch.");
+            _isQuickLaunchPending = true;
+            return Task.CompletedTask;
         }
     }
 }

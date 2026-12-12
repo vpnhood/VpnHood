@@ -23,4 +23,13 @@ internal static class AccessKeyInput
     {
         return File.Exists(keyOrPath) ? File.ReadAllText(keyOrPath).Trim() : keyOrPath.Trim();
     }
+
+    // A window's launch: a head that takes no keys reads no file it names, whatever it holds, and is told so before
+    // anything else of the launch runs.
+    public static string ReadForLaunch(string keyOrPath, bool isAddAccessKeySupported)
+    {
+        return isAddAccessKeySupported
+            ? Read(keyOrPath)
+            : throw new NotSupportedException("This app takes no access keys.");
+    }
 }

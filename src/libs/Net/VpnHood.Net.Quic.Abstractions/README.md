@@ -45,7 +45,7 @@ Implementations:
   `MsQuicConnection`, `MsQuicListener`, `MsQuicClientFactory`. Owns the native packages: Microsoft's
   `Microsoft.Native.Quic.MsQuic.OpenSSL` for Windows, and VpnHood's own `VpnHood.Net.Quic.MsQuic.LinuxNative` for
   Linux. `MsQuicClient.IsSupported` / `MsQuicServer.IsSupported` report platform availability. Client **and** server.
-- **`VpnHood.Net.Quic.Ios`** (iOS 15+) — `IosQuicClient`, `IosQuicConnection`, `IosQuicStream`,
+- **`VpnHood.Net.Quic.Ios`** (iOS 15+, tvOS 17+) — `IosQuicClient`, `IosQuicConnection`, `IosQuicStream`,
   `IosQuicClientFactory`, built on Apple's Network.framework (`NWMultiplexGroup` /
   `NWConnectionGroup` / `NWProtocolQuicOptions`). **Client only** (iOS is never a server).
 - **`VpnHood.Net.Quic.Android`** — `AndroidQuicClient`, `AndroidQuicConnection`, `AndroidQuicStream`,
@@ -83,7 +83,7 @@ The per-platform `VpnService` hands `VpnServiceHost` one `IClientSocketFactory` 
 seam that decides QUIC support:
 
 - Windows / Linux `VpnService` → `new MsQuicClientFactory()`.
-- iOS `VpnService` → `new IosQuicClientFactory(…)` (iOS 15+).
+- iOS `VpnService` → `new IosQuicClientFactory(…)` (iOS 15+, tvOS 17+).
 - Android `VpnService` → `new AndroidQuicClientFactory()` (wherever the native library loads).
 - null: no QUIC; the client keeps to TCP.
 

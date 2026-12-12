@@ -66,12 +66,16 @@ internal class IosDeviceUiProvider : NullDeviceUiProvider
     public override async Task ShareFile(IUiContext uiContext, string fileName, byte[] content,
         CancellationToken cancellationToken)
     {
-        // a file of the temp folder: a rooted name, or one with a folder in it, would write elsewhere
+        // a file of the share's folder: a rooted name, or one with a folder in it, would write elsewhere
         ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
         if (Path.GetFileName(fileName) != fileName || fileName is "." or "..")
             throw new ArgumentException($"The file's name is no plain file name: {fileName}", nameof(fileName));
 
-        var filePath = Path.Combine(Path.GetTempPath(), fileName);
+        // a folder of the share's own, so a recipient that reads the file late reads this share's, not a later one's of
+        // the same name; the system clears the temp folder
+        var folderPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folderPath);
+        var filePath = Path.Combine(folderPath, fileName);
         await File.WriteAllBytesAsync(filePath, content, cancellationToken).ConfigureAwait(false);
 
         await IosUtils.RunOnUiThread(() => {

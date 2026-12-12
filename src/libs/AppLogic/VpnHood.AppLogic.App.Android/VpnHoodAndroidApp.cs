@@ -19,15 +19,20 @@ namespace VpnHood.AppLogic.App.Android;
 /// </remarks>
 public class VpnHoodAndroidApp : Singleton<VpnHoodAndroidApp>
 {
+    // One start or dispose at a time, from the look for the registered host through its registration: two starts at
+    // once make one host, which owns the app it made, and a dispose never lands between the look and the start
+    private static readonly Lock LifecycleLock = new();
     private static bool _isProcessSetUp; // the process's handler and log sinks, which outlive every start
     private readonly VpnHoodApp? _app;
+    private readonly bool _isOverOutsideApp;
     private bool _disposed;
 
-    // app: the one this made, which it disposes; null in another process of the package, or where the app was made before.
-    // Registered once it holds it, so no other thread finds it half made
-    private VpnHoodAndroidApp(VpnHoodApp? app) : base(register: false)
+    // app: the one this made, which it disposes; null in another process of the package, or where the app was made
+    // before, outside this class (isOverOutsideApp). Registered once it holds it, so no other thread finds it half made
+    private VpnHoodAndroidApp(VpnHoodApp? app, bool isOverOutsideApp) : base(register: false)
     {
         _app = app;
+        _isOverOutsideApp = isOverOutsideApp;
         Register();
     }
 
@@ -37,7 +42,10 @@ public class VpnHoodAndroidApp : Singleton<VpnHoodAndroidApp>
     /// </summary>
     /// <param name="initParamsFactory">Makes the head's init params, called only where the app starts.</param>
     /// <returns>The app's Android host.</returns>
-    /// <remarks>It throws what the app's start throws, as below.</remarks>
+    /// <remarks>
+    /// Calls at the same moment make one host. Where the head made the app itself before, the host owns nothing; once
+    /// that app has ended, the next call starts the app. It throws what the app's start throws, as below.
+    /// </remarks>
     /// <exception cref="Exception">An ad provider names countries both to include and to exclude.</exception>
     /// <exception cref="OverflowException">A duration in a built-in access key is out of range.</exception>
     /// <exception cref="InvalidDataException">A built-in access key decodes to JSON <c>null</c>.</exception>
@@ -53,9 +61,28 @@ public class VpnHoodAndroidApp : Singleton<VpnHoodAndroidApp>
     /// </exception>
     public static VpnHoodAndroidApp Init(Func<AppInitParams> initParamsFactory)
     {
-        if (IsInit)
-            return Instance;
+        lock (LifecycleLock)
+            return TakeRegistered() ?? Start(initParamsFactory);
+    }
 
+    // Under the lock: the registered host, unless it is over an app made outside it that has ended since, which then
+    // goes, so the start makes the app again; disposing it touches no app
+    private static VpnHoodAndroidApp? TakeRegistered()
+    {
+        if (!IsInit)
+            return null;
+
+        var registered = Instance;
+        if (!registered._isOverOutsideApp || VpnHoodApp.IsInit)
+            return registered;
+
+        registered.Dispose();
+        return null;
+    }
+
+    // under the lock
+    private static VpnHoodAndroidApp Start(Func<AppInitParams> initParamsFactory)
+    {
         // once a process: a start that failed, or one after a dispose, would add each again
         if (!Interlocked.Exchange(ref _isProcessSetUp, true)) {
             AndroidEnvironment.UnhandledExceptionRaiser += OnUnhandledExceptionRaiser;
@@ -67,10 +94,13 @@ public class VpnHoodAndroidApp : Singleton<VpnHoodAndroidApp>
             VhLogger.AddProvider(new TraceLoggerProvider(includeTime: false));
         }
 
-        // do not init again, or in any process but the app's own: the VPN service's, the tile's, or any
-        // other a library adds
-        if (VpnHoodApp.IsInit || !AndroidDevice.IsMainProcess)
-            return new VpnHoodAndroidApp(app: null);
+        // do not init in any process but the app's own: the VPN service's, the tile's, or any other a library adds
+        if (!AndroidDevice.IsMainProcess)
+            return new VpnHoodAndroidApp(app: null, isOverOutsideApp: false);
+
+        // nor again where the head made the app itself
+        if (VpnHoodApp.IsInit)
+            return new VpnHoodAndroidApp(app: null, isOverOutsideApp: true);
 
         var initParams = initParamsFactory();
         var storagePath = initParams.ResolveStoragePath();
@@ -99,7 +129,7 @@ public class VpnHoodAndroidApp : Singleton<VpnHoodAndroidApp>
         options.DeviceId ??= AndroidUtils.GetDeviceId(Application.Context); //this will be hashed using AppId
 
         var app = VpnHoodApp.Init(AndroidDevice.Create(), options);
-        return new VpnHoodAndroidApp(app);
+        return new VpnHoodAndroidApp(app, isOverOutsideApp: false);
     }
 
     // A Debug build's check that .NET still maps the app's local data to its files folder: a runtime
@@ -125,13 +155,17 @@ public class VpnHoodAndroidApp : Singleton<VpnHoodAndroidApp>
     /// <remarks>It disposes the app it started, and no other; a second call does nothing.</remarks>
     protected override void Dispose(bool disposing)
     {
-        if (Interlocked.Exchange(ref _disposed, true))
-            return;
+        lock (LifecycleLock) {
+            if (_disposed)
+                return;
 
-        // the app made here, not VpnHoodApp.Instance, which may be a newer start's
-        if (disposing)
-            _app?.Dispose();
+            _disposed = true;
 
-        base.Dispose(disposing);
+            // the app made here, not VpnHoodApp.Instance, which may be a newer start's
+            if (disposing)
+                _app?.Dispose();
+
+            base.Dispose(disposing);
+        }
     }
 }

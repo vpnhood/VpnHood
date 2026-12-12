@@ -86,6 +86,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
     private AppConnectionState? _lastConnectionState;
     private readonly SessionEndWatcher _sessionEndWatcher; // under the state's lock
     private readonly Lock _connectionStateLock = new();
+    private int _sessionEndCount; // counted under the state's lock
     private CancellationTokenSource _showAdCts = new();
     private readonly ConnectAttempts _connectAttempts;
     private readonly VpnServiceOptionsBuilder _serviceOptionsBuilder;
@@ -132,6 +133,16 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
     {
         return _connectAttempts.IsBegunSince(connectCount);
     }
+
+    /// <summary>
+    /// Gets how many sessions have ended since the app started: each time the state turns idle from any state but an
+    /// install's, a connect that fails included.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="ConnectionStateChanged"/> reaches its handlers only after the change, so a handler that reads the state
+    /// may find both changes of a short session idle; this count still shows that session's end.
+    /// </remarks>
+    public int SessionEndCount => Volatile.Read(ref _sessionEndCount);
 
     /// <summary>
     /// Gets the folder that holds the settings and the VPN profiles (<see cref="AppOptions.StorageFolderPath"/>).
@@ -950,6 +961,9 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             var lastConnectionState = _lastConnectionState;
             if (connectionState == lastConnectionState) return;
             _lastConnectionState = connectionState;
+            if (connectionState == AppConnectionState.None &&
+                lastConnectionState is not (null or AppConnectionState.None or AppConnectionState.Updating))
+                Interlocked.Increment(ref _sessionEndCount);
 
             // a session ended: always on sorts why, where nobody has - a connect's failure is its connect's, and a
             // person's disconnect stops it already. The reason is the app's own or the service's, not LastError's,

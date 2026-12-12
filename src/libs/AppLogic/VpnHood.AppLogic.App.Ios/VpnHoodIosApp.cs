@@ -17,12 +17,15 @@ namespace VpnHood.AppLogic.App.Ios;
 /// </summary>
 public class VpnHoodIosApp : Singleton<VpnHoodIosApp>
 {
+    // One start or dispose at a time, from the look for the registered host through its registration: two starts at
+    // once make one host, which owns the app it made, and a dispose never lands between the look and the start
+    private static readonly Lock LifecycleLock = new();
     private static bool _isProcessSetUp; // the process's log sinks, which outlive every start
     private readonly VpnHoodApp? _app;
     private bool _disposed;
 
-    // app: the one this made, which it disposes; null where the app was made before. Registered once it holds it, so no
-    // other thread finds it half made
+    // app: the one this made, which it disposes; null where the app was made before, outside this class. Registered
+    // once it holds it, so no other thread finds it half made
     private VpnHoodIosApp(VpnHoodApp? app) : base(register: false)
     {
         _app = app;
@@ -35,7 +38,9 @@ public class VpnHoodIosApp : Singleton<VpnHoodIosApp>
     /// <remarks>
     /// It keeps what must not travel with a backup in a folder beside the storage, which it marks for iOS not to back up; a
     /// mark that cannot be set is logged. On tvOS, which may empty every folder an app writes, it keeps the storage in the
-    /// app's defaults. An ad provider that names countries both to include and to exclude fails the start.
+    /// app's defaults. An ad provider that names countries both to include and to exclude fails the start. Calls at the
+    /// same moment make one host. Where the head made the app itself before, the host owns nothing; once that app has
+    /// ended, the next call starts the app.
     /// </remarks>
     /// <exception cref="ArgumentNullException">The init params' app name is <see langword="null"/>.</exception>
     /// <exception cref="OverflowException">A duration in a built-in access key is out of range.</exception>
@@ -52,10 +57,29 @@ public class VpnHoodIosApp : Singleton<VpnHoodIosApp>
     /// </exception>
     public static VpnHoodIosApp Init(IosInitParams initParams)
     {
-        // do not init again
-        if (IsInit)
-            return Instance;
+        lock (LifecycleLock)
+            return TakeRegistered() ?? Start(initParams);
+    }
 
+    // Under the lock: the registered host, unless it is over an app made outside it that has ended since, which then
+    // goes, so the start makes the app again; disposing it touches no app
+    private static VpnHoodIosApp? TakeRegistered()
+    {
+        if (!IsInit)
+            return null;
+
+        var registered = Instance;
+        if (registered._app != null || VpnHoodApp.IsInit)
+            return registered;
+
+        registered.Dispose();
+        return null;
+    }
+
+    // under the lock
+    private static VpnHoodIosApp Start(IosInitParams initParams)
+    {
+        // do not init again where the head made the app itself
         if (VpnHoodApp.IsInit)
             return new VpnHoodIosApp(app: null);
 
@@ -129,13 +153,17 @@ public class VpnHoodIosApp : Singleton<VpnHoodIosApp>
     /// <remarks>It disposes the app it started, and no other; a second call does nothing.</remarks>
     protected override void Dispose(bool disposing)
     {
-        if (Interlocked.Exchange(ref _disposed, true))
-            return;
+        lock (LifecycleLock) {
+            if (_disposed)
+                return;
 
-        // the app made here, not VpnHoodApp.Instance, which may be a newer start's
-        if (disposing)
-            _app?.Dispose();
+            _disposed = true;
 
-        base.Dispose(disposing);
+            // the app made here, not VpnHoodApp.Instance, which may be a newer start's
+            if (disposing)
+                _app?.Dispose();
+
+            base.Dispose(disposing);
+        }
     }
 }

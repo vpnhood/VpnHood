@@ -1,10 +1,12 @@
 ﻿using System.Runtime.InteropServices;
+using Microsoft.Extensions.Logging;
 using VpnHood.AppLogic.Api.App;
 using Windows.UI.Notifications;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
 using Microsoft.UI.Windowing;
 using VpnHood.AppLogic.App.WindowsTun;
+using VpnHood.Net.Toolkit.Logging;
 using VpnHood.Net.Toolkit.Utils;
 using VpnHood.AppLogic.App;
 using VpnHood.AppHosting.WebView;
@@ -23,6 +25,10 @@ internal class VpnHoodAppMauiWindows : Singleton<VpnHoodAppMauiWindows>, IVpnHoo
     // The taskbar badge is a packaged app's: an unpackaged one (WindowsPackageType None) has no identity
     // to badge, and Windows refuses its updater ("Element not found").
     private static readonly bool HasPackageIdentity = GetHasPackageIdentity();
+
+    // A host's registration, its choice of window and its handler on it, and its end, one at a time: a window MAUI maps
+    // while the host is disposed finds no host, and a host gone leaves no handler on its window
+    private static readonly Lock MappingLock = new();
     private static int _isMapped; // MAUI's mapping is the process's and cannot be taken back, so it is added once
 
     private readonly VpnHoodWindowsApp _windowsApp;
@@ -33,8 +39,9 @@ internal class VpnHoodAppMauiWindows : Singleton<VpnHoodAppMauiWindows>, IVpnHoo
     // the app's window's close, which its owner (VpnHoodAppMaui) ends the app at
     internal event EventHandler? WindowClosing;
 
-    // The platform's host this one started, which it disposes. Registered last, once nothing of its start can fail, so
-    // no other thread finds it half made, and a start that failed leaves nothing registered.
+    // The platform's host this one started, which it disposes. Registered whole, so no other thread finds it half made,
+    // and before it takes a window MAUI mapped already, so the mapping misses none; a start that fails leaves nothing
+    // registered.
     private VpnHoodAppMauiWindows(VpnHoodWindowsApp windowsApp) : base(register: false)
     {
         _windowsApp = windowsApp;
@@ -46,7 +53,16 @@ internal class VpnHoodAppMauiWindows : Singleton<VpnHoodAppMauiWindows>, IVpnHoo
         if (Interlocked.Exchange(ref _isMapped, 1) == 0)
             WindowHandler.Mapper.AppendToMapping(nameof(IWindow), MapWindow);
 
-        Register();
+        lock (MappingLock)
+            Register();
+
+        try {
+            TakeMappedWindow();
+        }
+        catch {
+            Dispose();
+            throw;
+        }
     }
 
     // The platform starts the app, as under any other UI - in this process, under the person's storage folder, which
@@ -72,27 +88,60 @@ internal class VpnHoodAppMauiWindows : Singleton<VpnHoodAppMauiWindows>, IVpnHoo
 
     private static void MapWindow(IWindowHandler handler, IWindow window)
     {
-        if (IsInit)
-            Instance.OnWindowMapped(handler);
+        lock (MappingLock) {
+            if (IsInit)
+                Instance.TakeAppWindow(handler);
+        }
     }
 
-    // The app's own window, the first MAUI maps: another window the app opens is not the app's, and its end ends
-    // nothing.
-    private void OnWindowMapped(IWindowHandler handler)
+    // A window MAUI mapped before this host was registered, which the mapping missed, on the windows' own thread,
+    // where its handler may be read
+    private void TakeMappedWindow()
+    {
+        if (Application.Current is not { } application)
+            return;
+
+        if (!application.Dispatcher.IsDispatchRequired) {
+            TakeFirstMappedWindow();
+            return;
+        }
+
+        // on the windows' thread a failure is logged: a throw there would end the process
+        var isPosted = application.Dispatcher.Dispatch(() => VhInvoker.TryInvoke(
+            "take the window MAUI mapped before the host", LogLevel.Error, TakeFirstMappedWindow));
+
+        if (!isPosted)
+            VhLogger.Instance.LogError(
+                "Could not look for a window MAUI mapped before the host: its dispatcher has stopped.");
+    }
+
+    private void TakeFirstMappedWindow()
+    {
+        var handler = Application.Current?.Windows
+            .Select(x => x.Handler)
+            .OfType<IWindowHandler>()
+            .FirstOrDefault();
+
+        if (handler != null)
+            lock (MappingLock)
+                TakeAppWindow(handler);
+    }
+
+    // Under the mapping lock: the app's own window, the first MAUI maps, before this host or after it. Another window
+    // the app opens is not the app's, and its end ends nothing.
+    private void TakeAppWindow(IWindowHandler handler)
     {
         if (_disposed || _appWindow != null)
             return;
 
         _appWindow = handler.PlatformView.GetAppWindow();
 
-        //customize WinUI main window
         if (_appWindow != null) {
-            _appWindow.TitleBar.IconShowOptions = IconShowOptions.HideIconAndSystemMenu;
-
             // the app goes with its window, through the host that owns this one: once the window is going, as a close
-            // another handler cancels leaves it, and the app, up
+            // another handler cancels leaves it, and the app, up. Followed first, before the window's look
             _appWindow.Destroying += OnAppWindowDestroying;
 
+            _appWindow.TitleBar.IconShowOptions = IconShowOptions.HideIconAndSystemMenu;
             _ = SetTitleBarColor(_appWindow.TitleBar);
         }
     }
@@ -115,12 +164,12 @@ internal class VpnHoodAppMauiWindows : Singleton<VpnHoodAppMauiWindows>, IVpnHoo
         titleBar.ForegroundColor = bgColor;
     }
 
-    protected virtual void ConnectionStateChanged(object? sender, EventArgs e)
+    private void ConnectionStateChanged(object? sender, EventArgs e)
     {
         UpdateIcon();
     }
 
-    protected virtual void UpdateIcon()
+    private void UpdateIcon()
     {
         if (!HasPackageIdentity)
             return;
@@ -159,12 +208,16 @@ internal class VpnHoodAppMauiWindows : Singleton<VpnHoodAppMauiWindows>, IVpnHoo
         // the one Init started, not VpnHoodWindowsApp.Instance, which may be a newer start's
         if (disposing) {
             _app.ConnectionStateChanged -= ConnectionStateChanged;
-            if (_appWindow != null)
-                _appWindow.Destroying -= OnAppWindowDestroying;
-
             _windowsApp.Dispose();
         }
 
-        base.Dispose(disposing);
+        // off its window and the mapping in one step, so a window MAUI maps meanwhile finds no host being disposed
+        lock (MappingLock) {
+            if (_appWindow is { } appWindow)
+                VhInvoker.TryInvoke("let the app's window go", LogLevel.Warning,
+                    () => appWindow.Destroying -= OnAppWindowDestroying);
+
+            base.Dispose(disposing);
+        }
     }
 }

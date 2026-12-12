@@ -2,7 +2,6 @@ using System.Net.Http.Headers;
 using Microsoft.Extensions.Logging;
 using VpnHood.AppLogic.App;
 using VpnHood.Net.Toolkit.Logging;
-using VpnHood.Net.Toolkit.Utils;
 using WebKit;
 
 namespace VpnHood.AppHosting.WebView.Ios;
@@ -45,21 +44,38 @@ internal sealed class IosReportViewer(UIViewController hostController, UIColor b
         try {
             using var httpClient = CreateHttpClient();
             var content = await httpClient.GetByteArrayAsync(uri, cancellationToken);
-
-            // Keep the served resource's extension (e.g. log.txt) so the viewer renders it as text and the
-            // exported copy is treated as a text file by Files/Mail.
-            var fileName = Path.GetFileName(uri.LocalPath);
-            if (string.IsNullOrEmpty(fileName))
-                fileName = "report.txt";
-            // after the app, so a shared copy says whose log it is
-            var filePath = Path.Combine(Path.GetTempPath(), $"{VpnHoodApp.Instance.Descriptor.PackageTitle}-{fileName}");
-            await FileUtils.WriteAllBytesAtomicAsync(filePath, content, cancellationToken);
-
+            var filePath = await SaveCopy(uri, content, cancellationToken);
             hostController.BeginInvokeOnMainThread(() => PresentReportViewer(filePath, uri));
         }
         catch (Exception ex) {
             VhLogger.Instance.LogWarning(ex, "Failed to download the report for viewing.");
         }
+    }
+
+    // A copy in a folder of its own at each download and refresh, so a share sheet handed an earlier one goes on
+    // reading that; the system clears the temp folder. The name keeps the served resource's extension (e.g. log.txt)
+    // so the viewer renders it as text and Files/Mail take the copy for a text file, after the app, so a shared copy
+    // says whose log it is.
+    private static async Task<string> SaveCopy(Uri sourceUri, byte[] content, CancellationToken cancellationToken)
+    {
+        var fileName = Path.GetFileName(sourceUri.LocalPath);
+        if (string.IsNullOrEmpty(fileName))
+            fileName = "report.txt";
+
+        var folderPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folderPath);
+        var filePath = Path.Combine(folderPath, $"{VpnHoodApp.Instance.Descriptor.PackageTitle}-{fileName}");
+        await File.WriteAllBytesAsync(filePath, content, cancellationToken);
+        return filePath;
+    }
+
+    // the copy's folder is all the view may read
+    private static void LoadReport(WKWebView webView, string filePath)
+    {
+        var folderPath = Path.GetDirectoryName(filePath) ??
+                         throw new InvalidOperationException($"The report's copy has no folder: {filePath}");
+
+        webView.LoadFileUrl(NSUrl.FromFilename(filePath), NSUrl.FromFilename(folderPath));
     }
 
     // Show the downloaded report in a modal WKWebView (text/plain renders inline) inside a navigation
@@ -87,13 +103,14 @@ internal sealed class IosReportViewer(UIViewController hostController, UIColor b
             webView.TrailingAnchor.ConstraintEqualTo(view.TrailingAnchor)
         ]);
 
-        var fileUrl = NSUrl.FromFilename(filePath);
-        webView.LoadFileUrl(fileUrl, NSUrl.FromFilename(Path.GetDirectoryName(filePath)!));
+        // the copy shown, which Share hands over as it is when pressed
+        var shownPath = filePath;
+        LoadReport(webView, shownPath);
 
         var nav = new UINavigationController(viewer);
 
         var shareButton = new UIBarButtonItem(UIBarButtonSystemItem.Action);
-        shareButton.Clicked += (_, _) => PresentShareSheet(filePath, nav, shareButton);
+        shareButton.Clicked += (_, _) => PresentShareSheet(shownPath, nav, shareButton);
 
         // Refresh: re-fetch the report from its (loopback) source and reload, so the user can pull the
         // latest log without closing and reopening the viewer. Disabled while a fetch is in flight. The
@@ -104,11 +121,8 @@ internal sealed class IosReportViewer(UIViewController hostController, UIColor b
             try {
                 using var httpClient = CreateHttpClient();
                 var content = await httpClient.GetByteArrayAsync(sourceUri);
-
-                // replaced whole, as the viewer has the file open
-                await FileUtils.WriteAllBytesAtomicAsync(filePath, content, CancellationToken.None);
-                webView.LoadFileUrl(NSUrl.FromFilename(filePath),
-                    NSUrl.FromFilename(Path.GetDirectoryName(filePath)!));
+                shownPath = await SaveCopy(sourceUri, content, CancellationToken.None);
+                LoadReport(webView, shownPath);
             }
             catch (Exception ex) {
                 VhLogger.Instance.LogWarning(ex, "Failed to refresh the report.");

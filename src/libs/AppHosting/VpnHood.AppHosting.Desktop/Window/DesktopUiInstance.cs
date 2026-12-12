@@ -65,7 +65,7 @@ internal sealed class DesktopUiInstance : IAsyncDisposable
         IDesktopUi ui, string? accessKey, bool isQuickLaunch, CancellationToken cancellationToken)
     {
         var name = BuildName(paths.AppId, desktopSession.Name);
-        using var sessionLock = await TakeSessionLock(paths.UiDataPath, name, cancellationToken).Vhc();
+        await using var sessionLock = await TakeSessionLock(paths.UiDataPath, name, cancellationToken).Vhc();
         var (pipeName, pipeOptions) = desktopSession.IsSandboxed
             ? (SandboxedPipePrefix + name, SandboxedOptions)
             : (name, Options);
@@ -172,8 +172,9 @@ internal sealed class DesktopUiInstance : IAsyncDisposable
         }
     }
 
-    // What a second launch asks: this window, to the front, after importing the key it was given or
-    // connecting for a Quick Launch.
+    // What a second launch asks: this window, to the front, importing the key it was given or connecting for a Quick
+    // Launch. The window first, while the foreground is still the launch's to give: the UI may take the key or the
+    // connect in its turn, after the launches before it.
     private async Task Answer(NamedPipeServerStream connected, CancellationToken cancellationToken)
     {
         await using var pipe = connected;
@@ -182,12 +183,14 @@ internal sealed class DesktopUiInstance : IAsyncDisposable
             var command = await reader.ReadLineAsync(cancellationToken).Vhc();
             if (command == ImportAccessKeyCommand &&
                 await reader.ReadLineAsync(cancellationToken).Vhc() is { } accessKey) {
-                await _ui.ImportAccessKey(accessKey, cancellationToken).Vhc();
+                var import = _ui.ImportAccessKey(accessKey, cancellationToken);
                 await _ui.BringToFront(cancellationToken).Vhc();
+                await import.Vhc();
             }
             else if (command == QuickLaunchCommand) {
-                await _ui.QuickLaunch(cancellationToken).Vhc();
+                var quickLaunch = _ui.QuickLaunch(cancellationToken);
                 await _ui.BringToFront(cancellationToken).Vhc();
+                await quickLaunch.Vhc();
             }
             else if (command == ShowCommand) {
                 await _ui.BringToFront(cancellationToken).Vhc();

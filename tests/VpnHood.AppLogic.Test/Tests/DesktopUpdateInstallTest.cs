@@ -78,6 +78,39 @@ public class DesktopUpdateInstallTest : TestAppBase
         Assert.AreEqual(AppConnectionState.None, app.State.ConnectionState);
     }
 
+    // A session shorter than its changes' delivery: each change reached the installer after the disconnect, reading the
+    // app idle, so the installer never saw the session and installed nothing at its end
+    [TestMethod]
+    public async Task A_session_shorter_than_its_changes_delivery_installs_once()
+    {
+        await using var server = await TestHelper.CreateServer();
+        var token = await TestHelper.CreateAccessToken(server);
+        var updater = CreateUpdater();
+        updater.InstallerEnd.SetResult("The installed version is up to date.");
+        await using var app = CreateApp(updater);
+
+        // every change held back, ahead of the installer's handler, until the session is over
+        var delivery = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        app.ConnectionStateChanged += (_, _) => delivery.Task.Wait(TestCt);
+        using var idleUpdateInstaller = new IdleUpdateInstaller(app, updater, IdleWait);
+        var vpnProfile = app.VpnProfileService.ImportAccessKey(token.ToAccessKey());
+        await AddDownload(updater);
+
+        try {
+            await app.Connect(vpnProfile.VpnProfileId, cancellationToken: TestCt);
+            await app.WaitForState(AppConnectionState.Connected, TestCt);
+            await app.Disconnect();
+            await app.WaitForState(AppConnectionState.None, TestCt);
+        }
+        finally {
+            delivery.TrySetResult();
+        }
+
+        await AssertEqualsWait(1, () => updater.InstallerRuns);
+        await Task.Delay(IdleWait * 2, TestCt);
+        Assert.AreEqual(1, updater.InstallerRuns, "one try per session's end");
+    }
+
     [TestMethod]
     public async Task A_connect_before_the_installer_starts_puts_the_install_off()
     {

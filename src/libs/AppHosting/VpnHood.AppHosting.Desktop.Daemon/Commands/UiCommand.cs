@@ -86,12 +86,18 @@ internal static class UiCommand
             }
             return 0;
         }
-        catch (OperationCanceledException) {
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
             return 130;
         }
         catch (Exception ex) {
             VhLogger.Instance.LogError(ex, "The window ended with an error.");
             await CliPrinter.Error(ex.Message).Vhc();
+
+            // in the window's place, as the window has no console; the tray started at sign-in tells nobody
+            if (!startHidden)
+                await DesktopUiWindow.RunMessage(platform.Paths, initParams, mainThread, DesktopUiMessageKind.Failure,
+                    ex.Message, cancellationToken).Vhc();
+
             return 1;
         }
     }

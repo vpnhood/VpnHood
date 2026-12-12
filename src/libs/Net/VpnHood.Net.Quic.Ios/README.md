@@ -1,7 +1,7 @@
 # VpnHood.Net.Quic.Ios
 
-iOS QUIC client backed by Apple's **Network.framework** (`NWConnectionGroup` /
-`NWMultiplexGroup`, iOS 15+). It implements the same `VpnHood.Net.Quic.Abstractions` surface
+iOS and tvOS QUIC client backed by Apple's **Network.framework** (`NWConnectionGroup` /
+`NWMultiplexGroup`, iOS 15+ and tvOS 17+). It implements the same `VpnHood.Net.Quic.Abstractions` surface
 (`IQuicClient` / `IQuicConnection` / stream) as the desktop **MsQuic** client, so the tunneling layer
 consumes QUIC identically on every platform. There is **no MsQuic on iOS** — `libmsquic` is not
 shippable inside a Network Extension, so this project bridges to the OS's own QUIC stack instead.
@@ -119,7 +119,6 @@ is `public static` so the iOS memory probe in another assembly can read it.
 
 ## Targeting
 
-`net*-ios` (Apple platforms only); referenced by the iOS device/extension via `ProjectReference`.
-Requires iOS 15+ (`IosQuicClient.IsSupported`).
-</content>
-</invoke>
+`net*-ios` and `net*-tvos` (Apple platforms only); referenced by the iOS device/extension via `ProjectReference`.
+Requires iOS 15+ or tvOS 17+ (`IosQuicClient.IsSupported`). The Apple TV runs the same client; TCP stays the default
+protocol there too, so only a person who picks QUIC uses it. Its extension's memory limit on tvOS is not measured.

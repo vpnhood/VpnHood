@@ -85,8 +85,8 @@ public class AndroidAppMainActivityHandler
     /// <param name="intent">The intent, or <see langword="null"/>.</param>
     /// <returns>
     /// <see langword="true"/> where it tried the intent's link or file, whether or not the import worked;
-    /// <see langword="false"/> where the intent carries neither, the activity has no content resolver, or a file is of a type
-    /// the activity does not take.
+    /// <see langword="false"/> where the intent carries neither, the activity has no content resolver, the app takes no
+    /// access keys, or a file is of a type the activity does not take.
     /// </returns>
     protected virtual bool OnNewIntent(Intent? intent)
     {
@@ -97,6 +97,14 @@ public class AndroidAppMainActivityHandler
     {
         if (intent?.Data == null || ActivityEvent.Activity.ContentResolver == null)
             return false;
+
+        // a head that takes no keys reads nothing a link or a file brings, whatever the types it asked for
+        if (!VpnHoodApp.Instance.Descriptor.IsAddAccessKeySupported) {
+            Toast.MakeText(ActivityEvent.Activity, VpnHoodApp.Instance.Resources.Strings.MsgUnsupportedContent,
+                ToastLength.Long)?.Show();
+
+            return false;
+        }
 
         // try to add the access key
         try {

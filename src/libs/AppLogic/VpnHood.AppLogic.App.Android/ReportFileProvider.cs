@@ -3,7 +3,6 @@ using Android.Database;
 using Android.OS;
 using AndroidUri = Android.Net.Uri;
 using JavaFile = Java.IO.File;
-using FileUtils = VpnHood.Net.Toolkit.Utils.FileUtils;
 
 namespace VpnHood.AppLogic.App.Android;
 
@@ -21,8 +20,10 @@ namespace VpnHood.AppLogic.App.Android;
 /// granted to read.
 /// </summary>
 /// <remarks>
-/// The report is copied into the app's cache; the authority is <c>&lt;applicationId&gt;.reportprovider</c>, so several
-/// VpnHood apps can live on one device. It takes no change: inserting, updating and deleting do nothing.
+/// Each share's report is a copy of its own in the app's cache, so a recipient that opens it late reads that report,
+/// whatever was shared under its name since; the system clears the cache. The authority is
+/// <c>&lt;applicationId&gt;.reportprovider</c>, so several VpnHood apps can live on one device. It takes no change:
+/// inserting, updating and deleting do nothing.
 /// </remarks>
 [ContentProvider(["${applicationId}.reportprovider"], Exported = false, GrantUriPermissions = true)]
 public sealed class ReportFileProvider : ContentProvider
@@ -38,9 +39,12 @@ public sealed class ReportFileProvider : ContentProvider
     /// <remarks>It is <see langword="true"/>: there is nothing to set up.</remarks>
     public override bool OnCreate() => true;
 
-    /// <summary>Copies a report into the app's cache, and gives the content address the share sheet can grant.</summary>
+    /// <summary>
+    /// Copies a report into the app's cache, a copy of its own, and gives the content address the share sheet can
+    /// grant.
+    /// </summary>
     /// <param name="context">The app's context.</param>
-    /// <param name="fileName">The report's file name.</param>
+    /// <param name="fileName">The report's file name, which the copy keeps.</param>
     /// <param name="content">The report.</param>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>A task whose result is the content address.</returns>
@@ -52,18 +56,13 @@ public sealed class ReportFileProvider : ContentProvider
     public static async Task<AndroidUri> SaveAndGetUri(Context context, string fileName, byte[] content,
         CancellationToken cancellationToken)
     {
-        // a file of the folder, as the read takes its name back: a path would write outside it
-        ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
-        if (Path.GetFileName(fileName) != fileName || fileName is "." or "..")
-            throw new ArgumentException($"The report's name is no plain file name: {fileName}", nameof(fileName));
+        var path = await ReportCopies.Save(GetReportsDir(context).AbsolutePath, fileName, content, cancellationToken)
+            .ConfigureAwait(false);
 
-        var dir = GetReportsDir(context);
-        var file = new JavaFile(dir, fileName);
-        await FileUtils.WriteAllBytesAtomicAsync(file.AbsolutePath, content, cancellationToken).ConfigureAwait(false);
         var ret = new AndroidUri.Builder()
             .Scheme("content")?
             .Authority(context.PackageName + AuthoritySuffix)?
-            .Path(fileName)?
+            .Path(path)?
             .Build();
 
         return ret ?? throw new Exception("Failed to build content URI");
@@ -122,19 +121,20 @@ public sealed class ReportFileProvider : ContentProvider
     public override int Update(AndroidUri uri, ContentValues? values, string? selection,
         string[]? selectionArgs) => 0;
 
-    // Map the URI's file name back onto the cache directory, refusing anything that escapes it.
+    // Map the URI's copy and file name back onto the cache directory, refusing anything that escapes it.
     private JavaFile? ResolveFile(AndroidUri uri)
     {
-        var name = uri.LastPathSegment;
-        if (string.IsNullOrEmpty(name) || Context == null)
+        if (Context == null || uri.PathSegments is not { } pathSegments)
             return null;
 
         var dir = GetReportsDir(Context);
-        var file = new JavaFile(dir, name);
-        if (!file.CanonicalPath.StartsWith(dir.CanonicalPath + JavaFile.Separator, StringComparison.Ordinal))
+        if (ReportCopies.Find(dir.AbsolutePath, pathSegments.ToArray()) is not { } filePath)
             return null;
 
-        return file.Exists() ? file : null;
+        var file = new JavaFile(filePath);
+        return file.CanonicalPath.StartsWith(dir.CanonicalPath + JavaFile.Separator, StringComparison.Ordinal)
+            ? file
+            : null;
     }
 
     private static JavaFile GetReportsDir(Context context)

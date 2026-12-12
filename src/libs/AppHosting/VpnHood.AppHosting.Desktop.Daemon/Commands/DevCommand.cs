@@ -35,7 +35,10 @@ internal static class DevCommand
         VhLogger.AddProvider(platform.CreateConsoleLoggerProvider());
 
         try {
-            var accessKey = accessKeyInput == null ? null : AccessKeyInput.Read(accessKeyInput);
+            var accessKey = accessKeyInput == null
+                ? null
+                : AccessKeyInput.ReadForLaunch(accessKeyInput, initParams.IsAddAccessKeySupported);
+
             await using var daemonHost = platform.DaemonHostFactory.CreateDev(platform.Paths.DevStoragePath);
             await InProcessDesktopHost.RunWindow(platform.Paths, platform.PeerCheck, initParams, mainThread,
                 useTray: true, shell: null, startHidden: false, accessKey, isQuickLaunch: false, cancellationToken).Vhc();

@@ -3,7 +3,7 @@ using VpnHood.Net.Quic.Abstractions;
 namespace VpnHood.Net.Quic.Ios;
 
 /// <summary>
-/// Provides the iOS QUIC client, <see cref="IosQuicClient"/>.
+/// Provides the iOS and tvOS QUIC client, <see cref="IosQuicClient"/>.
 /// </summary>
 /// <param name="memoryScale">Returns the factor the QUIC flow-control credits are multiplied by, read each time a QUIC
 /// client is made: 1, or less, for the small baseline; more trades memory for throughput, as the iOS service does with 2
@@ -11,7 +11,8 @@ namespace VpnHood.Net.Quic.Ios;
 public class IosQuicClientFactory(Func<int> memoryScale) : IQuicClientFactory
 {
     /// <summary>
-    /// Gets a value indicating whether Network.framework QUIC is supported: on iOS 15 or later.
+    /// Gets a value indicating whether Network.framework QUIC is supported: on iOS 15 or later, and on tvOS 17 or
+    /// later.
     /// </summary>
     public bool IsSupported => IosQuicClient.IsSupported;
 

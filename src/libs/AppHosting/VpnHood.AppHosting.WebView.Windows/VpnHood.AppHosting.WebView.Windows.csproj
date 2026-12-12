@@ -14,6 +14,11 @@
 		<PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
 	</ItemGroup>
 
+	<ItemGroup>
+		<!-- the run's launches and the window's links, tested on Windows -->
+		<InternalsVisibleTo Include="VpnHood.AppUi.SmokeTest" />
+	</ItemGroup>
+
 	<!-- the taskbar badge's pictures, read by their file names (WebViewMainWindow) -->
 	<ItemGroup>
 		<EmbeddedResource Include="Resources\*.ico" LogicalName="%(Filename)%(Extension)" />

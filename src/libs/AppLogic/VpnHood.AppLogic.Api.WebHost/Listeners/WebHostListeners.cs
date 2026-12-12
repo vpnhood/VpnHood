@@ -10,34 +10,28 @@ namespace VpnHood.AppLogic.Api.WebHost.Listeners;
 internal class WebHostListeners(Lock hostLock, bool isRemote, bool isAlwaysOn, TimeSpan watchdogInterval,
     WebHostFiles files, WebHostAddresses hostAddresses, WebHostBindings bindings) : IWebHostWatchdogTarget, IDisposable
 {
-    // A probe's repair that something passed looks again, a few times: only a real change passes it, and a start or a
-    // resume must end.
+    // a probe's repair that a change overtook looks again, but a start or a resume must end
     private const int MaxProbeLooks = 3;
 
-    // What was asked for last, by a start or by a recovery that read the LAN, which is not what the bindings hold: a
-    // listener can die or fail to bind. Recovery aims at this, so a listener that is gone is missed even when nothing
-    // is left to notice it. Empty until the first EnsureStarted and again after a Stop.
+    // The addresses asked for last, which the bindings may lack, as a listener can die or fail to bind: recovery aims
+    // at these, so a gone listener is missed even with none left to notice it
     private IReadOnlyList<IPAddress> _addresses = [];
 
-    // The intent to run, from a start's bind or failure until a Stop, which is what keeps the watchdog from reviving a
-    // host the screen let go of. Not _addresses: a start that bound nothing, as with no LAN yet, asked for none, so it
-    // looked like a stopped host, and the watchdog let it be; the watchdog binds it once it has an address.
+    // The intent to run, from a start until a Stop, so the watchdog revives no host the screen let go of. Not
+    // _addresses: a start with no LAN yet asks for none, and the watchdog must still bind it once an address comes
     private bool _isStartRequested;
 
     // the Stops so far, so a start that failed asks again only where none came meanwhile
     private int _stopCount;
 
-    // The binds and bind attempts, the starts' confirmations of the addresses, and the Stops so far: a read of the
-    // addresses that one of them passed meanwhile is older than it, and a follow or a retry does not apply it.
+    // binds, bind attempts, the starts' confirmations and Stops: a follow or a retry applies no read one overtook
     private int _bindCount;
 
-    // The changes of the listeners, of the addresses asked for and of the host's life, which a start that only confirms
-    // makes none of. A repair goes by these alone: a pairing screen's poll confirms every second, and a repair whose
-    // read one passed was dropped at every tick, leaving a listener down for good.
+    // Changes of the listeners, the addresses asked for and the host's life, not a start's confirmation: a repair goes
+    // by these alone, as a pairing screen's poll confirms every second and would overtake every repair
     private int _changeCount;
 
-    // A recovery's bind that leaves an address unbound says so once, until every address wanted is served or the host
-    // stops: a resume and every tick bind again, and a failure that lasts was warned at each.
+    // a lasting bind failure is warned once, not at every tick and resume, until all is served or the host stops
     private bool _isBindFailing;
 
     private WebHostWatchdog? _watchdog;
@@ -52,9 +46,8 @@ internal class WebHostListeners(Lock hostLock, bool isRemote, bool isAlwaysOn, T
     // for a test
     internal IReadOnlyList<WebServerListener> BoundListeners => bindings.Listeners;
 
-    // Raised after a listener came back, outside the host's lock so UI subscribers can dispatch; a page loaded from it
-    // reloads on it, a phone on a remote listener simply retries. The watchdog's is raised inside its tick, so a slow
-    // subscriber holds off the ticks after it, and one that waits for a tick waits for itself.
+    // After a listener came back, outside the host's lock so UI subscribers can dispatch. The watchdog raises it inside
+    // its tick, so a slow subscriber holds off later ticks, and one that waits for a tick waits for itself
     public event EventHandler? Restarted;
 
     private string Name => isRemote ? "remote" : "local";
@@ -68,15 +61,12 @@ internal class WebHostListeners(Lock hostLock, bool isRemote, bool isAlwaysOn, T
             await RestartIfUnreachable(cancellationToken).Vhc();
     }
 
-    // The address to load, bound and answering by the time it returns. The first call unpacks the UI
-    // and binds; a later one is the caller's own "unreachable" signal and costs one real connect. The
-    // remote host also follows its addresses, which can move under an open pairing screen.
+    // The address to load, bound and answering when it returns. A later call is the caller's "unreachable" signal and
+    // costs one real connect; the remote host also follows its addresses, which can move under a pairing screen
     public async Task<Uri> EnsureStarted(CancellationToken cancellationToken)
     {
-        // The watchdog first, so a start that fails, at its address read, its unpacking or its bind, is tried again:
-        // the watchdog was armed only after a bind that worked. Its retry binds alone, and the page is read at its
-        // first request then. A canceled start asks nothing, as nobody waits for it, and a Stop that came meanwhile
-        // stands.
+        // The watchdog first, so it retries a start that fails anywhere. A canceled start asks nothing, as nobody
+        // waits for it, and a Stop that came meanwhile stands
         var stopCount = ArmWatchdog();
         try {
             return await Start(cancellationToken).Vhc();
@@ -105,12 +95,9 @@ internal class WebHostListeners(Lock hostLock, bool isRemote, bool isAlwaysOn, T
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        // The page before the socket: an unpacking that fails belongs to whoever called EnsureStarted
-        // rather than to whichever request happened to arrive first. The first read of index.html is
-        // what extracts the page. A build that placed no page still serves the API, which is all the
-        // window needs; a request for the page then fails naming the missing file. The miss is looked
-        // for, and warned about, once. Only while nothing is bound: a host the watchdog bound after an unpacking that
-        // failed reads its page at the first request, where each poll's start unpacked it again.
+        // The page before the socket, so a failed unpacking is the caller's, not the first request's; a build with no
+        // page still serves the API. Only while nothing is bound: a bound host reads its page at the first request,
+        // where each poll's start would unpack it again
         if (bindings.Listeners.Count == 0)
             await files.PrepareIndexHtml(cancellationToken).Vhc();
 
@@ -119,12 +106,11 @@ internal class WebHostListeners(Lock hostLock, bool isRemote, bool isAlwaysOn, T
         var wasBound = BindStart(addresses, cancellationToken);
         var reached = wasBound ? await RestartIfUnreachable(cancellationToken).Vhc() : null;
 
-        // a check that changes passed at every look gives a listener it reached, as the first may be one it found dead
+        // overtaken at every look: a listener the check reached, as the first may be one it found dead
         if (reached != null)
             return ReachedUrl(reached) ?? throw new InvalidOperationException("No listener of the web host answered.");
 
-        // none where the check let a listener go and bound nothing, or a Stop came: the first of none threw
-        // IndexOutOfRangeException
+        // none where the check let a listener go and bound nothing, or a Stop came
         return FirstUrl() ?? throw new InvalidOperationException("The web host could not be bound on any address.");
     }
 
@@ -149,8 +135,7 @@ internal class WebHostListeners(Lock hostLock, bool isRemote, bool isAlwaysOn, T
         }
     }
 
-    // A start's bind of addresses not asked for yet, or its confirmation of those asked already; whether the host was
-    // bound before it.
+    // binds addresses not asked for yet, or confirms those asked already; whether the host was bound before
     private bool BindStart(IReadOnlyList<IPAddress> addresses, CancellationToken cancellationToken)
     {
         lock (hostLock) {
@@ -159,8 +144,8 @@ internal class WebHostListeners(Lock hostLock, bool isRemote, bool isAlwaysOn, T
             ObjectDisposedException.ThrowIf(_disposed, this);
             _bindCount++; // a read from before this start is older, whether this start binds or confirms
 
-            // Addresses asked for already are confirmed, a listener they lack left to the watchdog's repair: a pairing
-            // screen's poll is a start, and bound them again every second, warning of a failure that lasts each time.
+            // Addresses asked for already are only confirmed, a missing listener left to the watchdog: a pairing
+            // screen's poll is a start every second
             var wasBound = bindings.Listeners.Count > 0;
             var isNewAsk = SetAddresses(addresses);
             if (!wasBound || isNewAsk) {
@@ -178,9 +163,8 @@ internal class WebHostListeners(Lock hostLock, bool isRemote, bool isAlwaysOn, T
         }
     }
 
-    // The watchdog's tick, which reads the device's addresses only where its look found something to bring back. The
-    // caller is told when a listener came back, so assets the outage interrupted are loaded again even where the main
-    // document had loaded - and so it asks for the address again, which is how it follows a moved port or address.
+    // The watchdog's tick: reads the addresses only where its look found something to bring back. Restarted has the
+    // page reload what the outage cut and ask for the address again, which follows a moved port or address
     public async Task CheckListeners(CancellationToken cancellationToken)
     {
         var observation = Observe();
@@ -203,10 +187,9 @@ internal class WebHostListeners(Lock hostLock, bool isRemote, bool isAlwaysOn, T
         }
     }
 
-    // Under the lock. A host nobody asks for is not brought back: a start whose bind failed after a Stop left its
-    // addresses. A bound always-on remote host follows the device's addresses even while its listeners listen: an
-    // address can move under a listener whose socket outlives it. A host a pairing screen holds follows them through
-    // the screen's poll.
+    // Under the lock. A host nobody asks for is not brought back. An always-on remote host follows the addresses even
+    // while its listeners listen, as an address can move under a socket that outlives it; a pairing screen's poll does
+    // that for the others
     private WebHostRecovery ChooseRecovery(IReadOnlyList<WebServerListener> listeners,
         IReadOnlyList<WebServerListener> dead)
     {
@@ -239,9 +222,8 @@ internal class WebHostListeners(Lock hostLock, bool isRemote, bool isAlwaysOn, T
             Restarted?.Invoke(this, EventArgs.Empty);
     }
 
-    // The bind of a start that bound nothing, on the addresses the device has now; none yet waits for the next tick. A
-    // stop or a start in between ends it: a read from before a Stop bound yesterday's address for a start that failed
-    // after it.
+    // Binds a start that bound nothing on the addresses the device has now, none waiting for the next tick. A Stop or
+    // a start since the look ends it, so an old read binds no stale address
     private bool RetryStart(WebHostObservation observation, IReadOnlyList<IPAddress> present,
         CancellationToken cancellationToken)
     {
@@ -277,10 +259,9 @@ internal class WebHostListeners(Lock hostLock, bool isRemote, bool isAlwaysOn, T
         return true;
     }
 
-    // The device's addresses as they are, as EnsureStarted takes them: a live listener on an address still there
-    // stays, so a phone paired on it stays paired; a dead one goes, and the rest are bound. A LAN that is gone takes
-    // the listeners, whose addresses nothing answers, and RetryStart binds the host once one is back. Whether a
-    // listener came back: one only dropped is no outage for a caller to reload after.
+    // A live listener on an address still there stays, so a paired phone stays paired; a dead one goes, the rest are
+    // bound. A LAN gone takes the listeners, and RetryStart binds once one is back. Whether a listener came back: one
+    // only dropped is no outage to reload after
     private bool FollowAddresses(WebHostObservation observation, IReadOnlyList<IPAddress> present,
         CancellationToken cancellationToken)
     {
@@ -317,11 +298,9 @@ internal class WebHostListeners(Lock hostLock, bool isRemote, bool isAlwaysOn, T
         }
     }
 
-    // Only on concrete signals (a resume, a page that failed to connect), never periodically. The probes await, so
-    // they run outside the lock, and what they found is applied only where nothing changed since the look, to the very
-    // listeners they judged: two overlapping signals rebind once, not twice. One that a change passed looks again, as
-    // what it judged may have changed, and its caller wants listeners that answer. A cancel ends the check. Where a
-    // change passed every look, the listeners the last one reached; null where one settled.
+    // Only on concrete signals (a resume, a page that failed to connect), never periodically. The probes run outside
+    // the lock and apply only where nothing changed since the look, so two overlapping signals rebind once; an
+    // overtaken one looks again. The listeners the last look reached where every look was overtaken; null otherwise
     private async Task<IReadOnlyList<WebServerListener>?> RestartIfUnreachable(CancellationToken cancellationToken)
     {
         IReadOnlyList<WebServerListener> reached = [];
@@ -368,12 +347,9 @@ internal class WebHostListeners(Lock hostLock, bool isRemote, bool isAlwaysOn, T
         }
     }
 
-    // The one repair path, under the lock. A listener that is gone is dropped and bound again, never restarted where it
-    // stood: whatever took it down may have taken its port with it, and the bindings alone may pick another one - they
-    // also retry an address that failed to bind last time, since _addresses says what should be up. An address the
-    // device no longer has (not in present) waits: a bind there fails every time, and _addresses keeps it, so the first
-    // signal that finds it back binds it. Whether a listener came back. A wanted host with no listener at all goes
-    // through RetryStart instead.
+    // The one repair path, under the lock. A gone listener is dropped and bound anew, never restarted in place: what
+    // took it down may have taken its port. An address the device no longer has waits in _addresses, as a bind there
+    // fails, until a signal finds it back. Whether a listener came back; a host with none goes through RetryStart
     private bool RepairLocked(IReadOnlyList<WebServerListener> lost, IReadOnlyList<IPAddress> present)
     {
         if (!_isStartRequested || _addresses.Count == 0)
@@ -403,9 +379,8 @@ internal class WebHostListeners(Lock hostLock, bool isRemote, bool isAlwaysOn, T
             return false;
         }
 
-        // The live listeners stay, whatever the read says of their addresses: dropping one that left the LAN is the
-        // follow's and a start's. A read older than a poll's closed one that served, and with none left, the bind took
-        // a free port, so the address on the screen answered nothing for the host's life.
+        // Live listeners stay whatever the read says: dropping one that left the LAN is the follow's and a start's,
+        // and a stale read would close one that serves, moving the port off the screen's address
         try {
             var addresses = alive.Select(x => x.Address).Concat(missing).ToArray();
             return bindings.Reconcile(addresses, dead, failureLevel) > 0;
@@ -427,9 +402,8 @@ internal class WebHostListeners(Lock hostLock, bool isRemote, bool isAlwaysOn, T
         return !_disposed && _changeCount == observation.ChangeCount;
     }
 
-    // Under the lock: a follow's read is older than nothing since the look, or only than confirmations of the very
-    // addresses it read, which it contradicts in nothing. Dropped for those, a follow left an address that came free
-    // unbound for as long as polls went on confirming.
+    // Under the lock: nothing since the look, or only confirmations of the very addresses the follow read, which polls
+    // make every second and would otherwise keep a freed address unbound
     private bool IsFollowable(WebHostObservation observation, IReadOnlyList<IPAddress> present)
     {
         return IsCurrent(observation) || (IsUnchanged(observation) && present.ToHashSet().SetEquals(_addresses));
@@ -470,8 +444,7 @@ internal class WebHostListeners(Lock hostLock, bool isRemote, bool isAlwaysOn, T
         return Volatile.Read(ref _watchdog)?.Tick(cancellationToken) ?? Task.CompletedTask;
     }
 
-    // Every listener bound again, as recovery binds a dead one - a new local token, perhaps a new
-    // port: a test's way to a rebind, on the addresses as they were asked for.
+    // a test's rebind of every listener, as recovery binds a dead one: a new local token, perhaps a new port
     internal void Rebind()
     {
         if (RebindAll())
@@ -484,9 +457,8 @@ internal class WebHostListeners(Lock hostLock, bool isRemote, bool isAlwaysOn, T
             return !_disposed && RepairLocked(bindings.Listeners, _addresses);
     }
 
-    // No early-out on an empty host: a host whose last rebind bound nothing still wants its
-    // addresses, and it is exactly that intent Stop has to take away. Clearing _isStartRequested and
-    // _addresses is what ends recovery, so they go first; closing no listener costs nothing.
+    // No early-out on an empty host: one whose rebind bound nothing still wants its addresses, and that intent is what
+    // a Stop takes away, before the listeners close
     public void Stop()
     {
         lock (hostLock) {

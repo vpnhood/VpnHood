@@ -29,23 +29,12 @@ internal class AppAdManager(
     string[]? allowedPrivateDnsProviders,
     IAdConsentProvider? consentProvider)
 {
-    private readonly Lock _showLock = new();
-    private AppAdShow? _show; // one show at a time, reserved before anything changes the session's wait for the ad
-    private AppAdShow? _postDelayShow; // the show in its post delay, under the show lock
-
-    // A disconnect's end of every show begun before it, an extension's as a connect's: under the show lock
-    private CancellationTokenSource _showsCts = new();
+    private readonly AppAdShowAdmission _showAdmission = new(vpnServiceManager); // which show may run, and its end
 
     public AppAdService AdService => adService;
 
-    // The post delay of a show of the session of the moment: another session's, as one the service made during it,
-    // leaves that session's own wait for an ad to read as one
-    public bool IsWaitingForPostDelay {
-        get {
-            lock (_showLock)
-                return _postDelayShow is { } show && IsShowSession(show);
-        }
-    }
+    // the post delay of a show of the session of the moment
+    public bool IsWaitingForPostDelay => _showAdmission.IsWaitingForPostDelay;
 
     public bool IsAdSupported => adService.CanShowInterstitial || adService.CanShowRewarded;
     public bool IsAdPrivacyOptionsRequired => consentProvider?.IsPrivacyOptionsRequired == true;
@@ -97,65 +86,10 @@ internal class AppAdManager(
         if (sessionInfo.AdRequirement == AdRequirement.None)
             return null;
 
-        if (await AdmitAutomaticShow(sessionInfo, cancellationToken).Vhc() is not { } show)
+        if (await _showAdmission.AdmitAutomatic(sessionInfo, cancellationToken).Vhc() is not { } show)
             return null;
 
         return await RunShow(uiContext, show, sessionInfo.AdRequirement, isExtension: false).Vhc();
-    }
-
-    // An automatic show's turn, decided under the reservation lock before the show is reserved: only for the session of
-    // the moment, as an obsolete one that took the turn would leave the current one's wait with no show; none where a
-    // show of the same session has its wait already; and at the end of another session's show, where nothing would ask
-    // for this one again, the session's repeated state no new notice. A disconnect meanwhile ends the wait, its session
-    // going too, and one between the earlier show's end and this turn ends it here: the service may still tell that
-    // session until the disconnect's stop. Null where it shows nothing
-    private async Task<AppAdShow?> AdmitAutomaticShow(SessionInfo sessionInfo, CancellationToken cancellationToken)
-    {
-        var admittedShowsToken = ShowsToken;
-        while (true) {
-            var show = TakeAutomaticTurn(sessionInfo, admittedShowsToken, cancellationToken);
-            if (show == null || show.IsOf(sessionInfo))
-                return show;
-
-            // another session's show under way, at whose end this one has its turn
-            using var waitCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, admittedShowsToken);
-            await show.Completion.WaitAsync(waitCts.Token).Vhc();
-        }
-    }
-
-    // the token of the disconnects' turn of the moment, which the next disconnect ends
-    private CancellationToken ShowsToken {
-        get {
-            lock (_showLock)
-                return _showsCts.Token;
-        }
-    }
-
-    // Under the reservation lock: the show reserved for the session, or another session's show under way, whose end
-    // gives it its turn; null where it shows nothing. Throws OperationCanceledException where a disconnect has come
-    // since the disconnects' turn it was first admitted in
-    private AppAdShow? TakeAutomaticTurn(SessionInfo sessionInfo, CancellationToken admittedShowsToken,
-        CancellationToken cancellationToken)
-    {
-        lock (_showLock) {
-            if (_showsCts.Token != admittedShowsToken)
-                throw new OperationCanceledException("A disconnect ended the ad's wait for its turn.",
-                    admittedShowsToken);
-
-            if (!IsCurrentSession(sessionInfo)) {
-                VhLogger.Instance.LogDebug("The ad's session is no longer the service's, so no ad is shown.");
-                return null;
-            }
-
-            if (_show == null) {
-                _show = new AppAdShow(sessionInfo,
-                    CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _showsCts.Token));
-
-                return _show;
-            }
-
-            return _show.IsOf(sessionInfo) ? null : _show;
-        }
     }
 
     // One show at a time, reserved before anything changes the session's wait: two that both passed a look would show
@@ -172,65 +106,21 @@ internal class AppAdManager(
             throw new OperationCanceledException("The ad's show ended with its session.", ex, show.Token);
         }
         finally {
-            EndShow(show);
+            _showAdmission.End(show);
         }
-    }
-
-    // an extension's turn: the person's ask, refused at once where a show is under way
-    private AppAdShow BeginExtensionShow(SessionInfo sessionInfo, CancellationToken cancellationToken)
-    {
-        lock (_showLock) {
-            if (_show != null)
-                throw new InvalidOperationException("An ad is already being shown.");
-
-            _show = new AppAdShow(sessionInfo,
-                CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _showsCts.Token));
-
-            return _show;
-        }
-    }
-
-    private void EndShow(AppAdShow show)
-    {
-        lock (_showLock) {
-            if (_postDelayShow == show)
-                _postDelayShow = null;
-
-            _show = null;
-        }
-
-        show.Dispose();
     }
 
     // A disconnect's end of the show under way, an extension's as a connect's, and of a connect's ad waiting for its
     // turn: none of them is the next session's
-    public async Task EndShows()
+    public Task EndShows()
     {
-        var endedCts = ReplaceShowsCts();
-        await endedCts.TryCancelAsync().Vhc();
-        endedCts.Dispose();
-    }
-
-    private CancellationTokenSource ReplaceShowsCts()
-    {
-        lock (_showLock) {
-            var endedCts = _showsCts;
-            _showsCts = new CancellationTokenSource();
-            return endedCts;
-        }
-    }
-
-    // A show's word reaches only the session it began on: after a disconnect and another connect, or a session the
-    // service made again, an old show's result, failure or cleanup would end or reward the new session's wait
-    private bool IsShowSession(AppAdShow show)
-    {
-        return show.IsOf(vpnServiceManager.ConnectionInfo.SessionInfo);
+        return _showAdmission.EndAll();
     }
 
     // whether the session is still the service's, as an ad's failure ends only its own session's connection
     public bool IsCurrentSession(SessionInfo sessionInfo)
     {
-        return AppAdShow.IsSameSession(sessionInfo, vpnServiceManager.ConnectionInfo.SessionInfo);
+        return _showAdmission.IsCurrentSession(sessionInfo);
     }
 
     // a show that finds its session gone ends as at a disconnect, telling nothing
@@ -436,8 +326,7 @@ internal class AppAdManager(
         if (delay1 < TimeSpan.Zero) delay1 = TimeSpan.Zero;
         await Task.Delay(delay1, cancellationToken).Vhc();
 
-        lock (_showLock)
-            _postDelayShow = show;
+        _showAdmission.BeginPostDelay(show);
 
         await Task.Delay(showAdPostDelay - delay1, cancellationToken).Vhc();
         return adResult;
@@ -491,7 +380,7 @@ internal class AppAdManager(
         if (!CanExtendByRewardedAd)
             throw new InvalidOperationException("Could not extend this session by a rewarded ad at this time.");
 
-        var show = BeginExtensionShow(connectionInfo.SessionInfo, cancellationToken);
+        var show = _showAdmission.BeginExtension(connectionInfo.SessionInfo, cancellationToken);
         var failure = await RunShow(uiContext, show, AdRequirement.Rewarded, isExtension: true).Vhc();
 
         if (failure != null)
@@ -512,7 +401,7 @@ internal class AppAdManager(
     // this show's to end
     private async Task TryStopWait(AppAdShow show, Exception ex)
     {
-        if (!IsShowSession(show)) {
+        if (!_showAdmission.IsShowSession(show)) {
             VhLogger.Instance.LogDebug("The ad's session has ended, and its wait with it.");
             return;
         }

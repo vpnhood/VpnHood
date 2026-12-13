@@ -48,7 +48,7 @@ public class VpnServiceRequestChannelTest : TestBase
         await TestVpnServiceWords.Write(statusFilePath, ClientState.Connected, cancellationToken: TestCt);
 
         // the slow request holds the channel past the status request's time, which waits its turn
-        var slowRequest = manager.SetWaitForAd(TestCt);
+        var slowRequest = manager.SetWaitForAd(localSessionId: null, TestCt);
         await slowAsked.Task.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
         var refresh = manager.RefreshState(TestCt);
         await Task.Delay(TimeSpan.FromSeconds(2), TestCt);
@@ -90,9 +90,9 @@ public class VpnServiceRequestChannelTest : TestBase
         await TestVpnServiceWords.Write(statusFilePath, ClientState.Connected, cancellationToken: TestCt);
         await manager.RefreshState(TestCt);
 
-        var slowRequest = manager.SetWaitForAd(TestCt);
+        var slowRequest = manager.SetWaitForAd(localSessionId: null, TestCt);
         await slowAsked.Task.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
-        var queuedRequest = manager.SetAdOk(ShownAd, isRewarded: false, TestCt);
+        var queuedRequest = manager.SetAdOk(localSessionId: null, ShownAd, isRewarded: false, TestCt);
 
         // the session ends with an error meanwhile, which a look reads
         await TestVpnServiceWords.Write(statusFilePath, ClientState.Disconnecting,
@@ -135,7 +135,7 @@ public class VpnServiceRequestChannelTest : TestBase
         await TestVpnServiceWords.Write(statusFilePath, ClientState.Connected, cancellationToken: TestCt);
         await manager.RefreshState(TestCt);
 
-        var slowRequest = manager.SetWaitForAd(TestCt);
+        var slowRequest = manager.SetWaitForAd(localSessionId: null, TestCt);
         await slowAsked.Task.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
 
         // the stop ends the requests under way, and its disconnect waits its turn behind the slow one
@@ -188,7 +188,7 @@ public class VpnServiceRequestChannelTest : TestBase
 
         // an app's request
         using var requestCts = new CancellationTokenSource();
-        var request = manager.SetWaitForAd(requestCts.Token);
+        var request = manager.SetWaitForAd(localSessionId: null, requestCts.Token);
         await requestsWaiting.Reader.ReadAsync(TestCt).AsTask().WaitAsync(TimeSpan.FromSeconds(10), TestCt);
         await requestCts.CancelAsync();
         var ex = await Assert.ThrowsAsync<OperationCanceledException>(() => request);
@@ -245,7 +245,7 @@ public class VpnServiceRequestChannelTest : TestBase
 
         var refresh = manager.RefreshState(TestCt);
         await statusWaiting.Task.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
-        var otherRequest = manager.SetWaitForAd(TestCt);
+        var otherRequest = manager.SetWaitForAd(localSessionId: null, TestCt);
 
         // the first try fails, the other request takes the channel, and the second try waits its turn behind it
         statusGate.TrySetResult();
@@ -284,7 +284,7 @@ public class VpnServiceRequestChannelTest : TestBase
         Assert.AreEqual(ClientState.WaitingForAd, manager.ConnectionInfo.ClientState);
 
         await Assert.ThrowsAsync<Exception>(() =>
-            manager.SetAdFailed(new Exception("No ad to show."), tryNextRoute: true, TestCt));
+            manager.SetAdFailed(localSessionId: null, new Exception("No ad to show."), tryNextRoute: true, TestCt));
 
         Assert.AreEqual(ClientState.Disconnecting, manager.ConnectionInfo.ClientState,
             "The answer's word was lost with its error.");

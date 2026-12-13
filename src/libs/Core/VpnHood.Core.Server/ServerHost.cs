@@ -157,10 +157,11 @@ internal class ServerHost : IAsyncDisposable
                     return clientConnection;
                 }
 
-                if (await _downloadService.TryServeDownloadAsync(bufferedConnection, request.RequestLine, cancellationToken).Vhc())
-                    throw new RequestHandledException();
+                // a download keeps the connection as the web front's own replies do
+                var next = await _downloadService.TryServeDownload(stream, request, streamConnection.RemoteEndPoint,
+                               cancellationToken).Vhc() ??
+                           await WebFront.Unauthorized(stream, request, cancellationToken).Vhc();
 
-                var next = await WebFront.Unauthorized(stream, request, cancellationToken).Vhc();
                 if (next == WebFrontNext.NextRequest)
                     continue;
 
@@ -346,10 +347,6 @@ internal class ServerHost : IAsyncDisposable
                 return;
 
             await ProcessConnection(streamConnection, requestVersion, serverConnection.ClientIp, connectCts.Token).Vhc();
-        }
-        catch (RequestHandledException) {
-            // no need to do anything, just return and let the connection be closed by caller
-            await streamConnection.DisposeAsync().Vhc();
         }
         catch (Exception ex) {
             if (streamConnection is { Connected: true, RequireHttpResponse: true } &&

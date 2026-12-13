@@ -29,4 +29,11 @@ public class SubscriptionPlan
     /// <see langword="null"/> where the purchase happens in the app.
     /// </summary>
     public Uri? CheckoutUrl { get; init; }
+
+    /// <summary>
+    /// Gets the ID of the account the plan was priced for, as a store may price for the person signed in, as the web
+    /// store does in their currency; or <see langword="null"/> where nobody was signed in, or the plan came from
+    /// elsewhere.
+    /// </summary>
+    public string? UserId { get; init; }
 }

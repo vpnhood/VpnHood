@@ -1,3 +1,4 @@
+using System.Net;
 using System.Security.Cryptography;
 using Microsoft.Extensions.Logging;
 using VpnHood.Net.Toolkit.Extensions;
@@ -5,68 +6,56 @@ using VpnHood.Net.Toolkit.Logging;
 using VpnHood.Net.Toolkit.Utils;
 using VpnHood.Core.Server.ProbeResistance;
 using VpnHood.Core.Tunneling;
-using VpnHood.Core.Tunneling.Connections;
 
 namespace VpnHood.Core.Server;
 
-//todo: add test
+// The downloads folder's files, and a random file of the size asked, as Kestrel's static files serve them: the
+// connection stays as Kestrel keeps it, which a probe compares with a web server's
 internal class DownloadService(string? downloadsPath)
 {
     private const string RandomFileName = "random";
     private const int DefaultRandomSizeMb = 50;
+    private const int ChunkSize = 64 * 1024;
     public string? DownloadPath => downloadsPath;
 
-    /// <summary>
-    /// Tries to serve a download file from the specified URL path.
-    /// </summary>
-    /// <param name="streamConnection">The stream connection to write the response to.</param>
-    /// <param name="httpRequestLine">The HTTP request line (e.g., "GET /downloads/file.txt HTTP/1.1").</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>True if the request was handled, false if not applicable.</returns>
-    public async Task<bool> TryServeDownloadAsync(IStreamConnection streamConnection, string httpRequestLine,
-        CancellationToken cancellationToken)
+    // What the connection does once the download is out, as after the web front's own replies; null where the request
+    // is no download, which the caller answers as any other
+    public async Task<WebFrontNext?> TryServeDownload(HttpReadStream stream, HttpRequestHead request,
+        IPEndPoint remoteEndPoint, CancellationToken cancellationToken)
     {
-        // Check if downloads path is configured
-        if (string.IsNullOrEmpty(downloadsPath))
-            return false;
+        if (string.IsNullOrEmpty(downloadsPath) ||
+            !request.Method.Equals("GET", StringComparison.OrdinalIgnoreCase) ||
+            !request.Target.StartsWith("/downloads/", StringComparison.OrdinalIgnoreCase))
+            return null;
 
-        // Parse the request line to get the path
-        // Expected format: "GET /downloads/filename HTTP/1.1"
-        var parts = httpRequestLine.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length < 2)
-            return false;
-
-        var method = parts[0];
-        var urlPath = parts[1];
-
-        // Only handle GET requests
-        if (!method.Equals("GET", StringComparison.OrdinalIgnoreCase))
-            return false;
-
-        // Check if the path starts with /downloads/
-        if (!urlPath.StartsWith("/downloads/", StringComparison.OrdinalIgnoreCase))
-            return false;
-
-        // Resolve the file path
-        var filePath = ResolveFilePath(downloadsPath, urlPath, out var relativePath, out var queryString);
+        var filePath = ResolveFilePath(downloadsPath, request.Target, out var relativePath, out var queryString);
         if (filePath == null) {
             VhLogger.Instance.LogDebug(GeneralEventId.Request,
-                "Download file not found or invalid path. UrlPath: {UrlPath}", urlPath);
-            return false;
+                "Download file not found or invalid path. UrlPath: {UrlPath}", request.Target);
+
+            return null;
         }
 
-        // Handle random with size parameter
-        var isRandomFile = Path.GetFileNameWithoutExtension(relativePath)
-            .Equals(RandomFileName, StringComparison.OrdinalIgnoreCase);
-        if (isRandomFile) {
-            var sizeMb = ParseSizeParameter(queryString, DefaultRandomSizeMb);
-            await ServeRandomDataAsync(streamConnection, sizeMb, cancellationToken).Vhc();
-            return true;
+        // the random file, of the size asked
+        if (Path.GetFileNameWithoutExtension(relativePath).Equals(RandomFileName, StringComparison.OrdinalIgnoreCase))
+            return await ServeRandomData(stream, request, ParseSizeParameter(queryString, DefaultRandomSizeMb),
+                remoteEndPoint, cancellationToken).Vhc();
+
+        // opened before its reply is made: a file gone since the check is no download, and the open file's length
+        // is the one the reply declares. Closed once it is sent, before the request's body is drained, which may wait
+        var fileStream = VhInvoker.TryInvoke("open a download", LogLevel.Debug,
+            () => new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: ChunkSize,
+                useAsync: true));
+
+        if (fileStream == null)
+            return null;
+
+        await using (fileStream) {
+            if (!await SendFile(stream, request, fileStream, remoteEndPoint, cancellationToken).Vhc())
+                return WebFrontNext.Reset;
         }
 
-        // Serve the actual file
-        await ServeFileAsync(streamConnection, filePath, cancellationToken).Vhc();
-        return true;
+        return await WebFront.EndRequest(stream, request, cancellationToken).Vhc();
     }
 
     private static int ParseSizeParameter(string queryString, int defaultValue)
@@ -90,72 +79,88 @@ internal class DownloadService(string? downloadsPath)
         return defaultValue;
     }
 
-    private static async Task ServeRandomDataAsync(IStreamConnection streamConnection, int sizeMb,
-        CancellationToken cancellationToken)
+    private static async Task<WebFrontNext> ServeRandomData(HttpReadStream stream, HttpRequestHead request,
+        int sizeMb, IPEndPoint remoteEndPoint, CancellationToken cancellationToken)
     {
         var totalBytes = (long)sizeMb * 1024 * 1024;
-
         VhLogger.Instance.LogInformation(GeneralEventId.Request,
             "Download started for random data. SizeMB: {SizeMb}, RemoteEp: {RemoteEp}",
-            sizeMb, VhLogger.Format(streamConnection.RemoteEndPoint));
+            sizeMb, VhLogger.Format(remoteEndPoint));
 
-        // Write HTTP response header
-        var response = WebReplies.Download(totalBytes, "application/octet-stream", RandomFileName);
-        await streamConnection.Stream.WriteAsync(response, cancellationToken).Vhc();
+        // each write bounded as the web front's replies are, so a stalled reader does not hold the connection
+        var head = WebReplies.Download(request, totalBytes, "application/octet-stream", RandomFileName);
+        var buffer = CreateBuffer(head);
+        var filled = head.Length;
+        for (var bytesRemaining = totalBytes; bytesRemaining > 0;) {
+            var bytesToWrite = (int)Math.Min(ChunkSize, bytesRemaining);
+            RandomNumberGenerator.Fill(buffer.AsSpan(filled, bytesToWrite));
+            if (!await WebFront.TryWrite(stream, buffer.AsMemory(0, filled + bytesToWrite), cancellationToken).Vhc()) {
+                VhLogger.Instance.LogDebug(GeneralEventId.Request, "The random data's download ended before its end.");
+                return WebFrontNext.Reset;
+            }
 
-        // Write random data in chunks
-        const int chunkSize = 64 * 1024; // 64KB chunks
-        var buffer = new byte[chunkSize];
-        var bytesRemaining = totalBytes;
-
-        while (bytesRemaining > 0) {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            var bytesToWrite = (int)Math.Min(chunkSize, bytesRemaining);
-            RandomNumberGenerator.Fill(buffer.AsSpan(0, bytesToWrite));
-            await streamConnection.Stream.WriteAsync(buffer.AsMemory(0, bytesToWrite), cancellationToken).Vhc();
             bytesRemaining -= bytesToWrite;
+            filled = 0;
         }
-
-        streamConnection.PreventReuse();
-        await streamConnection.DisposeAsync().Vhc();
 
         VhLogger.Instance.LogInformation(GeneralEventId.Request,
             "Download completed for random data. SizeMB: {SizeMb}, RemoteEp: {RemoteEp}",
-            sizeMb, VhLogger.Format(streamConnection.RemoteEndPoint));
+            sizeMb, VhLogger.Format(remoteEndPoint));
+
+        return await WebFront.EndRequest(stream, request, cancellationToken).Vhc();
     }
 
-    private static async Task ServeFileAsync(IStreamConnection streamConnection, string filePath,
-        CancellationToken cancellationToken)
+    // Exactly the bytes the reply declares, as a file may change while it is sent, each write bounded as the web
+    // front's replies are, so a stalled reader does not hold the connection and the file. False where it was cut short,
+    // which ends the connection, as nothing may follow a body shorter than its length
+    private static async Task<bool> SendFile(HttpReadStream stream, HttpRequestHead request, FileStream fileStream,
+        IPEndPoint remoteEndPoint, CancellationToken cancellationToken)
     {
-        var fileInfo = new FileInfo(filePath);
-
-            // Log download start
+        var fileLength = fileStream.Length;
         VhLogger.Instance.LogInformation(GeneralEventId.Request,
             "Download started. FileName: {FileName}, Size: {Size}, RemoteEp: {RemoteEp}",
-            fileInfo.FullName, fileInfo.Length, VhLogger.Format(streamConnection.RemoteEndPoint));
+            fileStream.Name, fileLength, VhLogger.Format(remoteEndPoint));
 
-        // Determine content type
-        var contentType = MimeTypeUtils.GetContentType(fileInfo.FullName);
+        var head = WebReplies.Download(request, fileLength, MimeTypeUtils.GetContentType(fileStream.Name),
+            Path.GetFileName(fileStream.Name));
 
-        // Write HTTP response header
-        var response = WebReplies.Download(fileInfo.Length, contentType, fileInfo.Name);
-        await streamConnection.Stream.WriteAsync(response, cancellationToken).Vhc();
+        var buffer = CreateBuffer(head);
+        var filled = head.Length;
+        for (var bytesRemaining = fileLength; bytesRemaining > 0;) {
+            var read = await fileStream.ReadAsync(
+                buffer.AsMemory(filled, (int)Math.Min(ChunkSize, bytesRemaining)), cancellationToken).Vhc();
 
-        // Stream the file content
-        await using var fileStream = new FileStream(fileInfo.FullName, FileMode.Open, FileAccess.Read, FileShare.Read,
-            bufferSize: 64 * 1024, useAsync: true);
-        await fileStream.CopyToAsync(streamConnection.Stream, cancellationToken).Vhc();
+            if (read == 0 ||
+                !await WebFront.TryWrite(stream, buffer.AsMemory(0, filled + read), cancellationToken).Vhc()) {
+                VhLogger.Instance.LogDebug(GeneralEventId.Request,
+                    "The download ended before its end, as the file got shorter or the write did not get through. " +
+                    "FileName: {FileName}", fileStream.Name);
 
-        // Log download completion
-        streamConnection.PreventReuse();
-        await streamConnection.DisposeAsync().Vhc();
+                return false;
+            }
 
-        // Log download completion
+            bytesRemaining -= read;
+            filled = 0;
+        }
+
+        // an empty file's reply is its head alone
+        if (filled > 0 && !await WebFront.TryWrite(stream, buffer.AsMemory(0, filled), cancellationToken).Vhc())
+            return false;
+
         VhLogger.Instance.LogInformation(GeneralEventId.Request,
             "Download completed. FileName: {FileName}, RemoteEp: {RemoteEp}",
-            fileInfo.FullName, VhLogger.Format(streamConnection.RemoteEndPoint));
+            fileStream.Name, VhLogger.Format(remoteEndPoint));
 
+        return true;
+    }
+
+    // The reply's head goes out with the body's first bytes, in one TLS record where they fit, as Kestrel sends a
+    // file: a head in a record of its own tells a probe the two servers apart
+    private static byte[] CreateBuffer(byte[] head)
+    {
+        var buffer = new byte[head.Length + ChunkSize];
+        head.CopyTo(buffer, 0);
+        return buffer;
     }
 
     internal static string? ResolveFilePath(string downloadsPath, string urlPath, out string relativePath, out string queryString)

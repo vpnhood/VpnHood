@@ -9,6 +9,7 @@ using VpnHood.AppHosting.Common;
 using VpnHood.AppHosting.WebView;
 using VpnHood.Core.Client.Devices.Android.ActivityEvents;
 using VpnHood.Net.Toolkit.Graphics;
+using VpnHood.Net.Toolkit.Utils;
 using VpnHood.AppLogic.Abstractions.UiContexts;
 
 namespace VpnHood.AppHosting.WebView.Android;
@@ -117,21 +118,37 @@ internal class AndroidWebViewMainActivityHandler(
         base.OnResume();
     }
 
+    // Each step alone, a failure logged: one that throws leaves the others to run, the base's last, whose release of
+    // the app's UI context lets this activity go
     protected override void OnDestroy()
     {
-        // Unregister back callback if registered.
-        if (_backInvokedCallback != null) {
-            ActivityEvent.Activity.OnBackInvokedDispatcher.UnregisterOnBackInvokedCallback(_backInvokedCallback);
-            _backInvokedCallback.Dispose();
-            _backInvokedCallback = null;
-        }
-
-        _host?.Dispose();
-        _host = null;
-        _webView?.Dispose();
-        _webView = null;
-
+        VhInvoker.TryInvoke("unregister the back callback", LogLevel.Warning, UnregisterBackCallback);
+        VhInvoker.TryInvoke("dispose the web host", LogLevel.Warning, () => {
+            var host = _host;
+            _host = null;
+            host?.Dispose();
+        });
+        VhInvoker.TryInvoke("dispose the web view", LogLevel.Warning, () => {
+            var webView = _webView;
+            _webView = null;
+            webView?.Dispose();
+        });
         base.OnDestroy();
+    }
+
+    private void UnregisterBackCallback()
+    {
+        var backInvokedCallback = _backInvokedCallback;
+        if (backInvokedCallback == null)
+            return;
+
+        _backInvokedCallback = null;
+        try {
+            ActivityEvent.Activity.OnBackInvokedDispatcher.UnregisterOnBackInvokedCallback(backInvokedCallback);
+        }
+        finally {
+            backInvokedCallback.Dispose();
+        }
     }
 
     private void HandleBackInvoked()

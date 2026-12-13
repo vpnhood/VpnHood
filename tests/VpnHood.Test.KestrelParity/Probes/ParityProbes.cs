@@ -33,6 +33,7 @@ internal static partial class ParityProbes
         .Concat(BinaryStarts())
         .Concat(Arrivals())
         .Concat(Bulk())
+        .Concat(Downloads())
         .ToArray();
 
     private static string Host(ProbeTarget target) => target.Sni;
@@ -106,21 +107,54 @@ internal static partial class ParityProbes
     // ordinary probes pin how a connection ends.
     private static IEnumerable<Probe> RejectionWithTail(string name, string request)
     {
-        foreach (var tls in new[] { true, false })
-            yield return new Probe($"{name}-{(tls ? "tls" : "http")}", ProbeKind.Quick, async (target, log, cancellationToken) => {
-                var observation = new StringBuilder();
-                await using var connection = await ProbeConnection.Open(tls ? target.Tls : target.Http, tls,
-                    target.Sni, observation, cancellationToken, bufferWrites: true);
-                await connection.Send(Latin1(request), name, cancellationToken);
-                await connection.Read(Quiet, Wait, cancellationToken);
-                await connection.WaitEnd(EndWait, cancellationToken);
-                log.AppendLine($"> {name}");
-                var lines = observation.ToString().Split('\n');
-                log.AppendLine(lines.FirstOrDefault(x => x.StartsWith("< HTTP/", StringComparison.Ordinal))?.TrimEnd('\r')
-                               ?? "< no reply");
-                log.AppendLine(lines.Any(x => x.StartsWith("= open", StringComparison.Ordinal)) ? "= open" : "= ended");
-            });
+        yield return RejectionWithTail(name, request, tls: true);
+        yield return RejectionWithTail(name, request, tls: false);
     }
+
+    private static Probe RejectionWithTail(string name, string request, bool tls) =>
+        new($"{name}-{(tls ? "tls" : "http")}", ProbeKind.Quick, async (target, log, cancellationToken) => {
+            var observation = await ObserveWithTail(target, name, request, tls, cancellationToken);
+            log.AppendLine($"> {name}");
+            var lines = observation.Split('\n');
+            log.AppendLine(lines.FirstOrDefault(x => x.StartsWith("< HTTP/", StringComparison.Ordinal))?.TrimEnd('\r')
+                           ?? "< no reply");
+
+            log.AppendLine(lines.Any(x => x.StartsWith("= open", StringComparison.Ordinal)) ? "= open" : "= ended");
+        });
+
+    // A long tail over TLS, where its reset may beat the rejection to the prober on Kestrel too, in 2 runs of 4: a
+    // stress probe that takes only the whole rejection with the connection's end, or no reply with a reset, each
+    // checked on its own (TailStressOutcome), and fails for anything else. The observation stays as "# " lines, which
+    // the comparison leaves out
+    private static Probe RejectionUnderTailStress(string name, string request, string expectedReply) =>
+        new($"{name}-tls", ProbeKind.Quick, async (target, log, cancellationToken) => {
+            var observation = await ObserveWithTail(target, name, request, tls: true, cancellationToken);
+            log.AppendLine($"> {name}");
+            log.AppendLine(TailStressOutcome.Classify(observation, expectedReply) ??
+                           throw new InvalidOperationException(
+                               $"Neither the whole rejection nor a reset: {observation.TrimEnd()}"));
+
+            foreach (var line in observation.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+                log.AppendLine($"# {line.TrimEnd('\r')}");
+        });
+
+    private static async Task<string> ObserveWithTail(ProbeTarget target, string name, string request, bool tls,
+        CancellationToken cancellationToken)
+    {
+        var observation = new StringBuilder();
+        await using var connection = await ProbeConnection.Open(tls ? target.Tls : target.Http, tls, target.Sni,
+            observation, cancellationToken, bufferWrites: true);
+
+        await connection.Send(Latin1(request), name, cancellationToken);
+        await connection.Read(Quiet, Wait, cancellationToken);
+        await connection.WaitEnd(EndWait, cancellationToken);
+        return observation.ToString();
+    }
+
+    // Kestrel's own rejection of a request it refuses, its Date masked as the log masks it, escaped as the log is
+    private static string Rejection(int statusCode, string reason) =>
+        $"HTTP/1.1 {statusCode} {reason}\\r\\nContent-Length: 0\\r\\nConnection: close\\r\\nDate: *\\r\\n" +
+        "Server: Kestrel\\r\\n\\r\\n";
 
     // The parts with their pauses, on each port as "-tls" and "-http", then the reply and how the connection ends.
     // What came before the last part shows before it, so a reply to a request not yet whole tells; only there, as

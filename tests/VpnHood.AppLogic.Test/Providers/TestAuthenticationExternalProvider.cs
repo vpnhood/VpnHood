@@ -25,12 +25,27 @@ internal class TestAuthenticationExternalProvider(string idToken,
     public TaskCompletionSource? SignInGate { get; set; }
     public TaskCompletionSource SignInHeld { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    public async Task<string> SignIn(IUiContext? uiContext, bool isSilentLogin, CancellationToken cancellationToken)
+    /// <summary>Each sign-in's own task, in order, so a test can wait for a late answer's end.</summary>
+    public List<Task<string>> SignInTasks { get; } = [];
+
+    /// <summary>Set to make a held sheet ignore its token, as Android's Credential Manager may never answer.</summary>
+    public bool IsCancelIgnored { get; init; }
+
+    public Task<string> SignIn(IUiContext? uiContext, bool isSilentLogin, CancellationToken cancellationToken)
+    {
+        var task = SignInCore(cancellationToken);
+        lock (SignInTasks)
+            SignInTasks.Add(task);
+
+        return task;
+    }
+
+    private async Task<string> SignInCore(CancellationToken cancellationToken)
     {
         SignInCalls++;
         if (SignInGate is { } gate) {
             SignInHeld.TrySetResult();
-            await gate.Task.WaitAsync(cancellationToken);
+            await (IsCancelIgnored ? gate.Task : gate.Task.WaitAsync(cancellationToken));
         }
 
         return idToken;

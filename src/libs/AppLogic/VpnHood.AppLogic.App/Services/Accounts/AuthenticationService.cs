@@ -42,7 +42,7 @@ internal class AuthenticationService(
     public async Task<SignInResult> SignIn(IUiContext? uiContext, SignInOptions signInOptions,
         CancellationToken cancellationToken)
     {
-        var result = await accountProvider.SignIn(uiContext, signInOptions, cancellationToken).Vhc();
+        var result = await SignInProvider(uiContext, signInOptions, cancellationToken).Vhc();
 
         // anything but SignedIn means NOTHING is signed in yet — the caller repeats SignIn with the
         // second-factor code; refreshing or querying the store now would be work for nobody
@@ -62,6 +62,24 @@ internal class AuthenticationService(
         // outranks the code (lifecycle §8).
         _ = TrySilentRestore(uiContext, CancellationToken.None);
         return result;
+    }
+
+    // The provider's sign-in, an account switch too, once the upload under way has stopped and every code not uploaded
+    // yet is the device's, under the upload lock until the session has changed (AccountService.BeginSessionChange).
+    // Admitted, it releases the codes whatever follows; canceled before its turn, it changes nothing
+    private async Task<SignInResult> SignInProvider(IUiContext? uiContext, SignInOptions signInOptions,
+        CancellationToken cancellationToken)
+    {
+        using var sessionChange = await accountService.BeginSessionChange(cancellationToken).Vhc();
+        return await accountProvider.SignIn(uiContext, signInOptions, cancellationToken).Vhc();
+    }
+
+    // the provider's sign-out, as SignInProvider makes its sign-in, whose turn its caller's cancel never ends: the
+    // device's part of a sign-out is made whatever the caller's wait
+    private async Task SignOutProvider(IUiContext? uiContext, CancellationToken cancellationToken)
+    {
+        using var sessionChange = await accountService.BeginSessionChange(CancellationToken.None).Vhc();
+        await accountProvider.SignOut(uiContext, cancellationToken).Vhc();
     }
 
     private async Task TrySilentRestore(IUiContext? uiContext, CancellationToken cancellationToken)
@@ -85,10 +103,11 @@ internal class AuthenticationService(
     public async Task SignOut(IUiContext? uiContext, CancellationToken cancellationToken)
     {
         try {
-            await accountProvider.SignOut(uiContext, cancellationToken).Vhc();
+            await SignOutProvider(uiContext, cancellationToken).Vhc();
         }
         catch (TimeoutException) {
-            // the provider could not begin the sign-out, and nothing changed: a refresh would only hide why
+            // the provider, or another sign-in's change of session, held the sign-out off, and nothing changed: a
+            // refresh would only hide why
             throw;
         }
         catch (Exception) {

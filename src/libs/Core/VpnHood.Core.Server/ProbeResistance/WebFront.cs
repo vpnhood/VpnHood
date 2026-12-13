@@ -74,6 +74,14 @@ internal static class WebFront
     {
         if (!await TryWrite(stream, reply, cancellationToken).Vhc())
             return WebFrontNext.Reset;
+
+        return await EndRequest(stream, request, cancellationToken).Vhc();
+    }
+
+    // What the connection does once a reply is out, whoever made it: closes where the request asked, else goes on
+    public static async Task<WebFrontNext> EndRequest(HttpReadStream stream, HttpRequestHead request,
+        CancellationToken cancellationToken)
+    {
         if (!request.KeepAlive || request.ContentLength > MaxRequestBodySize)
             return WebFrontNext.Close;
 

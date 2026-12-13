@@ -141,33 +141,51 @@ internal class ApiController : IDisposable
         return _vpnHoodService.Reconfigurer.Reconfigure(request.Params, cancellationToken);
     }
 
+    // The session an ad's request names, read once, and the one acted on: a request that waited past its session's end
+    // would otherwise reach the session made since, a wait's putting that one's traffic around the tunnel. One that
+    // names none, from an older app, takes the session of the moment
+    private IClientSession GetAdSession(string? localSessionId)
+    {
+        var session = VpnHoodClient.RequiredSession;
+        if (localSessionId != null && session.Info.LocalSessionId != localSessionId)
+            throw new InvalidOperationException("The session the ad was for has ended.");
+
+        return session;
+    }
+
     private Task SetWaitForAd(ApiSetWaitForAdRequest request, CancellationToken cancellationToken)
     {
         _ = cancellationToken;
-        _ = request;
 
         // Do not await, we should not hold up the API response, the client will call SetAdOk or SetAdFailed when the ad is done
         // Do not use request cancellation token
-        var adHandler = VpnHoodClient.RequiredSession.AdHandler;
-        _ = adHandler.WaitForAd(CancellationToken.None); 
+        var adHandler = GetAdSession(request.LocalSessionId).AdHandler;
+        _ = adHandler.WaitForAd(CancellationToken.None);
         return Task.CompletedTask;
     }
 
     private async Task SetAdOk(ApiSetAdOkRequest request, CancellationToken cancellationToken)
     {
-        var adHandler = VpnHoodClient.RequiredSession.AdHandler;
-        
+        var adHandler = GetAdSession(request.LocalSessionId).AdHandler;
+
+        // a rewarded result for a session that names itself needs its wait, as no other asked for it, whether or not it
+        // carries the ad's data
+        if (request is { IsRewarded: true, LocalSessionId: not null } && !adHandler.IsWaitingForAd)
+            throw new InvalidOperationException("The session waits for no ad to reward.");
+
         // Send rewarded ad result if it exists
-        if (request.IsRewarded && !string.IsNullOrEmpty(request.AdResult.AdData))
+        if (request.IsRewarded && !string.IsNullOrEmpty(request.AdResult.AdData)) {
             await adHandler.SendRewardedAdData(request.AdResult.AdData, cancellationToken).Vhc();
-        else
-            adHandler.SetAdOk();
+            return;
+        }
+
+        adHandler.SetAdOk();
     }
 
     private Task SetAdFailed(ApiAdFailedRequest request, CancellationToken cancellationToken)
     {
         _ = cancellationToken;
-        var adHandler = VpnHoodClient.RequiredSession.AdHandler;
+        var adHandler = GetAdSession(request.LocalSessionId).AdHandler;
         adHandler.SetAdFailed(request.ApiError?.ToException() ?? new Exception("Failed to load ad."),
             request.TryNextRoute);
 

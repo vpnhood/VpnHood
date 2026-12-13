@@ -77,7 +77,7 @@ public class SessionResponseHandlerTest : TestAppBase
         var accountProvider = new TestAccountProvider {
             Account = new Account { UserId = Guid.Empty.ToString(), Email = "buyer@example.com" }
         };
-        await accountProvider.SetAccessCode(refusedCode, TestCt);
+        accountProvider.SeedAccessCode(refusedCode);
 
         var appOptions = TestAppHelper.CreateAppOptions();
         appOptions.AccountProvider = accountProvider;

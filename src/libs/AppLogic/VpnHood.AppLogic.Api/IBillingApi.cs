@@ -11,7 +11,10 @@ namespace VpnHood.AppLogic.Api;
 /// </remarks>
 public interface IBillingApi
 {
-    /// <summary>Gets the plans the app may sell, as the store prices them.</summary>
+    /// <summary>
+    /// Gets the plans the app may sell, as the store prices them, each with the account it was priced for
+    /// (<see cref="SubscriptionPlan.UserId"/>).
+    /// </summary>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>A task whose result is the plans.</returns>
     /// <exception cref="NotSupportedException">The app has no account backend, or one with no store.</exception>

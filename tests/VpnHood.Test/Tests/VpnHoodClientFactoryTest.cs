@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using VpnHood.Core.Client.Abstractions;
 using VpnHood.Core.Client.VpnServices.Abstractions;
 using VpnHood.Core.Client.VpnServices.Host;
+using VpnHood.Core.Client.VpnServices.Host.Ios;
 using VpnHood.Core.Proxies.Management.Abstractions;
 using VpnHood.Core.Proxies.Management.Abstractions.Options;
 using VpnHood.Net.Toolkit.Monitoring;
@@ -40,6 +41,26 @@ public class VpnHoodClientFactoryTest : TestBase
             }, TestHelper.ClientNetFilter, TestCt));
 
         Assert.IsTrue(proxyConnector.IsDisposed);
+    }
+
+    // A null capture made no adapter on iOS, whose start completes only from its adapter, so iOS showed Connecting for
+    // good: the extension's factory refuses it before the client, and its proxy connector, are made
+    [TestMethod]
+    public async Task Null_capture_fails_before_connect_on_Apple()
+    {
+        await using var vpnAdapter = new TestNullVpnAdapter();
+        var clientOptions = new ClientOptions {
+            AdapterName = "test", AccessKey = "test", ClientId = "test", UseNullCapture = true
+        };
+
+        await Assert.ThrowsExactlyAsync<NotSupportedException>(() => new IosVpnHoodClientFactory().Create(
+            new VpnHoodClientParams {
+                ServiceOptions = new VpnServiceOptions { ClientOptions = clientOptions },
+                VpnAdapter = vpnAdapter,
+                SocketFactory = new TestSocketFactory(),
+                ConfigFolder = TestHelper.WorkingPath,
+                DataFolder = TestHelper.WorkingPath
+            }, TestHelper.ClientNetFilter, TestCt));
     }
 
     private sealed class ProxyConnectorClientFactory(IProxyConnector proxyConnector) : VpnHoodClientFactory

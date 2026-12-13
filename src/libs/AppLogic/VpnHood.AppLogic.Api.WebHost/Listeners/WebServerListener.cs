@@ -19,12 +19,18 @@ internal class WebServerListener(string name, IPAddress address, int port, IWebS
     : IDisposable
 {
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(2);
+
     private readonly Lock _lock = new();
     private WebserverLite? _server;
     private bool _disposed;
 
     public IPAddress Address => address;
     public int Port => port;
+
+    // how long a start waits for the server's accept loop, which a task runs once the socket is bound, and what tells
+    // it has begun: a test's gate in place of the server's own word
+    internal TimeSpan AcceptLoopStartTimeout { get; init; } = TimeSpan.FromSeconds(5);
+    internal Func<WebserverLite, bool> IsAcceptLoopStarted { get; init; } = server => server.IsListening;
 
     // The listener's own state. CavemanTcp clears it when its accept loop exits, so false means
     // the listener is gone (or was never started).
@@ -45,8 +51,17 @@ internal class WebServerListener(string name, IPAddress address, int port, IWebS
             VhLogger.Instance.LogInformation("Starting the {Name} web server listener on {EndPoint}...", name,
                 new IPEndPoint(address, port));
 
-            _server ??= serverFactory.CreateWebServer(address.ToString(), port);
-            _server.Start();
+            var server = _server ??= serverFactory.CreateWebServer(address.ToString(), port);
+            server.Start();
+
+            // CavemanTcp binds at once, but says it is listening only once its accept loop has begun: a look in
+            // between, as the watchdog's, took a live listener for dead and bound it again. A pool too busy to begin
+            // the loop in time leaves the listener bound and kept, with a warning: a failed start would move remote
+            // access off its port
+            if (!SpinWait.SpinUntil(() => IsAcceptLoopStarted(server), AcceptLoopStartTimeout))
+                VhLogger.Instance.LogWarning(
+                    "The {Name} web server listener has not begun to accept connections in {Timeout}; it stays bound.",
+                    name, AcceptLoopStartTimeout);
         }
     }
 

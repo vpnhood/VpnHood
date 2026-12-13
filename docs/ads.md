@@ -91,6 +91,12 @@ the session (`AccessUsage.ExtendByRewardedAdMinutes`, 0 for no limit), so the of
 of the session's own kind: more premium in a premium session, more free time in a free one, as a session never changes
 between the two. Where the server's side does not tell the minutes, the offer is premium's, with the minutes of
 premium the access key's policy gives for an ad. If it does not accept the ad, the session goes on with the time it had.
+A disconnect cancels the ad under way, and nothing of it reaches a later session: each ad request to the VPN service
+names the session it is for, by the identity the service gave that session itself, and the service refuses one whose
+session has ended; a reward also needs that session's wait for the ad. A provider that ignores the cancel may still
+show its ad to the end. This holds where the app and its VPN service are both of this version or later: an older
+service names its sessions by no such identity, and then takes a request as it always did, for the session of the
+moment.
 
 ## A rewarded ad is the person's choice
 

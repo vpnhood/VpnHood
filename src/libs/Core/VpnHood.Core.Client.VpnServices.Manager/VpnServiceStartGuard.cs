@@ -1,4 +1,3 @@
-using VpnHood.Core.Client.Abstractions;
 using VpnHood.Core.Client.VpnServices.Abstractions;
 using VpnHood.Net.Toolkit.Extensions;
 using VpnHood.Net.Toolkit.Utils;
@@ -59,7 +58,9 @@ internal sealed class VpnServiceStartGuard(VpnServiceStateStore stateStore)
 
     // A start cancelled while its stop ran takes nothing over. The start owns the state before the file says
     // Initializing: a refresh that reads it then knows a start, not the service, wrote it. An older ask's claim goes:
-    // the stop it arranged finds the ask not open, and a look after the start claims the ask again
+    // the stop it arranged finds the ask not open, and a look after the start claims the ask again. A start whose
+    // Initializing could not be written fails here, before the device is asked for the service: the word left in the
+    // file would read as the new service's first
     public async Task<VpnServiceStartScope> Begin(CancellationToken cancellationToken)
     {
         using var lockResult = await _fileLock.LockAsync(cancellationToken).Vhc();
@@ -71,7 +72,7 @@ internal sealed class VpnServiceStartGuard(VpnServiceStateStore stateStore)
         }
 
         try {
-            await stateStore.Set(ClientState.Initializing, ex: null).Vhc();
+            await stateStore.SetInitializing().Vhc();
         }
         catch {
             // the caller never gets the scope, whose end would never come: a stop would wait for it until its limit
@@ -199,15 +200,13 @@ internal sealed class VpnServiceStartGuard(VpnServiceStateStore stateStore)
         }
 
         // The service has given no word, so it looks not running: Disposed where the file still holds the start's
-        // own Initializing, which carries no time. A word of the service's own, its first Initializing say, stays:
-        // the service is up, and a stop finds it started. Where the device was asked for the service, it may still
-        // come up and connect, whatever the file showed this read, so a stop waits for its word and tells it. The
-        // state is the start's end even where the file's write fails, which the caller hears of
+        // own Initializing, which carries no time, looked at and written under the writers' lock, so the service's
+        // first word cannot land between the look and the write. A word of the service's own, its first Initializing
+        // say, stays: the service is up, and a stop finds it started. Where the device was asked for the service, it
+        // may still come up and connect, whatever the file showed this read, so a stop waits for its word and tells it
         try {
-            if (error != null &&
-                await stateStore.TryRead(CancellationToken.None).Vhc() is
-                    { ClientState: ClientState.Initializing, CreatedTime: null })
-                await stateStore.Set(ClientState.Disposed, error).Vhc();
+            if (error != null)
+                await stateStore.TryEndInitializing(error).Vhc();
         }
         finally {
             // a start that ended with its service's word has the one service there is, which every earlier ask reached

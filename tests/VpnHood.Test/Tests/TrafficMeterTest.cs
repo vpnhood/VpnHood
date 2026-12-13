@@ -51,6 +51,39 @@ public class TrafficMeterTest : TestBase
             $"ThrottleSendAsync should have delayed about 1 second. Elapsed: {stopwatch.Elapsed.TotalSeconds:F2}s");
     }
 
+    // The direction with no limit never waits, however much has passed, while the limited one does: the channels'
+    // tests time only the limited direction, as an unlimited transfer's time is the machine's load
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task Unlimited_direction_never_schedules_a_throttle_wait(bool isSendLimited)
+    {
+        using var trafficMeter = new TrafficMeter {
+            MaxSpeed = isSendLimited ? new Traffic(sent: 1000, received: 0) : new Traffic(sent: 0, received: 1000),
+            MaxSpeedBurst = new Traffic()
+        };
+
+        for (var i = 0; i < 100; i++) {
+            trafficMeter.OnSent(1_000_000);
+            trafficMeter.OnReceived(1_000_000);
+            var unlimited = isSendLimited
+                ? trafficMeter.ThrottleReceiveAsync(1_000_000, TestCt)
+                : trafficMeter.ThrottleSendAsync(1_000_000, TestCt);
+
+            Assert.IsTrue(unlimited.IsCompletedSuccessfully, "The unlimited direction waited.");
+            await unlimited;
+        }
+
+        using var limitedCancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(TestCt);
+        var limited = isSendLimited
+            ? trafficMeter.ThrottleSendAsync(1_000_000, limitedCancellationTokenSource.Token)
+            : trafficMeter.ThrottleReceiveAsync(1_000_000, limitedCancellationTokenSource.Token);
+
+        Assert.IsFalse(limited.IsCompleted, "The limited direction did not wait.");
+        await limitedCancellationTokenSource.CancelAsync();
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await limited);
+    }
+
     [TestMethod]
     public async Task A_pause_saves_at_most_the_burst()
     {
@@ -301,6 +334,7 @@ public class TrafficMeterTest : TestBase
         var clientOption = TestHelper.CreateClientOptions(channelProtocol: channelProtocol);
         await using var clientServerDom = await ClientServerDom.Create(TestHelper,
             clientOption, maxSpeedMbps: new Traffic(sent: 1, received: 0));
+        AssertServerLimits(clientServerDom, isUploadLimited: true);
 
         // Upload is throttled at 1 Mbps; sending 100 KB should take well over 500 ms
         var uploadStopwatch = Stopwatch.StartNew();
@@ -309,12 +343,8 @@ public class TrafficMeterTest : TestBase
         Assert.IsGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(500), uploadStopwatch.Elapsed,
             $"Upload should be throttled (>500 ms). Elapsed: {uploadStopwatch.Elapsed.TotalMilliseconds:F0} ms");
 
-        // Download has no throttle; receiving 100 KB locally should complete in under 300 ms
-        var downloadStopwatch = Stopwatch.StartNew();
+        // Download has no limit (above), which never waits (Unlimited_direction_never_schedules_a_throttle_wait)
         await TestHelper.Test_QuicDownload(100_000);
-        downloadStopwatch.Stop();
-        Assert.IsLessThan(TimeSpan.FromMilliseconds(300), downloadStopwatch.Elapsed,
-            $"Download should not be throttled (<300 ms). Elapsed: {downloadStopwatch.Elapsed.TotalMilliseconds:F0} ms");
     }
 
     // We use QUIC to make sure packet channel is used
@@ -328,13 +358,10 @@ public class TrafficMeterTest : TestBase
         var clientOption = TestHelper.CreateClientOptions(channelProtocol: channelProtocol);
         await using var clientServerDom = await ClientServerDom.Create(TestHelper,
             clientOption, maxSpeedMbps: new Traffic(sent: 0, received: 1));
+        AssertServerLimits(clientServerDom, isUploadLimited: false);
 
-        // Upload has no throttle; sending 100 KB locally should complete in under 300 ms
-        var uploadStopwatch = Stopwatch.StartNew();
+        // Upload has no limit (above), which never waits (Unlimited_direction_never_schedules_a_throttle_wait)
         await TestHelper.Test_QuicUpload(100_000);
-        uploadStopwatch.Stop();
-        Assert.IsLessThan(TimeSpan.FromMilliseconds(300), uploadStopwatch.Elapsed,
-            $"Upload should not be throttled (<300 ms). Elapsed: {uploadStopwatch.Elapsed.TotalMilliseconds:F0} ms");
 
         // Download is throttled at 1 Mbps; receiving 100 KB should take well over 500 ms
         var downloadStopwatch = Stopwatch.StartNew();
@@ -353,6 +380,7 @@ public class TrafficMeterTest : TestBase
         var clientOption = TestHelper.CreateClientOptions(channelProtocol: ChannelProtocol.Tcp);
         await using var clientServerDom = await ClientServerDom.Create(TestHelper,
             clientOption, maxSpeedMbps: new Traffic(sent: 1, received: 0));
+        AssertServerLimits(clientServerDom, isUploadLimited: true);
 
         // Upload is throttled at 1 Mbps; sending 100 KB should take well over 500 ms
         var uploadStopwatch = Stopwatch.StartNew();
@@ -361,12 +389,8 @@ public class TrafficMeterTest : TestBase
         Assert.IsGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(500), uploadStopwatch.Elapsed,
             $"Upload should be throttled (>500 ms). Elapsed: {uploadStopwatch.Elapsed.TotalMilliseconds:F0} ms");
 
-        // Download has no throttle; receiving 100 KB locally should complete in under 300 ms
-        var downloadStopwatch = Stopwatch.StartNew();
+        // Download has no limit (above), which never waits (Unlimited_direction_never_schedules_a_throttle_wait)
         await TestHelper.Test_TcpDownload(100_000);
-        downloadStopwatch.Stop();
-        Assert.IsLessThan(TimeSpan.FromMilliseconds(300), downloadStopwatch.Elapsed,
-            $"Download should not be throttled (<300 ms). Elapsed: {downloadStopwatch.Elapsed.TotalMilliseconds:F0} ms");
     }
 
     [TestMethod]
@@ -377,13 +401,10 @@ public class TrafficMeterTest : TestBase
         var clientOption = TestHelper.CreateClientOptions(channelProtocol: ChannelProtocol.Tcp);
         await using var clientServerDom = await ClientServerDom.Create(TestHelper,
             clientOption, maxSpeedMbps: new Traffic(sent: 0, received: 1));
+        AssertServerLimits(clientServerDom, isUploadLimited: false);
 
-        // Upload has no throttle; sending 100 KB locally should complete in under 300 ms
-        var uploadStopwatch = Stopwatch.StartNew();
+        // Upload has no limit (above), which never waits (Unlimited_direction_never_schedules_a_throttle_wait)
         await TestHelper.Test_TcpUpload(100_000);
-        uploadStopwatch.Stop();
-        Assert.IsLessThan(TimeSpan.FromMilliseconds(300), uploadStopwatch.Elapsed,
-            $"Upload should not be throttled (<300 ms). Elapsed: {uploadStopwatch.Elapsed.TotalMilliseconds:F0} ms");
 
         // Download is throttled at 1 Mbps; receiving 100 KB should take well over 500 ms
         var downloadStopwatch = Stopwatch.StartNew();
@@ -391,5 +412,21 @@ public class TrafficMeterTest : TestBase
         downloadStopwatch.Stop();
         Assert.IsGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(500), downloadStopwatch.Elapsed,
             $"Download should be throttled (>500 ms). Elapsed: {downloadStopwatch.Elapsed.TotalMilliseconds:F0} ms");
+    }
+
+    // The server session's meter, by the access key's limit: its send, the client's download, shaped at the limit, and
+    // its receive, the upload, enforced a little looser. The direction with no limit has none, which never waits: the
+    // tests time only the limited one
+    private static void AssertServerLimits(ClientServerDom clientServerDom, bool isUploadLimited)
+    {
+        var maxSpeed = clientServerDom.ServerSession.TrafficMeter.MaxSpeed;
+        if (isUploadLimited) {
+            Assert.AreEqual(0L, maxSpeed.Sent, "The download has a limit.");
+            Assert.IsGreaterThanOrEqualTo(1_000_000L / 8, maxSpeed.Received, "The upload has no limit.");
+            return;
+        }
+
+        Assert.AreEqual(1_000_000L / 8, maxSpeed.Sent, "The download has another limit.");
+        Assert.AreEqual(0L, maxSpeed.Received, "The upload has a limit.");
     }
 }

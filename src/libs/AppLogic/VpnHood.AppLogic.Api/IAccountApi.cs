@@ -26,6 +26,10 @@ public interface IAccountApi
     /// The app has no account backend, or offers no such sign-in method, or the method's provider does not take the
     /// request.
     /// </exception>
+    /// <exception cref="TimeoutException">
+    /// The identity provider's sheet gave no answer in the provider's time, as Google's after 5 minutes; nothing was
+    /// signed in.
+    /// </exception>
     /// <exception cref="VpnHood.Net.Toolkit.ApiClients.ApiException">
     /// The account backend refused the request; or, over HTTP, the app failed with an exception of a type the transport
     /// does not rebuild, or answered with an error it does not name.

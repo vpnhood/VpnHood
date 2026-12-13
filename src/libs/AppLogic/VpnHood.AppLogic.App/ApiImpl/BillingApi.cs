@@ -17,8 +17,8 @@ internal sealed class BillingApi(VpnHoodApp app) : IBillingApi
 
     public async Task<IReadOnlyList<SubscriptionPlan>> GetSubscriptionPlans(CancellationToken cancellationToken)
     {
-        var plans = await BillingService.GetSubscriptionPlans(cancellationToken).Vhc();
-        return plans.Select(x => x.ToAppDto()).ToArray();
+        var storeInfo = await BillingService.GetSubscriptionPlans(cancellationToken).Vhc();
+        return storeInfo.SubscriptionPlans.Select(x => x.ToAppDto(storeInfo.UserId)).ToArray();
     }
 
     // the window this process has, if any: the desktop service never has one, and a store that

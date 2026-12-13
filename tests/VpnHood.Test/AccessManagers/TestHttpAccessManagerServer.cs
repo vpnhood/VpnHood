@@ -54,20 +54,24 @@ public class TestHttpAccessManagerServer : IDisposable
         // access manager reports maintenance (503/403), and it answers instantly. Stopping the listener
         // simulates the other maintenance signal - an unreachable manager - but every call then pays a
         // refused-connection timeout, so tests use it only where that path is what they mean to cover.
-        // Sending the response here short-circuits routing, so no mapped route runs.
-        server.Routes.PreRouting = async ctx => {
-            if (HttpExceptionStatusCode is null)
-                return;
-
-            ctx.Response.StatusCode = (int)HttpExceptionStatusCode.Value;
-            await ctx.Response.Send(ctx.Token);
-        };
-
+        // The route mapper's guard, once the body is read: a reply sent over an unread body ends, on Windows, in a
+        // reset that can cut it off, which the server took for a refused key
         server
-            .AddRouteMapper(allowAnyOrigin: true)
+            .AddRouteMapper(allowAnyOrigin: true, guard: TryAnswerMaintenance)
             .AddController(new ApiController(this));
 
         return server;
+    }
+
+    // true where maintenance answered the request, so no route runs
+    private async Task<bool> TryAnswerMaintenance(HttpContextBase ctx)
+    {
+        if (HttpExceptionStatusCode is not { } statusCode)
+            return false;
+
+        ctx.Response.StatusCode = (int)statusCode;
+        await ctx.Response.Send(ctx.Token);
+        return true;
     }
 
     private static async Task DefaultRoute(HttpContextBase ctx)

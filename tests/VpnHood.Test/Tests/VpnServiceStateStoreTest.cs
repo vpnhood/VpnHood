@@ -1,10 +1,12 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Net;
 using VpnHood.Core.Client.Abstractions;
 using VpnHood.Core.Client.VpnServices.Abstractions;
 using VpnHood.Core.Client.VpnServices.Abstractions.Exceptions;
 using VpnHood.Core.Client.VpnServices.Abstractions.Requests;
 using VpnHood.Core.Client.VpnServices.Manager;
+using VpnHood.Core.Common.Messaging;
 using VpnHood.Net.Toolkit.Jobs;
 using VpnHood.Test.Device;
 
@@ -50,8 +52,83 @@ public class VpnServiceStateStoreTest : TestBase
 
         // the session takes the app's ad, and the answer tells it connected
         await TestVpnServiceWords.Write(statusFilePath, ClientState.Connected, cancellationToken: TestCt);
-        await manager.SetAdOk(ShownAd, isRewarded: false, TestCt);
+        await manager.SetAdOk(localSessionId: null, ShownAd, isRewarded: false, TestCt);
         await connectedTold.Task.WaitAsync(TimeSpan.FromSeconds(5), TestCt);
+    }
+
+    // A session the service made in another's place, waiting for its ad in the same state, on the same route and with
+    // the same server ID, was no change: the app never heard of it, and never asked for its ad. A waiting session's
+    // identity counts
+    [TestMethod]
+    public async Task A_session_made_in_anothers_place_waiting_on_the_same_route_is_told()
+    {
+        var statusFilePath = string.Empty;
+        var messageClient = new ScriptedMessageClient((requestType, cancellationToken) =>
+            TestVpnServiceWords.Play(statusFilePath, requestType, cancellationToken));
+
+        using var device = new TestDevice(TestHelper, _ => new TestNullVpnAdapter()) {
+            MessageClientFactory = () => messageClient
+        };
+
+        statusFilePath = Path.Combine(device.VpnServiceConfigFolder, ClientOptions.VpnStatusFileName);
+        using var manager = new VpnServiceManager(device, eventWatcherInterval: null, IdleJobRunner);
+        var toldCount = 0;
+        manager.StateChanged += (_, _) => Interlocked.Increment(ref toldCount);
+
+        // the first session waits for its ad, which the app hears of
+        await TestVpnServiceWords.Write(statusFilePath, CreateWaitingWord("first"), TestCt);
+        await manager.RefreshState(TestCt);
+        await AssertEqualsWait(1, () => Volatile.Read(ref toldCount));
+
+        // the service makes it again, the same in all but its own ID
+        await TestVpnServiceWords.Write(statusFilePath, CreateWaitingWord("second"), TestCt);
+        await manager.RefreshState(TestCt);
+        await AssertEqualsWait(2, () => Volatile.Read(ref toldCount), "The session made again was not told.");
+    }
+
+    // a session waiting for its ad, on no route its status tells, by the server's session 1 and its own ID
+    private static ConnectionInfo CreateWaitingWord(string localSessionId)
+    {
+        return new ConnectionInfo {
+            ClientState = ClientState.WaitingForAd,
+            CreatedTime = DateTime.UtcNow,
+            ClientStateChangedTime = null,
+            ClientStateProgress = null,
+            ProxyConnectorStatus = null,
+            SessionInfo = new SessionInfo {
+                SessionId = "1",
+                LocalSessionId = localSessionId,
+                AccessInfo = null,
+                CreatedTime = DateTime.UtcNow,
+                IsUdpChannelSupported = true,
+                IsQuicChannelSupported = false,
+                IsTcpPacketIpV4Supported = true,
+                IsTcpPacketIpV6Supported = true,
+                IsTcpForwardingSupported = true,
+                IsQuicPacketSupported = true,
+                IsUdpPacketSupported = true,
+                IsLocalNetworkAllowed = false,
+                ServerLocationInfo = null,
+                IsPremiumSession = false,
+                SuppressedTo = SessionSuppressType.None,
+                AdRequirement = AdRequirement.Flexible,
+                ChannelProtocols = [ChannelProtocol.Tcp],
+                AccessKey = null,
+                ClientCountry = null,
+                DnsConfig = new DnsConfig {
+                    DnsSelection = DnsSelection.ServerDns,
+                    IsIncludedInVpn = true,
+                    IsUserSuppressed = false,
+                    DnsServers = [IPAddress.Parse("8.8.8.8")]
+                },
+                IsTrafficSplitByServer = false,
+                IsIpV6SupportedByServer = false,
+                ServerVersion = new Version(1, 0, 0),
+                ClientPublicIpAddress = IPAddress.Parse("1.2.3.4")
+            },
+            SessionStatus = null,
+            Error = null
+        };
     }
 
     // A canceled start's service that came up as the failed start's cleanup waited for it showed its word before the stop
@@ -361,7 +438,7 @@ public class VpnServiceStateStoreTest : TestBase
         };
 
         // the session takes the ad, and the answer tells it connected
-        await manager.SetAdOk(ShownAd, isRewarded: false, TestCt);
+        await manager.SetAdOk(localSessionId: null, ShownAd, isRewarded: false, TestCt);
         await connectedTold.Task.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
 
         // the next look reads the ad's wait from the file, and its status request waits for its answer; the app looks

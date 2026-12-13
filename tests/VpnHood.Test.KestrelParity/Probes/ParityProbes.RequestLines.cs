@@ -20,7 +20,9 @@ internal static partial class ParityProbes
         Tls("line-8193", t => LineOf(t, 8193)),
         .. Both("line-lf-8191", $"GET /{new string('a', 8191 - 14)} HTTP/1.1\nHost: x\r\n\r\n"),
         .. Both("line-lf-8192", $"GET /{new string('a', 8192 - 14)} HTTP/1.1\nHost: x\r\n\r\n"),
-        .. RejectionWithTail("line-tail", $"GET /{new string('a', 9000)} HTTP/1.1\r\nHost: x\r\n\r\n" + new string('b', 300_000)),
+        RejectionWithTail("line-tail", LineWithTail(300_000), tls: false),
+        RejectionUnderTailStress("line-tail", LineWithTail(300_000), Rejection(414, "URI Too Long")),
+        Tls("line-tail-bounded-tls", LineWithTail(4_000)), // a tail the reset cannot race: compared whole
 
         Tls("two-spaces", "GET  / HTTP/1.1\r\nHost: x\r\n\r\n"),
         Tls("tab-separator", "GET\t/ HTTP/1.1\r\nHost: x\r\n\r\n"),
@@ -86,4 +88,8 @@ internal static partial class ParityProbes
     // a request line of exactly `length` characters before its CRLF
     private static string LineOf(ProbeTarget target, int length) =>
         $"GET /{new string('a', length - "GET / HTTP/1.1".Length)} HTTP/1.1\r\nHost: {Host(target)}\r\n\r\n";
+
+    // a request line past the 8 KB limit, then a tail of the given length
+    private static string LineWithTail(int tailLength) =>
+        $"GET /{new string('a', 9000)} HTTP/1.1\r\nHost: x\r\n\r\n" + new string('b', tailLength);
 }

@@ -57,22 +57,23 @@ public class VpnProfile
 
     /// <summary>
     /// Gets or sets a value indicating whether the account has the profile's premium code: <see langword="false"/>
-    /// while a code typed on this device waits for an account to take it, as when nobody is signed in or the account
-    /// backend could not be reached. The default is <see langword="true"/>.
+    /// for a code typed on this device that no account has taken, as one typed while nobody is signed in, or while the
+    /// account backend could not be reached. The default is <see langword="true"/>.
     /// </summary>
     /// <remarks>
-    /// When someone is signed in, the app tries to upload the selected profile's waiting code at the next account
-    /// refresh and right after a connect, only to the account signed in when the code was typed, or, for a code typed
-    /// while nobody was, to the first account it is offered to; a sign-out keeps a waiting code, as a code the account
-    /// never took is the device's own. It is <see langword="true"/> for a code from the account, for a typed code once
-    /// uploaded, and where there is no code.
+    /// A code the person signed in types is uploaded to their account, at the next account refresh or right after a
+    /// connect, during that sign-in alone: at each sign-in and sign-out the app makes, an account switch and deletion
+    /// included, and at a start with nobody signed in, a code not uploaded yet becomes the device's own, as one typed
+    /// while nobody is signed in is from the start. The device's own code goes to no account, stays where an account's
+    /// code comes, unless the access server refused it, and at a sign-out, and leaves only when the person removes it.
+    /// It is <see langword="true"/> for a code from the account, for a typed code once uploaded, and where there is no
+    /// code.
     /// </remarks>
     public bool IsAccessCodeSynced { get; set; } = true;
 
-    // The account a waiting code goes to: the one signed in when it was typed, so another account signed in on the
-    // device before the upload never gets it; or, for a code typed while nobody was, the first account it is offered
-    // to, which claims it before its upload. The person signed in typing it again makes it theirs, and another
-    // account's own code replaces it. Null for a code that waits for nobody yet, and once synced
+    // The person signed in who typed a code not uploaded yet, whose account it is uploaded to during that sign-in. Null
+    // for the device's own code, typed while nobody was signed in or released at a sign-in, a sign-out or a start with
+    // nobody signed in since, and once synced
     [JsonInclude]
     internal string? AccessCodeUserId { get; set; }
 

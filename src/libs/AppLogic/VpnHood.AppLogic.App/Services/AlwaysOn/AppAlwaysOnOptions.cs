@@ -21,4 +21,7 @@ public class AppAlwaysOnOptions
     /// Gets or sets how long a session must last for the pauses to start over. The default is ten minutes.
     /// </summary>
     public TimeSpan RetryPausesResetTime { get; set; } = TimeSpan.FromMinutes(10);
+
+    // a test holds the start's decision here, on its way to the stop of the VPN service's teardown it found
+    internal Task StartDecisionGate { get; set; } = Task.CompletedTask;
 }

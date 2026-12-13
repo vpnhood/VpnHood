@@ -33,7 +33,7 @@ public class MaintenanceTest : TestBase
     [DataRow(true, true)]
     public async Task Maintenance_answers_a_hello_as_a_web_server(bool useWebSocket, bool useQuic)
     {
-        var accessManager = TestHttpAccessManager.Create(await TestHelper.CreateAccessManager());
+        using var accessManager = TestHttpAccessManager.Create(await TestHelper.CreateAccessManager());
         await using var server = await TestHelper.CreateServer(accessManager);
         var token = await TestHelper.CreateAccessToken(server);
         accessManager.HttpAccessManagerServer.HttpExceptionStatusCode = HttpStatusCode.ServiceUnavailable;
@@ -57,12 +57,42 @@ public class MaintenanceTest : TestBase
         }
     }
 
+    // The test access manager answered maintenance before it read a request's body: on Windows a reply over an unread
+    // body can end in a reset that cuts it off, which the server once read as a refused key. It answers once the body
+    // is in, whole, and runs no route
+    [TestMethod]
+    public async Task Maintenance_waits_for_the_session_POST_body_before_sending_503()
+    {
+        using var accessManager = TestHttpAccessManager.Create(await TestHelper.CreateAccessManager());
+        var accessManagerServer = accessManager.HttpAccessManagerServer;
+        accessManagerServer.HttpExceptionStatusCode = HttpStatusCode.ServiceUnavailable;
+        using var tcpClient = new TcpClient();
+        await tcpClient.ConnectAsync(accessManagerServer.BaseUri.Host, accessManagerServer.BaseUri.Port, TestCt);
+        var stream = tcpClient.GetStream();
+
+        // a session's POST, its body's first part only
+        const string body = "{\"tokenId\":\"maintenance-test\"}";
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(
+            $"POST /api/tower/sessions HTTP/1.1\r\nHost: {accessManagerServer.BaseUri.Authority}\r\n" +
+            $"Content-Type: application/json\r\nContent-Length: {body.Length}\r\n\r\n{body[..5]}"), TestCt);
+
+        var reply = HttpUtils.ReadResponse(stream, TestCt);
+        await Task.Delay(500, TestCt);
+        Assert.IsFalse(reply.IsCompleted, "The access manager answered before the body came.");
+
+        // the rest of the body, then the whole 503 and no session
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(body[5..]), TestCt);
+        using var response = await reply;
+        Assert.AreEqual(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.IsEmpty(await accessManagerServer.BaseAccessManager.Session_GetAll(TestCt));
+    }
+
     // Compatibility (2026-10): this is the pre-15 framing, without a header proof.
     // No current client sends it; retain until the server's minimum protocol becomes 15.
     [TestMethod]
     public async Task Maintenance_answers_a_hello_with_a_503_on_a_WebSocket_with_no_handshake()
     {
-        var accessManager = TestHttpAccessManager.Create(await TestHelper.CreateAccessManager());
+        using var accessManager = TestHttpAccessManager.Create(await TestHelper.CreateAccessManager());
         await using var server = await TestHelper.CreateServer(accessManager);
         var token = await TestHelper.CreateAccessToken(server);
         accessManager.HttpAccessManagerServer.HttpExceptionStatusCode = HttpStatusCode.ServiceUnavailable;
@@ -103,7 +133,7 @@ public class MaintenanceTest : TestBase
     [DataRow(true, true)]
     public async Task Maintenance_reaches_the_client(bool useWebSocket, bool useQuic)
     {
-        var accessManager = TestHttpAccessManager.Create(await TestHelper.CreateAccessManager());
+        using var accessManager = TestHttpAccessManager.Create(await TestHelper.CreateAccessManager());
         await using var server = await TestHelper.CreateServer(accessManager);
         var token = await TestHelper.CreateAccessToken(server);
         accessManager.HttpAccessManagerServer.HttpExceptionStatusCode = HttpStatusCode.ServiceUnavailable;
@@ -118,7 +148,7 @@ public class MaintenanceTest : TestBase
     [TestMethod]
     public async Task Probe_Without_Valid_Request_Gets_401_In_Maintenance()
     {
-        var accessManager = TestHttpAccessManager.Create(await TestHelper.CreateAccessManager());
+        using var accessManager = TestHttpAccessManager.Create(await TestHelper.CreateAccessManager());
         await using var server = await TestHelper.CreateServer(accessManager);
         var token = await TestHelper.CreateAccessToken(server);
         accessManager.HttpAccessManagerServer.HttpExceptionStatusCode = HttpStatusCode.ServiceUnavailable;

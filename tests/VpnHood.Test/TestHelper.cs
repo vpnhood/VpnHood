@@ -1,6 +1,7 @@
 using Ga4.Trackers;
 using Microsoft.Extensions.Logging;
 using System.Net;
+using System.Security.Cryptography.X509Certificates;
 using VpnHood.Core.Client;
 using VpnHood.Core.Client.Abstractions;
 using VpnHood.Core.Client.Devices.Abstractions.UiContexts;
@@ -13,6 +14,7 @@ using VpnHood.Core.Proxies.Management.Abstractions.Options;
 using VpnHood.Core.Proxies.Management.Sqlite;
 using VpnHood.Net.Quic.MsQuic;
 using VpnHood.Core.Server;
+using VpnHood.Core.Server.Access;
 using VpnHood.Core.Server.Access.Configurations;
 using VpnHood.Core.Server.Access.Managers;
 using VpnHood.Core.Server.Access.Managers.FileAccessManagers;
@@ -144,18 +146,35 @@ public class TestHelper : IDisposable
         return Path.Combine(WorkingPath, $"AccessManager_{Guid.NewGuid()}");
     }
 
+    // One self-signed certificate for every fresh access manager of the test process, each loading its own copy and
+    // making a secret of its own: the process's TLS credential cache, which .NET shrinks as certificates pile up, keeps
+    // one entry for them. A test of certificates gives its own storage or its own password
+    private static readonly Lazy<byte[]> SharedDefaultCertificate = new(() => {
+        using var certificate = CertificateUtil.CreateSelfSigned();
+        return certificate.Export(X509ContentType.Pfx, string.Empty);
+    });
+
     public async Task<TestAccessManager> CreateAccessManager(
         FileAccessManagerOptions? options = null,
         string? storagePath = null,
         string? serverLocation = null)
     {
-        storagePath ??= CreateAccessManagerWorkingDir();
+        options ??= CreateFileAccessManagerOptions();
+        if (storagePath == null) {
+            storagePath = CreateAccessManagerWorkingDir();
+            if (options.SslCertificatesPassword == null) {
+                var certificatesPath = Path.Combine(storagePath, "certificates");
+                Directory.CreateDirectory(certificatesPath);
+                await File.WriteAllBytesAsync(Path.Combine(certificatesPath, "default.pfx"),
+                    SharedDefaultCertificate.Value, TestCt);
+            }
+        }
+
         if (!string.IsNullOrEmpty(serverLocation)) {
             Directory.CreateDirectory(storagePath);
             await File.WriteAllTextAsync(Path.Combine(storagePath, "server_location"), serverLocation, TestCt);
         }
 
-        options ??= CreateFileAccessManagerOptions();
         return await TestAccessManager.Create(storagePath, options, TestCt);
     }
 
@@ -198,7 +217,8 @@ public class TestHelper : IDisposable
         IOsConfigurationProvider? osConfigurationProvider = null,
         ISocketFactory? socketFactory = null,
         IVpnAdapter? vpnAdapter = null,
-        NatMappingWatcher? natMappingWatcher = null)
+        NatMappingWatcher? natMappingWatcher = null,
+        string? downloadsPath = null)
     {
         return CreateServer(accessManager, null,
             autoStart: autoStart,
@@ -207,7 +227,8 @@ public class TestHelper : IDisposable
             osConfigurationProvider: osConfigurationProvider,
             vpnAdapter: vpnAdapter,
             socketFactory: socketFactory,
-            natMappingWatcher: natMappingWatcher);
+            natMappingWatcher: natMappingWatcher,
+            downloadsPath: downloadsPath);
     }
 
     public Task<VpnHoodServer> CreateServer(
@@ -234,7 +255,8 @@ public class TestHelper : IDisposable
         IOsConfigurationProvider? osConfigurationProvider = null,
         IVpnAdapter? vpnAdapter = null,
         ISocketFactory? socketFactory = null,
-        NatMappingWatcher? natMappingWatcher = null)
+        NatMappingWatcher? natMappingWatcher = null,
+        string? downloadsPath = null)
     {
         if (accessManager != null && fileAccessManagerOptions != null)
             throw new InvalidOperationException(
@@ -267,7 +289,8 @@ public class TestHelper : IDisposable
             VpnAdapter = vpnAdapter,
             NatMappingWatcher = natMappingWatcher,
             PublicIpDiscovery = false, //it slows down our tests
-            Http01ChallengeThrottling = false //avoid throttling concurrent challenge requests in tests
+            Http01ChallengeThrottling = false, //avoid throttling concurrent challenge requests in tests
+            DownloadsPath = downloadsPath
         };
 
         // Create server

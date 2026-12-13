@@ -1,4 +1,6 @@
 using VpnHood.AppLogic.Api.App;
+using VpnHood.AppLogic.App.Services.Ads;
+using VpnHood.AppLogic.Test.Providers;
 
 namespace VpnHood.AppLogic.Test.Tests;
 
@@ -60,5 +62,81 @@ public class AppCloseTest : TestAppBase
         }
 
         await gracefulClose.WaitAsync(TimeSpan.FromSeconds(5), TestCt);
+    }
+
+    // Nobody disposed the head's account and ad providers, so an app made again in the process left the old ones open:
+    // the app closes each once, one that several items share, a disabled one and the account's too, whatever another's
+    // close throws, and a start that fails closes what it took
+    [TestMethod]
+    public async Task App_disposes_each_owned_provider_once_even_if_one_throws()
+    {
+        using var accessManager = await TestHelper.CreateAccessManager();
+        var throwingAdProvider = new TestAdProvider(accessManager) {
+            DisposeException = new InvalidOperationException("The test's network refuses its close.")
+        };
+
+        var sharedAdProvider = new TestAdProvider(accessManager);
+        var disabledAdProvider = new TestAdProvider(accessManager);
+        var accountProvider = new TestAccountProvider();
+        var appOptions = TestAppHelper.CreateAppOptions();
+        appOptions.AccountProvider = accountProvider;
+        appOptions.AdProviderItems = [
+            new AppAdProviderItem { AdProvider = throwingAdProvider, ProviderName = "throwing" },
+            new AppAdProviderItem { AdProvider = sharedAdProvider, ProviderName = "shared-a" },
+            new AppAdProviderItem { AdProvider = sharedAdProvider, ProviderName = "shared-b" },
+            new AppAdProviderItem { AdProvider = disabledAdProvider, ProviderName = "disabled", IsEnabled = false }
+        ];
+
+        var app = TestAppHelper.CreateClientApp(appOptions);
+        await app.DisposeAsync();
+        await app.DisposeAsync();
+        Assert.AreEqual(1, throwingAdProvider.DisposeCount);
+        Assert.AreEqual(1, sharedAdProvider.DisposeCount);
+        Assert.AreEqual(1, disabledAdProvider.DisposeCount);
+        Assert.AreEqual(1, accountProvider.DisposeCount);
+    }
+
+    // The app disposed the head's providers at its close without the head's say: a head that keeps them says so
+    // (AppOptions.DisposeProviders), and the app's close leaves each of them to it
+    [TestMethod]
+    public async Task A_head_that_keeps_its_providers_has_them_open_after_the_apps_close()
+    {
+        using var accessManager = await TestHelper.CreateAccessManager();
+        var adProvider = new TestAdProvider(accessManager);
+        var accountProvider = new TestAccountProvider();
+        var appOptions = TestAppHelper.CreateAppOptions();
+        appOptions.DisposeProviders = false;
+        appOptions.AccountProvider = accountProvider;
+        appOptions.AdProviderItems = [new AppAdProviderItem { AdProvider = adProvider }];
+
+        var app = TestAppHelper.CreateClientApp(appOptions);
+        await app.DisposeAsync();
+        Assert.AreEqual(0, adProvider.DisposeCount, "The app's close disposed the head's ad provider.");
+        Assert.AreEqual(0, accountProvider.DisposeCount, "The app's close disposed the head's account provider.");
+    }
+
+    // A start that failed closed the head's providers, which the head's next start with the same options then used
+    // closed: they are the app's only once it is made
+    [TestMethod]
+    public async Task A_failed_start_leaves_the_providers_to_the_head_for_its_next_start()
+    {
+        using var accessManager = await TestHelper.CreateAccessManager();
+        var adProvider = new TestAdProvider(accessManager);
+        var accountProvider = new TestAccountProvider();
+        var appOptions = TestAppHelper.CreateAppOptions();
+        appOptions.AccountProvider = accountProvider;
+        appOptions.AccessKeys = ["not an access key"];
+        appOptions.AdProviderItems = [new AppAdProviderItem { AdProvider = adProvider }];
+
+        Assert.Throws<Exception>(() => TestAppHelper.CreateClientApp(appOptions));
+        Assert.AreEqual(0, adProvider.DisposeCount, "A failed start closed the head's ad provider.");
+        Assert.AreEqual(0, accountProvider.DisposeCount, "A failed start closed the head's account provider.");
+
+        // the head's next start, the same providers with its options put right, owns them
+        appOptions.AccessKeys = [];
+        var app = TestAppHelper.CreateClientApp(appOptions);
+        await app.DisposeAsync();
+        Assert.AreEqual(1, adProvider.DisposeCount);
+        Assert.AreEqual(1, accountProvider.DisposeCount);
     }
 }

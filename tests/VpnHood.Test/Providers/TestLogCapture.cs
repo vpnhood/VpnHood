@@ -6,13 +6,14 @@ using VpnHood.Net.Toolkit.Logging;
 namespace VpnHood.Test.Providers;
 
 // A sink of the process log that keeps the level of each line logged with an exception whose message CreateMessage
-// made, and the text of each warning. The log can not drop a sink, so one serves the whole run, and a test finds its
-// own lines by its message
+// made, and the text of each warning and error. The log can not drop a sink, so one serves the whole run, and a test
+// finds its own lines by its message
 public sealed class TestLogCapture : ILoggerProvider, ILogger
 {
     private const string MessagePrefix = "Test log capture: ";
     private readonly ConcurrentQueue<(LogLevel LogLevel, string Message)> _entries = new();
     private readonly ConcurrentQueue<string> _warnings = new();
+    private readonly ConcurrentQueue<string> _errors = new();
     private readonly ConcurrentQueue<string> _eventLines = new();
 
     // the track lines that hold a test's own text, under that text: the run's whole track log is too much to keep
@@ -40,6 +41,8 @@ public sealed class TestLogCapture : ILoggerProvider, ILogger
 
     public IReadOnlyList<string> GetWarnings() => _warnings.ToArray();
 
+    public IReadOnlyList<string> GetErrors() => _errors.ToArray();
+
     public IReadOnlyList<string> GetEventLines() => _eventLines.ToArray();
 
     // an instance method, so the sink is in the log before the test's sessions track anything
@@ -60,6 +63,9 @@ public sealed class TestLogCapture : ILoggerProvider, ILogger
 
         if (logLevel == LogLevel.Warning)
             _warnings.Enqueue(formatter(state, exception));
+
+        if (logLevel == LogLevel.Error)
+            _errors.Enqueue(formatter(state, exception));
 
         if (eventId.Name == CapturedEventName)
             _eventLines.Enqueue(formatter(state, exception));

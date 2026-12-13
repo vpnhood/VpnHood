@@ -23,13 +23,13 @@ internal static class WebReplies
     public static byte[] Rejected(int statusCode, string? allow) =>
         Reply(statusCode, ReasonPhrase(statusCode), isHead: false, "close", allow != null ? $"Allow: {allow}" : null);
 
-    // a downloaded file's 200 in Kestrel's order: the length, Connection, the type, Date, Server, then the header
-    // Kestrel doesn't know; the connection closes after the file
-    public static byte[] Download(long contentLength, string contentType, string fileName)
+    // a downloaded file's 200 in Kestrel's order: the length, Connection where the request asks, the type, Date,
+    // Server, then the header Kestrel doesn't know
+    public static byte[] Download(HttpRequestHead request, long contentLength, string contentType, string fileName)
     {
         var reply = new StringBuilder();
         reply.Append(CultureInfo.InvariantCulture, $"HTTP/1.1 200 OK\r\nContent-Length: {contentLength}\r\n");
-        reply.Append("Connection: close\r\n");
+        if (ConnectionHeader(request) is { } connection) reply.Append($"Connection: {connection}\r\n");
         reply.Append($"Content-Type: {contentType}\r\n");
         reply.Append(CultureInfo.InvariantCulture, $"Date: {DateTime.UtcNow:r}\r\n");
         reply.Append("Server: Kestrel\r\n");

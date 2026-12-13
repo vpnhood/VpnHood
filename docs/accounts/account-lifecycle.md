@@ -422,6 +422,11 @@ established the app asks the store what this store account owns and presents any
 already know. A **visible restore control stays** alongside it — Apple expects to find one, and it
 is the way out when the store account signed in on the device is not the one that bought.
 
+A purchase **left unredeemed** — the store took the payment, but the app closed during its payment
+sheet before the proof reached us — is completed the same way: by the restore control, or by the
+silent restore that follows a person's sign-in. An ordinary start of the app does not ask the store,
+so until one of those runs, the purchase waits at the store.
+
 Four conditions make it safe to put in the sign-in path:
 
 1. It must be the **silent** kind of store query, the one that reads what the device already
@@ -652,7 +657,7 @@ client area — never by being handed an inventory to choose from:
 
 | Situation, in order | What the app does |
 |---|---|
-| The signed-out device runs on a code the person **typed** | Leave it local — no account is asked |
+| The device runs on its **own** code: one typed while nobody was signed in, or one a sign-in or sign-out came before its upload | Leave it on the device — no account is asked, and no account's code replaces it, unless the access server refused it |
 | The account serves a code | Use it — exactly one is handed over, from the ONE ranking (below), whose first rank is the subscription at this device's own store |
 | The account serves nothing | Signed in, not premium — as today |
 
@@ -748,8 +753,8 @@ code that dies leaves nothing to repair (keyring plan §2):
    portal — so there is no *not found* answer and nothing to inspect in the reply. Uploading a
    different code replaces what is there, and every typed code fills the slot — one the account
    already owns included, so typing always means *use this one*. There is no prompt: typing a code
-   *is* choosing to use it. The one question that remains is asked BEFORE signing in, where the
-   choice is still free — sync it, sign in without it, or cancel.
+   *is* choosing to use it. Signing in asks nothing about a code on the device either: one typed while
+   nobody was signed in stays the device's own, which no account takes.
 
 **Two reversible marks steer the ranking, and neither deletes anything:** `isAutoSelectable`, set in
 the client area and **true by default**, is how somebody protects a code they bought to give away;
@@ -786,16 +791,19 @@ purchase being paid for right now outranks everything else the account holds.
 
 Three guardrails make the automatic part safe:
 
-1. **Local and account-managed codes stay distinct.** A signed-out typed code is local and needs no
-   portal. A code a signed-in person types joins the account slot once its upload lands, and from
-   then on follows that account's set/remove actions on every signed-in device — any well-formed string, matched or not,
-   because the slot takes codes on trust (§8). A serving subscription still outranks either because
-   otherwise the thing the person is paying for would buy nothing.
+1. **Local and account-managed codes stay distinct.** A code typed while nobody is signed in is the
+   device's own and needs no portal. A code a signed-in person types joins that person's account slot
+   once its upload lands, during that sign-in, and from then on follows that account's set/remove
+   actions on every signed-in device — any well-formed string, matched or not, because the slot takes
+   codes on trust (§8). One whose upload a sign-in or sign-out comes before becomes the device's own.
+   Within the account, a serving subscription outranks the slot's code, because otherwise the thing
+   the person is paying for would buy nothing; the device's own code stays on the device until the
+   person removes it, or the access server refuses it, when the account's code takes over.
 2. **The slot belongs to the account, not to one device.** Every account-applied device lands on
    the same served code, and that is the intent rather than a compromise: two phones belonging to
    one person should share one code. Separate codes exist for separate *people* — the friends and
-   family who do not use the account. A serving home-store subscription and a signed-out typed
-   code sit outside it by the precedence table.
+   family who do not use the account. A serving home-store subscription and the device's own code
+   sit outside it by the precedence table.
 3. **Record it as a code the account granted, not as the person's own.** The account applied it, so
    it leaves with the account: signing out or deleting takes it off the device, exactly like the
    code behind a store subscription. Nothing is confiscated — the code itself keeps working for
@@ -861,8 +869,8 @@ The two refusal codes make the current code a candidate for repair, and neither 
    one they paid, and typing it is what selects it.
 4. **What is offered is what exists.** **Restore Premium**, and **Change code** where the build
    takes typed codes (`CanImportAccessCode`). There is no **Remove** while signed in — the ranking
-   escapes a stuck credential by itself, a code still waiting for another account included, which is
-   the job removal existed to do — and no *Switch to
+   escapes a stuck account code by itself, which is the job removal existed to do, and the device's own
+   code, which no account's code replaces, is removed signed out — and no *Switch to
    the free version*: some builds have no free edition, and no flag records such a choice anywhere.
 5. **Revival proves itself by connection.** A premium session on a profile whose code stood refused
    clears the mark — the issuer extended it, and it is premium again with nothing re-entered.
@@ -912,12 +920,22 @@ Seven rules, and one case deliberately left to support:
    code). One offline window is accepted: restoring the subscription's code onto the profile needs
    the portal, so a subscriber who types a code offline and presses Connect before the next
    successful refresh can still spend it (keyring plan §6). There is one door — the profile — and no second question: signed in, the app uploads it
-   by itself; signed out, it simply stays local. A code that cannot be uploaded yet waits for the account signed in
-   when it was typed, and one typed while nobody is signed in for the first account it is offered to: another
-   account that signs in on a shared device before its upload does not receive it. The device goes on using it
-   until that other account serves a code of its own, which replaces it, or the person signed in types it again,
-   which makes it theirs. Only an upload makes a typed code the account's, even where the account already ranks
-   the same code. The upload takes any
+   by itself, to the account of the person who typed it and only during that sign-in; signed out, it simply stays
+   local, the device's own from the start, which no later sign-in takes. Nobody knows who owns a typed code beyond
+   that, so a code not uploaded yet becomes the device's own at every sign-in and sign-out the app makes, an account
+   switch and an account's deletion included, and at a start with nobody signed in, as on profiles restored without
+   their session: it stays on the device, which stays premium by it, and goes to no account, the one whose person
+   typed it included. A sign-in, once admitted, makes that change even where it fails or waits for its second step;
+   one canceled before its turn changes nothing, and a deletion the portal refuses changes nothing either. The person
+   removes the device's own code with Remove, signed out, or makes it theirs by typing it again while signed in: every
+   typing is a new one, the same code typed again included, which offers a code the account already holds to it
+   again and so clears the account's refusal of it. A sign-in or sign-out first stops an upload under way and waits
+   for it, so no upload spans a change of person; a session the portal refuses, or a zero-tap restore, needs no step
+   of its own, as an upload sends only a code the person signed in typed, by that session's own credential, never by
+   none. The device's own code also stays where an account's code comes: the device keeps what was typed on it, and
+   the person removes it to use the account's. The one exception is a device code the access server refused: the
+   account's code takes over, so a subscriber whose own code expired is served by what they pay for. Only an upload
+   makes a typed code the account's, even where the account already ranks the same code. The upload takes any
    well-formed code on trust, so a promotional, admin-issued, partner, access-manager-issued or
    reseller CSV code is saved exactly like a code this portal sold. Whether it *works* is the access
    server's verdict at connect time, which is the only place that verdict has ever belonged.
@@ -1419,7 +1437,7 @@ These came up and are now settled — kept here only so they are not re-opened.
 | Does the app show the person their codes? | No inventory crosses to the app. The client area lists purchased services and the one uploaded code; deletion sends nothing — the warning is the whole story — §5, §8 |
 | Can a premium code be typed into every build? | No. One store forbids unlocking with a code at all, so it is a per-build capability, ANDed with the token's own policy — §9 |
 | Where does someone change which code serves them? | They type a code — into the profile, the one door, signed in or out. Signed in the app uploads it by itself. Which code then serves is the ranking's answer, not theirs — §8, §9 |
-| Can the account's uploaded code be removed in the app? | No. Signed out, Remove clears this device's own copy; signed in there is no Remove at all — the ranking replaces a dead code by itself, and emptying the account's slot is the client area's job — §7, §8 |
+| Can the account's uploaded code be removed in the app? | No. Signed out, Remove clears this device's own copy; signed in there is no Remove at all — the ranking replaces a dead code by itself, and emptying the account's slot is the client area's job. The device's own code, typed on it and never uploaded, is removed signed out — §7, §8 |
 | Is anything mailed at deletion? | No. Codes are forfeited with the account, plainly warned; an uploaded code is still theirs wherever it reached them from, and the deletion dialog says so — §5, §8 |
 | Do we refuse a store purchase to an existing website customer? | We prevent it: checkout never opens while the account is served, checked with the server before the store's payment sheet. Nothing is refused after payment — §8 |
 | What if the store places the order anyway? | It is accepted and provisioned — the account holds both, the client area shows both, and a message says where each is cancelled — §8 |
@@ -1434,7 +1452,7 @@ These came up and are now settled — kept here only so they are not re-opened.
 | Can an unreachable portal drop someone's premium? | Never. Without `AccessExpired` or `AccessCodeRejected`, an outage preserves the last effective edition state. Explicit sign-out, deletion and removal keep their stated consequences — §5, §8 |
 | What passively ends premium? | Only `AccessExpired` or `AccessCodeRejected` returned by the access server during a connection. A displayed date or failed refresh does not — §8 |
 | Somebody types a code while their account already holds one — which is used? | The one they typed. Typing a code means *use this one*, so it outranks every code nobody is being billed for, including ones we sold them. The old code is not consumed; it waits and is served again if the typed one stops working — §8 |
-| …and if they have a live subscription? | The subscription still wins: the typed code is saved, not used, and the app says so on the spot — a fresh code is not spent on top of something they are already paying for. (One accepted gap: typed offline, then Connect before the portal is reachable again, can spend it — §8.) It is served automatically once the subscription ends, or right away if they sign out and enter it on the device — §8 |
+| …and if they have a live subscription? | The subscription still wins: the typed code is saved, not used, and the app says so on the spot — a fresh code is not spent on top of something they are already paying for. (One accepted gap: typed offline, then Connect before the portal is reachable again, can spend it — §8. And one not uploaded by their next sign-in or sign-out becomes the device's own, which stays on the device over the subscription's code until they remove it.) It is served automatically once the subscription ends, or right away if they sign out and enter it on the device — §8 |
 | Every code somebody holds is refused — do they get nothing? | No. A refusal pushes a code below every working one, but it is never taken away: with nothing left the account keeps handing back the last refused code, so they meet the same honest error until they act. Nothing else is tried behind their back — whoever tops a code up knows which one they paid, and typing it selects it — §8 |
 | A subscription ends — what happens to its code? | The account stops handing it out on the next read — we ended it and we know when, so nothing waits for a refusal. But a device already holding the code keeps it and keeps connecting until the access server refuses it: the account decides what is handed out, never what a device already holds. Cancelling is not ending: the period already paid for is theirs — §8 |
 | A PAYING person's code is refused — do we give them another? | No. They are paid up and the credential we provisioned does not work, so support fixes it at the source. Substituting another code they hold would spend a code they were saving and hide our own fault. The app says the device could not be given access, never that their access ended — §8 |

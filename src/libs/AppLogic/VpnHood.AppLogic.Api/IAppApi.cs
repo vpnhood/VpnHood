@@ -482,7 +482,8 @@ public interface IAppApi
     /// it does not name.
     /// </exception>
     /// <exception cref="OperationCanceledException">
-    /// <paramref name="cancellationToken"/> was canceled: over HTTP always, in process where the call honours it.
+    /// <paramref name="cancellationToken"/> was canceled: over HTTP always, in process where the call honours it; or a
+    /// disconnect ended the ad under way.
     /// </exception>
     /// <remarks>
     /// An ad that fails comes as the app's ad exceptions: without the app's window, its <c>ShowAdNoUiException</c>; then its

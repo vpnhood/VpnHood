@@ -44,6 +44,9 @@ public class TestAccessManager : FileAccessManager
     // the protocol a new session gets in place of its hello's, as an older client's session would have
     public int? SessionProtocolVersion { get; set; }
 
+    // the ad a new session waits for in place of its plan's or its key's, as another policy's would
+    public AdRequirement? SessionAdRequirement { get; set; }
+
     [Obsolete("Use RedirectServerTokens")]
     public IPEndPoint? RedirectHostEndPoint { get; set; }
 
@@ -131,6 +134,9 @@ public class TestAccessManager : FileAccessManager
         UpdateSessionResponse(ret);
         if (SessionProtocolVersion is { } sessionProtocolVersion)
             ret.ProtocolVersion = sessionProtocolVersion;
+
+        if (SessionAdRequirement is { } sessionAdRequirement)
+            ret.AdRequirement = sessionAdRequirement;
 
         // update test provider
         UserReview = sessionRequestEx.UserReview;

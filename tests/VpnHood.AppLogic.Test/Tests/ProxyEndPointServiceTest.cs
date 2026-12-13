@@ -1,4 +1,5 @@
 ﻿using System.Net;
+using System.Net.Sockets;
 using VpnHood.AppLogic.Api.App;
 using VpnHood.AppLogic.Api.Proxies;
 using VpnHood.AppLogic.Api.Settings;
@@ -365,31 +366,59 @@ public class ProxyEndPointServiceTest : TestAppBase
         Assert.AreEqual(workingProxy.Id, endPointInfos[0].EndPoint.Id);
     }
 
+    // A proxy at localhost:900 counted on the port being free, on the name's resolution and on how soon Windows
+    // refuses, so the connect's time could end before the failure was told; a listener of the test's own that takes
+    // each connection and closes it fails the proxy at once
     [TestMethod]
     public async Task Expect_UnreachableProxyException()
     {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var attemptCount = 0;
+        _ = AcceptAndClose(listener, () => Interlocked.Increment(ref attemptCount), TestCt);
+
         // create app
-        await using var dom = await AppClientServerDom.Create(TestAppHelper);
+        await using var dom = await AppClientServerDom.CreateWithNullCapture(TestAppHelper);
 
         // add proxy
         dom.App.UserSettings.ProxySettings = new AppProxySettings {
             Mode = AppProxyMode.Manual
         };
+
+        var listenerEndPoint = (IPEndPoint)listener.LocalEndpoint;
         var proxyEndPoint = new ProxyEndPoint {
-            Port = 900,
-            Host = "localhost",
+            Port = listenerEndPoint.Port,
+            Host = listenerEndPoint.Address.ToString(),
             Protocol = ProxyProtocol.Socks5
         };
+
         await dom.App.AppServices.ProxyEndPointService.Add(proxyEndPoint, TestCt);
 
         // connect
-        await Assert.ThrowsAsync<UnreachableProxyServerException>(() => dom.App.Connect(AppUiContext.Context, connectOptions: null, TestCt));
+        await Assert.ThrowsExactlyAsync<UnreachableProxyServerException>(() =>
+            dom.App.Connect(AppUiContext.Context, connectOptions: null, TestCt));
+
+        Assert.IsGreaterThan(0, Volatile.Read(ref attemptCount), "No attempt reached the proxy.");
 
         // get info
         await dom.App.ForceUpdateState(TestCt);
         var endPointInfos = (await ListProxies(dom.App.AppServices.ProxyEndPointService)).Items;
         Assert.AreEqual(0, endPointInfos[0].Status.SucceededCount);
         Assert.IsGreaterThan(0, endPointInfos[0].Status.FailedCount);
+    }
+
+    // takes each connection and closes it at once, until the listener stops
+    private static async Task AcceptAndClose(TcpListener listener, Action accepted, CancellationToken cancellationToken)
+    {
+        while (true) {
+            try {
+                using var client = await listener.AcceptTcpClientAsync(cancellationToken);
+                accepted();
+            }
+            catch (Exception ex) when (ex is SocketException or ObjectDisposedException or OperationCanceledException) {
+                return;
+            }
+        }
     }
 
     [TestMethod]

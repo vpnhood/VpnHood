@@ -287,10 +287,10 @@ public class IosVpnService : NEPacketTunnelProvider, IVpnServiceHandler
     }
 
     /// <inheritdoc/>
-    /// <remarks>It is the default one.</remarks>
+    /// <remarks>It is the default one, but it refuses a connect with null capture, which iOS cannot start.</remarks>
     public VpnHoodClientFactory CreateClientFactory()
     {
-        return new VpnHoodClientFactory();
+        return new IosVpnHoodClientFactory();
     }
 
     /// <inheritdoc/>

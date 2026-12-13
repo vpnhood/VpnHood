@@ -5,6 +5,7 @@ using VpnHood.Core.Client.VpnServices.Abstractions;
 using VpnHood.Net.Toolkit.ApiClients;
 using VpnHood.Net.Toolkit.Extensions;
 using VpnHood.Net.Toolkit.Logging;
+using VpnHood.Net.Toolkit.Utils;
 
 namespace VpnHood.Core.Client.VpnServices.Manager;
 
@@ -15,6 +16,7 @@ internal sealed class VpnServiceStateStore
 {
     private static readonly TimeSpan WriteTimeout = TimeSpan.FromSeconds(5);
     private readonly Lock _lock = new();
+    private readonly string _configFolder;
     private readonly string _filePath;
     private ConnectionInfo _connectionInfo;
     private ConnectionInfo _publishedConnectionInfo;
@@ -24,8 +26,9 @@ internal sealed class VpnServiceStateStore
 
     public VpnServiceStateStore(string configFolder)
     {
+        _configFolder = configFolder;
         _filePath = Path.Combine(configFolder, ClientOptions.VpnStatusFileName);
-        _connectionInfo = TryReadAtStart() ?? Build(ClientState.None);
+        _connectionInfo = ReadAtStart();
         _publishedConnectionInfo = _connectionInfo;
     }
 
@@ -93,12 +96,13 @@ internal sealed class VpnServiceStateStore
     }
 
     // An answer's word, where it is no older than the one held: the manager's own, as a start's Initializing, has no time,
-    // so an answer never replaces it, as during a start it may be an older service's; the status file does
+    // so an answer never replaces it, as during a start it may be an older service's; the status file does. The word
+    // held for a status the start could not read gives way to any answer, which knows the state it does not
     public bool TryAcceptReply(ConnectionInfo connectionInfo, bool isPrivate)
     {
         ConnectionInfo? changedFrom;
         lock (_lock) {
-            if (!(connectionInfo.CreatedTime >= _connectionInfo.CreatedTime))
+            if (!(connectionInfo.CreatedTime >= _connectionInfo.CreatedTime) && !IsUnreadStatus(_connectionInfo))
                 return false;
 
             changedFrom = AcceptUnderLock(connectionInfo, isPrivate);
@@ -110,9 +114,9 @@ internal sealed class VpnServiceStateStore
         return true;
     }
 
-    // The VPN service rewrites the status file at each state change. The read lets writers in: a reader that kept
-    // them out would fail the service's write and lose that state, and a stop would wait out its timeout for a
-    // Disposed that never came. A read that finds no file, or catches it half-written, is null: the next one gets it
+    // The VPN service replaces the status file whole at each state change. The read lets writers in: a reader that
+    // kept them out would fail the service's write and lose that state, and a stop would wait out its timeout for a
+    // Disposed that never came. A read that finds no file, or cannot read it a moment, is null: the next one gets it
     public async Task<ConnectionInfo?> TryRead(CancellationToken cancellationToken)
     {
         try {
@@ -128,16 +132,41 @@ internal sealed class VpnServiceStateStore
         }
     }
 
-    // The app's own state at its start, which the app reads sync (rule 17), as TryRead does
-    private ConnectionInfo? TryReadAtStart()
+    // The app's own state at its start, which the app reads sync (rule 17), as TryRead does. No file is no service; one
+    // it cannot read holds a state not known, kept as a teardown, which the next stop resolves: taken for none, a
+    // revoke that teardown's end carries would be missed
+    private ConnectionInfo ReadAtStart()
     {
         try {
             using var stream = OpenToRead();
-            return JsonSerializer.Deserialize<ConnectionInfo>(stream);
+            return JsonSerializer.Deserialize<ConnectionInfo>(stream) ??
+                   throw new JsonException("The status file holds no word.");
         }
-        catch {
-            return null;
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) {
+            return Build(ClientState.None);
         }
+        catch (Exception ex) {
+            VhLogger.Instance.LogWarning(ex,
+                "Could not read the VPN service's status; its state is resolved as a teardown's. FilePath: {FilePath}",
+                _filePath);
+
+            return Build(ClientState.Disconnecting);
+        }
+    }
+
+    // Whether the word held is the one for a status the start could not read, which only the service's answer or a
+    // later read can tell
+    public bool IsStatusUnread {
+        get {
+            lock (_lock)
+                return IsUnreadStatus(_connectionInfo);
+        }
+    }
+
+    // the word ReadAtStart holds for a status it could not read: the store makes no other Disconnecting
+    private static bool IsUnreadStatus(ConnectionInfo connectionInfo)
+    {
+        return connectionInfo is { ClientState: ClientState.Disconnecting, CreatedTime: null };
     }
 
     private FileStream OpenToRead()
@@ -145,30 +174,113 @@ internal sealed class VpnServiceStateStore
         return new FileStream(_filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
     }
 
-    // Written whatever its caller's cancel, by a deadline of its own: the state found, which the next read would otherwise
-    // bring back as the file had it. In place, as the service writes it, not replaced whole: a replace that waits out the
-    // service's write would put this older word over the service's newer one. A cut write is a part, which every reader
-    // takes for "not yet". The app hears of it once written, so a look its handler makes reads the file with it
-    public async Task<ConnectionInfo> Set(ClientState clientState, Exception? ex)
+    // A start's Initializing, which must be in the file before the device is asked for the service: the word left
+    // there, an ended service's Disposed say, would read as the new service's first. Written under the writers' lock by
+    // a deadline of its own, and taken once written. Throws where it could not be written, the state held as it was
+    public async Task SetInitializing()
     {
-        var connectionInfo = Build(clientState, ex: ex);
+        var connectionInfo = Build(ClientState.Initializing);
+        using var timeoutCts = new CancellationTokenSource(WriteTimeout);
+        try {
+            using var statusLock = await VpnServiceStatusFile.LockAsync(_configFolder, timeoutCts.Token).Vhc();
+            await WriteUnderLock(connectionInfo, timeoutCts.Token).Vhc();
+        }
+        catch (OperationCanceledException ex) when (timeoutCts.IsCancellationRequested) {
+            throw new TimeoutException(
+                $"Could not write the VPN service's status in {WriteTimeout.TotalSeconds} seconds.", ex);
+        }
+
+        Accept(connectionInfo, isPrivate: false);
+    }
+
+    // A failed start's end, Disposed with its error, only where the file still holds the start's own Initializing:
+    // looked at and written under the writers' lock, so the service's first word, which may come at any moment, is
+    // never put out by it. False where the file holds another word or could not be looked at, which leaves it and the
+    // state held as they are
+    public async Task<bool> TryEndInitializing(Exception error)
+    {
+        try {
+            using var timeoutCts = new CancellationTokenSource(WriteTimeout);
+            using var statusLock = await VpnServiceStatusFile.LockAsync(_configFolder, timeoutCts.Token).Vhc();
+            if (await ReadUnderLock(timeoutCts.Token).Vhc() is not
+                { ClientState: ClientState.Initializing, CreatedTime: null })
+                return false;
+
+            await TakeAndWrite(Build(ClientState.Disposed, error), timeoutCts.Token).Vhc();
+            return true;
+        }
+        catch (Exception ex) {
+            VhLogger.Instance.LogDebug(ex, "Could not look at the VPN service's status at the start's end.");
+            return false;
+        }
+    }
+
+    // The end of a service whose channel is gone, looked at and written under the writers' lock: the service's own word
+    // that ends it stays, a revoke's say; else the end given goes in, over no file, a text that is no word, or another
+    // word the service left as it died. False where the file could not be read, as where another process holds it: an
+    // end in it would be lost, so it and the state held stay as they are
+    public async Task<bool> TryResolveLostChannel(ClientState endState, Exception? ex)
+    {
+        try {
+            using var timeoutCts = new CancellationTokenSource(WriteTimeout);
+            using var statusLock = await VpnServiceStatusFile.LockAsync(_configFolder, timeoutCts.Token).Vhc();
+            var fileInfo = await ReadUnderLock(timeoutCts.Token).Vhc();
+            if (fileInfo is { CreatedTime: not null, ClientState: ClientState.None or ClientState.Disposed }) {
+                Accept(fileInfo, isPrivate: false);
+                return true;
+            }
+
+            await TakeAndWrite(Build(endState, ex), timeoutCts.Token).Vhc();
+            return true;
+        }
+        catch (Exception readException) {
+            VhLogger.Instance.LogDebug(readException,
+                "Could not read the VPN service's status, so the end of a service whose channel is gone is unknown.");
+
+            return false;
+        }
+    }
+
+    // The file's word, looked at under the writers' lock; null where there is no file, or its text is no word, as an
+    // older writer's cut write, which holds no end. Throws where it cannot be read, as where another process holds it
+    private async Task<ConnectionInfo?> ReadUnderLock(CancellationToken cancellationToken)
+    {
+        try {
+            await using var stream = OpenToRead();
+            return await JsonSerializer.DeserializeAsync<ConnectionInfo>(stream, cancellationToken: cancellationToken)
+                .Vhc();
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException or JsonException) {
+            return null;
+        }
+    }
+
+    // Under the writers' lock: the word taken, then written, replaced whole through a file beside it, as the service
+    // writes it, so a reader never meets a word half-written. A failed write leaves the file as it was, to the
+    // service's next word, and the word taken all the same. The app hears of it once written, so a look its handler
+    // makes reads the file with it
+    private async Task TakeAndWrite(ConnectionInfo connectionInfo, CancellationToken cancellationToken)
+    {
         ConnectionInfo? changedFrom;
         lock (_lock)
             changedFrom = AcceptUnderLock(connectionInfo, isPrivate: false);
 
         try {
-            using var timeoutCts = new CancellationTokenSource(WriteTimeout);
-            await File.WriteAllTextAsync(_filePath, JsonSerializer.Serialize(connectionInfo), timeoutCts.Token).Vhc();
+            await WriteUnderLock(connectionInfo, cancellationToken).Vhc();
         }
-        catch {
-            // it is ok if we can't write to the file
-            // It means the service is overwriting the file
+        catch (Exception writeException) {
+            VhLogger.Instance.LogDebug(writeException,
+                "Could not write the VPN service's status; the service's next word replaces it.");
         }
 
         if (changedFrom != null)
             RaiseStateChanged(changedFrom, connectionInfo);
+    }
 
-        return connectionInfo;
+    private Task WriteUnderLock(ConnectionInfo connectionInfo, CancellationToken cancellationToken)
+    {
+        return FileUtils.WriteAllTextAtomicAsync(_filePath, JsonSerializer.Serialize(connectionInfo),
+            cancellationToken);
     }
 
     private void Accept(ConnectionInfo? connectionInfo, bool isPrivate)
@@ -203,13 +315,22 @@ internal sealed class VpnServiceStateStore
         return lastPublished;
     }
 
-    // what the app acts on: the state, the adapter's start, and the ad's route, as an ad that moved to its next route
-    // keeps the state, and the app shows it again from that route's networks
+    // What the app acts on: the state, the adapter's start, and the ad's route, as an ad that moved to its next route
+    // keeps the state, and the app shows it again from that route's networks. A waiting session's identity too: a
+    // session the service made in another's place, waiting on the same route, waits for an ad of its own
     private static bool IsChange(ConnectionInfo lastPublished, ConnectionInfo connectionInfo)
     {
         return lastPublished.ClientState != connectionInfo.ClientState ||
                lastPublished.SessionStatus?.IsAdapterStarted != connectionInfo.SessionStatus?.IsAdapterStarted ||
-               lastPublished.SessionStatus?.AdRoute != connectionInfo.SessionStatus?.AdRoute;
+               lastPublished.SessionStatus?.AdRoute != connectionInfo.SessionStatus?.AdRoute ||
+               connectionInfo.ClientState is ClientState.WaitingForAd &&
+               !IsSameSession(lastPublished.SessionInfo, connectionInfo.SessionInfo);
+    }
+
+    // by both the service's own ID and the server's, as the server's alone may repeat
+    private static bool IsSameSession(SessionInfo? sessionInfo, SessionInfo? other)
+    {
+        return sessionInfo?.LocalSessionId == other?.LocalSessionId && sessionInfo?.SessionId == other?.SessionId;
     }
 
     private void RaiseStateChanged(ConnectionInfo lastPublished, ConnectionInfo connectionInfo)

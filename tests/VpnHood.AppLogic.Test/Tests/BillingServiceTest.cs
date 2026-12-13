@@ -1,7 +1,11 @@
 ﻿using System.Net;
+using System.Net.Http.Headers;
 using VpnHood.AppLogic.Abstractions.Accounts;
 using VpnHood.AppLogic.Abstractions.Billing;
+using VpnHood.AppLogic.Api.App;
+using VpnHood.AppLogic.Api.HttpClients;
 using VpnHood.AppLogic.Api.VpnProfiles;
+using VpnHood.AppLogic.Api.WebHost;
 using VpnHood.AppLogic.App;
 using VpnHood.AppLogic.App.Services.Accounts;
 using VpnHood.AppLogic.Test.Providers;
@@ -93,6 +97,52 @@ public class BillingServiceTest : TestAppBase
     {
         return accountProvider.TestAuthenticationProvider.SignIn(AppUiContext.RequiredContext,
             new SignInOptions { ProviderId = AuthProviders.Google }, TestCt);
+    }
+
+    // The plans the billing API gave named no account they were priced for, outside the purchase page's check that
+    // shows only plans priced for the account it shows: each names it, nobody for anonymous pricing, in process and
+    // over HTTP, from the one read of the session the pricing makes
+    [TestMethod]
+    [DoNotParallelize] // the web host follows the process-wide AppUiContext
+    public async Task Direct_subscription_plans_identify_the_account_that_requested_the_prices()
+    {
+        var accountProvider = new TestAccountProvider();
+        var appOptions = TestAppHelper.CreateAppOptions(isDebugMode: false);
+        appOptions.AccountProvider = accountProvider;
+        appOptions.AccessKeys = [CreateToken().ToAccessKey()];
+        appOptions.WebHostFactory = new VpnHoodAppWebHostFactory();
+        appOptions.WebRootZipAsset = TestAppHelper.CreateWebRootZip("web-root-test");
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        using var http = await CreateLocalHttpClient(app);
+        var httpBilling = VpnHoodApiHttpFactory.Create(http).Billing;
+
+        // anonymous pricing names nobody
+        foreach (var billing in new[] { app.Api.Billing, httpBilling }) {
+            var plans = await billing.GetSubscriptionPlans(TestCt);
+            Assert.IsNotEmpty(plans);
+            Assert.IsTrue(plans.All(x => x.UserId == null), "Anonymous prices named an account.");
+        }
+
+        // a signed-in account's prices name it
+        accountProvider.TestAuthenticationProvider.NextUserId = "user-a";
+        await SignInAtProvider(accountProvider);
+        foreach (var billing in new[] { app.Api.Billing, httpBilling }) {
+            var plans = await billing.GetSubscriptionPlans(TestCt);
+            Assert.IsNotEmpty(plans);
+            Assert.IsTrue(plans.All(x => x.UserId == "user-a"), "The prices did not name their account.");
+        }
+    }
+
+    // the local web host's address with the token it carries, as the web view calls the API
+    private async Task<HttpClient> CreateLocalHttpClient(VpnHoodApp app)
+    {
+        var localHost = app.LocalWebHost ?? throw new InvalidOperationException("The app has no local web host.");
+        var localUrl = await localHost.EnsureStarted(TestCt);
+        var http = new HttpClient { BaseAddress = new Uri(localUrl.GetLeftPart(UriPartial.Authority) + "/") };
+        http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer",
+            LocalApiToken.Read(localUrl) ?? throw new InvalidOperationException("The local address carries no token."));
+
+        return http;
     }
 
     [TestMethod]

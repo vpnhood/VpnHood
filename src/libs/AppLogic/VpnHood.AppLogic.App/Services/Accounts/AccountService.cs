@@ -18,8 +18,19 @@ internal class AccountService
     // every single read while the portal is down.
     private static readonly TimeSpan RefreshRetryInterval = TimeSpan.FromMinutes(5);
 
+    // how long a sign-in or sign-out waits for another's change of session (BeginSessionChange)
+    private static readonly TimeSpan SessionChangeWaitTimeout = TimeSpan.FromSeconds(30);
+
+    // each step of an accepted deletion's part on the device, kept apart from the caller's wait
+    private static readonly TimeSpan DeletionCleanupTimeout = TimeSpan.FromSeconds(30);
+
     private readonly AsyncLock _refreshLock = new();
     private readonly AsyncLock _uploadLock = new();
+
+    // the upload under way's own end, which a sign-in's or sign-out's change of session sets off: under its lock, as
+    // the upload disposes it at its end
+    private readonly Lock _uploadUnderWayLock = new();
+    private CancellationTokenSource? _uploadUnderWayCts;
 
     // account.json and the account held from it: a read the refresh overtakes must not put back the account it
     // replaced, and the file cannot be replaced or deleted while it is read
@@ -203,30 +214,46 @@ internal class AccountService
     /// The paid entitlement itself is not destroyed: the store still owns that subscription, the
     /// backend deliberately does not cancel it, and signing in again brings it back by itself.
     /// </para>
+    /// <para>
+    /// A change of session from before the backend's delete through the sign-out (BeginSessionChange): no
+    /// upload crosses it. Once the backend has accepted the deletion, the device's part runs to its end
+    /// whatever the caller's cancel, on limits of its own; a refused deletion keeps the codes not uploaded
+    /// yet with their person, as nothing changed.
+    /// </para>
     /// </summary>
     internal async Task DeleteAccount(IUiContext? uiContext, CancellationToken cancellationToken)
     {
+        await DeleteAndSignOut(uiContext, cancellationToken).Vhc();
+
+        // the refresh takes the account's code with the account, on a limit of its own
+        using var refreshCancellationTokenSource = new CancellationTokenSource(DeletionCleanupTimeout);
+        await Refresh(refreshCancellationTokenSource.Token).Vhc();
+    }
+
+    // The backend's delete and the sign-out, under one change of session; the codes released only once the delete is
+    // accepted. Signing this device out is part of deleting, not a step the caller may forget: a device still holding a
+    // session for an erased account would silently re-create one on the next token renewal. It runs AFTER the backend
+    // agreed — a refused deletion must leave the session intact so the person can come back and retry. The revoke it
+    // sends is a harmless 204 by then; what matters locally is the session file and the IdP's cached credential
+    private async Task DeleteAndSignOut(IUiContext? uiContext, CancellationToken cancellationToken)
+    {
+        using var sessionChange = await AdmitSessionChange(cancellationToken).Vhc();
         await _accountProvider.DeleteAccount(cancellationToken).Vhc();
+        _vpnProfileService.ReleaseAccessCodes();
 
-        // Signing this device out is part of deleting, not a step the caller may forget: a device
-        // still holding a session for an erased account would silently re-create one on the next
-        // token renewal. It runs AFTER the backend agreed — a refused deletion must leave the
-        // session intact so the person can come back and retry. The revoke it sends is a harmless
-        // 204 by then; what matters locally is the session file and the IdP's cached credential.
-        await _accountProvider.AuthenticationProvider.SignOut(uiContext, cancellationToken).Vhc();
-
-        await Refresh(cancellationToken).Vhc();
+        using var signOutCancellationTokenSource = new CancellationTokenSource(DeletionCleanupTimeout);
+        await _accountProvider.AuthenticationProvider.SignOut(uiContext, signOutCancellationTokenSource.Token).Vhc();
     }
 
     /// <summary>
-    /// Hand the account a code somebody typed on this device while the portal could not be reached.
-    /// That is ordinary rather than exotic here — VpnHood is used where the portal itself is blocked,
-    /// and connecting is usually what unblocks it, which is why this is called after a successful
-    /// connection as well as at every refresh (keyring plan §6).
+    /// Hand the account the code its person typed on this device during this sign-in while the portal
+    /// could not be reached. That is ordinary rather than exotic here — VpnHood is used where the
+    /// portal itself is blocked, and connecting is usually what unblocks it, which is why this is
+    /// called after a successful connection as well as at every refresh (keyring plan §6).
     /// <para>
     /// Best-effort on the connection path: the person just connected successfully and must not be
     /// shown an error about a background upload. The code stays unsynced and is offered again next
-    /// time.
+    /// time, during the same sign-in.
     /// </para>
     /// </summary>
     internal async Task TryUploadPendingAccessCode(CancellationToken cancellationToken)
@@ -246,18 +273,41 @@ internal class AccountService
     {
         // One upload at a time, the connect's and a refresh's alike, each taking the code pending at its turn: the
         // portal keeps the code that arrives last, so an older code's upload that landed after a newer one's left the
-        // account with the older code, while the device took the newer one for the account's
+        // account with the older code, while the device took the newer one for the account's. A sign-in or sign-out
+        // takes this lock too, so no upload spans a change of person (BeginSessionChange)
         using var uploadLock = await _uploadLock.LockAsync(cancellationToken).Vhc();
 
+        // The upload's own end, set as it takes the lock, which a sign-in or sign-out sets off as its change of
+        // session waits for it: the code is the device's by then
+        using var uploadCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        lock (_uploadUnderWayLock)
+            _uploadUnderWayCts = uploadCts;
+
+        try {
+            await UploadCodeOfPersonSignedIn(uploadCts.Token).Vhc();
+        }
+        catch (OperationCanceledException ex) when (uploadCts.IsCancellationRequested &&
+                                                   !cancellationToken.IsCancellationRequested) {
+            VhLogger.Instance.LogDebug(ex, "A sign-in or sign-out stopped the access code's upload.");
+        }
+        finally {
+            lock (_uploadUnderWayLock)
+                _uploadUnderWayCts = null;
+        }
+    }
+
+    // Under the upload lock
+    private async Task UploadCodeOfPersonSignedIn(CancellationToken cancellationToken)
+    {
         // nobody to upload to, at its turn: a signed-out device's code is its own
         if (_accountProvider.AuthenticationProvider.UserId is not { } userId)
             return;
 
-        // The code waiting for this account, or for nobody yet, which this account then claims: one typed for another
-        // account waits for it, a shared device's say, and the device goes on using it meanwhile
+        // Only a code the person signed in now typed: the device's own goes to no account, nor does one another person
+        // typed, where the session changed without the app's sign-in or sign-out, as at a portal's refusal
         var currentProfile = GetCurrentProfile();
         if (currentProfile is null ||
-            _vpnProfileService.ClaimAccessCode(currentProfile.VpnProfileId, userId) is not { } accessCode)
+            _vpnProfileService.FindAccessCodeToUpload(currentProfile.VpnProfileId, userId) is not { } accessCode)
             return;
 
         await _accountProvider.SetAccessCode(accessCode, cancellationToken).Vhc();
@@ -265,6 +315,56 @@ internal class AccountService
         // The account has taken it, so the device owes nothing for it any more. The code uploaded, read before the
         // upload: the profile is the live one, and a code typed meanwhile owes an upload of its own
         _vpnProfileService.MarkAccessCodeSynced(currentProfile.VpnProfileId, accessCode, userId);
+    }
+
+    /// <summary>
+    /// A sign-in's or sign-out's change of session, which the caller makes while it holds what this returns: the upload
+    /// under way is stopped and waited for, then every code not uploaded yet becomes the device's, all under the upload
+    /// lock, so no upload spans a change of person, and none sends a code to someone who did not type it during their
+    /// sign-in (keyring plan §6). The caller lets it go before it refreshes the account, whose own upload takes the
+    /// lock.
+    /// <para>
+    /// A change admitted releases the codes whatever follows, a sign-in that fails or waits for its second step
+    /// included; one whose token is canceled before then changes nothing. A sign-out passes no token: whose caller
+    /// gave up still makes its change on the device. Another change, an interactive sign-in's say, is waited for 30
+    /// seconds, the provider's own bound on a sign-out beside a sign-in.
+    /// </para>
+    /// </summary>
+    /// <exception cref="TimeoutException">
+    /// Another sign-in or sign-out held the change for 30 seconds; nothing changed.
+    /// </exception>
+    /// <exception cref="OperationCanceledException">
+    /// <paramref name="cancellationToken"/> was canceled before the codes were released; nothing changed.
+    /// </exception>
+    internal async Task<IDisposable> BeginSessionChange(CancellationToken cancellationToken)
+    {
+        var sessionChange = await AdmitSessionChange(cancellationToken).Vhc();
+        try {
+            cancellationToken.ThrowIfCancellationRequested();
+            _vpnProfileService.ReleaseAccessCodes();
+            return sessionChange;
+        }
+        catch {
+            sessionChange.Dispose();
+            throw;
+        }
+    }
+
+    // The change's turn, as BeginSessionChange takes it, the codes not released yet: the upload under way stopped and
+    // waited for, under the upload lock the caller holds. A canceled token stops nothing
+    private async Task<IDisposable> AdmitSessionChange(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (_uploadUnderWayLock)
+            _uploadUnderWayCts?.TryCancel();
+
+        var uploadLock = await _uploadLock.LockAsync(SessionChangeWaitTimeout, cancellationToken).Vhc();
+        if (!uploadLock.Succeeded) {
+            uploadLock.Dispose();
+            throw new TimeoutException("Another sign-in or sign-out is under way.");
+        }
+
+        return uploadLock;
     }
 
     /// <summary>
@@ -382,8 +482,10 @@ internal class AccountService
             return;
 
         // It came from the account, so this device owes nothing for it. Handing the same credential
-        // back churns nothing and keeps its refusal — the store compares before it writes.
-        _vpnProfileService.SetAccountAccessCode(currentProfile.VpnProfileId, accessCode, account.UserId);
+        // back churns nothing and keeps its refusal — the store compares before it writes. A code
+        // typed on the device and not uploaded stays, unless the access server refused it: the person
+        // removes it to use this one.
+        _vpnProfileService.SetAccountAccessCode(currentProfile.VpnProfileId, accessCode);
     }
 
     /// <summary>Forget the account on this device, premium included.</summary>
@@ -416,8 +518,7 @@ internal class AccountService
     /// <para>
     /// Nothing is destroyed: the store still owns that subscription, so Restore Purchase brings it
     /// back onto a new account, and an uploaded code stays in the account it was uploaded to. Only a
-    /// code typed on a device that never signed in is the device's own, and this path never runs
-    /// there.
+    /// code typed on the device and never uploaded is the device's own, which stays.
     /// </para>
     /// </summary>
     private void RemoveAccountAccessCode()

@@ -1,6 +1,4 @@
-﻿using System.Net;
-using System.Net.Sockets;
-using System.Text.Json;
+﻿using System.Text.Json;
 using VpnHood.AppLogic.Abstractions.Ads;
 using VpnHood.AppLogic.Api.App;
 using VpnHood.AppLogic.App;
@@ -22,7 +20,10 @@ using VpnHood.AppLogic.Abstractions.UiContexts;
 using VpnHood.Core.Client.VpnServices.Abstractions;
 using VpnHood.Core.Client.VpnServices.Abstractions.Messaging;
 using VpnHood.Core.Client.VpnServices.Abstractions.Requests;
+using VpnHood.Core.Client.VpnServices.Manager;
+using AdResult = VpnHood.Core.Client.Abstractions.AdResult;
 using AdRoute = VpnHood.Core.Client.Abstractions.AdRoute;
+using SessionInfo = VpnHood.Core.Client.Abstractions.SessionInfo;
 using TestAppUiContext = VpnHood.Test.TestHelper.TestAppUiContext;
 
 namespace VpnHood.AppLogic.Test.Tests;
@@ -756,13 +757,14 @@ public class AdTest : TestAppBase
         token.IsPublic = true;
         var vpnProfile = app.VpnProfileService.ImportAccessKey(token.ToAccessKey());
         await app.Connect(vpnProfile.VpnProfileId, TestCt, ConnectPlanId.PremiumByTrial);
-        var sessionId = client?.Session?.Info.SessionId ?? throw new InvalidOperationException("No session.");
+        var sessionInfo = WithAdRequirement(
+            client?.Session?.Info ?? throw new InvalidOperationException("No session."), AdRequirement.Rewarded);
+
         adProvider.LoadAdCompletionSource =
             new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
         var extension = app.Api.App.ExtendByRewardedAd(TestCt);
-        var automaticShow = app.AdManager.ShowAd(AppUiContext.RequiredContext, sessionId, AdRequirement.Rewarded,
-            TestCt);
+        var automaticShow = app.AdManager.ShowAd(AppUiContext.RequiredContext, sessionInfo, TestCt);
 
         // answered at once, while the extension's ad still loads; the load let go either way
         try {
@@ -775,6 +777,546 @@ public class AdTest : TestAppBase
         await extension;
         Assert.AreEqual(1, adProvider.LoadAdCount);
         Assert.IsNull(app.State.SessionStatus?.SessionExpirationTime, "The reward must be granted.");
+        Assert.AreEqual(AppConnectionState.Connected, app.State.ConnectionState);
+    }
+
+    // an app over a server that extends a session by a rewarded ad, its network the given one
+    // An extension's request for its session's wait, held before the service had it, reached the session the service
+    // made since in that one's place, whose traffic then went around the tunnel for an ad no one would show
+    [TestMethod]
+    public async Task A_delayed_extension_wait_cannot_put_a_replacement_session_in_passthrough()
+    {
+        using var accessManager = await TestHelper.CreateAccessManager();
+        await using var server = await TestHelper.CreateServer(accessManager);
+        var adProvider = new TestAdProvider(accessManager);
+        HoldingMessageClient? messageClient = null;
+        VpnHoodClient? client = null;
+        var device = new TestDevice(TestAppHelper, _ => new TestNullVpnAdapter()) {
+            MessageClientFactory = () => messageClient ?? throw new InvalidOperationException("No channel yet."),
+            ClientCreated = x => client = x
+        };
+
+        messageClient = new HoldingMessageClient(new TcpMessageClient(device.VpnServiceConfigFolder));
+        await using var app = CreateExtendableApp(accessManager, adProvider, device);
+        var profileId = await ImportPublicToken(app, accessManager);
+        await app.Connect(profileId, TestCt, ConnectPlanId.PremiumByTrial);
+        var firstClient = client;
+
+        // the extension's ask for its session's wait held before the service has it, while the service makes the
+        // session again by itself, the app's connection untouched
+        messageClient.Hold(nameof(ApiSetWaitForAdRequest));
+        var extension = app.Api.App.ExtendByRewardedAd(TestCt);
+        try {
+            await messageClient.Held.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+            var vpnService = device.VpnService ?? throw new InvalidOperationException("No VPN service.");
+            Assert.IsTrue(await vpnService.Connect(forceReconnect: true), "The service did not connect again.");
+            Assert.AreNotSame(firstClient, client, "The service kept its client.");
+        }
+        finally {
+            messageClient.Release();
+        }
+
+        // the old wait refused, or its show ended with its session: its own end, never the test's deadline
+        await AssertEnds(extension, TimeSpan.FromSeconds(20));
+        var ex = await Assert.ThrowsAsync<Exception>(() => extension);
+        Assert.IsTrue(ex is InvalidOperationException or OperationCanceledException, $"Another failure: {ex}");
+        var session = client?.Session ?? throw new InvalidOperationException("No session.");
+        Assert.IsFalse(session.AdHandler.IsWaitingForAd, "The old ad's wait reached the session made since.");
+    }
+
+    // Two servers whose access managers both gave session 1: the next session's ad was taken for the earlier session's
+    // show still on screen, so it never showed, and the old ad's result went to the new session's wait
+    [TestMethod]
+    public async Task A_new_connect_with_the_same_session_number_gets_its_own_ad()
+    {
+        using var firstAccessManager = await TestHelper.CreateAccessManager();
+        await using var firstServer = await TestHelper.CreateServer(firstAccessManager);
+        using var secondAccessManager = await TestHelper.CreateAccessManager();
+        await using var secondServer = await TestHelper.CreateServer(secondAccessManager);
+        var showCompletionSource =
+            new TaskCompletionSource<ShowAdResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var rewardedAdProvider = new TestAdProvider(firstAccessManager) {
+            ShowAdCompletionSource = showCompletionSource,
+            IsCancelIgnored = true
+        };
+
+        var interstitialAdProvider = new TestAdProvider(firstAccessManager, AdType.InterstitialAd);
+        VpnHoodClient? client = null;
+        var device = new TestDevice(TestAppHelper, _ => new TestNullVpnAdapter()) { ClientCreated = x => client = x };
+        firstAccessManager.CanExtendPremiumByAd = true;
+        var appOptions = TestAppHelper.CreateAppOptions();
+        appOptions.AdProviderItems = [
+            new AppAdProviderItem { AdProvider = rewardedAdProvider },
+            new AppAdProviderItem { AdProvider = interstitialAdProvider }
+        ];
+
+        await using var app = TestAppHelper.CreateClientApp(appOptions: appOptions, device: device);
+        var firstProfileId = await ImportPublicToken(app, firstAccessManager);
+        var secondToken = await secondAccessManager.CreateToken(TestCt, adRequirement: AdRequirement.Flexible);
+        var secondProfileId = app.VpnProfileService.ImportAccessKey(secondToken.ToAccessKey()).VpnProfileId;
+        await app.Connect(firstProfileId, TestCt, ConnectPlanId.PremiumByTrial);
+        var firstSessionId = client?.Session?.Info.SessionId;
+
+        // the extension's ad stays on screen past the disconnect; the other server's session asks for an ad
+        var extension = app.Api.App.ExtendByRewardedAd(TestCt);
+        await AssertEqualsWait(1, () => rewardedAdProvider.ShowAdCount);
+        await app.Disconnect();
+        var connect = app.Connect(secondProfileId, TestCt);
+        await app.WaitForState(AppConnectionState.WaitingForAd, TestCt);
+        Assert.AreEqual(firstSessionId, client?.Session?.Info.SessionId, "The servers gave different numbers.");
+
+        // the old ad closes: the new session's own ad has its turn
+        showCompletionSource.SetResult(ShowAdResult.Closed);
+        await connect.WaitAsync(TimeSpan.FromSeconds(20), TestCt);
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            extension.WaitAsync(TimeSpan.FromSeconds(10), TestCt));
+
+        Assert.AreEqual(1, interstitialAdProvider.ShowAdCount, "The new session's ad was never shown.");
+        Assert.AreEqual(AppConnectionState.Connected, app.State.ConnectionState);
+    }
+
+    // A connect's ad that ignored the disconnect's cancel held the app's one try at a time, so the next connect's ad,
+    // asked while it was still on screen, was dropped, and that session waited for an ad no one would show
+    [TestMethod]
+    public async Task A_connect_ad_that_ignores_its_cancel_leaves_the_next_connect_its_ad()
+    {
+        using var accessManager = await TestHelper.CreateAccessManager();
+        await using var server = await TestHelper.CreateServer(accessManager);
+        var showCompletionSource =
+            new TaskCompletionSource<ShowAdResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var adProvider = new TestAdProvider(accessManager, AdType.InterstitialAd) {
+            ShowAdCompletionSource = showCompletionSource,
+            IsCancelIgnored = true
+        };
+
+        var appOptions = TestAppHelper.CreateAppOptions();
+        appOptions.AdProviderItems = [new AppAdProviderItem { AdProvider = adProvider }];
+        await using var app = TestAppHelper.CreateClientApp(appOptions: appOptions,
+            device: TestHelper.CreateNullDevice());
+
+        var token = await accessManager.CreateToken(TestCt, adRequirement: AdRequirement.Flexible);
+        var profileId = app.VpnProfileService.ImportAccessKey(token.ToAccessKey()).VpnProfileId;
+
+        // the first connect's ad stays on screen past the disconnect, as a network's that takes no cancel
+        var firstConnect = app.Connect(profileId, TestCt);
+        await AssertEqualsWait(1, () => adProvider.ShowAdCount);
+        await app.Disconnect();
+        await AssertEnds(firstConnect, TimeSpan.FromSeconds(10));
+        await Assert.ThrowsExactlyAsync<UserCanceledException>(() => firstConnect);
+        var connect = app.Connect(profileId, TestCt);
+        await app.WaitForState(AppConnectionState.WaitingForAd, TestCt);
+
+        // the old ad closes: the new session's own ad has its turn
+        showCompletionSource.SetResult(ShowAdResult.Closed);
+        await connect.WaitAsync(TimeSpan.FromSeconds(20), TestCt);
+        Assert.AreEqual(2, adProvider.ShowAdCount, "The new session's ad was never shown.");
+        Assert.AreEqual(AppConnectionState.Connected, app.State.ConnectionState);
+    }
+
+    // The post delay was the ad manager's, not its show's session's: a session the service made in that one's place
+    // during the delay read as connected, and never got its own ad
+    [TestMethod]
+    public async Task A_session_made_again_during_the_post_delay_gets_its_own_ad()
+    {
+        using var accessManager = await TestHelper.CreateAccessManager();
+        await using var server = await TestHelper.CreateServer(accessManager);
+        var adProvider = new TestAdProvider(accessManager, AdType.InterstitialAd);
+        var appOptions = TestAppHelper.CreateAppOptions();
+        appOptions.AdOptions.ShowAdPostDelay = TimeSpan.FromSeconds(3);
+        appOptions.AdProviderItems = [new AppAdProviderItem { AdProvider = adProvider }];
+        VpnHoodClient? client = null;
+        var device = new TestDevice(TestAppHelper, _ => new TestNullVpnAdapter()) { ClientCreated = x => client = x };
+        await using var app = TestAppHelper.CreateClientApp(appOptions: appOptions, device: device);
+        var token = await accessManager.CreateToken(TestCt, adRequirement: AdRequirement.Flexible);
+        var profileId = app.VpnProfileService.ImportAccessKey(token.ToAccessKey()).VpnProfileId;
+
+        // the first session's ad has shown, its post delay under way
+        var connect = app.Connect(profileId, TestCt);
+        await AssertEqualsWait(true, () => app.AdManager.IsWaitingForPostDelay);
+        var firstClient = client;
+
+        // the service makes the session again by itself: its own ad comes, after the first one's delay
+        var vpnService = device.VpnService ?? throw new InvalidOperationException("No VPN service.");
+        var reconnect = vpnService.Connect(forceReconnect: true);
+        await AssertEqualsWait(2, () => adProvider.ShowAdCount, "The new session's ad was never shown.",
+            timeout: 20_000);
+
+        Assert.IsTrue(await reconnect.WaitAsync(TimeSpan.FromSeconds(20), TestCt),
+            "The service did not connect again.");
+
+        // its own post delay over, it is connected, its wait ended
+        Assert.AreNotSame(firstClient, client, "The service kept its client.");
+        await AssertEqualsWait(false, () => client?.Session?.AdHandler.IsWaitingForAd ?? true,
+            "The new session still waits for its ad.", timeout: 20_000);
+
+        await connect.WaitAsync(TimeSpan.FromSeconds(20), TestCt);
+        await AssertEqualsWait(AppConnectionState.Connected, () => app.State.ConnectionState);
+        Assert.AreEqual(2, adProvider.ShowAdCount, "An ad more than the two sessions' own showed.");
+    }
+
+    // A session the service made in another's place, waiting for its ad on the same route as the one before, was no
+    // change to the app, which never asked for its ad: the earlier session's held ad ended, and the new one waited for
+    // good. The session's identity counts for a waiting session
+    [TestMethod]
+    public async Task A_session_made_in_anothers_place_waiting_on_the_same_route_gets_its_ad()
+    {
+        using var accessManager = await TestHelper.CreateAccessManager();
+        await using var server = await TestHelper.CreateServer(accessManager);
+        var showCompletionSource =
+            new TaskCompletionSource<ShowAdResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var adProvider = new TestAdProvider(accessManager, AdType.InterstitialAd) {
+            ShowAdCompletionSource = showCompletionSource
+        };
+
+        var appOptions = TestAppHelper.CreateAppOptions();
+        appOptions.AdProviderItems = [new AppAdProviderItem { AdProvider = adProvider }];
+        VpnHoodClient? client = null;
+        var device = new TestDevice(TestAppHelper, _ => new TestNullVpnAdapter()) { ClientCreated = x => client = x };
+        await using var app = TestAppHelper.CreateClientApp(appOptions: appOptions, device: device);
+        var token = await accessManager.CreateToken(TestCt, adRequirement: AdRequirement.Flexible);
+        var profileId = app.VpnProfileService.ImportAccessKey(token.ToAccessKey()).VpnProfileId;
+
+        // the first session's ad on screen, the service makes the session again by itself, waiting on the same route
+        var connect = app.Connect(profileId, TestCt);
+        await AssertEqualsWait(1, () => adProvider.ShowAdCount);
+        var firstClient = client;
+        var vpnService = device.VpnService ?? throw new InvalidOperationException("No VPN service.");
+        var reconnect = vpnService.Connect(forceReconnect: true);
+        await AssertEqualsWait(true, () => client != firstClient && client?.Session?.AdHandler.IsWaitingForAd == true,
+            "The service did not make the session again.");
+
+        // the old ad closes: the new session's own ad comes
+        showCompletionSource.SetResult(ShowAdResult.Closed);
+        await AssertEqualsWait(2, () => adProvider.ShowAdCount, "The new session's ad was never shown.",
+            timeout: 20_000);
+
+        Assert.IsTrue(await reconnect.WaitAsync(TimeSpan.FromSeconds(20), TestCt),
+            "The service did not connect again.");
+
+        await connect.WaitAsync(TimeSpan.FromSeconds(20), TestCt);
+        await AssertEqualsWait(AppConnectionState.Connected, () => app.State.ConnectionState);
+    }
+
+    // An automatic show reserved the turn before it looked at its session, so one for a session the service had
+    // replaced took it, and the current session's show, finding a show under way, left that session's wait with none.
+    // An automatic show is admitted only for the session of the moment, under the reservation's lock
+    [TestMethod]
+    public async Task An_automatic_show_for_a_session_no_longer_the_services_is_not_admitted()
+    {
+        using var accessManager = await TestHelper.CreateAccessManager();
+        await using var server = await TestHelper.CreateServer(accessManager);
+        var adProvider = new TestAdProvider(accessManager);
+        VpnHoodClient? client = null;
+        var device = new TestDevice(TestAppHelper, _ => new TestNullVpnAdapter()) { ClientCreated = x => client = x };
+        await using var app = CreateExtendableApp(accessManager, adProvider, device);
+        var profileId = await ImportPublicToken(app, accessManager);
+        await app.Connect(profileId, TestCt, ConnectPlanId.PremiumByTrial);
+
+        // a session the service had before, by its server's ID and a local ID of its own
+        var currentInfo = client?.Session?.Info ?? throw new InvalidOperationException("No session.");
+        var node = JsonSerializer.SerializeToNode(WithAdRequirement(currentInfo, AdRequirement.Rewarded)) ??
+                   throw new InvalidOperationException("The session info has no JSON.");
+
+        node[nameof(SessionInfo.LocalSessionId)] = "a session made before";
+        var oldInfo = node.Deserialize<SessionInfo>() ?? throw new InvalidOperationException("No session info.");
+
+        Assert.IsNull(await app.AdManager.ShowAd(AppUiContext.RequiredContext, oldInfo, TestCt));
+        Assert.AreEqual(0, adProvider.ShowAdCount);
+    }
+
+    // A show whose session the service made again took its own result's refusal for a failed try, read the new
+    // session's route and went on with another ad for its own session there. A show reads only its own session's words,
+    // and ends at once, as at its session's end; the new session, waiting on another route, gets its own ad. It is
+    // made on the service's side alone before the held result goes: a look of the app's at it may wait for the channel
+    // that result holds
+    [TestMethod]
+    public async Task A_show_whose_session_was_made_again_ends_at_its_refused_result()
+    {
+        using var accessManager = await TestHelper.CreateAccessManager();
+        await using var server = await TestHelper.CreateServer(accessManager);
+        var adProvider = new TestAdProvider(accessManager);
+        var interstitialProvider = new TestAdProvider(accessManager, AdType.InterstitialAd);
+        HoldingMessageClient? messageClient = null;
+        VpnHoodClient? client = null;
+        var device = new TestDevice(TestAppHelper, _ => new TestNullVpnAdapter()) {
+            MessageClientFactory = () => messageClient ?? throw new InvalidOperationException("No channel yet."),
+            ClientCreated = x => client = x
+        };
+
+        messageClient = new HoldingMessageClient(new TcpMessageClient(device.VpnServiceConfigFolder));
+        await using var app = CreateExtendableApp(accessManager, adProvider, device, interstitialProvider);
+        var profileId = await ImportPublicToken(app, accessManager);
+        await app.Connect(profileId, TestCt, ConnectPlanId.PremiumByTrial);
+
+        // the extension's ad shown on its route around the tunnel, its result held before the service has it
+        messageClient.Hold(nameof(ApiSetAdOkRequest));
+        var extension = app.Api.App.ExtendByRewardedAd(TestCt);
+        var reconnect = await MakeSessionAgainWhileResultHeld(messageClient, device, accessManager, () => client);
+
+        // the refusal ends the show as its session's end, with no other ad of its own; the new session gets its own
+        await AssertEnds(extension, TimeSpan.FromSeconds(20));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => extension);
+        Assert.IsTrue(await reconnect.WaitAsync(TimeSpan.FromSeconds(20), TestCt), "The new session did not connect.");
+        Assert.AreEqual(1, adProvider.ShowAdCount, "Another rewarded ad was shown for the session gone.");
+        Assert.AreEqual(1, interstitialProvider.ShowAdCount, "The new session's own ad was not shown once.");
+    }
+
+    // The service makes the session again by itself while the show's result is held, and the new session waits for an
+    // ad of its own before its VPN; the result goes once the service shows it so
+    private async Task<Task<bool>> MakeSessionAgainWhileResultHeld(HoldingMessageClient messageClient,
+        TestDevice device, TestAccessManager accessManager, Func<VpnHoodClient?> getClient)
+    {
+        try {
+            await messageClient.Held.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+            var firstClient = getClient();
+            accessManager.SessionAdRequirement = AdRequirement.Flexible;
+            var vpnService = device.VpnService ?? throw new InvalidOperationException("No VPN service.");
+            var reconnect = vpnService.Connect(forceReconnect: true);
+            await AssertEqualsWait(true, () => getClient() is { } client && client != firstClient &&
+                                               client.Session?.Status.AdRoute == AdRoute.BeforeVpn,
+                "The service did not make the session again, waiting for its own ad before its VPN.");
+
+            return reconnect;
+        }
+        finally {
+            messageClient.Release();
+        }
+    }
+
+    // A rewarded result that named its session but carried no ad data took the session's wait for done even where the
+    // session waited for no ad, which the manager's word says is refused. A named rewarded result needs the wait,
+    // with its data or without
+    [TestMethod]
+    public async Task A_named_rewarded_result_without_data_needs_its_sessions_wait()
+    {
+        using var accessManager = await TestHelper.CreateAccessManager();
+        await using var server = await TestHelper.CreateServer(accessManager);
+        var adProvider = new TestAdProvider(accessManager);
+        VpnHoodClient? client = null;
+        var device = new TestDevice(TestAppHelper, _ => new TestNullVpnAdapter()) { ClientCreated = x => client = x };
+        await using var app = CreateExtendableApp(accessManager, adProvider, device);
+        var profileId = await ImportPublicToken(app, accessManager);
+        await app.Connect(profileId, TestCt, ConnectPlanId.PremiumByTrial);
+
+        // the session up, waiting for no ad; a manager of its own sends the result, as another app part's would
+        var session = client?.Session ?? throw new InvalidOperationException("No session.");
+        using var manager = new VpnServiceManager(device, eventWatcherInterval: null);
+        var adResult = new AdResult { AdData = null, IsClicked = false, NetworkName = "test" };
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            manager.SetAdOk(session.Info.LocalSessionId, adResult, isRewarded: true, TestCt));
+    }
+
+    // a task's own end within the time given, so an assertion on how it ended never takes the test's deadline for it
+    private static async Task AssertEnds(Task task, TimeSpan timeout)
+    {
+        var ended = await Task.WhenAny(task, Task.Delay(timeout)).ConfigureAwait(false);
+        Assert.AreSame(task, ended, "The task did not end in time.");
+    }
+
+    // the session as the service shows it, but asking for the ad given, as a server's word would
+    private static SessionInfo WithAdRequirement(SessionInfo sessionInfo, AdRequirement adRequirement)
+    {
+        var node = JsonSerializer.SerializeToNode(sessionInfo) ??
+                   throw new InvalidOperationException("The session info has no JSON.");
+
+        node[nameof(SessionInfo.AdRequirement)] = JsonSerializer.SerializeToNode(adRequirement);
+        return node.Deserialize<SessionInfo>() ?? throw new InvalidOperationException("The session info is gone.");
+    }
+
+    private VpnHoodApp CreateExtendableApp(TestAccessManager accessManager, TestAdProvider adProvider,
+        TestDevice device, TestAdProvider? interstitialProvider = null)
+    {
+        accessManager.CanExtendPremiumByAd = true;
+        var appOptions = TestAppHelper.CreateAppOptions();
+        appOptions.AdProviderItems = interstitialProvider == null
+            ? [new AppAdProviderItem { AdProvider = adProvider }]
+            : [
+                new AppAdProviderItem { AdProvider = adProvider },
+                new AppAdProviderItem { AdProvider = interstitialProvider }
+            ];
+
+        return TestAppHelper.CreateClientApp(appOptions: appOptions, device: device);
+    }
+
+    // the server's public key in the app: the profile its connects use
+    private async Task<Guid> ImportPublicToken(VpnHoodApp app, TestAccessManager accessManager)
+    {
+        var token = await accessManager.CreateToken(TestCt);
+        token.IsPublic = true;
+        return app.VpnProfileService.ImportAccessKey(token.ToAccessKey()).VpnProfileId;
+    }
+
+    // An extension's ad, on its caller's token, outlived the disconnect: the person waited on it after the session it
+    // was for had ended
+    [TestMethod]
+    public async Task A_disconnect_ends_an_extensions_ad()
+    {
+        using var accessManager = await TestHelper.CreateAccessManager();
+        await using var server = await TestHelper.CreateServer(accessManager);
+        var adProvider = new TestAdProvider(accessManager) {
+            ShowAdCompletionSource = new TaskCompletionSource<ShowAdResult>(
+                TaskCreationOptions.RunContinuationsAsynchronously)
+        };
+
+        await using var app = CreateExtendableApp(accessManager, adProvider, TestHelper.CreateNullDevice());
+        var profileId = await ImportPublicToken(app, accessManager);
+        await app.Connect(profileId, TestCt, ConnectPlanId.PremiumByTrial);
+
+        // the extension's ad is on screen as the person disconnects
+        var extension = app.Api.App.ExtendByRewardedAd(TestCt);
+        await AssertEqualsWait(1, () => adProvider.ShowAdCount);
+        await app.Disconnect();
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            extension.WaitAsync(TimeSpan.FromSeconds(10), TestCt));
+    }
+
+    // An extension's ad that closed after a disconnect and a new connect told its result to the new session, which took
+    // the old session's reward
+    [TestMethod]
+    public async Task Extension_completion_cannot_reward_a_reconnected_session()
+    {
+        using var accessManager = await TestHelper.CreateAccessManager();
+        await using var server = await TestHelper.CreateServer(accessManager);
+        var showCompletionSource =
+            new TaskCompletionSource<ShowAdResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var adProvider = new TestAdProvider(accessManager) {
+            ShowAdCompletionSource = showCompletionSource,
+            IsCancelIgnored = true
+        };
+
+        await using var app = CreateExtendableApp(accessManager, adProvider, TestHelper.CreateNullDevice());
+        var profileId = await ImportPublicToken(app, accessManager);
+        await app.Connect(profileId, TestCt, ConnectPlanId.PremiumByTrial);
+
+        // the extension's ad stays on screen while the person disconnects and connects again
+        var extension = app.Api.App.ExtendByRewardedAd(TestCt);
+        await AssertEqualsWait(1, () => adProvider.ShowAdCount);
+        await app.Disconnect();
+        await app.Connect(profileId, TestCt, ConnectPlanId.PremiumByTrial);
+        Assert.IsNotNull(app.State.SessionStatus?.SessionExpirationTime);
+
+        // then the old ad closes, its reward earned
+        showCompletionSource.SetResult(ShowAdResult.Closed);
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            extension.WaitAsync(TimeSpan.FromSeconds(10), TestCt));
+
+        await app.ForceUpdateState(TestCt);
+        Assert.IsNotNull(app.State.SessionStatus?.SessionExpirationTime, "The new session took the old ad's reward.");
+    }
+
+    // A connect's ad that met an earlier session's extension still on screen was left to it: nothing showed the new
+    // session its own ad, and the old ad's result ended its wait
+    [TestMethod]
+    public async Task A_new_connect_gets_its_ad_after_the_previous_show_ends()
+    {
+        using var accessManager = await TestHelper.CreateAccessManager();
+        await using var server = await TestHelper.CreateServer(accessManager);
+        var showCompletionSource =
+            new TaskCompletionSource<ShowAdResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var adProvider = new TestAdProvider(accessManager) {
+            ShowAdCompletionSource = showCompletionSource,
+            IsCancelIgnored = true
+        };
+
+        await using var app = CreateExtendableApp(accessManager, adProvider, TestHelper.CreateNullDevice());
+        var profileId = await ImportPublicToken(app, accessManager);
+        await app.Connect(profileId, TestCt, ConnectPlanId.PremiumByTrial);
+
+        // the extension's ad stays on screen past the disconnect; the next connect asks for a rewarded ad
+        var extension = app.Api.App.ExtendByRewardedAd(TestCt);
+        await AssertEqualsWait(1, () => adProvider.ShowAdCount);
+        await app.Disconnect();
+        var connect = app.Connect(profileId, TestCt, ConnectPlanId.PremiumByRewardedAd);
+        await app.WaitForState(AppConnectionState.WaitingForAd, TestCt);
+
+        // the old ad closes: the new session's own ad has its turn
+        showCompletionSource.SetResult(ShowAdResult.Closed);
+        await connect.WaitAsync(TimeSpan.FromSeconds(20), TestCt);
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            extension.WaitAsync(TimeSpan.FromSeconds(10), TestCt));
+
+        Assert.AreEqual(2, adProvider.ShowAdCount, "The new session's ad was never shown.");
+        Assert.AreEqual(AppConnectionState.Connected, app.State.ConnectionState);
+    }
+
+    // An earlier session's extension that failed after a new connect moved the new session's wait to its next route, so
+    // the new session's ad skipped the route it waited on
+    [TestMethod]
+    public async Task Old_failure_cannot_advance_the_next_route()
+    {
+        using var accessManager = await TestHelper.CreateAccessManager();
+        await using var server = await TestHelper.CreateServer(accessManager);
+        var showCompletionSource =
+            new TaskCompletionSource<ShowAdResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var adProvider = new TestAdProvider(accessManager) {
+            ShowAdCompletionSource = showCompletionSource,
+            IsCancelIgnored = true
+        };
+
+        VpnHoodClient? client = null;
+        var device = new TestDevice(TestAppHelper, _ => new TestNullVpnAdapter()) { ClientCreated = x => client = x };
+        await using var app = CreateExtendableApp(accessManager, adProvider, device);
+        var profileId = await ImportPublicToken(app, accessManager);
+        await app.Connect(profileId, TestCt, ConnectPlanId.PremiumByTrial);
+        var extension = app.Api.App.ExtendByRewardedAd(TestCt);
+        await AssertEqualsWait(1, () => adProvider.ShowAdCount);
+        await app.Disconnect();
+        var connect = app.Connect(profileId, TestCt, ConnectPlanId.PremiumByRewardedAd);
+        await app.WaitForState(AppConnectionState.WaitingForAd, TestCt);
+        var waitedRoute = client?.Session?.Status.AdRoute ?? throw new InvalidOperationException("No ad route.");
+
+        // the routes the loads from here on are on; then the old ad fails, its later ads show at once
+        List<AdRoute?> loadRoutes = [];
+        adProvider.LoadAdCallback = () => {
+            loadRoutes.Add(client?.Session?.Status.AdRoute);
+            return Task.CompletedTask;
+        };
+
+        adProvider.ShowAdCompletionSource = null;
+        showCompletionSource.SetException(new ShowAdException("The old ad failed for the test."));
+        await connect.WaitAsync(TimeSpan.FromSeconds(20), TestCt);
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            extension.WaitAsync(TimeSpan.FromSeconds(10), TestCt));
+
+        CollectionAssert.AreEqual(new AdRoute?[] { waitedRoute }, loadRoutes, "The old failure moved the new route.");
+    }
+
+    // An earlier session's extension whose window went after a new connect stopped the new session's wait as its own
+    // cleanup, and the new connect failed
+    [TestMethod]
+    public async Task Lost_extension_start_cleanup_cannot_stop_the_next_wait()
+    {
+        using var accessManager = await TestHelper.CreateAccessManager();
+        await using var server = await TestHelper.CreateServer(accessManager);
+        var loadCompletionSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var adProvider = new TestAdProvider(accessManager) {
+            LoadAdCompletionSource = loadCompletionSource,
+            IsCancelIgnored = true
+        };
+
+        await using var app = CreateExtendableApp(accessManager, adProvider, TestHelper.CreateNullDevice());
+        var profileId = await ImportPublicToken(app, accessManager);
+        await app.Connect(profileId, TestCt, ConnectPlanId.PremiumByTrial);
+        var extension = app.Api.App.ExtendByRewardedAd(TestCt);
+        await AssertEqualsWait(1, () => adProvider.LoadAdCount);
+        await app.Disconnect();
+        var connect = app.Connect(profileId, TestCt, ConnectPlanId.PremiumByRewardedAd);
+        await app.WaitForState(AppConnectionState.WaitingForAd, TestCt);
+
+        // the old ad's window goes, so it ends its wait; the new session's ad then loads at once
+        adProvider.LoadAdCompletionSource = null;
+        loadCompletionSource.SetException(new UiContextNotAvailableException());
+        await connect.WaitAsync(TimeSpan.FromSeconds(20), TestCt);
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            extension.WaitAsync(TimeSpan.FromSeconds(10), TestCt));
+
         Assert.AreEqual(AppConnectionState.Connected, app.State.ConnectionState);
     }
 
@@ -1259,11 +1801,14 @@ public class AdTest : TestAppBase
         Assert.AreEqual(isNamed, item.CanShowOverVpn, "The loaders read the mark on the route through the tunnel.");
     }
 
+    // A private DNS the app does not allow fails the ad as an ad blocker's: the connect ends at the first failed load,
+    // with no preload and no second load whose own connection a TLS failure elsewhere could break
     [TestMethod]
     public async Task Adblocker_exception()
     {
         // create client app
         var appOptions = TestAppHelper.CreateAppOptions();
+        appOptions.AdOptions.PreloadAd = false;
         appOptions.DeviceUiProvider = new TestDeviceUiProvider {
             SystemPrivateDns = new PrivateDns {
                 Provider = "adblocker.test", //this would be failed
@@ -1271,37 +1816,21 @@ public class AdTest : TestAppBase
             }
         };
 
-        // simulate adblocker by making ad load to fail with adblocker exception and also blocking ad provider endpoint
-        await using var appDom = await AppClientServerDom.Create(TestAppHelper, 
+        await using var appDom = await AppClientServerDom.Create(TestAppHelper,
             adProviderAdType: AdType.InterstitialAd, appOptions: appOptions);
 
         var adProvider = appDom.TestAdProvider;
-        var app = appDom.App;
+        adProvider.FailLoad = true;
 
-        // simulate adblocker
-        adProvider.LoadAdCompletionSource = new TaskCompletionSource();
-        adProvider.LoadAdCallback = async () => {
-            if (adProvider.LoadAdCount == 1) // fail first time to use after adapter load
-                throw new LoadAdException("Test load failed.");
-
-            // simulate adblocker
-            using var tcpClient = new TcpClient();
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-            await tcpClient.ConnectAsync(new IPEndPoint(MockEps.HttpsV4EndPoint1.Address, 853), timeout.Token);
-            throw new LoadAdException("Test load failed.");
-        };
-
-        // connect
+        // connect: the failed load is the ad blocker's, which ends the connect
         var token = await appDom.AccessManager.CreateToken(TestCt, adRequirement: AdRequirement.Flexible);
-        var vpnProfile = app.VpnProfileService.ImportAccessKey(token.ToAccessKey());
-        _ = app.Connect(vpnProfile.VpnProfileId, cancellationToken: TestCt);
+        var vpnProfile = appDom.App.VpnProfileService.ImportAccessKey(token.ToAccessKey());
+        await Assert.ThrowsExactlyAsync<AdBlockerException>(() =>
+            appDom.App.Connect(vpnProfile.VpnProfileId, cancellationToken: TestCt));
 
-        // we don't use tls over dns detection, so the ad should fail after first attempt by checking the provider
-        await AssertEqualsWait(1, () => adProvider.LoadAdCount);
-
-        // wait for AdBlockerException
-        await AssertEqualsWait(AppConnectionState.None, () => app.State.ConnectionState);
-        Assert.AreEqual(nameof(AdBlockerException), app.State.LastError?.TypeName);
+        Assert.AreEqual(1, adProvider.LoadAdCount);
+        Assert.AreEqual(AppConnectionState.None, appDom.App.State.ConnectionState);
+        Assert.AreEqual(nameof(AdBlockerException), appDom.App.State.LastError?.TypeName);
     }
 
     [TestMethod]

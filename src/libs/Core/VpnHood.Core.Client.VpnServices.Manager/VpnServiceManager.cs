@@ -68,8 +68,9 @@ public class VpnServiceManager : IDisposable
     private readonly Job _updateConnectionInfoJob;
 
     /// <summary>
-    /// Occurs when the connection's state, whether its adapter has started, or the route of the ad its session waits for
-    /// changes; raised on the thread pool.
+    /// Occurs when the connection's state, whether its adapter has started, the route of the ad its session waits for,
+    /// or which session waits for an ad (<see cref="SessionInfo.LocalSessionId"/> and
+    /// <see cref="SessionInfo.SessionId"/>) changes; raised on the thread pool.
     /// </summary>
     public event EventHandler? StateChanged;
 
@@ -344,8 +345,9 @@ public class VpnServiceManager : IDisposable
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>
     /// A task that completes once the info is refreshed. Where the service cannot be reached, or does not answer in 10
-    /// seconds, its info becomes <see cref="ClientState.Disposed"/>, or <see cref="ClientState.None"/> while a stop runs;
-    /// any other failure is logged, and the last info stays.
+    /// seconds, its info becomes <see cref="ClientState.Disposed"/>, or <see cref="ClientState.None"/> while a stop
+    /// runs, unless the status file holds the service's own end, which it takes, or cannot be read, which leaves the
+    /// info to the next refresh; any other failure is logged, and the last info stays.
     /// </returns>
     public Task RefreshState(CancellationToken cancellationToken) =>
         TryRefreshConnectionInfo(true, cancellationToken);
@@ -394,13 +396,14 @@ public class VpnServiceManager : IDisposable
             return _stateStore.ConnectionInfo;
         }
 
-        // the file first, which the service writes at each change. A request only for a started session with no error,
-        // and none once a start has begun, as a failed one would set Disposed
+        // The file first, which the service writes at each change. A request only for a started session with no error,
+        // or a status the start could not read, which the service's answer tells; none once a start has begun, as a
+        // failed one would set Disposed
         var fileInfo = await _stateStore.TryRead(cancellationToken).Vhc();
         AcceptLook(fileInfo);
         _connectionInfoRefreshedTime = FastDateTime.UtcNow;
         if (_startGuard.IsInitializing || _stateStore.ConnectionInfo.Error != null ||
-            !_stateStore.ConnectionInfo.IsStarted())
+            !(_stateStore.ConnectionInfo.IsStarted() || _stateStore.IsStatusUnread))
             return _stateStore.ConnectionInfo;
 
         try {
@@ -419,14 +422,17 @@ public class VpnServiceManager : IDisposable
             VhLogger.Instance.LogDebug(ex, "A status request found the service not ready while a stop is under way.");
         }
         catch (VpnServiceNotReadyException ex) {
+            // the service's own end in the file stays, and a file that cannot be read leaves the state to the next look
             if (_stateStore.ConnectionInfo.ClientState != ClientState.Disposed) {
                 VhLogger.Instance.LogDebug(ex, "Could not update connection info.");
-                await _stateStore.Set(ClientState.Disposed, _stateStore.ConnectionInfo.Error?.ToException()).Vhc();
+                await _stateStore.TryResolveLostChannel(ClientState.Disposed,
+                    _stateStore.ConnectionInfo.Error?.ToException()).Vhc();
             }
         }
         catch (VpnServiceUnreachableException) when (isStopWait) {
-            // the stop's own look, after its disconnect: a service it cannot reach has ended
-            await _stateStore.Set(ClientState.None, ex: null).Vhc();
+            // the stop's own look, after its disconnect: a service it cannot reach has ended, by its own end in the
+            // file where it left one
+            await _stateStore.TryResolveLostChannel(ClientState.None, ex: null).Vhc();
         }
         catch (VpnServiceUnreachableException ex) when (_stopLock.IsLocked) {
             // not the stop's look: its failure tells nothing of the disconnect, whose own looks decide the end
@@ -441,8 +447,9 @@ public class VpnServiceManager : IDisposable
 
             _vpnServiceUnreachableCount++;
 
-            if (_vpnServiceUnreachableCount == VpnServiceUnreachableThreshold)
-                await _stateStore.Set(ClientState.Disposed, ex).Vhc();
+            // from the threshold on, as an end that could not be resolved, its file unread, leaves the state started
+            if (_vpnServiceUnreachableCount >= VpnServiceUnreachableThreshold)
+                await _stateStore.TryResolveLostChannel(ClientState.Disposed, ex).Vhc();
 
             if (_vpnServiceUnreachableCount == 1)
                 VhLogger.Instance.LogError(ex, "Could not update connection info.");
@@ -581,7 +588,9 @@ public class VpnServiceManager : IDisposable
     /// </param>
     /// <returns>
     /// A task whose result is <see langword="true"/> if the service has ended, or had, by its word or as it can no longer
-    /// be reached, or has said no word yet; otherwise, <see langword="false"/>, which it logs.
+    /// be reached, or has said no word yet; otherwise, <see langword="false"/>, which it logs, a service that can no
+    /// longer be reached included where its status file cannot be read, as its end there, a revoke's say, would be
+    /// lost.
     /// </returns>
     /// <remarks>
     /// It throws only for a bad timeout; a second call waits for the one under way. Requests under way end first, and
@@ -678,10 +687,17 @@ public class VpnServiceManager : IDisposable
                                    ex is VpnServiceUnreachableException unreachable && IsChannelRefused(unreachable)) {
             // A channel gone or refusing is a service ended, as one that died in its teardown, its Disconnecting left
             // in the file for good; each channel tells it so (TCP: its file missing). Not a failed read of that file,
-            // nor a connection cut after the request, which the service may have taken: the wait below reads that end
+            // nor a connection cut after the request, which the service may have taken: the wait below reads that end.
+            // Its own end in the file stays, a revoke's say; one the file may hold but cannot be read leaves the stop
+            // unresolved
             VhLogger.Instance.LogDebug(ex, "The VpnService's channel is gone, so it has ended.");
-            await SetEndedByLostChannel().Vhc();
-            return true;
+            if (await _stateStore.TryResolveLostChannel(ClientState.None, ex: null).Vhc())
+                return true;
+
+            VhLogger.Instance.LogError(ex,
+                "Could not stop the VpnService: its channel is gone, but its status cannot be read.");
+
+            return false;
         }
         catch (Exception ex) {
             VhLogger.Instance.LogDebug(ex, "Could not send disconnect request. ClientState: {ClientState}",
@@ -773,16 +789,6 @@ public class VpnServiceManager : IDisposable
         return ex.InnerException is SocketException { SocketErrorCode: SocketError.ConnectionRefused };
     }
 
-    // the service's own last word where it ended so, a revoke's reason say; else None, as a stop's look writes
-    private async Task SetEndedByLostChannel()
-    {
-        if (await TryReadStatusNow().Vhc() is
-            { CreatedTime: not null, ClientState: ClientState.None or ClientState.Disposed } endWord)
-            _stateStore.AcceptFile(endWord);
-        else
-            await _stateStore.Set(ClientState.None, ex: null).Vhc();
-    }
-
     // the status file as it is now, or null where it cannot be read in a moment: a stop throws nothing of its reads
     private async Task<ConnectionInfo?> TryReadStatusNow()
     {
@@ -858,6 +864,10 @@ public class VpnServiceManager : IDisposable
     /// <summary>
     /// Tells the VPN service the app is about to show the ad the session requires, so the session waits for it.
     /// </summary>
+    /// <param name="localSessionId">
+    /// The session the ad is for (<see cref="SessionInfo.LocalSessionId"/>), which the service refuses the request for
+    /// where it is no longer its session; or <see langword="null"/> for the session of the moment.
+    /// </param>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>A task that completes once the service took it.</returns>
     /// <exception cref="Exception">The service refused it: its error, as <see cref="ClientExceptionConverter"/> makes it.</exception>
@@ -866,12 +876,17 @@ public class VpnServiceManager : IDisposable
     /// <exception cref="OperationCanceledException">
     /// <paramref name="cancellationToken"/> was canceled, or a stop (<see cref="TryStop"/>) ended the request.
     /// </exception>
-    public Task SetWaitForAd(CancellationToken cancellationToken)
+    public Task SetWaitForAd(string? localSessionId, CancellationToken cancellationToken)
     {
-        return SendRequest(new ApiSetWaitForAdRequest(), cancellationToken);
+        return SendRequest(new ApiSetWaitForAdRequest { LocalSessionId = localSessionId }, cancellationToken);
     }
 
     /// <summary>Tells the VPN service the ad the session waits for was shown.</summary>
+    /// <param name="localSessionId">
+    /// The session the ad is for (<see cref="SessionInfo.LocalSessionId"/>), which the service refuses the request for
+    /// where it is no longer its session, or where a rewarded ad's session waits for no ad; or <see langword="null"/>
+    /// for the session of the moment.
+    /// </param>
     /// <param name="adResult">The ad's result.</param>
     /// <param name="isRewarded">
     /// <see langword="true"/> if it was a rewarded ad, whose data the service sends the server where it has any.
@@ -884,12 +899,14 @@ public class VpnServiceManager : IDisposable
     /// <exception cref="OperationCanceledException">
     /// <paramref name="cancellationToken"/> was canceled, or a stop (<see cref="TryStop"/>) ended the request.
     /// </exception>
-    public Task SetAdOk(AdResult adResult, bool isRewarded, CancellationToken cancellationToken)
+    public Task SetAdOk(string? localSessionId, AdResult adResult, bool isRewarded,
+        CancellationToken cancellationToken)
     {
         return SendRequest(
             new ApiSetAdOkRequest {
                 AdResult = adResult,
-                IsRewarded = isRewarded
+                IsRewarded = isRewarded,
+                LocalSessionId = localSessionId
             },
             cancellationToken);
     }
@@ -899,6 +916,10 @@ public class VpnServiceManager : IDisposable
     /// route at once, where one is left and <paramref name="tryNextRoute"/> is <see langword="true"/>, which the
     /// connection's info shows once this returns (<see cref="SessionStatus.AdRoute"/>), or else ends its wait.
     /// </summary>
+    /// <param name="localSessionId">
+    /// The session the ad is for (<see cref="SessionInfo.LocalSessionId"/>), which the service refuses the request for
+    /// where it is no longer its session; or <see langword="null"/> for the session of the moment.
+    /// </param>
     /// <param name="ex">The error the ad failed with.</param>
     /// <param name="tryNextRoute"><see langword="false"/> for a failure no route helps, as an ad blocker's.</param>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
@@ -909,11 +930,13 @@ public class VpnServiceManager : IDisposable
     /// <exception cref="OperationCanceledException">
     /// <paramref name="cancellationToken"/> was canceled, or a stop (<see cref="TryStop"/>) ended the request.
     /// </exception>
-    public Task SetAdFailed(Exception ex, bool tryNextRoute, CancellationToken cancellationToken)
+    public Task SetAdFailed(string? localSessionId, Exception ex, bool tryNextRoute,
+        CancellationToken cancellationToken)
     {
         return SendRequest(new ApiAdFailedRequest {
             ApiError = ex.ToApiError(),
-            TryNextRoute = tryNextRoute
+            TryNextRoute = tryNextRoute,
+            LocalSessionId = localSessionId
         }, cancellationToken);
     }
 

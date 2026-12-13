@@ -63,6 +63,44 @@ public partial class WebFrontTest : TestBase
         Assert.AreEqual(keepsConnection, next == WebFrontNext.NextRequest);
     }
 
+    // A download closed its connection after its body, where Kestrel keeps it for the next request: a probe's tell. A
+    // file and the random data alike; the connection closes only where the request asks
+    [TestMethod]
+    [DataRow("file.txt", "HTTP/1.1\r\nHost: x", true)]
+    [DataRow("random?size=1", "HTTP/1.1\r\nHost: x", true)]
+    [DataRow("file.txt", "HTTP/1.1\r\nHost: x\r\nConnection: close", false)]
+    [DataRow("file.txt", "HTTP/1.0", false)]
+    [DataRow("file.txt", "HTTP/1.0\r\nConnection: keep-alive", true)]
+    public async Task A_download_keeps_the_connection_as_kestrel_does(string target, string versionAndHeaders,
+        bool keepsConnection)
+    {
+        var downloadsPath = Path.Combine(TestHelper.WorkingPath, $"downloads-{Guid.CreateVersion7():N}");
+        Directory.CreateDirectory(downloadsPath);
+        await File.WriteAllTextAsync(Path.Combine(downloadsPath, "file.txt"), "public", TestCt);
+        await File.WriteAllTextAsync(Path.Combine(downloadsPath, "random"), "", TestCt);
+        using var accessManager = await TestHelper.CreateAccessManager();
+        await using var server = await TestHelper.CreateServer(accessManager, downloadsPath: downloadsPath);
+        var token = await TestHelper.CreateAccessToken(server);
+        using var tcpClient = new TcpClient();
+        await using var sslStream = await ConnectTls(tcpClient, token);
+
+        await sslStream.WriteAsync(Encoding.ASCII.GetBytes($"GET /downloads/{target} {versionAndHeaders}\r\n\r\n"),
+            TestCt);
+
+        var head = await ReadReplyHead(sslStream);
+        StringAssert.StartsWith(head, "HTTP/1.1 200 OK\r\nContent-Length: ");
+        Assert.AreEqual(keepsConnection, !head.Contains("\r\nConnection: close\r\n"), head);
+        await ReadBody(sslStream, long.Parse(Regex.Match(head, "Content-Length: (\\d+)").Groups[1].Value));
+
+        // the connection's next request, or its end
+        if (keepsConnection) {
+            await sslStream.WriteAsync("GET / HTTP/1.1\r\nHost: x\r\n\r\n"u8.ToArray(), TestCt);
+            StringAssert.StartsWith(await ReadReplyHead(sslStream), "HTTP/1.1 401 Unauthorized\r\n");
+        }
+        else
+            Assert.AreEqual(0, await sslStream.ReadAsync(new byte[1], TestCt), "The connection stayed.");
+    }
+
     [TestMethod]
     [DataRow(8190, 0)]
     [DataRow(8191, 414)]
@@ -544,6 +582,18 @@ public partial class WebFrontTest : TestBase
         }
 
         return head.ToString();
+    }
+
+    private async Task ReadBody(Stream stream, long length)
+    {
+        var buffer = new byte[64 * 1024];
+        for (var remaining = length; remaining > 0;) {
+            var read = await stream.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, remaining)), TestCt);
+            if (read == 0)
+                throw new EndOfStreamException("The connection closed before the body's end.");
+
+            remaining -= read;
+        }
     }
 
     private sealed class TestConnection : IDisposable

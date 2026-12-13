@@ -10,6 +10,7 @@ using Microsoft.Extensions.Logging;
 using VpnHood.AppLogic.Api.App;
 using VpnHood.AppLogic.Api.HttpClients;
 using VpnHood.AppLogic.Api.WebHost;
+using VpnHood.AppLogic.Api.WebHost.Listeners;
 using VpnHood.AppLogic.App;
 using VpnHood.AppLogic.App.Settings;
 using VpnHood.AppLogic.App.Utils;
@@ -1363,6 +1364,72 @@ public class WebServerTest : TestAppBase
         readCount = lan.ReadCount;
         await remote.WatchdogTick(TestCt);
         Assert.AreEqual(readCount, lan.ReadCount, "A tick found the host short of a listener.");
+    }
+
+    // CavemanTcp binds at once, but says it listens only once its accept loop, which a task runs, has begun: a look
+    // right after a start took the live listener for dead
+    [TestMethod]
+    public void A_listener_says_it_listens_as_its_start_returns()
+    {
+        for (var i = 0; i < 20; i++) {
+            var port = VhUtils.GetFreeTcpEndPoint(IPAddress.Loopback).Port;
+            using var listener = new WebServerListener("test", IPAddress.Loopback, port, new TestWebServerFactory());
+            listener.Start();
+            Assert.IsTrue(listener.IsListening, "A live listener read as dead.");
+        }
+    }
+
+    // A start whose accept loop a busy pool had not begun in its time threw, and the listener went: remote access moved
+    // off its port. The listener stays bound, with a warning, and listens once its loop runs. The start never hears the
+    // loop begin, as where a pool too busy to run it in time holds it
+    [TestMethod]
+    public async Task A_listener_whose_accept_loop_is_late_stays_bound()
+    {
+        var logCapture = TestLogCapture.Instance; // in the log before the start
+        var port = VhUtils.GetFreeTcpEndPoint(IPAddress.Loopback).Port;
+        using var listener = new WebServerListener("late", IPAddress.Loopback, port, new TestWebServerFactory()) {
+            AcceptLoopStartTimeout = TimeSpan.FromMilliseconds(300),
+            IsAcceptLoopStarted = _ => false
+        };
+
+        listener.Start();
+        Assert.IsTrue(logCapture.GetWarnings().Any(x => x.StartsWith(
+            "The late web server listener has not begun to accept connections", StringComparison.Ordinal)));
+
+        await AssertEqualsWait(true, () => listener.IsListening);
+        Assert.IsTrue(await listener.IsReachable(TestCt));
+    }
+
+    // A tick right after a start took the live listener for dead, before its accept loop had begun: it read the LAN
+    // again, bound the listener anew and raised Restarted, which reloads the page. One that is gone still comes back
+    [TestMethod]
+    public async Task A_bound_listener_before_its_accept_loop_is_not_restarted()
+    {
+        var lan = new TestLanAddressSource { Addresses = [IPAddress.Loopback] };
+        var appOptions = CreateWebHostOptions(isDebugMode: false, lan);
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        var remote = (VpnHoodAppWebHost)RequireHost(app.RemoteWebHost, "remote");
+        var restartCount = 0;
+        remote.Restarted += (_, _) => Interlocked.Increment(ref restartCount);
+
+        for (var i = 0; i < 10; i++) {
+            await remote.Stop(TestCt);
+            await remote.EnsureStarted(TestCt);
+            var listeners = remote.BoundListeners;
+            var readCount = lan.ReadCount;
+            await remote.WatchdogTick(TestCt);
+            CollectionAssert.AreEqual(listeners.ToArray(), remote.BoundListeners.ToArray(),
+                "A tick replaced a live listener.");
+
+            Assert.AreEqual(readCount, lan.ReadCount, "A tick took a live listener for dead.");
+        }
+
+        Assert.AreEqual(0, restartCount);
+
+        // a listener that is gone comes back
+        remote.BoundListeners[0].Stop();
+        await remote.WatchdogTick(TestCt);
+        Assert.AreEqual(1, restartCount);
     }
 
     // a zip whose reads wait for the test's word, as a slow first unpacking does, or fail where the word is a failure

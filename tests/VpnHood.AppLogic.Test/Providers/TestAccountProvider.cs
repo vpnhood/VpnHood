@@ -3,10 +3,11 @@ using VpnHood.AppLogic.Abstractions.Billing;
 
 namespace VpnHood.AppLogic.Test.Providers;
 
-internal class TestAccountProvider : IAccountProvider
+internal class TestAccountProvider : IAccountProvider, IDisposable
 {
     public Account? Account { get; set; }
     public int DeleteAccountCalls { get; private set; }
+    public int DisposeCount { get; private set; }
 
     public int GetAccountCalls { get; private set; }
     public IReadOnlyList<string> ProductIds { get; set; } = ["test_plan_1m"];
@@ -63,7 +64,7 @@ internal class TestAccountProvider : IAccountProvider
     /// <summary>The uploaded code, as the portal's single slot would hold it.</summary>
     public string? UploadedAccessCode { get; private set; }
 
-    /// <summary>The uploads the portal took, each with the user signed in when it landed.</summary>
+    /// <summary>The uploads the portal took, each with the account whose credential carried it.</summary>
     public List<TestAccessCodeUpload> AccessCodeUploads { get; } = [];
 
     /// <summary>Set to hold each upload at the portal until the test completes it.</summary>
@@ -72,21 +73,38 @@ internal class TestAccountProvider : IAccountProvider
     /// <summary>Completes when an upload is held at <see cref="SetAccessCodeGate"/>.</summary>
     public TaskCompletionSource SetAccessCodeHeld { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    /// <summary>Completes when an upload has ended, as the portal answered it or its caller stopped it.</summary>
+    public TaskCompletionSource SetAccessCodeEnded { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     /// <summary>
     /// Stands in for the portal's slot and ranking (keyring plan §2, §5). Nothing is ordered by time:
     /// whichever upload arrives last wins, which is the whole protocol.
     /// </summary>
     public async Task SetAccessCode(string? accessCode, CancellationToken cancellationToken)
     {
+        try {
+            await SetAccessCodeCore(accessCode, cancellationToken);
+        }
+        finally {
+            SetAccessCodeEnded.TrySetResult();
+        }
+    }
+
+    private async Task SetAccessCodeCore(string? accessCode, CancellationToken cancellationToken)
+    {
         SetAccessCodeCalls.Add(accessCode);
         if (SetAccessCodeException != null)
             throw SetAccessCodeException;
 
-        // an upload the test holds at the portal, until it lets it land
+        // an upload the test holds at the portal, until it lets it land or its caller stops it
         if (SetAccessCodeGate is { } gate) {
             SetAccessCodeHeld.TrySetResult();
             await gate.Task.WaitAsync(cancellationToken);
         }
+
+        // it lands under the credential of whoever is signed in by then, never under none, as the portal's provider
+        if (TestAuthenticationProvider.UserId == null)
+            throw new InvalidOperationException("Nobody is signed in, so the access code goes to no account.");
 
         var account = Account ?? throw new InvalidOperationException("There is no account to upload to.");
         UploadedAccessCode = accessCode;
@@ -95,6 +113,18 @@ internal class TestAccountProvider : IAccountProvider
         // it back in the ranking (keyring plan §4)
         if (accessCode != null)
             RejectedCodes.Remove(accessCode);
+        RankAccessCode(account);
+    }
+
+    /// <summary>
+    /// Sets the code an earlier upload of the account's left at the portal, as a test sets it up before anyone signs
+    /// in.
+    /// </summary>
+    public void SeedAccessCode(string accessCode)
+    {
+        var account = Account ?? throw new InvalidOperationException("There is no account to upload to.");
+        UploadedAccessCode = accessCode;
+        RejectedCodes.Remove(accessCode);
         RankAccessCode(account);
     }
 
@@ -140,6 +170,9 @@ internal class TestAccountProvider : IAccountProvider
     /// <summary>Set to make the backend refuse the deletion (the portal's "deletion_blocked").</summary>
     public Exception? DeleteAccountException { get; set; }
 
+    /// <summary>Called as the portal has accepted a deletion, before its answer is back.</summary>
+    public Action? DeleteAccountAccepted { get; set; }
+
     public Task DeleteAccount(CancellationToken cancellationToken)
     {
         DeleteAccountCalls++;
@@ -147,6 +180,13 @@ internal class TestAccountProvider : IAccountProvider
             return Task.FromException(DeleteAccountException);
 
         Account = null;
+        DeleteAccountAccepted?.Invoke();
         return Task.CompletedTask;
+    }
+
+    // the app's close, as of the head's provider it owns
+    public void Dispose()
+    {
+        DisposeCount++;
     }
 }

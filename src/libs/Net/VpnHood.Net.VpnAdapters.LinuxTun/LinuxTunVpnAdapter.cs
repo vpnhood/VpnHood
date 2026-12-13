@@ -344,7 +344,7 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
 
         if (!LinuxTunInfo.InterfaceExists(adapterName)) {
             await TryRemoveResolvconfDns(adapterName, cancellationToken).Vhc();
-            await TryRemoveDnsRedirect(adapterName, LogLevel.Debug, cancellationToken).Vhc();
+            await TryRemoveDnsRedirect(adapterName, isLoaded: false, LogLevel.Debug, cancellationToken).Vhc();
             await TryGiveBackLinkDomains(adapterName, cancellationToken).Vhc();
         }
 
@@ -580,7 +580,8 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
     /// it took off them: each that is still there and still has none. One that systemd-networkd managed goes back by
     /// <c>resolvectl revert</c>, which hands all its DNS settings back to systemd-networkd, one that someone made at
     /// run time with them. An interface whose domains cannot be given back stays recorded, for the next start to try.
-    /// A failure is logged, not thrown.
+    /// A DNS redirect whose removal fails is tried once more before the TUN device goes, never after, as the name may
+    /// then be another adapter's. A failure is logged, not thrown.
     /// </para>
     /// <para>
     /// First it waits, up to 25 seconds, for the command a canceled start left at work, as a start stops waiting for
@@ -612,11 +613,18 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
             if (tunAdapterFd != InvalidFd || _isResolvconfDnsSet)
                 await RemoveOwnResolvconfDns(cancellationToken).Vhc();
 
-            await RemoveDnsRedirect(cancellationToken).Vhc();
+            // a failure here is tried again below, while the tun holds the name
+            var isDnsRedirectRemoved = await RemoveDnsRedirect(
+                tunAdapterFd != InvalidFd ? LogLevel.Debug : LogLevel.Warning, cancellationToken).Vhc();
 
             // as the DNS entry: with the tun, and without it for a start a stop overtook
             if (tunAdapterFd != InvalidFd || _isLinkDomainsTaken)
                 await GiveBackLinkDomains(cancellationToken).Vhc();
+
+            // The redirect's one more try, while the tun still holds the name, and none later: once the name is free,
+            // a successor's table has it. What stays is logged, and the next start's ruleset replaces it
+            if (!isDnsRedirectRemoved && tunAdapterFd != InvalidFd)
+                await TryRemoveDnsRedirect(AdapterName, isLoaded: true, LogLevel.Warning, cancellationToken).Vhc();
 
             // the tun goes with its last open file, which a reader's poll may still hold: the delete takes it
             // now, and wakes that poll
@@ -1678,26 +1686,38 @@ public class LinuxTunVpnAdapter : TunVpnAdapter
 
     private static string LoadNftCommand(string ruleset) => $"printf '%s' '{ruleset}' | nft -f -";
 
-    private async Task RemoveDnsRedirect(CancellationToken cancellationToken)
+    // The redirect this adapter loaded is removed by nft itself, so a missing nft fails the removal. A leftover's
+    // cleanup asks nft only where it is there, as the host may have no nftables either
+    internal static string CreateDnsRedirectRemovalCommand(string adapterName, bool hasIpV6, bool isLoaded)
+    {
+        var removal = LoadNftCommand(CreateDnsRedirectRemoval(adapterName, hasIpV6));
+        return isLoaded ? removal : $"if command -v nft >/dev/null; then {removal}; fi";
+    }
+
+    // False where the redirect this adapter loaded could not be removed. The intent goes first, whatever the removal
+    // does: a network event would load the redirect again over a removal, on an adapter that is stopping
+    private async Task<bool> RemoveDnsRedirect(LogLevel failureLevel, CancellationToken cancellationToken)
     {
         using var lockResult = await _dnsRedirectLock.LockAsync(cancellationToken).Vhc();
         if (_dnsRedirectServers == null)
-            return;
+            return true;
 
         _dnsRedirectServers = null;
-        await TryRemoveDnsRedirect(AdapterName, LogLevel.Warning, cancellationToken).Vhc();
+        return await TryRemoveDnsRedirect(AdapterName, isLoaded: true, failureLevel, cancellationToken).Vhc();
     }
 
-    private static Task TryRemoveDnsRedirect(string adapterName, LogLevel failureLevel,
+    // false where the command failed, which is logged at that level. isLoaded: the redirect is this adapter's
+    private static async Task<bool> TryRemoveDnsRedirect(string adapterName, bool isLoaded, LogLevel failureLevel,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested(); // before the command, never in it
-        var removal = CreateDnsRedirectRemoval(adapterName,
-            IPAddressUtil.IsFamilyInSystem(AddressFamily.InterNetworkV6));
+        var command = CreateDnsRedirectRemovalCommand(adapterName,
+            IPAddressUtil.IsFamilyInSystem(AddressFamily.InterNetworkV6), isLoaded);
 
-        return VhInvoker.TryInvokeAsync($"remove the DNS redirect of {adapterName}", failureLevel, () =>
-            ExecuteCommandToEndAsync($"if command -v nft >/dev/null; then {LoadNftCommand(removal)}; fi",
-                cancellationToken));
+        var output = await VhInvoker.TryInvokeAsync($"remove the DNS redirect of {adapterName}", failureLevel, () =>
+            ExecuteCommandToEndAsync(command, cancellationToken)).Vhc();
+
+        return output != null;
     }
 
     /// <inheritdoc/>

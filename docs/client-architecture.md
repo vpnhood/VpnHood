@@ -97,7 +97,12 @@ implementation in another language writes and reads the JSON they make.
    `ip-filters` and `domain-filters`, each with a `manifest.json` naming its databases in the order they
    apply (`{ "DbFiles": [ ... ] }`), which the VPN service reads again at each reconfigure.
 3. **The status**, `vpn.status`: JSON (`ConnectionInfo`) that the VPN service writes as its state
-   changes, and the app reads. It carries the engine's report of itself (`VpnEngineInfo`, below).
+   changes, and the app reads. It carries the engine's report of itself (`VpnEngineInfo`, below). The app
+   writes it too, as a start begins and where a start or a service ends without the service's word. Each
+   writer replaces the file whole through a file beside it, holding the writers' lock: `vpn.status.lock`
+   in the same folder, opened with no sharing (`VpnServiceStatusFile.LockAsync`). So a reader, which
+   takes no lock, never meets a word half-written, and the app's look at the file before its own write
+   is never overtaken by the service's word.
 4. **The log**, `vpn.log`: the VPN service's own.
 5. **A request** is two values, each a 4-byte little-endian length followed by UTF-8 JSON: the
    request's type name (`ApiDisconnectRequest`, `ApiReconfigureRequest`, `ApiGetConnectionInfoRequest`

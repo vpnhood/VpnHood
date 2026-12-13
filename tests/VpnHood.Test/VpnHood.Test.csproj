@@ -37,6 +37,12 @@
 
 		<!-- and when the Android VPN service stops itself -->
 		<Compile Include="..\..\src\libs\Core\VpnHood.Core.Client.VpnServices.Host.Android\VpnServiceStops.cs" Link="Device\VpnServiceStops.cs" />
+
+		<!-- and how an Android process of the app's is told by its name -->
+		<Compile Include="..\..\src\libs\Core\VpnHood.Core.Client.Devices.Android\AndroidProcessName.cs" Link="Device\AndroidProcessName.cs" />
+
+		<!-- and the iOS extension's refusal of a connect with null capture -->
+		<Compile Include="..\..\src\libs\Core\VpnHood.Core.Client.VpnServices.Host.Ios\IosVpnHoodClientFactory.cs" Link="Device\IosVpnHoodClientFactory.cs" />
 	</ItemGroup>
 
 	<ItemGroup>

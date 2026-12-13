@@ -345,6 +345,121 @@ public class VpnServiceManagerTest : TestBase
         Assert.IsTrue(await manager.TryStop(), "The stop took a dead service for one still tearing down.");
     }
 
+    // A status file the manager could not read at its start was taken for no service, so a teardown under way, and a
+    // revoke its end would carry, was missed. It is a teardown to resolve, which the stop does, a dead service's by its
+    // channel, gone with it; a file that is not there is no service
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task An_unreadable_status_at_start_is_a_teardown_the_stop_resolves(bool hasStatusFile)
+    {
+        using var device = TestHelper.CreateNullDevice();
+        Directory.CreateDirectory(device.VpnServiceConfigFolder);
+        if (hasStatusFile)
+            await File.WriteAllTextAsync(Path.Combine(device.VpnServiceConfigFolder, ClientOptions.VpnStatusFileName),
+                "{ \"ClientState\":", TestCt);
+
+        using var manager = new VpnServiceManager(device, eventWatcherInterval: null, IdleJobRunner);
+        Assert.AreEqual(hasStatusFile ? ClientState.Disconnecting : ClientState.None,
+            manager.ConnectionInfo.ClientState, "The status at the start was not read as it is.");
+
+        Assert.IsTrue(await manager.TryStop(), "The stop did not resolve the status.");
+        Assert.AreEqual(ClientState.None, manager.ConnectionInfo.ClientState);
+    }
+
+    // A status the manager could not read at its start was held as a teardown with no time, which every answer of the
+    // service's failed to replace, and no refresh asked the service, as a teardown is no started session: the app
+    // showed no connection over a working VPN where nothing stopped it. The service's answer replaces it
+    [TestMethod]
+    public async Task An_unreadable_status_at_start_takes_the_services_answer()
+    {
+        using var device = new TestDevice(TestHelper, _ => new TestNullVpnAdapter()) {
+            MessageClientFactory = () => new ScriptedMessageClient((_, _) =>
+                Task.FromResult(TestVpnServiceWords.Answer(TestVpnServiceWords.Create(ClientState.Connected))))
+        };
+
+        Directory.CreateDirectory(device.VpnServiceConfigFolder);
+        await File.WriteAllTextAsync(Path.Combine(device.VpnServiceConfigFolder, ClientOptions.VpnStatusFileName),
+            "{ \"ClientState\":", TestCt);
+
+        using var manager = new VpnServiceManager(device, eventWatcherInterval: null, IdleJobRunner);
+        await manager.RefreshState(TestCt);
+        Assert.AreEqual(ClientState.Connected, manager.ConnectionInfo.ClientState,
+            "The service's answer was not taken.");
+    }
+
+    // A start whose Initializing could not be written, the writers' lock held past its limit or the file's replace
+    // refused, went on: it asked the device for the service, took the old Disposed left in the file for the new
+    // service's first word and failed, and the service it had asked for could connect after the person was told so. The
+    // start fails before it asks
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task A_start_that_cannot_write_its_initializing_asks_for_no_service(bool isReplaceRefused)
+    {
+        if (isReplaceRefused && !OperatingSystem.IsWindows())
+            Assert.Inconclusive("Windows only: a file held open refuses its replace there.");
+
+        using var device = TestHelper.CreateNullDevice();
+        Directory.CreateDirectory(device.VpnServiceConfigFolder);
+        var statusFilePath = Path.Combine(device.VpnServiceConfigFolder, ClientOptions.VpnStatusFileName);
+        await File.WriteAllTextAsync(statusFilePath, StatusJson(ClientState.Disposed), TestCt);
+        using var manager = new VpnServiceManager(device, eventWatcherInterval: null, IdleJobRunner);
+
+        // the writers' lock held past its limit, or the file open to readers alone, which refuses its replace
+        using var hold = isReplaceRefused
+            ? new FileStream(statusFilePath, FileMode.Open, FileAccess.Read, FileShare.Read)
+            : await VpnServiceStatusFile.LockAsync(device.VpnServiceConfigFolder, TestCt);
+
+        var ex = await Assert.ThrowsAsync<Exception>(() => manager.Start(uiContext: null,
+            new VpnServiceOptions { ClientOptions = TestHelper.CreateClientOptions() }, TestCt));
+
+        Assert.IsTrue(ex is TimeoutException or IOException or UnauthorizedAccessException, ex.ToString());
+        Assert.AreEqual(0, device.StartVpnServiceCount, "The start asked for the service.");
+    }
+
+    // A service whose channel was gone was taken for ended by a read of its status and, where that read failed, by a
+    // None written over the file whatever it held by then: the revoke the service had left there as it died was lost,
+    // in the file and in the state. The end is resolved under the writers' lock, from a read made there
+    [TestMethod]
+    public async Task A_lost_channels_end_keeps_the_services_revoke()
+    {
+        using var device = TestHelper.CreateNullDevice();
+        Directory.CreateDirectory(device.VpnServiceConfigFolder);
+        var statusFilePath = Path.Combine(device.VpnServiceConfigFolder, ClientOptions.VpnStatusFileName);
+        await File.WriteAllTextAsync(statusFilePath, StatusJson(ClientState.Disconnecting), TestCt);
+        using var manager = new VpnServiceManager(device, eventWatcherInterval: null, IdleJobRunner);
+
+        // the service's revoke, its last word as it died
+        await TestVpnServiceWords.Write(statusFilePath, ClientState.Disposed,
+            new VpnServiceRevokedException().ToApiError(), TestCt);
+
+        var stop = await BeginStopWhileStatusHeld(manager, device.VpnServiceConfigFolder, TestCt);
+        Assert.IsTrue(await stop.WaitAsync(TimeSpan.FromSeconds(10), TestCt), "The stop did not resolve the end.");
+        Assert.IsTrue(manager.ConnectionInfo.Error?.Is<VpnServiceRevokedException>(), "The state lost the revoke.");
+        var fileWord = await TestVpnServiceWords.Read(statusFilePath, TestCt);
+        Assert.IsTrue(fileWord.Error?.Is<VpnServiceRevokedException>(), "The file lost the revoke.");
+    }
+
+    // A stop begun while another process holds the status file against reading and holds its writers' lock, as one may;
+    // once the stop has met them, the status lets go first, then the lock
+    private static async Task<Task<bool>> BeginStopWhileStatusHeld(VpnServiceManager manager, string configFolder,
+        CancellationToken cancellationToken)
+    {
+        using var lockHold = await VpnServiceStatusFile.LockAsync(configFolder, cancellationToken);
+        return await BeginStopWhileStatusOpen(manager, Path.Combine(configFolder, ClientOptions.VpnStatusFileName),
+            cancellationToken);
+    }
+
+    private static async Task<Task<bool>> BeginStopWhileStatusOpen(VpnServiceManager manager, string statusFilePath,
+        CancellationToken cancellationToken)
+    {
+        await using var statusHold = new FileStream(statusFilePath, FileMode.Open, FileAccess.Read, FileShare.None);
+        var stop = manager.TryStop();
+        await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
+        return stop;
+    }
+
     // A start that goes on beside its stop, as one held at a VPN permission's ask that heeds no cancel, past the stop's
     // wait for it: the stop waited 5 seconds more on the start's own Initializing and failed, which the app's
     // disconnect told the person as a VPN still up. Nothing is up while the service has said no word

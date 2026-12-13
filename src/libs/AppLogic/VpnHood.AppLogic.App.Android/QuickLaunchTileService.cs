@@ -63,9 +63,15 @@ public class QuickLaunchTileService : TileService
     private CancellationTokenSource? _listeningCts;
     private ClientState? _overrideClientState; // for immediate visual feedback while the service is starting/stopping
 
-    /// <summary>Gets a value indicating whether this process is the tile's.</summary>
-    /// <exception cref="InvalidOperationException">The process's name cannot be read.</exception>
-    public static bool IsTileProcess => AndroidDevice.CurrentProcessName.Contains(ProcessName);
+    /// <summary>
+    /// Gets a value indicating whether this process is the tile's, by its whole name: the package's and the tile's
+    /// suffix.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// The process's name, or the app's package name, cannot be read.
+    /// </exception>
+    public static bool IsTileProcess => AndroidDevice.CurrentProcessName == (Application.Context.PackageName ??
+        throw new InvalidOperationException("The Android context has no package name.")) + ProcessName;
 
     /// <inheritdoc/>
     public override void OnCreate()

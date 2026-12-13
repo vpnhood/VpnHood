@@ -1,14 +1,20 @@
 using System.Net;
 using VpnHood.Net.Toolkit.Net;
+using VpnHood.Net.Toolkit.Utils;
+using VpnHood.Net.VpnAdapters.Abstractions;
 using VpnHood.Net.VpnAdapters.LinuxTun;
+using VpnHood.Test.Providers;
 
 namespace VpnHood.Test.Tests;
 
 // What of the Linux adapter runs on any system: its checks and the commands it makes. What needs a TUN device, root
-// and iptables is checked on Linux by hand.
+// and nft runs on Linux alone, in a container of its own, and is inconclusive elsewhere.
 [TestClass]
 public class LinuxTunVpnAdapterTest
 {
+    private const string RealNftPath = "/usr/sbin/nft";
+    private static readonly IPAddress TestDnsServer = IPAddress.Parse("10.251.0.53");
+
     [TestMethod]
     public void An_adapter_says_it_can_protect_a_socket_before_its_first_start()
     {
@@ -236,5 +242,201 @@ public class LinuxTunVpnAdapterTest
         Assert.IsTrue(LinuxTunVpnAdapter.HasNatDefaultRoute("default from fd12:2020::1 dev eth1 metric 4243\n",
             IpNetwork.Parse("fd12:2020::1/128")));
         Assert.IsFalse(LinuxTunVpnAdapter.HasNatDefaultRoute("default from fd12:2020::zz dev eth1\n", network));
+    }
+
+    // The removal of the redirect an adapter loaded was asked only where nft was there, so a missing nft passed for
+    // a removal done; a leftover's cleanup at the app's start still asks only where it is there
+    [TestMethod]
+    public void The_redirect_an_adapter_loaded_is_removed_by_nft_itself()
+    {
+        var loaded = LinuxTunVpnAdapter.CreateDnsRedirectRemovalCommand("vh-test", hasIpV6: true, isLoaded: true);
+        Assert.AreEqual(
+            "printf '%s' 'table ip vpnhood_dns_vh-test\ndelete table ip vpnhood_dns_vh-test\n" +
+            "table ip6 vpnhood_dns_vh-test\ndelete table ip6 vpnhood_dns_vh-test\n' | nft -f -", loaded);
+
+        Assert.AreEqual($"if command -v nft >/dev/null; then {loaded}; fi",
+            LinuxTunVpnAdapter.CreateDnsRedirectRemovalCommand("vh-test", hasIpV6: true, isLoaded: false));
+    }
+
+    // The DNS redirect's servers were forgotten before its removal, whose failure was lost: the table stayed until the
+    // next start replaced it. A failed removal is tried once more while the tun holds the name; one that fails for good
+    // ends the stop all the same; an adapter that has let the name go never removes its successor's table; and a
+    // removal with no nft to run fails, where it passed for done.
+    // It runs as root on Linux with nft, in a privileged container with no network (docker run --privileged --network
+    // none) that has a dummy interface with the default route, a resolv.conf naming TestDnsServer, which the adapter's
+    // start checks it uses, and VH_ISOLATED_LINUX_TEST=1, its explicit opt-in to the privileged commands. Its adapters'
+    // names are the run's own, so it removes only what the run made
+    [TestMethod]
+    [DoNotParallelize] // the test's nft, resolvectl and resolvconf go first on the process's PATH
+    public async Task Failed_DNS_removal_finishes_before_the_TUN_name_is_released()
+    {
+        if (!OperatingSystem.IsLinux() || !Environment.IsPrivilegedProcess || !File.Exists(RealNftPath) ||
+            Environment.GetEnvironmentVariable("VH_ISOLATED_LINUX_TEST") != "1" ||
+            !(await File.ReadAllTextAsync("/etc/resolv.conf")).Contains($"nameserver {TestDnsServer}"))
+            Assert.Inconclusive(
+                $"It needs Linux, root, nft, VH_ISOLATED_LINUX_TEST=1 and a container whose resolv.conf names " +
+                $"{TestDnsServer}.");
+
+        var adapterName = $"vhdns{Random.Shared.Next(0x100000):x5}";
+        var noNftAdapterName = adapterName + "n";
+        var toolFolder = Directory.CreateTempSubdirectory("vh-dns-redirect-").FullName;
+        var path = Environment.GetEnvironmentVariable("PATH");
+        try {
+            // the redirect is real, the host's DNS settings are not touched: resolvectl and resolvconf take everything
+            await WriteTool(toolFolder, "nft", CreateNftWrapper(adapterName));
+            await WriteTool(toolFolder, "resolvectl", "#!/bin/bash\nexit 0\n");
+            await WriteTool(toolFolder, "resolvconf",
+                "#!/bin/bash\nif [[ \" $* \" == *\" -a \"* ]]; then cat >/dev/null; fi\nexit 0\n");
+
+            Environment.SetEnvironmentVariable("PATH", $"{toolFolder}:{path}");
+
+            await Test_DnsRedirectRemovedOnSecondTry(adapterName, toolFolder);
+            await Test_DnsRedirectLeftByStaleAdapter(adapterName, toolFolder);
+            await Test_DnsRedirectRemovalWithoutNft(noNftAdapterName, toolFolder);
+        }
+        finally {
+            Environment.SetEnvironmentVariable("PATH", path);
+            foreach (var name in new[] { adapterName, noNftAdapterName })
+                await OsUtils.ExecuteShellCommandAsync(
+                    $"{RealNftPath} delete table ip vpnhood_dns_{name} 2>/dev/null; " +
+                    $"{RealNftPath} delete table ip6 vpnhood_dns_{name} 2>/dev/null; " +
+                    $"ip link delete {name} 2>/dev/null; " +
+                    $"rm -f /run/udev/rules.d/90-{name}.rules; true", CancellationToken.None);
+
+            Directory.Delete(toolFolder, recursive: true);
+        }
+    }
+
+    // The test's nft: a removal of the redirect's table, a load with no chain, notes whether the adapter's interface
+    // was still there, then fails while fail-removal is beside it, and only once where fail-once is too. Everything
+    // else goes to the real nft
+    private static string CreateNftWrapper(string adapterName)
+    {
+        return "#!/bin/bash\n" +
+               "folder=${0%/*}\n" +
+               "if [[ \"$*\" == \"-f -\" ]]; then\n" +
+               "  input=$(cat)\n" +
+               "  if [[ \"$input\" == *\"delete table\"* && \"$input\" != *chain* ]]; then\n" +
+               $"    if [[ -e /sys/class/net/{adapterName} ]]; then echo up; else echo gone; fi >> $folder/removals\n" +
+               "    if [[ -e $folder/fail-removal ]]; then\n" +
+               "      [[ -e $folder/fail-once ]] && rm -f $folder/fail-removal $folder/fail-once\n" +
+               "      echo 'The test refuses this removal.' >&2\n" +
+               "      exit 1\n" +
+               "    fi\n" +
+               "  fi\n" +
+               "  printf '%s' \"$input\" | " + RealNftPath + " -f -\n" +
+               "  exit $?\n" +
+               "fi\n" +
+               "exec " + RealNftPath + " \"$@\"\n";
+    }
+
+    private static async Task Test_DnsRedirectRemovedOnSecondTry(string adapterName, string toolFolder)
+    {
+        await using var adapter = await StartDnsAdapter(adapterName);
+        Assert.IsTrue(await IsDnsRedirectLoaded(adapterName));
+
+        await File.WriteAllTextAsync(Path.Combine(toolFolder, "fail-removal"), "");
+        await File.WriteAllTextAsync(Path.Combine(toolFolder, "fail-once"), "");
+        await adapter.Stop();
+
+        Assert.IsFalse(await IsDnsRedirectLoaded(adapterName), "The failed removal left the redirect.");
+        Assert.IsFalse(LinuxTunInfo.InterfaceExists(adapterName));
+        CollectionAssert.AreEqual(new[] { "up", "up" }, await TakeRemovals(toolFolder),
+            "The second removal came after the interface had gone.");
+    }
+
+    private static async Task Test_DnsRedirectLeftByStaleAdapter(string adapterName, string toolFolder)
+    {
+        // a removal that fails for good, both tries while the interface is there: the stop ends, and the name is free
+        await using var staleAdapter = await StartDnsAdapter(adapterName);
+        await File.WriteAllTextAsync(Path.Combine(toolFolder, "fail-removal"), "");
+        await staleAdapter.Stop();
+        Assert.IsFalse(LinuxTunInfo.InterfaceExists(adapterName));
+        CollectionAssert.AreEqual(new[] { "up", "up" }, await TakeRemovals(toolFolder));
+        File.Delete(Path.Combine(toolFolder, "fail-removal"));
+
+        // the name's next adapter loads its own redirect, which the stale one's close leaves
+        await using var successor = await StartDnsAdapter(adapterName);
+        await staleAdapter.DisposeAsync();
+        Assert.IsTrue(await IsDnsRedirectLoaded(adapterName), "The stale adapter removed its successor's redirect.");
+        Assert.IsEmpty(await TakeRemovals(toolFolder));
+    }
+
+    // nft gone by the stop, as an uninstall would take it: both tries fail, the second says so, and the redirect stays,
+    // nothing having removed it. PATH keeps the folders with ip and bash, and the test's resolvectl and resolvconf,
+    // but none with nft. An adapter of its own, as the warning it waits for is new: an earlier row's names another
+    private static async Task Test_DnsRedirectRemovalWithoutNft(string adapterName, string toolFolder)
+    {
+        var logCapture = TestLogCapture.Instance; // in the log before the stop
+        var warning = $"Could not remove the DNS redirect of {adapterName}.";
+        await using var adapter = await StartDnsAdapter(adapterName);
+        Assert.IsTrue(await IsDnsRedirectLoaded(adapterName));
+        var path = Environment.GetEnvironmentVariable("PATH");
+        var noNftFolder = Directory.CreateDirectory(Path.Combine(toolFolder, "no-nft")).FullName;
+        File.Copy(Path.Combine(toolFolder, "resolvectl"), Path.Combine(noNftFolder, "resolvectl"));
+        File.Copy(Path.Combine(toolFolder, "resolvconf"), Path.Combine(noNftFolder, "resolvconf"));
+        Environment.SetEnvironmentVariable("PATH", $"{noNftFolder}:/usr/bin:/bin");
+        var warningCount = logCapture.GetWarnings().Count(x => x == warning);
+        try {
+            Assert.AreEqual("absent present", (await OsUtils.ExecuteShellCommandAsync(
+                "echo $(command -v nft >/dev/null && echo present || echo absent) " +
+                "$(command -v ip >/dev/null && echo present || echo absent)", CancellationToken.None)).Trim(),
+                "nft is still found, or ip is not.");
+
+            await adapter.Stop();
+        }
+        finally {
+            Environment.SetEnvironmentVariable("PATH", path);
+        }
+
+        Assert.IsFalse(LinuxTunInfo.InterfaceExists(adapterName));
+        Assert.IsGreaterThan(warningCount, logCapture.GetWarnings().Count(x => x == warning),
+            "The removal with no nft passed for done.");
+
+        Assert.IsTrue(await IsDnsRedirectLoaded(adapterName), "A removal with no nft removed the redirect.");
+    }
+
+    // the removals the test's nft has noted since the last take
+    private static async Task<string[]> TakeRemovals(string toolFolder)
+    {
+        var file = Path.Combine(toolFolder, "removals");
+        if (!File.Exists(file))
+            return [];
+
+        var removals = await File.ReadAllLinesAsync(file);
+        File.Delete(file);
+        return removals;
+    }
+
+    private static async Task<LinuxTunVpnAdapter> StartDnsAdapter(string adapterName)
+    {
+        var adapter = new LinuxTunVpnAdapter(new LinuxVpnAdapterSettings {
+            AdapterName = adapterName,
+            Blocking = false
+        });
+
+        await adapter.Start(new VpnAdapterOptions {
+            SessionName = "VhDnsTest",
+            VirtualIpNetworkV4 = IpNetwork.Parse("10.251.0.0/24"),
+            DnsServers = [TestDnsServer]
+        }, CancellationToken.None);
+
+        return adapter;
+    }
+
+    private static async Task<bool> IsDnsRedirectLoaded(string adapterName)
+    {
+        var output = await OsUtils.ExecuteShellCommandAsync(
+            $"{RealNftPath} list table ip vpnhood_dns_{adapterName} >/dev/null 2>&1 && echo yes || echo no",
+            CancellationToken.None);
+
+        return output.Trim() == "yes";
+    }
+
+    private static async Task WriteTool(string folder, string name, string script)
+    {
+        var path = Path.Combine(folder, name);
+        await File.WriteAllTextAsync(path, script);
+        await OsUtils.ExecuteShellCommandAsync($"chmod +x {path}", CancellationToken.None);
     }
 }

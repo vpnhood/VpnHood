@@ -25,7 +25,7 @@ public class InternalAdViewTest : UiTestBase
             using var adCts = CancellationTokenSource.CreateLinkedTokenSource(TestCt);
             var showAd = await ShowAd(app, adCts.Token);
             var host = await StartUi();
-            host.Navigate(new InternalAdView(host));
+            await WaitForAdPage(host);
 
             await adCts.CancelAsync();
             await Assert.ThrowsAsync<OperationCanceledException>(() => showAd);
@@ -44,7 +44,7 @@ public class InternalAdViewTest : UiTestBase
             var app = CreateAppWithInternalAd();
             var showAd = await ShowAd(app, TestCt);
             var host = await StartUi();
-            host.Navigate(new InternalAdView(host));
+            await WaitForAdPage(host);
 
             host.GoBack();
             await AssertEqualsWait(false, () => app.AdManager.AdService.IsWaitingForInternalAd,
@@ -66,8 +66,7 @@ public class InternalAdViewTest : UiTestBase
             var showAd = await ShowAd(app, TestCt);
             var appApi = FailingAppApi.Create(app.Api.App);
             var host = await StartUi(FailingAppApi.CreateApi(app.Api, appApi));
-            var page = new InternalAdView(host);
-            host.Navigate(page);
+            var page = await WaitForAdPage(host);
 
             // the close fails, and says so
             appApi.IsInternalAdDismissFailing = true;
@@ -100,8 +99,7 @@ public class InternalAdViewTest : UiTestBase
             var app = CreateAppWithInternalAd(isDebugMode: false);
             var showAd = await ShowAd(app, TestCt);
             var host = await StartUi();
-            var page = new InternalAdView(host);
-            host.Navigate(page);
+            var page = await WaitForAdPage(host);
 
             // Back while the ad runs: the page and the ad stay
             host.GoBack();
@@ -123,6 +121,13 @@ public class InternalAdViewTest : UiTestBase
             Settle();
             Assert.IsInstanceOfType<HomeView>(host.CurrentPage);
         });
+    }
+
+    // the ad's page, which the view shows itself, as it reads the app's state on entering its window
+    private async Task<InternalAdView> WaitForAdPage(MainView host)
+    {
+        await AssertEqualsWait(true, () => host.CurrentPage is InternalAdView, "The ad's page did not show.");
+        return (InternalAdView)host.CurrentPage;
     }
 
     private VpnHoodApp CreateAppWithInternalAd(bool isDebugMode = true)

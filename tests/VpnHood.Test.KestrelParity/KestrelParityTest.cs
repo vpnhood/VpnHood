@@ -175,13 +175,13 @@ public class KestrelParityTest
     {
         var report = new StringBuilder();
         foreach (var result in results) {
-            if (result.IsSame) {
+            if (result is { IsSame: true, HasDiagnosis: false }) {
                 report.AppendLine($"SAME  {result.Name}");
                 report.Append(Indent(result.Reference, "      "));
                 continue;
             }
 
-            report.AppendLine($"DIFF  {result.Name}{KnownNote(result)}");
+            report.AppendLine(result.IsSame ? $"SAME  {result.Name}" : $"DIFF  {result.Name}{KnownNote(result)}");
             report.AppendLine("  ref:");
             report.Append(Indent(result.Reference, "    "));
             report.AppendLine("  ours:");

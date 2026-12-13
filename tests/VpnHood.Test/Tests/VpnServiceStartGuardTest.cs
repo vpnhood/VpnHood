@@ -1,6 +1,9 @@
+using System.Text.Json;
 using VpnHood.Core.Client.Abstractions;
 using VpnHood.Core.Client.VpnServices.Abstractions;
 using VpnHood.Core.Client.VpnServices.Manager;
+using VpnHood.Net.Toolkit.Utils;
+using VpnHood.Test.Device;
 
 namespace VpnHood.Test.Tests;
 
@@ -119,6 +122,63 @@ public class VpnServiceStartGuardTest : TestBase
         scope.MarkServiceAsked();
         scope.Fail(new TimeoutException("The service gave no word."));
         return scope.ServiceAskedTime ?? throw new InvalidOperationException("The start asked nothing.");
+    }
+
+    // The writers' lock on the status file is one holder's at a time, the next taking it once the first lets it go
+    [TestMethod]
+    public async Task The_status_writers_lock_has_one_holder_at_a_time()
+    {
+        var configFolder = CreateConfigFolder();
+        var first = await VpnServiceStatusFile.LockAsync(configFolder, TestCt);
+        var second = VpnServiceStatusFile.LockAsync(configFolder, TestCt);
+        await Task.Delay(300, TestCt);
+        Assert.IsFalse(second.IsCompleted, "A second writer took the lock beside the first.");
+
+        first.Dispose();
+        (await second.WaitAsync(TimeSpan.FromSeconds(5), TestCt)).Dispose();
+    }
+
+    // A failed start's own end, written where the file still held the start's Initializing, put out the service's
+    // first word when that came between its look and its write: a stop then waited for a word that was gone, and the
+    // service connected after the person's disconnect. The look and the write are one step under the writers' lock: an
+    // end that waits for the lock looks once it has it, and leaves the word the service wrote before
+    [TestMethod]
+    public async Task A_failed_starts_end_never_puts_out_the_services_first_word()
+    {
+        var configFolder = CreateConfigFolder();
+        var stateStore = new VpnServiceStateStore(configFolder);
+        var statusFilePath = Path.Combine(configFolder, ClientOptions.VpnStatusFileName);
+        await stateStore.SetInitializing();
+
+        // the end waits while another writer holds the lock, which writes the service's first word meanwhile
+        var end = await EndWhileServiceWrites(stateStore, configFolder, statusFilePath);
+        Assert.IsFalse(await end.WaitAsync(TimeSpan.FromSeconds(10), TestCt),
+            "The start's end took the file for its own.");
+
+        var fileWord = await TestVpnServiceWords.Read(statusFilePath, TestCt);
+        Assert.IsNotNull(fileWord.CreatedTime, "The start's end put out the service's word.");
+    }
+
+    // a failed start's end begun while the service holds the writers' lock and writes its first word
+    private async Task<Task<bool>> EndWhileServiceWrites(VpnServiceStateStore stateStore, string configFolder,
+        string statusFilePath)
+    {
+        using var statusLock = await VpnServiceStatusFile.LockAsync(configFolder, TestCt);
+        var end = stateStore.TryEndInitializing(new TimeoutException("No word."));
+        await Task.Delay(300, TestCt);
+        Assert.IsFalse(end.IsCompleted, "The start's end did not wait for the writers' lock.");
+        await FileUtils.WriteAllTextAtomicAsync(statusFilePath,
+            JsonSerializer.Serialize(TestVpnServiceWords.Create(ClientState.Initializing)), TestCt);
+
+        return end;
+    }
+
+    // a config folder of the test's own
+    private string CreateConfigFolder()
+    {
+        var configFolder = Path.Combine(TestHelper.WorkingPath, "VpnService_" + Guid.CreateVersion7());
+        Directory.CreateDirectory(configFolder);
+        return configFolder;
     }
 
     // a start that failed before it asked the device for the service

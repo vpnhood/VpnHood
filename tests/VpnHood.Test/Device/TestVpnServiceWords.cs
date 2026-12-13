@@ -34,12 +34,17 @@ public static class TestVpnServiceWords
         return Write(statusFilePath, Create(clientState, error), cancellationToken);
     }
 
-    // the word given, written as the service writes it
+    // the word given, written as the service writes it: replaced whole, under the writers' lock
     public static async Task Write(string statusFilePath, ConnectionInfo connectionInfo,
         CancellationToken cancellationToken)
     {
         using var writeLock = await AsyncLock.LockAsync(statusFilePath, cancellationToken);
-        await File.WriteAllTextAsync(statusFilePath, JsonSerializer.Serialize(connectionInfo), cancellationToken);
+        var configFolder = Path.GetDirectoryName(statusFilePath) ??
+                           throw new ArgumentException("The status file is in no folder.", nameof(statusFilePath));
+
+        using var statusLock = await VpnServiceStatusFile.LockAsync(configFolder, cancellationToken);
+        await FileUtils.WriteAllTextAtomicAsync(statusFilePath, JsonSerializer.Serialize(connectionInfo),
+            cancellationToken);
     }
 
     // The status file's word once no write is under way, read as the manager reads it, which lets the service write

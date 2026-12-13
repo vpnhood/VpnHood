@@ -25,6 +25,16 @@ public class TestAdProvider(TestAccessManager accessManager, AdType adType = AdT
     public int ShowAdCount { get; private set; }
     public Func<Task> LoadAdCallback { get; set; } = () => Task.CompletedTask;
 
+    /// <summary>
+    /// Set to make a held load or show ignore its token, as a network whose ad goes on after the app stopped waiting.
+    /// </summary>
+    public bool IsCancelIgnored { get; init; }
+
+    /// <summary>Set to make the dispose fail, as a network's close that throws.</summary>
+    public Exception? DisposeException { get; init; }
+
+    public int DisposeCount { get; private set; }
+
     public async Task LoadAd(IUiContext uiContext, CancellationToken cancellationToken)
     {
         LoadAdCount++;
@@ -37,8 +47,10 @@ public class TestAdProvider(TestAccessManager accessManager, AdType adType = AdT
 
         // as a real network's, the load ends when the app stops waiting for it
         await LoadAdCallback.Invoke().WaitAsync(cancellationToken);
-        if (LoadAdCompletionSource != null)
-            await LoadAdCompletionSource.Task.WaitAsync(cancellationToken);
+        if (LoadAdCompletionSource is { } loadAdCompletionSource)
+            await (IsCancelIgnored
+                ? loadAdCompletionSource.Task
+                : loadAdCompletionSource.Task.WaitAsync(cancellationToken));
 
         // once loaded, and in UTC as the contract says: the app ages the ad by it
         AdLoadedTime = DateTime.UtcNow;
@@ -62,7 +74,12 @@ public class TestAdProvider(TestAccessManager accessManager, AdType adType = AdT
             if (!string.IsNullOrEmpty(customData))
                 accessManager.AddAdData(customData);
 
-            return ShowAdCompletionSource?.Task.WaitAsync(cancellationToken) ?? Task.FromResult(ShowAdResult.Closed);
+            if (ShowAdCompletionSource is not { } showAdCompletionSource)
+                return Task.FromResult(ShowAdResult.Closed);
+
+            return IsCancelIgnored
+                ? showAdCompletionSource.Task
+                : showAdCompletionSource.Task.WaitAsync(cancellationToken);
         }
         finally {
             AdLoadedTime = null;
@@ -71,5 +88,8 @@ public class TestAdProvider(TestAccessManager accessManager, AdType adType = AdT
 
     public void Dispose()
     {
+        DisposeCount++;
+        if (DisposeException != null)
+            throw DisposeException;
     }
 }

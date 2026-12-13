@@ -2,6 +2,9 @@
 
 * Feature: On Apple TV, the app connects with the QUIC protocol too when you choose it, where it had TCP only #ios
 * Update: Persian is shown in the Vazirmatn font, and Arabic in Noto Sans Arabic
+* Fix: Several fixes to ads, Always On, Google sign-in and redeemed codes when the connection or the account changes
+* Fix: On Linux, a disconnect no longer leaves DNS broken where its first try to restore it failed #linux
+* Fix: The window opened from the tray shows the connection as it is at once, where for a second it showed an old state, which a press could act on #windows #linux
 * Fix: On Windows, the setup no longer stops with "could not register its service" on a PC where others may change the app's folder #windows
 * Fix: With the kill switch on, an address you exclude in Split IPs Via Device stays reachable even when it is your VPN server's own, as for SSH to the computer that runs your server #linux #windows
 * Fix: With the QUIC protocol on a network that blocks it, the app switches to TCP on its own, and back to QUIC once QUIC gets through again, where it stayed connected with nothing going through; meanwhile the Protocols page marks QUIC "Blocked on this network"

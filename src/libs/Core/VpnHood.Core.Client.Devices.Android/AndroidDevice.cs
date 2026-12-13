@@ -279,10 +279,12 @@ public class AndroidDevice : IDevice
     }
 
     /// <summary>
-    /// Gets a value indicating whether this process is the VPN service's, by its name (<see cref="VpnServiceProcessName"/>).
+    /// Gets a value indicating whether this process is the VPN service's, by its whole name: the package's and
+    /// <see cref="VpnServiceProcessName"/>.
     /// </summary>
-    /// <exception cref="InvalidOperationException">Android gave this process no name.</exception>
-    public static bool IsVpnServiceProcess => CurrentProcessName.Contains(VpnServiceProcessName);
+    /// <exception cref="InvalidOperationException">The process, or the app's context, has no name.</exception>
+    public static bool IsVpnServiceProcess =>
+        AndroidProcessName.Is(CurrentProcessName, PackageName, VpnServiceProcessName);
 
     /// <summary>
     /// Gets a value indicating whether this process is the app's own: the one named after the package.
@@ -292,8 +294,10 @@ public class AndroidDevice : IDevice
     /// rename its application's process (<c>[Application(Process = ...)]</c>).
     /// </remarks>
     /// <exception cref="InvalidOperationException">The process, or the app's context, has no name.</exception>
-    public static bool IsMainProcess => CurrentProcessName == (Application.Context.PackageName
-        ?? throw new InvalidOperationException("The Android context has no package name."));
+    public static bool IsMainProcess => CurrentProcessName == PackageName;
+
+    private static string PackageName => Application.Context.PackageName ??
+        throw new InvalidOperationException("The Android context has no package name.");
 
     /// <inheritdoc/>
     /// <remarks>It is a binder client, with a dormant binding to the VPN service.</remarks>

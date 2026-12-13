@@ -4,11 +4,12 @@ using VpnHood.Core.Client.VpnServices.Abstractions;
 using VpnHood.Core.Proxies.Management.Abstractions;
 using VpnHood.Net.Toolkit.ApiClients;
 using VpnHood.Net.Toolkit.Logging;
-using VpnHood.Net.Toolkit.Utils;
 
 namespace VpnHood.Core.Client.VpnServices.Host.Sessions;
 
 // Builds the connection's info, the state the app reads
+// A word's time is the precise clock's, as a person's connect is: a revoke made just after the connect must read as
+// newer than it, where the cached clock may lag a second behind
 internal static class ConnectionInfoBuilder
 {
     // exception: a stop's reason, which replaces the client's own error. clientState: the state to report, or null for
@@ -18,7 +19,7 @@ internal static class ConnectionInfoBuilder
     {
         var state = clientState ?? client.State;
         return new ConnectionInfo {
-            CreatedTime = FastDateTime.UtcNow,
+            CreatedTime = DateTime.UtcNow,
             ProxyConnectorStatus = TryGetProxyConnectorStatus(client),
             SessionName = client.Config.SessionName,
             SessionInfo = client.Session?.Info,
@@ -35,7 +36,7 @@ internal static class ConnectionInfoBuilder
     public static ConnectionInfo BuildWithoutClient(ClientState clientState, string? sessionName, Exception? exception)
     {
         return new ConnectionInfo {
-            CreatedTime = FastDateTime.UtcNow,
+            CreatedTime = DateTime.UtcNow,
             ProxyConnectorStatus = null,
             SessionInfo = null,
             SessionStatus = null,

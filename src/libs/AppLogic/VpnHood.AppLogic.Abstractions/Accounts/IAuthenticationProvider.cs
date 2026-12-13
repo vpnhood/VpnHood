@@ -82,6 +82,9 @@ public interface IAuthenticationProvider : IDisposable
     /// <exception cref="System.Security.Authentication.AuthenticationException">
     /// The identity provider gave no ID token, as Google's where the device has no Google account.
     /// </exception>
+    /// <exception cref="TimeoutException">
+    /// The identity provider's sheet gave no answer in the provider's time; nothing was signed in.
+    /// </exception>
     /// <exception cref="VpnHood.Net.Toolkit.ApiClients.ApiException">The account backend refused the request.</exception>
     /// <exception cref="OperationCanceledException">
     /// The person canceled the sign-in, or <paramref name="cancellationToken"/> was canceled.

@@ -9,7 +9,9 @@
 public interface ISessionAdHandler : IDisposable
 {
     internal event EventHandler? IsWaitingForChanged;
-    internal bool IsWaitingForAd { get; }
+
+    /// <summary>Gets a value indicating whether the session waits for an ad now.</summary>
+    bool IsWaitingForAd { get; }
 
     /// <summary>
     /// Starts a wait for a rewarded ad during the session, or joins the one under way: around the tunnel first, then

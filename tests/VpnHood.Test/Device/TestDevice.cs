@@ -149,7 +149,17 @@ public class TestDevice(
         VpnService.OnConnect();
     }
 
+    // Whether the app's close leaves the service running, as a service in a process of its own, Android's, outlives
+    // the app: the test then closes it (DisposeService)
+    public bool IsServiceKeptOnDispose { get; init; }
+
     public void Dispose()
+    {
+        if (!IsServiceKeptOnDispose)
+            DisposeService();
+    }
+
+    public void DisposeService()
     {
         VpnService?.Dispose();
         VpnService = null;

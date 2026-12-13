@@ -91,7 +91,8 @@ internal static class ProviderDtoConverters
         };
     }
 
-    public static SubscriptionPlan ToAppDto(this ProviderBilling.SubscriptionPlan plan)
+    // userId: the account the plan was priced for, or null for nobody
+    public static SubscriptionPlan ToAppDto(this ProviderBilling.SubscriptionPlan plan, string? userId)
     {
         return new SubscriptionPlan {
             BasePrice = plan.BasePrice,
@@ -101,7 +102,8 @@ internal static class ProviderDtoConverters
             PlanToken = plan.PlanToken,
             CurrencySymbol = plan.CurrencySymbol,
             CurrencyCode = plan.CurrencyCode,
-            CheckoutUrl = plan.CheckoutUrl
+            CheckoutUrl = plan.CheckoutUrl,
+            UserId = userId
         };
     }
 

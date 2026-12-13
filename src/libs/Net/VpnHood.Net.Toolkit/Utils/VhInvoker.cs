@@ -5,13 +5,14 @@ using VpnHood.Net.Toolkit.Logging;
 namespace VpnHood.Net.Toolkit.Utils;
 
 /// <summary>
-/// Provides the means to run what may fail without letting the failure out: it is logged as
-/// <c>Could not {actionName}.</c> at the level the caller gives.
+/// Provides the means to run what may fail without letting the failure out, as it is logged as
+/// <c>Could not {actionName}.</c> at the level the caller gives; and to wait for a call that may ignore its token,
+/// logging a failure of it that comes after the wait.
 /// </summary>
 /// <remarks>
 /// Give Debug for best-effort work, Warning for what a failure leaves behind, and Error for a bug, such as a failed
-/// handler. Every exception is caught; a cancellation is logged at Debug with its own wording. A failure of the log itself
-/// is not caught.
+/// handler. The Try methods catch every exception; a cancellation is logged at Debug with its own wording. WaitAsync
+/// throws as the call or the token does. A failure of the log itself is not caught.
 /// </remarks>
 public static class VhInvoker
 {
@@ -113,6 +114,64 @@ public static class VhInvoker
             LogFailure(ex, actionName, failureLevel);
             return defaultValue;
         }
+    }
+
+    /// <summary>
+    /// Waits for a call that may ignore its token, as a platform's may never answer a canceled call, until the token
+    /// ends; a failure of the call after that is logged at Warning, as nobody waits for it any more.
+    /// </summary>
+    /// <typeparam name="T">The type of the call's result.</typeparam>
+    /// <param name="call">The call, started.</param>
+    /// <param name="callName">The call's name, for the log line of a failure after the wait ended.</param>
+    /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
+    /// <returns>A task whose result is the call's.</returns>
+    /// <exception cref="OperationCanceledException">
+    /// <paramref name="cancellationToken"/> was canceled before the call ended, which unlike the Try methods this
+    /// throws.
+    /// </exception>
+    public static async Task<T> WaitAsync<T>(Task<T> call, string callName, CancellationToken cancellationToken)
+    {
+        try {
+            return await call.WaitAsync(cancellationToken).Vhc();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+            LogLateFailure(call, callName);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Waits for a call that may ignore its token, as a platform's may never answer a canceled call, until the token
+    /// ends; a failure of the call after that is logged at Warning, as nobody waits for it any more.
+    /// </summary>
+    /// <param name="call">The call, started.</param>
+    /// <param name="callName">The call's name, for the log line of a failure after the wait ended.</param>
+    /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
+    /// <returns>A task that completes when the call does.</returns>
+    /// <exception cref="OperationCanceledException">
+    /// <paramref name="cancellationToken"/> was canceled before the call ended, which unlike the Try methods this
+    /// throws.
+    /// </exception>
+    public static async Task WaitAsync(Task call, string callName, CancellationToken cancellationToken)
+    {
+        try {
+            await call.WaitAsync(cancellationToken).Vhc();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+            LogLateFailure(call, callName);
+            throw;
+        }
+    }
+
+    // a failure of a call nobody waits for any more, which would otherwise go unseen
+    private static void LogLateFailure(Task call, string callName)
+    {
+        _ = call.ContinueWith(
+            task => VhLogger.Instance.LogWarning(task.Exception,
+                "A call failed after its caller stopped waiting. Call: {Call}", callName),
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
     }
 
     // the one wording of a swallowed failure, the dispose and cancel helpers' too

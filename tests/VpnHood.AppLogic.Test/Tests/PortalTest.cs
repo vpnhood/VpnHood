@@ -1308,6 +1308,46 @@ public class PortalTest
         await Assert.ThrowsAsync<OperationCanceledException>(() => signIn);
     }
 
+    // A sheet the platform never answered held the device's credentials until the process ended: every later sign-in
+    // waited for good, and every sign-out timed out
+    [TestMethod]
+    public async Task Unanswered_interactive_sign_in_releases_credentials_and_ignores_a_late_answer()
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var externalProvider = new TestAuthenticationExternalProvider("google-id-token") {
+            SignInGate = gate,
+            IsCancelIgnored = true
+        };
+
+        using var authenticationProvider = new PortalAuthenticationProvider(
+            new Storage(new FileSystemStorageProvider(), _storageFolder), _portal.BaseUrl, PackageName,
+            [externalProvider]) { ExternalSignInTimeout = TimeSpan.FromSeconds(1) };
+
+        // a hang ends as a cancel, never as the timeout asserted
+        using var guardCancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(TestCt);
+        guardCancellationTokenSource.CancelAfter(TimeSpan.FromSeconds(20));
+        var guardToken = guardCancellationTokenSource.Token;
+        await Assert.ThrowsExactlyAsync<TimeoutException>(() =>
+            SignInWithGoogle(authenticationProvider).WaitAsync(guardToken));
+
+        // the first sheet still unanswered, a sign-in and a sign-out take the credentials at once
+        externalProvider.SignInGate = null;
+        _portal.Enqueue(SignInRoute, SignInData("token-b", OtherUid));
+        await SignInWithGoogle(authenticationProvider).WaitAsync(guardToken);
+        Assert.AreEqual(OtherUid.ToString(), authenticationProvider.UserId);
+
+        _portal.Enqueue(SignOutRoute, TestPortalServer.NoContent);
+        await authenticationProvider.SignOut(new TestUiContext(), guardToken);
+        Assert.IsNull(authenticationProvider.UserId);
+        Assert.IsFalse(gate.Task.IsCompleted, "The first sheet was answered before the sign-in after it.");
+
+        // the first sheet answers late, and signs nobody in
+        gate.TrySetResult();
+        await externalProvider.SignInTasks[0].WaitAsync(guardToken);
+        Assert.IsNull(authenticationProvider.UserId);
+        Assert.HasCount(1, _portal.Requests.Where(x => x.Route == SignInRoute), "The late answer signed in.");
+    }
+
     // A platform that never answered a canceled enrolment kept the device's credentials for the rest of the run: every
     // later sign-in waited for good, and every sign-out timed out
     [TestMethod]

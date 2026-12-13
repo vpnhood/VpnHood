@@ -5,6 +5,7 @@ using VpnHood.Net.Packets;
 using VpnHood.Net.Packets.Extensions;
 using VpnHood.Net.Toolkit.Net;
 using VpnHood.Net.VpnAdapters.Abstractions;
+using VpnHood.Net.VpnAdapters.WinDivert;
 using VpnHood.Test.Device;
 
 namespace VpnHood.Test.Tests;
@@ -42,6 +43,26 @@ public class WinDivertVpnAdapterTest : TestBase
         ((IpV4Packet)packet).MoreFragments = true;
         packet.UpdateAllChecksums();
         return PacketBuilder.Parse(packet.Buffer.Span);
+    }
+
+    // DNS over TCP to a resolver the routes leave out, as a local network's, went around the tunnel: with exclusive DNS
+    // the capture takes TCP's queries too, whatever the routes, none among them; without it, UDP's alone, as before
+    [TestMethod]
+    [DataRow(true, true, "(udp.DstPort==53 or tcp.DstPort==53)")]
+    [DataRow(true, false, "(udp.DstPort==53)")]
+    [DataRow(false, true, "false")]
+    public void Exclusive_DNS_captures_TCP_on_excluded_networks(bool simulateDns, bool useExclusiveDns,
+        string dnsPhrase)
+    {
+        IpNetwork[] routes = [IpNetwork.Parse("198.51.100.0/24")];
+        var filter = WinDivertVpnAdapter.BuildCaptureFilter(routes.ToIpRanges(), simulateDns, useExclusiveDns);
+        StringAssert.Contains(filter, $"and ({dnsPhrase} or ");
+
+        IpNetwork[] noRoutes = [];
+        var noRoutesFilter =
+            WinDivertVpnAdapter.BuildCaptureFilter(noRoutes.ToIpRanges(), simulateDns, useExclusiveDns);
+
+        StringAssert.EndsWith(noRoutesFilter, $"and ({dnsPhrase} or false)");
     }
 
     [TestMethod]

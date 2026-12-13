@@ -186,11 +186,32 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     {
         // Normal, not Background, which runs only when the UI thread is idle: an animation that keeps it
         // busy - the circle turning while connecting, on a phone with two of the app's screens open -
-        // would starve the read that tells it to stop, and the page would freeze on that state
-        _timer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Normal,
-            (_, _) => Tick(CancellationToken.None));
-        _timer.Start();
+        // would starve the read that tells it to stop, and the page would freeze on that state. Made
+        // stopped, as the overload with the callback starts it: StartPolling starts it
+        _timer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromSeconds(1) };
+        _timer.Tick += (_, _) => Tick(CancellationToken.None);
         Refresh();
+    }
+
+    // whether the clock reads the app's state, as it does while the view is in a window
+    internal bool IsPolling => _timer.IsEnabled;
+
+    // The clock runs only while the view is in a window (MainView): a running clock keeps this model, and through it
+    // the view and its activity, alive after the activity is gone. A start reads at once, as a window opened from the
+    // tray would show the state of the app's start until the first beat, and a press meanwhile act on it. A second
+    // start keeps the one clock
+    internal void StartPolling()
+    {
+        if (_disposed || _timer.IsEnabled)
+            return;
+
+        _timer.Start();
+        Tick(CancellationToken.None);
+    }
+
+    internal void StopPolling()
+    {
+        _timer.Stop();
     }
 
     // The clock's beat: one read at a time, as over HTTP a read can outlast the beat.
@@ -226,7 +247,9 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             await VhApp.ReloadState(timeoutCts.Token);
             _failedStateReads = 0;
             RefreshTvReach();
-            if (!_disposed)
+
+            // a read that ends after the view left its window shows nothing on that view
+            if (!_disposed && _timer.IsEnabled)
                 Refresh();
         }
         catch (Exception ex) {
@@ -475,9 +498,10 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         if (host == null)
             return;
 
-        // cleared from the app as it is shown: however its dialog closes - a button, Back, the app closing -
-        // it does not come back at the next start
-        if (state.LastError != null && state.LastError.Message != _shownErrorMessage) {
+        // Cleared from the app as it is shown: however its dialog closes - a button, Back, the app closing -
+        // it does not come back at the next start. Only by a view in its window, as one out of it, which a late
+        // refresh may still reach, would show it nowhere, and the next view in a window would never have it
+        if (state.LastError != null && state.LastError.Message != _shownErrorMessage && IsPolling) {
             _shownErrorMessage = state.LastError.Message;
             var message = ErrorMessages.For(state.LastError, AppErrors.Context);
             VhApp.Api.App.ClearLastError(CancellationToken.None).Forget("Could not clear the error shown.");

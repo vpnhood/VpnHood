@@ -1,13 +1,16 @@
 using System.Net;
 using System.Security.Authentication;
+using System.Text.Json;
 using VpnHood.AppLogic.Api.App;
 using VpnHood.AppLogic.Api.Exceptions;
 using VpnHood.AppLogic.Api.Premium;
 using VpnHood.AppLogic.Api.VpnProfiles;
 using VpnHood.AppLogic.App;
 using VpnHood.AppLogic.App.Services.AlwaysOn;
+using VpnHood.Core.Client.Abstractions;
 using VpnHood.Core.Client.Abstractions.Exceptions;
 using VpnHood.Core.Client.ConnectorServices;
+using VpnHood.Core.Client.VpnServices.Abstractions;
 using VpnHood.Core.Client.VpnServices.Abstractions.Exceptions;
 using VpnHood.Core.Common.Exceptions;
 using VpnHood.Core.Common.Messaging;
@@ -231,28 +234,306 @@ public class AlwaysOnTest : TestAppBase
         var tunnelLock = new TestVpnTunnelLock();
         var device = CreateDevice(tunnelLock, capture: true);
         await using var app = CreateApp(storagePath, device: device);
+
+        // a session up, its connect over: the app may show it connected before its connect has ended
         await app.WaitForState(AppConnectionState.Connected, TestCt);
+        await AssertEqualsWait(false, () => app.IsConnectBegunSince(app.ConnectCount), "The connect has not ended.");
 
         // the session ends, and its end waits as it lets the tunnel go; the app shows its Disconnecting meanwhile, as
         // no connection
         var releaseGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         tunnelLock.HoldDisposeGate = releaseGate.Task;
-        await EndSession(server, device, tunnelLock, isServiceStop);
-        await app.WaitForState(AppConnectionState.None, TestCt);
+        try {
+            await EndSession(server, device, tunnelLock, isServiceStop);
+            await app.WaitForState(AppConnectionState.None, TestCt);
 
-        // another app takes the tunnel meanwhile, its ask done; then the end lets the tunnel go
+            // another app takes the tunnel meanwhile, its ask done; then the end lets the tunnel go
+            var otherHolder = new RecordingVpnTunnelHolder();
+            var otherTake = Task.Run(() => tunnelLock.Take(otherHolder, TestCt), TestCt);
+            await tunnelLock.SecondHoldDisposeWaiting.WaitAsync(TestCt);
+            releaseGate.TrySetResult();
+            using var otherHold = await otherTake.WaitAsync(TestCt);
+
+            // always on stops for the revoke, and leaves the tunnel to the other app
+            await AssertEqualsWait(AlwaysOnStatus.Stopped, () => app.State.AlwaysOnState?.Status);
+            Assert.AreEqual(nameof(VpnServiceRevokedException), app.State.AlwaysOnState?.Error?.TypeName);
+            await Task.Delay(Pause * 3, TestCt);
+            Assert.IsFalse(otherHolder.Asked.IsCompleted, "Always on took the tunnel back.");
+            Assert.AreEqual(1, device.StartVpnServiceCount, "Always on connected again.");
+        }
+        finally {
+            releaseGate.TrySetResult();
+        }
+    }
+
+    // A session the app showed connected before its connect had ended, as a refresh published it, ended for the
+    // server's loss while another app took the tunnel: the connect failed for the loss, which always on tried again,
+    // and the revoke that only the end carries, which came for no session it knew, was missed
+    [TestMethod]
+    public async Task Revoke_between_published_connected_and_connect_completion_wins()
+    {
+        await using var server = await TestHelper.CreateServer();
+        var token = await TestHelper.CreateAccessToken(server);
+        var (storagePath, _) = await SaveSettings(token, alwaysOn: true);
+        var tunnelLock = new TestVpnTunnelLock();
+        var startGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var device = new TestDevice(TestAppHelper, _ => new TestVpnAdapter(TestHelper.CreateTestVpnAdapterOptions())) {
+            IsAlwaysOnSupported = true,
+            TunnelLock = tunnelLock,
+            StartVpnServiceHandler = _ => startGate.Task
+        };
+
+        // the service connects while the device's start call has not returned: the app shows the session, its
+        // connect not over
+        await using var app = CreateApp(storagePath, device: device);
+        var releaseGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try {
+            await app.WaitForState(AppConnectionState.Connected, TestCt);
+            Assert.IsTrue(app.IsConnectBegunSince(app.ConnectCount), "The connect has ended.");
+
+            // the server goes, and the session's end waits as it lets the tunnel go, the connect still under way; the
+            // connect then fails for the loss
+            tunnelLock.HoldDisposeGate = releaseGate.Task;
+            await EndSession(server, device, tunnelLock, isServiceStop: false);
+            await app.WaitForState(AppConnectionState.Connecting, TestCt);
+            startGate.TrySetResult();
+
+            // another app takes the tunnel meanwhile, its ask done; then the end lets the tunnel go
+            var otherHolder = new RecordingVpnTunnelHolder();
+            var otherTake = Task.Run(() => tunnelLock.Take(otherHolder, TestCt), TestCt);
+            await tunnelLock.SecondHoldDisposeWaiting.WaitAsync(TestCt);
+            releaseGate.TrySetResult();
+            using var otherHold = await otherTake.WaitAsync(TestCt);
+
+            // the revoke outranks the connect's own failure: always on stops, and leaves the tunnel to the other app
+            await AssertEqualsWait(AlwaysOnStatus.Stopped, () => app.State.AlwaysOnState?.Status);
+            Assert.AreEqual(nameof(VpnServiceRevokedException), app.State.AlwaysOnState?.Error?.TypeName);
+            await Task.Delay(Pause * 3, TestCt);
+            Assert.IsFalse(otherHolder.Asked.IsCompleted, "Always on took the tunnel back.");
+            Assert.AreEqual(1, device.StartVpnServiceCount, "Always on connected again.");
+        }
+        finally {
+            releaseGate.TrySetResult();
+            startGate.TrySetResult();
+        }
+    }
+
+    // The app closed while the service's end was still to come, the session its Disconnecting showed as none: the
+    // revoke that end carried was never seen, and the next start took the tunnel back from the other app. A close that
+    // disconnects joins the end; one that does not leaves it to the next start, which reads the service's last word
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task Disposing_during_service_teardown_preserves_the_final_revoke(bool disconnectOnDispose)
+    {
+        await using var server = await TestHelper.CreateServer();
+        var token = await TestHelper.CreateAccessToken(server);
+        var (storagePath, _) = await SaveSettings(token, alwaysOn: true);
+        var tunnelLock = new TestVpnTunnelLock();
+        var device = CreateDevice(tunnelLock, capture: true);
         var otherHolder = new RecordingVpnTunnelHolder();
-        var otherTake = Task.Run(() => tunnelLock.Take(otherHolder, TestCt), TestCt);
-        await AssertEqualsWait(2, () => tunnelLock.HoldDisposeWaitCount, "The other app's ask has not come.");
-        releaseGate.TrySetResult();
-        using var otherHold = await otherTake.WaitAsync(TestCt);
+        var app = CreateApp(storagePath, device: device, disconnectOnDispose: disconnectOnDispose);
+        var releaseGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try {
+            await app.WaitForState(AppConnectionState.Connected, TestCt);
 
-        // always on stops for the revoke, and leaves the tunnel to the other app
-        await AssertEqualsWait(AlwaysOnStatus.Stopped, () => app.State.AlwaysOnState?.Status);
-        Assert.AreEqual(nameof(VpnServiceRevokedException), app.State.AlwaysOnState?.Error?.TypeName);
+            // the server goes, and the session's end waits as it lets the tunnel go; the app shows its Disconnecting,
+            // as no connection, and another app takes the tunnel meanwhile, which the end carries
+            tunnelLock.HoldDisposeGate = releaseGate.Task;
+            await EndSession(server, device, tunnelLock, isServiceStop: false);
+            await app.WaitForState(AppConnectionState.None, TestCt);
+            var otherTake = Task.Run(() => tunnelLock.Take(otherHolder, TestCt), TestCt);
+            await tunnelLock.SecondHoldDisposeWaiting.WaitAsync(TestCt);
+
+            // the app closes as the end goes on
+            var dispose = app.DisposeAsync();
+            releaseGate.TrySetResult();
+            await dispose;
+            using var otherHold = await otherTake.WaitAsync(TestCt);
+            await AssertEqualsWait(ClientState.Disposed, () => ReadServiceState(device), "The service has not ended.");
+
+            // a close that disconnects joined the end: the revoke it recorded alone stops always on, the service's
+            // own word gone
+            if (disconnectOnDispose)
+                File.Delete(Path.Combine(device.VpnServiceConfigFolder, ClientOptions.VpnStatusFileName));
+
+            // the restart leaves the tunnel to the other app
+            await using var app2 = CreateApp(storagePath, tunnelLock);
+            await AssertEqualsWait(AlwaysOnStatus.Stopped, () => app2.State.AlwaysOnState?.Status);
+            Assert.AreEqual(nameof(VpnServiceRevokedException), app2.State.AlwaysOnState?.Error?.TypeName);
+            await Task.Delay(Pause * 3, TestCt);
+            Assert.AreEqual(AppConnectionState.None, app2.State.ConnectionState);
+            Assert.IsFalse(otherHolder.Asked.IsCompleted, "The restart took the tunnel back.");
+        }
+        finally {
+            releaseGate.TrySetResult();
+            await app.DisposeAsync();
+        }
+    }
+
+    // An app started while the service's teardown before it was still under way: always on connected at once, before
+    // that end came, which may carry a revoke, and took the tunnel back from the app that had taken it. Its one
+    // decision waits for the manager to resolve that teardown, here by its stop, which waits for the end, and is made
+    // from the end's word: a revoke stops always on, an ordinary end connects once. A status the start cannot read is
+    // resolved the same way, never taken for none. An end later than the stop's limit is a visible failure, never a
+    // wait for good, and the decision lasts through the pause: the retry connected, where the end that came during
+    // the pause carried a revoke, and took the tunnel back. The service outlives the app's close, as a service in a
+    // process of its own does, so its channel stays up through its teardown. The service's own stop ends the session,
+    // with no capture: a server's going is noticed by traffic, whose new connections to the gone server fill the
+    // process's connect slots that the other tests' connects wait for
+    [TestMethod]
+    [DataRow(true, false, false)]
+    [DataRow(false, false, false)]
+    [DataRow(true, true, false)]
+    [DataRow(false, false, true)]
+    [DataRow(true, false, true)]
+    public async Task A_start_during_the_service_teardown_decides_at_its_end(bool isRevoked, bool isStatusUnreadable,
+        bool isEndLate)
+    {
+        await using var server = await TestHelper.CreateServer();
+        var token = await TestHelper.CreateAccessToken(server);
+        var (storagePath, _) = await SaveSettings(token, alwaysOn: true);
+        var tunnelLock = new TestVpnTunnelLock();
+        var device = CreateDevice(tunnelLock, isServiceKept: true);
+        var otherHolder = new RecordingVpnTunnelHolder();
+        var app = CreateApp(storagePath, device: device, disconnectOnDispose: false);
+        var releaseGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try {
+            // the connect over, so nothing of it comes after the teardown begins
+            await app.WaitForState(AppConnectionState.Connected, TestCt);
+            await AssertEqualsWait(false, () => app.IsConnectBegunSince(app.ConnectCount),
+                "The connect has not ended.");
+
+            // the service stops, and the session's end waits as it lets the tunnel go; where the end carries a revoke,
+            // another app takes the tunnel meanwhile
+            tunnelLock.HoldDisposeGate = releaseGate.Task;
+            await EndSession(server, device, tunnelLock, isServiceStop: true);
+            await app.WaitForState(AppConnectionState.None, TestCt);
+            var otherTake = isRevoked ? Task.Run(() => tunnelLock.Take(otherHolder, TestCt), TestCt) : null;
+            if (isRevoked)
+                await tunnelLock.SecondHoldDisposeWaiting.WaitAsync(TestCt);
+
+            // the app closes, leaving the end to come, and the next starts while it is still under way, the status
+            // one it may not read
+            await app.DisposeAsync();
+            Assert.AreEqual(ClientState.Disconnecting, await ReadServiceState(device));
+            var statusFilePath = Path.Combine(device.VpnServiceConfigFolder, ClientOptions.VpnStatusFileName);
+            if (isStatusUnreadable)
+                await File.WriteAllTextAsync(statusFilePath, "{ \"ClientState\":", TestCt);
+
+            var device2 = CreateDevice(tunnelLock);
+            await using var app2 = CreateApp(storagePath, device: device2,
+                retryPauses: [isEndLate ? TimeSpan.FromSeconds(8) : Pause]);
+
+            // its decision waits for the end, and connects nothing meanwhile
+            await AssertEqualsWait(true, () => app2.IsAlwaysOnStartWaiting, "The start did not wait for the end.");
+            await Task.Delay(Pause * 3, TestCt);
+            Assert.AreEqual(0, app2.ConnectCount, "The start connected before the end came.");
+            Assert.IsFalse(otherHolder.Asked.IsCompleted, "The start took the tunnel before the end came.");
+
+            if (isEndLate) {
+                // the end has not come by the manager's stop's limit: always on fails visibly and waits its pause, the
+                // decision still the start's, and has connected nothing
+                await AssertEqualsWait(AlwaysOnStatus.Waiting, () => app2.State.AlwaysOnState?.Status,
+                    "The start still waits for the end.", timeout: 30_000);
+
+                Assert.AreEqual(nameof(TimeoutException), app2.State.AlwaysOnState?.Error?.TypeName);
+                Assert.IsTrue(app2.IsAlwaysOnStartWaiting, "The start's decision ended at its failure.");
+                Assert.AreEqual(0, app2.ConnectCount, "The start connected without the end.");
+            }
+
+            // the end comes, during the pause where it came late
+            releaseGate.TrySetResult();
+            if (otherTake != null) {
+                // with the revoke: always on stops there, and the tunnel stays the other app's
+                using var otherHold = await otherTake.WaitAsync(TestCt);
+                await AssertEqualsWait(AlwaysOnStatus.Stopped, () => app2.State.AlwaysOnState?.Status,
+                    "Always on did not stop for the revoke.", timeout: 20_000);
+
+                await AssertEqualsWait(false, () => app2.IsAlwaysOnStartWaiting, "The start's decision did not end.");
+                Assert.AreEqual(nameof(VpnServiceRevokedException), app2.State.AlwaysOnState?.Error?.TypeName);
+                await Task.Delay(Pause * 3, TestCt);
+                Assert.AreEqual(AppConnectionState.None, app2.State.ConnectionState);
+                Assert.IsFalse(otherHolder.Asked.IsCompleted, "The start took the tunnel back.");
+                Assert.AreEqual(0, app2.ConnectCount, "The start connected.");
+                Assert.AreEqual(0, device2.StartVpnServiceCount, "The start started the VPN service.");
+                return;
+            }
+
+            // An ordinary end: always on connects, once; where the end came late, after the pause, by when the service
+            // before has stopped itself, 3 seconds after its end. The two services share the test's one folder here,
+            // whose channel file the old one's stop takes away, as no two services of a device ever do
+            if (isEndLate) {
+                await AssertEqualsWait(true, () => device.VpnService?.IsDisposed != false,
+                    "The service before did not stop.", timeout: 10_000);
+
+                Assert.AreEqual(0, app2.ConnectCount, "The start connected before its pause ended.");
+            }
+
+            await app2.WaitForState(AppConnectionState.Connected, TestCt, timeout: 20_000);
+            await AssertEqualsWait(false, () => app2.IsAlwaysOnStartWaiting, "The start's decision did not end.");
+            await Task.Delay(Pause * 3, TestCt);
+            Assert.AreEqual(1, device2.StartVpnServiceCount, "The start did not connect once.");
+        }
+        finally {
+            releaseGate.TrySetResult();
+            await app.DisposeAsync();
+            device.DisposeService();
+        }
+    }
+
+    // A service that died in its teardown left its Disconnecting in the status file, which never changes: always on's
+    // start waited for an end that never came, on and never connected. The manager's stop takes a service whose channel
+    // is gone for ended, and the start connects
+    [TestMethod]
+    public async Task A_start_with_a_dead_disconnecting_service_does_not_wait_forever()
+    {
+        await using var server = await TestHelper.CreateServer();
+        var token = await TestHelper.CreateAccessToken(server);
+        var (storagePath, _) = await SaveSettings(token, alwaysOn: true);
+        var device = CreateDevice();
+        Directory.CreateDirectory(device.VpnServiceConfigFolder);
+        await TestVpnServiceWords.Write(Path.Combine(device.VpnServiceConfigFolder, ClientOptions.VpnStatusFileName),
+            ClientState.Disconnecting, cancellationToken: TestCt);
+
+        await using var app = CreateApp(storagePath, device: device);
+        await app.WaitForState(AppConnectionState.Connected, TestCt, timeout: 20_000);
+        Assert.AreEqual(1, device.StartVpnServiceCount);
+    }
+
+    // The start's decision looked at whether it was still the start's only after its stop, so one on its way to that
+    // stop as a person connected stopped the person's session. The stop takes the app's connect and disconnect turn,
+    // and a decision a connect took over stops nothing
+    [TestMethod]
+    public async Task A_start_decision_a_persons_connect_took_over_stops_nothing()
+    {
+        await using var server = await TestHelper.CreateServer();
+        var token = await TestHelper.CreateAccessToken(server);
+        var (storagePath, vpnProfileId) = await SaveSettings(token, alwaysOn: true);
+        var device = CreateDevice();
+        Directory.CreateDirectory(device.VpnServiceConfigFolder);
+        await TestVpnServiceWords.Write(Path.Combine(device.VpnServiceConfigFolder, ClientOptions.VpnStatusFileName),
+            ClientState.Disconnecting, cancellationToken: TestCt);
+
+        // the start's decision held on its way to its stop, and the person connects meanwhile
+        var decisionGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var app = CreateApp(storagePath, device: device, startDecisionGate: decisionGate.Task);
+        try {
+            await AssertEqualsWait(true, () => app.IsAlwaysOnStartWaiting, "The start did not decide after the end.");
+            await app.Connect(vpnProfileId, cancellationToken: TestCt);
+            Assert.AreEqual(AppConnectionState.Connected, app.State.ConnectionState);
+        }
+        finally {
+            decisionGate.TrySetResult();
+        }
+
+        // the decision goes on, and stops nothing
+        await AssertEqualsWait(false, () => app.IsAlwaysOnStartWaiting, "The start's decision did not end.");
         await Task.Delay(Pause * 3, TestCt);
-        Assert.IsFalse(otherHolder.Asked.IsCompleted, "Always on took the tunnel back.");
-        Assert.AreEqual(1, device.StartVpnServiceCount, "Always on connected again.");
+        Assert.AreEqual(AppConnectionState.Connected, app.State.ConnectionState,
+            "The start's decision stopped the person's session.");
+
+        Assert.AreEqual(1, device.StartVpnServiceCount, "The VPN service was started again.");
     }
 
     // The service died after its Disconnecting, so its end never comes: always on sorts the session by the
@@ -312,7 +593,7 @@ public class AlwaysOnTest : TestAppBase
             // another app takes the tunnel meanwhile, its ask done; then the end lets the tunnel go
             var otherHolder = new RecordingVpnTunnelHolder();
             var otherTake = Task.Run(() => tunnelLock.Take(otherHolder, TestCt), TestCt);
-            await AssertEqualsWait(2, () => tunnelLock.HoldDisposeWaitCount, "The other app's ask has not come.");
+            await tunnelLock.SecondHoldDisposeWaiting.WaitAsync(TestCt);
             releaseGate.TrySetResult();
             using var otherHold = await otherTake.WaitAsync(TestCt);
 
@@ -348,6 +629,22 @@ public class AlwaysOnTest : TestAppBase
         Assert.IsTrue(tunnelLock.HoldDisposeWaiting.IsCompleted, "The session did not end.");
     }
 
+    // the VPN service's last word, as its status file has it, or null where it cannot be read now
+    private static async Task<ClientState?> ReadServiceState(TestDevice device)
+    {
+        try {
+            await using var stream = new FileStream(
+                Path.Combine(device.VpnServiceConfigFolder, ClientOptions.VpnStatusFileName),
+                FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+
+            var connectionInfo = await JsonSerializer.DeserializeAsync<ConnectionInfo>(stream);
+            return connectionInfo?.ClientState;
+        }
+        catch (Exception ex) when (ex is IOException or JsonException) {
+            return null;
+        }
+    }
+
     // A person's connect ends a revoke; one that fails before the VPN service starts leaves the old revoke in the
     // service's last word, and the disconnect that follows must not bring it back.
     [TestMethod]
@@ -365,9 +662,12 @@ public class AlwaysOnTest : TestAppBase
         await AssertEqualsWait(AlwaysOnStatus.Stopped, () => app.State.AlwaysOnState?.Status);
         Assert.AreEqual(nameof(VpnServiceRevokedException), app.State.AlwaysOnState?.Error?.TypeName);
 
-        // a person's connect fails before the VPN service starts, and a disconnect follows
+        // a person's connect fails before the VPN service starts, and a disconnect follows. The connect always on tries
+        // once more for the plan the failed one changed ends with it: the restart below is a new process's, which no
+        // write of this app's can meet, where a read of the app's state during a write here would find none
         await Assert.ThrowsAsync<NotExistsException>(() => app.Connect(Guid.NewGuid(), cancellationToken: TestCt));
         await app.Disconnect();
+        await AssertEqualsWait(false, () => app.IsConnectBegunSince(app.ConnectCount), "A connect has not ended.");
         // ReSharper disable once DisposeOnUsingVariable
         await app.DisposeAsync();
 
@@ -601,29 +901,36 @@ public class AlwaysOnTest : TestAppBase
 
     // The app as a desktop's service runs it, with short pauses. Made by Init alone: its always on connects as
     // it starts, while the helper's CreateClientApp would still be writing the settings SaveSettings has saved.
+    // startDecisionGate: holds the start's decision on its way to the stop of the teardown it found
     private VpnHoodApp CreateApp(string storagePath, TestVpnTunnelLock? tunnelLock = null,
         AppPremiumOptions? premium = null, IReadOnlyList<TimeSpan>? retryPauses = null,
-        TimeSpan? retryPausesResetTime = null, bool capture = false, TestDevice? device = null)
+        TimeSpan? retryPausesResetTime = null, bool capture = false, TestDevice? device = null,
+        bool disconnectOnDispose = true, Task? startDecisionGate = null)
     {
         var appOptions = TestAppHelper.CreateAppOptions(storagePath: storagePath);
+        appOptions.DisconnectOnDispose = disconnectOnDispose;
         appOptions.AlwaysOnOptions = new AppAlwaysOnOptions {
             RetryPauses = retryPauses ?? [Pause],
-            RetryPausesResetTime = retryPausesResetTime ?? TimeSpan.FromMinutes(10)
+            RetryPausesResetTime = retryPausesResetTime ?? TimeSpan.FromMinutes(10),
+            StartDecisionGate = startDecisionGate ?? Task.CompletedTask
         };
+
         if (premium != null)
             appOptions.Premium = premium;
 
         return VpnHoodApp.Init(device ?? CreateDevice(tunnelLock, capture), appOptions);
     }
 
-    // a desktop's device, which keeps always on itself
-    private TestDevice CreateDevice(TestVpnTunnelLock? tunnelLock = null, bool capture = false)
+    // a desktop's device, which keeps always on itself; isServiceKept: its service outlives the app's close
+    private TestDevice CreateDevice(TestVpnTunnelLock? tunnelLock = null, bool capture = false,
+        bool isServiceKept = false)
     {
         var adapterOptions = TestHelper.CreateTestVpnAdapterOptions();
         return new TestDevice(TestAppHelper,
             _ => capture ? new TestVpnAdapter(adapterOptions) : new TestNullVpnAdapter()) {
             IsAlwaysOnSupported = true,
-            TunnelLock = tunnelLock
+            TunnelLock = tunnelLock,
+            IsServiceKeptOnDispose = isServiceKept
         };
     }
 

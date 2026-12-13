@@ -28,14 +28,15 @@ internal class BillingService(
         : _billingProvider.PurchaseState;
 
     /// <summary>
-    /// What this app can sell, priced. Two sides answer it: the account backend says WHICH products
-    /// may be sold (a store cannot list an app's own catalog, and a product the backend cannot map is
-    /// a payment it cannot turn into access), the store prices and localizes them.
+    /// What this app can sell, priced, with the account it is priced for. Two sides answer it: the account backend
+    /// says WHICH products may be sold (a store cannot list an app's own catalog, and a product the backend cannot map
+    /// is a payment it cannot turn into access), the store prices and localizes them. A failure is thrown, where the
+    /// purchase page's own read (GetStoreInfo) shows it.
     /// </summary>
-    public async Task<IReadOnlyList<SubscriptionPlan>> GetSubscriptionPlans(CancellationToken cancellationToken)
+    public async Task<StoreInfo> GetSubscriptionPlans(CancellationToken cancellationToken)
     {
         var productIds = await accountService.GetProductIds(cancellationToken).Vhc();
-        return await _billingProvider.GetSubscriptionPlans(productIds, cancellationToken).Vhc();
+        return await GetPricedStoreInfo(productIds, cancellationToken).Vhc();
     }
 
     public async Task<StoreInfo> GetStoreInfo(CancellationToken cancellationToken)

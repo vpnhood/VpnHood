@@ -10,6 +10,9 @@ public class TestVpnTunnelLock : IVpnTunnelLock
     private readonly Lock _lock = new();
     private readonly TaskCompletionSource _takeWaiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource _holdDisposeWaiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _secondHoldDisposeWaiting =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     private readonly TaskCompletionSource _takeAcquiredWaiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource _asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private TestVpnTunnelHold? _hold;
@@ -47,6 +50,9 @@ public class TestVpnTunnelLock : IVpnTunnelLock
     public int HoldDisposeWaitCount => Volatile.Read(ref _holdDisposeWaitCount);
     private int _holdDisposeWaitCount;
 
+    // completes once a second close waits at that gate, as an ask's beside the session's own end
+    public Task SecondHoldDisposeWaiting => _secondHoldDisposeWaiting.Task;
+
     // where a test holds a take once it has the tunnel, before it returns its hold, as Windows' mutex thread may: the
     // take waits for it, a cancel too, and returns the hold
     public Task? TakeAcquiredGate { get; set; }
@@ -62,7 +68,9 @@ public class TestVpnTunnelLock : IVpnTunnelLock
         if (HoldDisposeGate is not { } holdDisposeGate)
             return;
 
-        Interlocked.Increment(ref _holdDisposeWaitCount);
+        if (Interlocked.Increment(ref _holdDisposeWaitCount) == 2)
+            _secondHoldDisposeWaiting.TrySetResult();
+
         _holdDisposeWaiting.TrySetResult();
         holdDisposeGate.Wait(CancellationToken.None);
     }

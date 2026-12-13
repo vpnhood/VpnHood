@@ -66,6 +66,10 @@ public interface IAccountProvider
     /// <param name="accessCode">The code to upload, or null to idempotently empty the slot.</param>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>A task that represents the asynchronous operation.</returns>
+    /// <remarks>
+    /// It goes by one session's credential, read once: never by none, nor by one read as the request is sent.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">Nobody is signed in; nothing was sent.</exception>
     /// <exception cref="VpnHood.Net.Toolkit.ApiClients.ApiException">
     /// The account backend refused the request, as the portal refuses a string that is not shaped as a code.
     /// </exception>

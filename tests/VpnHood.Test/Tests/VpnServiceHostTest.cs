@@ -19,15 +19,28 @@ namespace VpnHood.Test.Tests;
 public class VpnServiceHostTest : TestBase
 {
     // A session's end counted as written before its write, so one whose write failed, as where the file was held,
-    // barred the next, and the status file never showed the end. The next is written
+    // barred the next, and the status file never showed the end. The next is written. A file held open refuses its
+    // replace on Windows alone; a folder in its place refuses it everywhere
     [TestMethod]
-    public async Task A_failed_write_of_a_sessions_end_leaves_the_next_to_be_written()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task A_failed_write_of_a_sessions_end_leaves_the_next_to_be_written(bool isHeldOpen)
     {
+        if (isHeldOpen)
+            AssertReplaceOfHeldFileRefused();
+
         var context = new VpnServiceContext(CreateFolder());
         var sessionId = context.BeginSession();
 
-        await using (new FileStream(context.StatusFilePath, FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+        if (isHeldOpen) {
+            await using (new FileStream(context.StatusFilePath, FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+                Assert.IsFalse(await context.TryWriteConnectionInfo(sessionId, CreateEnd(), TestCt));
+        }
+        else {
+            Directory.CreateDirectory(context.StatusFilePath);
             Assert.IsFalse(await context.TryWriteConnectionInfo(sessionId, CreateEnd(), TestCt));
+            Directory.Delete(context.StatusFilePath);
+        }
 
         Assert.IsTrue(await context.TryWriteConnectionInfo(sessionId, CreateEnd(), TestCt));
         var written = JsonSerializer.Deserialize<ConnectionInfo>(
@@ -36,11 +49,48 @@ public class VpnServiceHostTest : TestBase
         Assert.AreEqual(ClientState.Disposed, written?.ClientState);
     }
 
+    // The service's write took no writers' lock, so the app's look and write, a failed start's end, could put out the
+    // service's word. Its write waits while another writer holds the lock, and is made once it lets go
+    [TestMethod]
+    public async Task The_services_write_waits_for_the_writers_lock()
+    {
+        var folder = CreateFolder();
+        var context = new VpnServiceContext(folder);
+        var sessionId = context.BeginSession();
+        var write = await WriteWhileLockHeld(context, sessionId, folder);
+        Assert.IsTrue(await write.WaitAsync(TimeSpan.FromSeconds(10), TestCt),
+            "The write failed once the lock was free.");
+
+        var written = JsonSerializer.Deserialize<ConnectionInfo>(
+            await File.ReadAllTextAsync(context.StatusFilePath, TestCt));
+
+        Assert.AreEqual(ClientState.Disposed, written?.ClientState);
+    }
+
+    // a write of the session's end begun while another writer holds the lock, which nothing may land beside
+    private async Task<Task<bool>> WriteWhileLockHeld(VpnServiceContext context, int sessionId, string folder)
+    {
+        using var statusLock = await VpnServiceStatusFile.LockAsync(folder, TestCt);
+        var write = context.TryWriteConnectionInfo(sessionId, CreateEnd(), TestCt);
+        await Task.Delay(300, TestCt);
+        Assert.IsFalse(write.IsCompleted, "The write did not wait for the writers' lock.");
+        Assert.IsFalse(File.Exists(context.StatusFilePath), "The write landed beside the lock's holder.");
+        return write;
+    }
+
+    // Windows refuses the replace of a file held open, which another system takes as it is
+    private static void AssertReplaceOfHeldFileRefused()
+    {
+        if (!OperatingSystem.IsWindows())
+            Assert.Inconclusive("Windows only: a file held open refuses its replace there.");
+    }
+
     // A session whose end could not be written was open to any word after it, so a Connected the client had sent
     // before its end replaced it, in the state the app reads and then on disk. The end stands; only it is written again
     [TestMethod]
     public async Task A_session_whose_end_could_not_be_written_takes_no_older_word()
     {
+        AssertReplaceOfHeldFileRefused();
         var context = new VpnServiceContext(CreateFolder());
         var sessionId = context.BeginSession();
 
@@ -79,6 +129,7 @@ public class VpnServiceHostTest : TestBase
     [DataRow(true)]
     public async Task A_sessions_first_end_stands_through_its_later_ends(bool isRetriedByAnswer)
     {
+        AssertReplaceOfHeldFileRefused();
         var context = new VpnServiceContext(CreateFolder());
         var sessionId = context.BeginSession();
 
@@ -173,6 +224,75 @@ public class VpnServiceHostTest : TestBase
         connectState.MarkDisconnectRequested(new VpnServiceRevokedException());
         Assert.IsNull(connectState.GetDisconnectException(olderSessionId), "The older session read the newer one's stop.");
         Assert.IsTrue(connectState.GetDisconnectException(newerSessionId) is VpnServiceRevokedException);
+    }
+
+    // The status was written in place, emptied first, so a reader in between met no word or a cut one, which the app
+    // took for no service: it is replaced whole, and a reader meets one whole word or the next, never a part. The
+    // writes begin once the reader has read the first word, and it meets the second too
+    [TestMethod]
+    public async Task A_reader_never_meets_the_status_half_written()
+    {
+        var context = new VpnServiceContext(CreateFolder());
+        var sessionId = context.BeginSession();
+        ConnectionInfo[] words = [CreateLongWord('a'), CreateLongWord('b')];
+        Assert.IsTrue(await context.TryWriteConnectionInfo(sessionId, words[0], TestCt));
+
+        using var writesCts = CancellationTokenSource.CreateLinkedTokenSource(TestCt);
+        var firstRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reader = Task.Run(() => ReadWords(context.StatusFilePath, firstRead, writesCts.Token), TestCt);
+        await firstRead.Task.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+        try {
+            for (var i = 1; i <= 300; i++)
+                Assert.IsTrue(await context.TryWriteConnectionInfo(sessionId, words[i % 2], TestCt));
+        }
+        finally {
+            await writesCts.CancelAsync();
+        }
+
+        Assert.AreEqual(2, (await reader).Count, "The reader met no word after its first.");
+    }
+
+    // The names of the whole words a reader met, looking again and again a moment apart, as the app's refresh does far
+    // less often, until the token ends its looks; a cut word fails its read
+    private async Task<IReadOnlyCollection<string>> ReadWords(string statusFilePath, TaskCompletionSource firstRead,
+        CancellationToken cancellationToken)
+    {
+        var sessionNames = new HashSet<string>();
+        while (!cancellationToken.IsCancellationRequested) {
+            try {
+                await using var stream = new FileStream(statusFilePath, FileMode.Open, FileAccess.Read,
+                    FileShare.ReadWrite | FileShare.Delete);
+
+                var word = await JsonSerializer.DeserializeAsync<ConnectionInfo>(stream, cancellationToken: TestCt) ??
+                           throw new InvalidOperationException("The status file holds no word.");
+
+                sessionNames.Add(word.SessionName ?? throw new InvalidOperationException("The word has no name."));
+                firstRead.TrySetResult();
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or FileNotFoundException) {
+                // a replace under way on Windows, which a reader may meet as the moment the name moves
+            }
+
+            await Task.Delay(1, TestCt);
+        }
+
+        return sessionNames;
+    }
+
+    // a word long enough that a write in place takes its time, named by the letter given
+    private static ConnectionInfo CreateLongWord(char letter)
+    {
+        return new ConnectionInfo {
+            ClientState = ClientState.Connected,
+            CreatedTime = DateTime.UtcNow,
+            ClientStateChangedTime = null,
+            ClientStateProgress = null,
+            ProxyConnectorStatus = null,
+            SessionInfo = null,
+            SessionStatus = null,
+            SessionName = new string(letter, 64 * 1024),
+            Error = null
+        };
     }
 
     private string CreateFolder()

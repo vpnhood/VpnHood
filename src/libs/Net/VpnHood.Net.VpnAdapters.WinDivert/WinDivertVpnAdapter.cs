@@ -150,8 +150,9 @@ public class WinDivertVpnAdapter(WinDivertVpnAdapterSettings adapterSettings) :
     /// It opens the capture of the host's outbound packets, but loopback ones and those of <see cref="ProtectedTtl"/>:
     /// those to the routes' networks, less the local networks with
     /// <see cref="WinDivertVpnAdapterSettings.ExcludeLocalNetwork"/>, and, with
-    /// <see cref="WinDivertVpnAdapterSettings.SimulateDns"/>, every UDP packet to port 53, local or not. The first open
-    /// loads WinDivert's driver.
+    /// <see cref="WinDivertVpnAdapterSettings.SimulateDns"/>, every UDP packet to port 53, local or not, and with
+    /// <see cref="VpnAdapterOptions.UseExclusiveDns"/> too, every TCP packet to port 53, which goes on through the
+    /// tunnel as it is. The first open loads WinDivert's driver.
     /// </remarks>
     /// <exception cref="InvalidOperationException">A stop removed the capture while the start was under way.</exception>
     /// <exception cref="PcapException">WinDivert could not open the capture; the message has Windows' error.</exception>
@@ -162,15 +163,7 @@ public class WinDivertVpnAdapter(WinDivertVpnAdapterSettings adapterSettings) :
         if (_excludeLocalNetwork)
             ipRanges = ipRanges.Exclude(IpNetwork.LocalNetworks.ToIpRanges());
 
-        // simulate dns servers
-        var dnsPhrase = _simulateDns ? "(udp.DstPort==53)" : "false";
-
-        // add outbound; filter loopback
-        var filter = $"(ip.TTL!={ProtectedTtl} or ipv6.HopLimit!={ProtectedTtl}) and " +
-                     $"outbound and !loopback and " +
-                     $"({dnsPhrase} or {BuildRoutesPhrase(ipRanges)})";
-
-        filter = filter.Replace("ipv6.DstAddr>=::", "ipv6"); // WinDivert bug
+        var filter = BuildCaptureFilter(ipRanges, _simulateDns, UseExclusiveDns);
         lock (_deviceLock) {
             if (_device == null)
                 throw new InvalidOperationException("Could not open WinDivert. The device has been removed.");
@@ -185,6 +178,22 @@ public class WinDivertVpnAdapter(WinDivertVpnAdapterSettings adapterSettings) :
         }
 
         return Task.CompletedTask;
+    }
+
+    // The capture's filter: the host's outbound packets to the routes, but loopback ones and those of the protected
+    // TTL; with DNS simulated, every UDP query, local or not, and with exclusive DNS too, every TCP one, which went
+    // around the tunnel to a resolver the routes leave out, as a local network's
+    internal static string BuildCaptureFilter(IpRangeOrderedList ipRanges, bool simulateDns, bool useExclusiveDns)
+    {
+        var dnsPhrase = !simulateDns ? "false"
+            : useExclusiveDns ? "(udp.DstPort==53 or tcp.DstPort==53)"
+            : "(udp.DstPort==53)";
+
+        var filter = $"(ip.TTL!={ProtectedTtl} or ipv6.HopLimit!={ProtectedTtl}) and " +
+                     $"outbound and !loopback and " +
+                     $"({dnsPhrase} or {BuildRoutesPhrase(ipRanges)})";
+
+        return filter.Replace("ipv6.DstAddr>=::", "ipv6"); // WinDivert bug
     }
 
     // The routes' part of the capture's filter. No route at all is "false", never an empty "()", which WinDivert

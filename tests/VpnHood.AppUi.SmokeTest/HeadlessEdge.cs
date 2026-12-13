@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
@@ -11,17 +10,27 @@ using System.Threading.Tasks;
 namespace VpnHood.AppUi.SmokeTest;
 
 // Edge, which comes with Windows, headless in a profile folder of its own, with one page open and read through its
-// DevTools socket (Runtime.evaluate), so a test needs no browser download and no package.
+// DevTools socket (Runtime.evaluate), so a test needs no browser download and no package. Its processes are a job's of
+// their own (JobProcess), so none of them outlives it, its helpers included, and no other Edge is touched.
 internal sealed class HeadlessEdge : IAsyncDisposable
 {
-    private readonly Process _process;
+    // how long its processes have to end once the job ends them, a busy machine's too
+    private static readonly TimeSpan EndTimeout = TimeSpan.FromSeconds(10);
+    private readonly JobProcess _jobProcess;
+    private readonly int _processId; // for the close's words, which a closed process no longer tells
     private readonly string _profileFolder;
     private readonly ClientWebSocket _socket = new();
     private int _lastId;
+    private bool _disposed;
 
-    private HeadlessEdge(Process process, string profileFolder)
+    // where this run's headless Edges keep their profiles: the run's own name, so a look for them finds no other run's
+    internal static string RunProfilePrefix { get; } =
+        Path.Combine(Path.GetTempPath(), $"VpnHood.UiSmokeTest.Edge.{Guid.CreateVersion7():N}.");
+
+    private HeadlessEdge(JobProcess jobProcess, string profileFolder)
     {
-        _process = process;
+        _jobProcess = jobProcess;
+        _processId = jobProcess.Process.Id;
         _profileFolder = profileFolder;
     }
 
@@ -37,18 +46,16 @@ internal sealed class HeadlessEdge : IAsyncDisposable
 
     public static async Task<HeadlessEdge> StartAsync(string executablePath, Uri pageUrl, CancellationToken cancellationToken)
     {
-        var profileFolder = Path.Combine(Path.GetTempPath(), $"VpnHood.UiSmokeTest.Edge.{Guid.NewGuid():N}");
-        var startInfo = new ProcessStartInfo(executablePath) { UseShellExecute = false };
-        // --do-not-de-elevate: started elevated, Edge starts its browser again, de-elevated and outside this
-        // process's tree, and exits, so the kill at the end would leave the browser running
-        foreach (var argument in new[] {
-                     "--headless=new", "--remote-debugging-port=0", $"--user-data-dir={profileFolder}", "--no-first-run",
-                     "--no-default-browser-check", "--do-not-de-elevate", "--enable-unsafe-swiftshader", pageUrl.ToString()
-                 })
-            startInfo.ArgumentList.Add(argument);
+        var profileFolder = RunProfilePrefix + Guid.CreateVersion7().ToString("N");
 
-        var process = Process.Start(startInfo) ?? throw new InvalidOperationException("Edge did not start.");
-        var edge = new HeadlessEdge(process, profileFolder);
+        // --do-not-de-elevate: started elevated, Edge starts its browser again, de-elevated and outside this
+        // process's tree and job, and exits, so the end of the job would leave the browser running
+        var jobProcess = JobProcess.Start(executablePath, [
+            "--headless=new", "--remote-debugging-port=0", $"--user-data-dir={profileFolder}", "--no-first-run",
+            "--no-default-browser-check", "--do-not-de-elevate", "--enable-unsafe-swiftshader", pageUrl.ToString()
+        ]);
+
+        var edge = new HeadlessEdge(jobProcess, profileFolder);
         try {
             await edge.ConnectAsync(cancellationToken);
             return edge;
@@ -125,32 +132,31 @@ internal sealed class HeadlessEdge : IAsyncDisposable
         return await JsonDocument.ParseAsync(message, cancellationToken: cancellationToken);
     }
 
+    // Ends every process of its job, its helpers too, waits for their end, then tries to remove its profile, which a
+    // virus scanner may still hold a moment; a failure is told, never thrown. Its owner is the start where the start
+    // fails or is canceled, else the start's caller; a second call does nothing
     public async ValueTask DisposeAsync()
     {
+        if (Interlocked.Exchange(ref _disposed, true))
+            return;
+
         _socket.Dispose();
         try {
-            if (!_process.HasExited) {
-                _process.Kill(entireProcessTree: true);
-                await _process.WaitForExitAsync(CancellationToken.None);
-            }
+            if (!await _jobProcess.TerminateAll(EndTimeout))
+                Console.WriteLine($"Edge (pid {_processId}) or a helper of its may still be running.");
         }
         catch (Exception ex) {
-            Console.WriteLine($"Edge (pid {_process.Id}) may still be running: {ex.Message}");
+            Console.WriteLine($"Edge (pid {_processId}) may still be running: {ex.Message}");
         }
 
-        _process.Dispose();
+        _jobProcess.Dispose();
 
-        // its helpers let go of the profile a moment after they die
-        for (var attempt = 0; attempt < 10 && Directory.Exists(_profileFolder); attempt++) {
-            try {
+        try {
+            if (Directory.Exists(_profileFolder))
                 Directory.Delete(_profileFolder, recursive: true);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
-                await Task.Delay(300, CancellationToken.None);
-            }
         }
-
-        if (Directory.Exists(_profileFolder))
-            Console.WriteLine($"Edge's profile folder is left behind: {_profileFolder}");
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+            Console.WriteLine($"Edge's profile folder is left behind: {_profileFolder}. {ex.Message}");
+        }
     }
 }

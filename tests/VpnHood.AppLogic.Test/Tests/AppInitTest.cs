@@ -1,7 +1,9 @@
 using VpnHood.AppLogic.App;
 using VpnHood.AppLogic.App.Services.Ads;
+using VpnHood.AppLogic.Test.Providers;
 using VpnHood.Core.Client.VpnServices.Abstractions.Messaging;
 using VpnHood.Test.Device;
+using VpnHood.Test.Providers;
 
 namespace VpnHood.AppLogic.Test.Tests;
 
@@ -76,6 +78,42 @@ public class AppInitTest : TestAppBase
 
         // the head's next try, with its options put right, starts
         appOptions.AccessKeys = [];
+        await using var app = VpnHoodApp.Init(CreateDevice(), appOptions);
+        Assert.AreSame(app, VpnHoodApp.Instance);
+    }
+
+    // The app took the head's providers before the start's guard that lets the next start in, so a list of them that
+    // could not be read failed the start with the guard still taken, and every later start was refused as under way
+    // The app's state file it could not read was taken for none without a word, so a revoke and the time a person's
+    // connect ended it were forgotten unseen: the failed read is logged, with its reason
+    [TestMethod]
+    public async Task An_unreadable_state_file_is_logged()
+    {
+        var logCapture = TestLogCapture.Instance; // in the log before the read
+        var appOptions = TestAppHelper.CreateAppOptions();
+        var stateFilePath = Path.Combine(appOptions.Storage.FolderPath, "state.json");
+        Directory.CreateDirectory(appOptions.Storage.FolderPath);
+        await File.WriteAllTextAsync(stateFilePath, "{ \"IsVpnServiceRevoked\":", TestCt);
+
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        _ = app.State;
+        Assert.IsTrue(logCapture.GetErrors().Any(x =>
+                x.StartsWith("Could not read json file.", StringComparison.Ordinal) &&
+                x.Contains(stateFilePath, StringComparison.Ordinal)),
+            "The unreadable state file went unlogged.");
+    }
+
+    [TestMethod]
+    public async Task A_failed_provider_read_does_not_block_the_next_start()
+    {
+        var appOptions = TestAppHelper.CreateAppOptions();
+        appOptions.IsSingleton = true;
+        appOptions.AdProviderItems = new ThrowingReadOnlyList<AppAdProviderItem>();
+        using (var device = CreateDevice())
+            Assert.Throws<InvalidOperationException>(() => VpnHoodApp.Init(device, appOptions));
+
+        // the head's next try, with its options put right, starts
+        appOptions.AdProviderItems = [];
         await using var app = VpnHoodApp.Init(CreateDevice(), appOptions);
         Assert.AreSame(app, VpnHoodApp.Instance);
     }

@@ -288,6 +288,7 @@ internal class ClientSessionBuilder(
 
             var sessionInfo = new SessionInfo {
                 SessionId = helloResponse.SessionId.ToString(),
+                LocalSessionId = Guid.CreateVersion7().ToString(),
                 ClientPublicIpAddress = helloResponse.ClientPublicAddress,
                 ClientCountry = helloResponse.ClientCountry,
                 AccessInfo = helloResponse.AccessInfo ?? new AccessInfo(),

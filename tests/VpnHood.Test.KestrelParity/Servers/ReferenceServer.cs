@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -74,6 +75,12 @@ internal sealed class ReferenceServer : IAsyncDisposable
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapGet("/api/status", () => "ok");
+
+        // the download probes' file, as a file result serves it, with no session
+        app.MapGet(ParityDownload.Path,
+            () => Results.File(ParityDownload.Content, ParityDownload.ContentType, ParityDownload.FileName))
+            .AllowAnonymous();
+
         try {
             await app.StartAsync(cancellationToken);
         }

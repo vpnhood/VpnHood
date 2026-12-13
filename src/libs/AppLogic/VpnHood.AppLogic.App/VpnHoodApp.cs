@@ -87,7 +87,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
     private readonly SessionEndWatcher _sessionEndWatcher; // under the state's lock
     private readonly Lock _connectionStateLock = new();
     private int _sessionEndCount; // counted under the state's lock
-    private CancellationTokenSource _showAdCts = new();
+    private readonly AppOwnedProviders? _ownedProviders; // the head's providers it owns, closed after their users
     private readonly ConnectAttempts _connectAttempts;
     private readonly VpnServiceOptionsBuilder _serviceOptionsBuilder;
     private readonly SessionResponseHandler _sessionResponseHandler;
@@ -381,6 +381,12 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
         VpnProfileService = new VpnProfileService(options.Storage.OpenStorage(FolderNameProfiles), Descriptor,
             options.AccountProvider?.AuthenticationProvider);
 
+        // A start with nobody signed in makes every code not uploaded yet the device's, as a sign-out would: the
+        // session its person typed it in is gone, as for profiles restored from a backup or another device without it,
+        // or after a session the portal refused. Before anything can restore a session
+        if (options.AccountProvider?.AuthenticationProvider is { UserId: null })
+            VpnProfileService.ReleaseAccessCodes();
+
         _alwaysOnService = new AppAlwaysOnService(this, options.AlwaysOnOptions, _appPersistState);
         _killSwitchService = killSwitch != null ? new AppKillSwitchService(this, killSwitch) : null;
         _sessionEndWatcher = new SessionEndWatcher(
@@ -519,6 +525,12 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             _appCulture.ReadOsCulture();
             ApplySettings();
 
+            // The head's providers are the app's once it is made, unless the head keeps them (DisposeProviders): a
+            // start that failed leaves them to the head, which may start again with the same options
+            _ownedProviders = options.DisposeProviders
+                ? new AppOwnedProviders(options.AccountProvider, options.AdProviderItems)
+                : null;
+
             // Registered once made, so a start that failed leaves no app behind for the next Init to meet; before the
             // process-wide hooks and the startup work, which only the registered app sets going
             if (options.IsSingleton)
@@ -539,10 +551,29 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
         Task.Run(() => OnStartup(CancellationToken.None));
     }
 
+    // The VPN service's teardown before this app's start, resolved by the manager's own bounded stop, a dead service's
+    // by its lost channel: the word that results, or null where the teardown did not end. Under the connect and
+    // disconnect turn (LockConnectionTurn), which its caller takes
+    internal async Task<ConnectionInfo?> ResolveServiceTeardown()
+    {
+        return await _vpnServiceManager.TryStop().Vhc() ? ConnectionInfo : null;
+    }
+
+    // The turn a disconnect takes, and a connect before it goes on: always on's start decision takes it for its stop of
+    // the teardown it found, so a connect or a disconnect that came first has taken the decision over by then, and one
+    // that comes during the stop goes on after it
+    internal Task<AsyncLock.ILockAsyncResult> LockConnectionTurn()
+    {
+        return _disconnectLock.LockAsync(CancellationToken.None);
+    }
+
+    // for tests: whether always on's start waits for the teardown it found
+    internal bool IsAlwaysOnStartWaiting => _alwaysOnService.IsStartWaiting;
+
     private async Task OnStartup(CancellationToken cancellationToken)
     {
         // before the rest, none of which it needs, so a failure there cannot keep the VPN down
-        _alwaysOnService.Start();
+        _alwaysOnService.Start(ConnectionInfo);
 
         if (_killSwitchService != null)
             await _killSwitchService.Start(cancellationToken).Vhc();
@@ -991,7 +1022,11 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
     /// <returns>The app.</returns>
     /// <remarks>
     /// The app is registered only once it is made: after a failure nothing is, its log is closed, and the head may call
-    /// it again. A built-in access key that is not valid fails it before any key is added.
+    /// it again. A built-in access key that is not valid fails it before any key is added. The providers the options
+    /// carry (<see cref="AppOptions.AccountProvider"/>, <see cref="AppOptions.AdProviderItems"/>) are the app's once it
+    /// is made, which disposes each once at its close, unless <see cref="AppOptions.DisposeProviders"/> is
+    /// <see langword="false"/>, when they stay the head's; a start that fails leaves them to the head either way, as
+    /// they were, so a next call may take the same options.
     /// </remarks>
     /// <exception cref="InvalidOperationException">An app is registered already.</exception>
     /// <exception cref="FormatException">
@@ -1201,7 +1236,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             attempt.ClearLastError(ConnectionInfo.Error);
             _appPersistState.IsReconnectRequired = false; // this connect applies every pending change
             await ConnectInternal1(uiContext, connectOptions, attempt, linkedCts.Token).Vhc();
-            _alwaysOnService.EndConnect(alwaysOnConnectNumber, exception: null);
+            _alwaysOnService.EndConnect(alwaysOnConnectNumber, exception: null, ConnectionInfo);
         }
         catch (AppUpdatingException ex) {
             VhLogger.Instance.LogInformation("The connect is refused: an update is being installed.");
@@ -1235,7 +1270,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             // the latest connect's failure is sorted once the app is idle again, so that a connect it sets off,
             // or one a plan change sets off meanwhile, finds the app free
             if (attempt.End() && failure != null)
-                _alwaysOnService.EndConnect(alwaysOnConnectNumber, failure);
+                _alwaysOnService.EndConnect(alwaysOnConnectNumber, failure, ConnectionInfo);
 
             FireConnectionStateChanged();
         }
@@ -1558,32 +1593,26 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
         FireConnectionStateChanged();
     }
 
-    private readonly AsyncLock _showAdLock = new();
-
+    // Every notice of the session's wait asks: the ad manager admits one show at a time, a show of the same session
+    // takes the wait, and another session's show gives this one its turn at its end
     private async Task TryShowAd()
     {
-        // lock session: only tried, never waited for, so no token
-        using var scopeLock = await _showAdLock.LockAsync(timeout: TimeSpan.Zero, CancellationToken.None).Vhc();
-        if (!scopeLock.Succeeded || AdManager.IsShowing)
-            return; // already showing ad
-
-        ArgumentNullException.ThrowIfNull(ConnectionInfo.SessionInfo);
+        var sessionInfo = ConnectionInfo.SessionInfo ??
+                          throw new InvalidOperationException("The session that waits for an ad has no info.");
 
         try {
-            await _showAdCts.TryCancelAsync().Vhc();
-            _showAdCts.Dispose();
-            _showAdCts = new CancellationTokenSource();
-
+            // a disconnect ends the show, which the ad manager owns: no token of the app's
             _connectAttempts.ExtendActiveTimeout(TimeSpan.FromMinutes(15));
-            var connectionInfo = ConnectionInfo;
-            var failure = await AdManager.ShowAd(AppUiContext.Context,
-                connectionInfo.SessionInfo.SessionId, connectionInfo.SessionInfo.AdRequirement,
-                _showAdCts.Token).Vhc();
+            var failure = await AdManager.ShowAd(AppUiContext.Context, sessionInfo, CancellationToken.None).Vhc();
 
             // the session, told, decides: it tries the routes after the VPN starts, and its connect goes on without a
             // flexible ad, or ends with the last failure, or at once with a stop, as a build without ads or an ad blocker
             if (failure != null)
                 VhLogger.Instance.LogWarning(failure, "Could not show ad.");
+        }
+        catch (OperationCanceledException ex) {
+            // a disconnect, or its session's end, ended the show: nothing of it is a newer session's to end
+            VhLogger.Instance.LogDebug(ex, "The ad's show ended with its session.");
         }
         catch (ShowAdNoUiException) when (!_connectAttempts.IsConnecting) {
             // No connect of this process is waiting for the ad: the session is the quick-settings tile's,
@@ -1592,14 +1621,16 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             // ad. A connect running here fails instead, as it always did
             VhLogger.Instance.LogInformation("The ad waits for a window to show it in.");
         }
-        catch (Exception ex) {
+        catch (Exception ex) when (AdManager.IsCurrentSession(sessionInfo)) {
             // What the session was not told: no window for a connect, or a request or result the service did not take.
             // The app ends the connection itself
             VhLogger.Instance.LogWarning(ex, "Could not show ad.");
-            if (!_showAdCts.IsCancellationRequested) {
-                _appPersistState.LastError = ex.ToApiError();
-                _ = TryDisconnect();
-            }
+            _appPersistState.LastError = ex.ToApiError();
+            _ = TryDisconnect();
+        }
+        catch (Exception ex) {
+            // the failed show's session has ended: its failure is no newer session's to end
+            VhLogger.Instance.LogDebug(ex, "The ad's show failed after its session ended.");
         }
     }
 
@@ -1699,8 +1730,8 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
 
             await _connectAttempts.CancelActive().Vhc();
 
-            await _showAdCts.TryCancelAsync().Vhc();
-            _showAdCts.Dispose();
+            // the show under way ends, an extension's as a connect's: none of it may reach the next session
+            await AdManager.EndShows().Vhc();
 
             // stop VpnService if it is running
             var isStopped = await _vpnServiceManager.TryStop().Vhc() || !ConnectionInfo.IsStarted();
@@ -1758,7 +1789,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
 
         var purchaseOptions = new AppPurchaseOptions {
             IsStoreAvailable = storeInfo.IsAvailable,
-            SubscriptionPlans = storeInfo.SubscriptionPlans.Select(x => x.ToAppDto()).ToArray(),
+            SubscriptionPlans = storeInfo.SubscriptionPlans.Select(x => x.ToAppDto(storeInfo.UserId)).ToArray(),
             UserId = storeInfo.UserId,
             StoreError = storeInfo.StoreError,
             PurchaseUrl = purchaseUrl,
@@ -1779,7 +1810,8 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
     /// <para>
     /// Best-effort: VpnHood is used where the portal itself is blocked, so an upload that cannot land
     /// is the ordinary case rather than an error. It stays pending for the next refresh or the next
-    /// successful connection. This lives here because <see cref="VpnProfileService" /> cannot
+    /// successful connection during the same sign-in; a sign-in or sign-out before then leaves it on
+    /// the device as the device's own. This lives here because <see cref="VpnProfileService" /> cannot
     /// reach the account service — that dependency runs the other way.
     /// </para>
     /// </summary>
@@ -1828,9 +1860,10 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
     /// <inheritdoc/>
     /// <remarks>
     /// It stops always on, disconnects the VPN where <see cref="AppOptions.DisconnectOnDispose"/> says so and the VPN
-    /// can be disconnected, as it cannot while an update installs, ends the remote settings' fetch and lets a
-    /// reconfigure under way end, then disposes the app. A second call waits for the first one's end; one after
-    /// <see cref="IDisposable.Dispose"/> waits for the fetch's write and the reconfigure, which that close does not.
+    /// can be disconnected, as it cannot while an update installs, or waits there for the VPN service's teardown under
+    /// way, ends the remote settings' fetch and lets a reconfigure under way end, then disposes the app. A second call
+    /// waits for the first one's end; one after <see cref="IDisposable.Dispose"/> waits for the fetch's write and the
+    /// reconfigure, which that close does not.
     /// </remarks>
     public async ValueTask DisposeAsync()
     {
@@ -1846,7 +1879,10 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
         // first, so the disconnect is not a session end it tries again after
         _alwaysOnService.Dispose();
 
-        if (Config.DisconnectOnDispose && ConnectionState.CanDisconnect())
+        // The service's teardown under way, which shows as idle, is joined too: its end may carry a revoke the app has
+        // not seen yet, which must stand across the restart
+        if (Config.DisconnectOnDispose &&
+            (ConnectionState.CanDisconnect() || ConnectionInfo.ClientState is ClientState.Disconnecting))
             await TryDisconnect().Vhc();
 
         // the remote settings' fetch ends first, its write under way too: the next app there may take the storage at once
@@ -1873,8 +1909,10 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
         AppServices.SplitDbPublisherService.StateChanged -= SplitDbPublisherService_StateChanged;
         _webHostManager.Dispose();
         _vpnServiceManager.Dispose();
-        AppServices.UpdaterService?.Dispose();
         AppServices.Dispose();
+
+        _ownedProviders?.Dispose();
+
         _ipRangeLocationProvider?.Dispose();
         _device.Dispose();
         _logService.Dispose();

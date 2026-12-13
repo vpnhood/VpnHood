@@ -141,7 +141,7 @@ internal sealed class PortalRestoreSignIn(
             cancellationToken, timeoutCancellationTokenSource.Token);
 
         var linkedToken = linkedCancellationTokenSource.Token;
-        return await PlatformCallWait.WaitAsync(restoreCredentialProvider.TryGet(uiContext, requestJson, linkedToken),
+        return await VhInvoker.WaitAsync(restoreCredentialProvider.TryGet(uiContext, requestJson, linkedToken),
             nameof(IRestoreCredentialProvider.TryGet), linkedToken).Vhc();
     }
 

@@ -1,5 +1,6 @@
 ﻿using System.Text.Json;
 using VpnHood.Net.Toolkit.ApiClients;
+using VpnHood.Net.Toolkit.Logging;
 using VpnHood.Net.Toolkit.Storages;
 
 namespace VpnHood.AppLogic.App;
@@ -8,9 +9,11 @@ internal class AppPersistState(Storage storage)
 {
     private const string FileName = "state.json";
     private readonly Lock _saveLock = new();
-    // defer reading state.json until the persisted state is first accessed
+    // Defer reading state.json until the persisted state is first accessed. A file it cannot read is logged with the
+    // reason, as the app goes on with the defaults, which forget a revoke and the time a person's connect cleared it
     private readonly Lazy<PersistData> _lazyData =
-        new(() => storage.TryReadJson<PersistData>(FileName) ?? new PersistData());
+        new(() => storage.TryReadJson<PersistData>(FileName, VhLogger.Instance) ?? new PersistData());
+
     private PersistData Data => _lazyData.Value;
 
     private class PersistData

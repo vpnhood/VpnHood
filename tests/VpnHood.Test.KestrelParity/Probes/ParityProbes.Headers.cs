@@ -30,8 +30,10 @@ internal static partial class ParityProbes
         Tls("headers-32770", HeadersOf(32770)),
         Tls("header-count-100", HeaderCount(100)),
         Tls("header-count-101", HeaderCount(101)),
-        .. RejectionWithTail("headers-tail",
-            $"GET / HTTP/1.1\r\nHost: x\r\nX-A: {new string('a', 33_000)}\r\n\r\n" + new string('b', 300_000)),
+        RejectionWithTail("headers-tail", HeadersWithTail(300_000), tls: false),
+        RejectionUnderTailStress("headers-tail", HeadersWithTail(300_000),
+            Rejection(431, "Request Header Fields Too Large")),
+        Tls("headers-tail-bounded-tls", HeadersWithTail(4_000)), // a tail the reset cannot race: compared whole
 
         // a value is ASCII or valid UTF-8, and a name a token
         Tls("header-utf8", "GET / HTTP/1.1\r\nHost: x\r\nX-A: cafÃ©\r\n\r\n"),
@@ -116,4 +118,8 @@ internal static partial class ParityProbes
 
     private static string HeaderCount(int count) =>
         "GET / HTTP/1.1\r\nHost: x\r\n" + string.Concat(Enumerable.Range(1, count - 1).Select(i => $"X-H{i}: v\r\n")) + "\r\n";
+
+    // headers past the 32 KB limit, then a tail of the given length
+    private static string HeadersWithTail(int tailLength) =>
+        $"GET / HTTP/1.1\r\nHost: x\r\nX-A: {new string('a', 33_000)}\r\n\r\n" + new string('b', tailLength);
 }

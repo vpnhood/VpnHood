@@ -196,6 +196,12 @@ public class AppOptions(AppOptionsContext context, bool isDebugMode)
     /// Gets or sets the account backend, and its store through <see cref="IAccountProvider.Billing"/>, or
     /// <see langword="null"/> for an app with no accounts.
     /// </summary>
+    /// <remarks>
+    /// With <see cref="DisposeProviders"/>, the default, the app owns it once <see cref="VpnHoodApp.Init"/> has made
+    /// the app: where it is <see cref="IDisposable"/>, the app disposes it once, at its close, and an app made again
+    /// after a close gets a provider of its own. Without it, the provider stays the head's, which disposes it. A failed
+    /// <c>Init</c> leaves it to the head either way, which may call <c>Init</c> again with the same options.
+    /// </remarks>
     public IAccountProvider? AccountProvider { get; set; }
 
     /// <summary>
@@ -208,7 +214,25 @@ public class AppOptions(AppOptionsContext context, bool isDebugMode)
     /// Gets or sets the ad networks the app shows ads from, tried in this order. The default is none, and so is the
     /// value an engine without ads (<see cref="VpnEngineFeatures.Ads"/>) leaves the app with.
     /// </summary>
+    /// <remarks>
+    /// With <see cref="DisposeProviders"/>, the default, the app owns their providers once
+    /// <see cref="VpnHoodApp.Init"/> has made the app, as <see cref="AccountProvider"/>: it disposes each once, one
+    /// that several items share or a disabled one too, at its close. Without it, they stay the head's. A failed
+    /// <c>Init</c> leaves them to the head either way.
+    /// </remarks>
     public IReadOnlyList<AppAdProviderItem> AdProviderItems { get; set; } = [];
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the app disposes the providers the options carry
+    /// (<see cref="AccountProvider"/>, the providers of <see cref="AdProviderItems"/>) at its close.
+    /// </summary>
+    /// <value>
+    /// <see langword="true"/>, the default, for the app to own them once <see cref="VpnHoodApp.Init"/> has made it and
+    /// dispose each once at its close; <see langword="false"/> for the head to keep them, which then disposes them
+    /// itself.
+    /// </value>
+    /// <remarks>A failed <c>Init</c> leaves them to the head either way.</remarks>
+    public bool DisposeProviders { get; set; } = true;
 
     /// <summary>
     /// Gets or sets the factories of the trackers the app and its VPN service report through, one tracker from each.

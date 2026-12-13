@@ -99,6 +99,11 @@ A provider your head leaves out is a feature the app goes without: no account me
 purchase, no updater means no update notice. The portal's account provider takes the store's sign-in and
 billing, and your portal maps each store product to the plan it redeems.
 
+The app owns the account provider and the ad providers its options carry once `VpnHoodApp.Init` has made it: it
+disposes each once, where it is disposable, at its close, and an app made again after a close gets providers of its
+own. A head that keeps them sets `AppOptions.DisposeProviders` to `false`, and disposes them itself. A failed `Init`
+leaves them to the head either way, which may call `Init` again with the same options.
+
 ## On each platform
 
 The same two methods, under each platform's host. The VPN service runs apart, from a head of its own:

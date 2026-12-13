@@ -22,6 +22,13 @@ namespace VpnHood.AppUi.Avalonia.Classic;
 // two palettes; a head that names another gets that one instead, and none of this is in its build.
 public class ClassicAvaloniaApp : VpnHoodAvaloniaAppBase, IAvaloniaUi
 {
+    // The views made and not gone, the last made or shown last at the end, whose snackbar an imported key's message
+    // goes on: one per run, but one per activity on Android, where the activity in front hands over its key as it is
+    // made. A view joins as it is made, as a launch a tray-started desktop app takes before its window first shows - a
+    // key's import, a Quick Launch - goes to it, and leaves as it leaves its window, as its activity's destroy takes
+    // it, and the one before it is the last again
+    private readonly List<MainView> _mainViews = [];
+
     // The words this UI has, which it declares to the app as the host configures it (ConfigureAsync).
     public static IReadOnlyList<string> AvailableCultures => Strings.AvailableCultures;
 
@@ -97,14 +104,19 @@ public class ClassicAvaloniaApp : VpnHoodAvaloniaAppBase, IAvaloniaUi
         // TalkBack and with VoiceOver, which was never walked.
     }
 
-    // the view last made, whose snackbar an imported key's message goes on: one per run, but one per activity on
-    // Android, where the activity in front hands over its key as it is made
-    private MainView? _mainView;
-
     protected override Control CreateMainView()
     {
-        _mainView = new MainView();
-        return _mainView;
+        var mainView = new MainView();
+        mainView.AttachedToVisualTree += (_, _) => MoveToLast(mainView);
+        mainView.DetachedFromVisualTree += (_, _) => _mainViews.Remove(mainView);
+        _mainViews.Add(mainView);
+        return mainView;
+    }
+
+    private void MoveToLast(MainView mainView)
+    {
+        _mainViews.Remove(mainView);
+        _mainViews.Add(mainView);
     }
 
     public override Task ImportAccessKey(string accessKey, CancellationToken cancellationToken)
@@ -122,6 +134,6 @@ public class ClassicAvaloniaApp : VpnHoodAvaloniaAppBase, IAvaloniaUi
         return MainViewModel.QuickLaunch(cancellationToken);
     }
 
-    private MainViewModel MainViewModel => _mainView?.ViewModel ??
+    private MainViewModel MainViewModel => _mainViews.LastOrDefault()?.ViewModel ??
                                            throw new InvalidOperationException("The UI has no view yet.");
 }

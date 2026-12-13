@@ -297,6 +297,7 @@ public partial class MainView : UserControl
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        ViewModel.StartPolling();
         _topLevel = TopLevel.GetTopLevel(this);
         if (_topLevel != null) {
             _topLevel.BackRequested += OnBackRequested;
@@ -371,6 +372,8 @@ public partial class MainView : UserControl
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        // the clock keeps the view alive while it runs, so it stops as the view leaves its window
+        ViewModel.StopPolling();
         if (_topLevel != null) {
             _topLevel.BackRequested -= OnBackRequested;
             _topLevel.RemoveHandler(KeyDownEvent, OnTopLevelKeyDown);

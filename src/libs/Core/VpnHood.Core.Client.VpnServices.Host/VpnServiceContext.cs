@@ -114,11 +114,14 @@ internal class VpnServiceContext(string configFolder)
         }
     }
 
-    // under the write lock
-    private Task WriteFile(ConnectionInfo connectionInfo, CancellationToken cancellationToken)
+    // Under the write lock. Replaced whole through a file beside it, so a reader never meets a word half-written, which
+    // the app would take for no word; under the writers' lock too, so a look the app makes before it writes, a failed
+    // start's, is not overtaken by this word
+    private async Task WriteFile(ConnectionInfo connectionInfo, CancellationToken cancellationToken)
     {
         var json = JsonSerializer.Serialize(connectionInfo);
-        return File.WriteAllTextAsync(StatusFilePath, json, cancellationToken);
+        using var statusLock = await VpnServiceStatusFile.LockAsync(configFolder, cancellationToken).Vhc();
+        await FileUtils.WriteAllTextAtomicAsync(StatusFilePath, json, cancellationToken).Vhc();
     }
 
     // the word of a session that has given none yet

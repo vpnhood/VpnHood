@@ -11,8 +11,15 @@ namespace VpnHood.Core.Client.Abstractions;
 /// </summary>
 public class SessionInfo
 {
-    /// <summary>Gets the session's ID.</summary>
+    /// <summary>Gets the session's ID, as its server gave it.</summary>
     public required string SessionId { get; init; }
+
+    /// <summary>
+    /// Gets the ID the VPN service gave the session itself as it made it, which no other session on the device has; or
+    /// <see langword="null"/> from an older service. The server's <see cref="SessionId"/> is not unique: two access
+    /// managers may give the same one.
+    /// </summary>
+    public string? LocalSessionId { get; init; }
 
     /// <summary>Gets the access's terms and state, as its access manager reports them, or <see langword="null"/>.</summary>
     public required AccessInfo? AccessInfo { get; init; }

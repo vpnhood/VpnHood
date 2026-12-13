@@ -45,6 +45,10 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
     // the zero-tap restore's limit for the platform's answer, which every signed-out reader waits for
     internal TimeSpan RestoreProbeTimeout { get; init; } = TimeSpan.FromSeconds(30);
 
+    // the identity provider's sheets' limit, its prompts together, as the sign-in holds the device's credentials
+    // meanwhile: generous for a person choosing, but a sheet the platform never answers must not hold them for good
+    internal TimeSpan ExternalSignInTimeout { get; init; } = TimeSpan.FromMinutes(5);
+
     /// <inheritdoc/>
     /// <remarks>
     /// They are the external providers' own IDs, in their order, then <see cref="AuthProviders.Password"/>, the
@@ -189,14 +193,16 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
     /// <inheritdoc/>
     /// <remarks>
     /// The password sign-in goes to the portal itself. Another method asks its identity provider for an ID token, never
-    /// silently, and hands it to the portal. A sign-in that passes also tries to register the device's restore
-    /// credential, which does not fail the sign-in. A sign-out or another sign-in under way is done first. A password
-    /// sign-in's second step waits only until another sign-in passes, a new first step starts, or a sign-out.
+    /// silently, and hands it to the portal; the provider's sheets have 5 minutes together, and an answer after them
+    /// signs nobody in. A sign-in that passes also tries to register the device's restore credential, which does not
+    /// fail the sign-in. A sign-out or another sign-in under way is done first. A password sign-in's second step waits
+    /// only until another sign-in passes, a new first step starts, or a sign-out.
     /// </remarks>
     /// <exception cref="InvalidOperationException">
     /// A second step's code came with no sign-in waiting for one, or the portal's answer carries no session token or
     /// user ID.
     /// </exception>
+    /// <exception cref="TimeoutException">The identity provider's sheets gave no answer in 5 minutes.</exception>
     public async Task<SignInResult> SignIn(IUiContext? uiContext, SignInOptions signInOptions,
         CancellationToken cancellationToken)
     {
@@ -210,13 +216,34 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
         if (externalProvider == null)
             return await SignInWithPassword(uiContext, signInOptions, cancellationToken).Vhc();
 
-        var idToken = await externalProvider.SignIn(uiContext, false, cancellationToken).Vhc();
+        var idToken = await SignInExternal(externalProvider, uiContext, cancellationToken).Vhc();
         var session = await SignInToPortal(externalProvider, idToken, cancellationToken).Vhc();
 
         // a password sign-in's second step from before is another sign-in's, which must not complete over this one
         _pendingChallenge = null;
         await TryRegisterRestoreCredential(session, uiContext, cancellationToken).Vhc();
         return new SignInResult { State = SignInState.SignedIn };
+    }
+
+    // The identity provider's sign-in, waited for to its limit whatever the provider does with the token, as Android's
+    // Credential Manager may never answer: an answer after it is dropped, never signed in, and only that limit is a
+    // timeout; the caller's cancel stays a cancel
+    private async Task<string> SignInExternal(IAuthenticationExternalProvider externalProvider, IUiContext? uiContext,
+        CancellationToken cancellationToken)
+    {
+        using var timeoutCancellationTokenSource = new CancellationTokenSource(ExternalSignInTimeout);
+        using var linkedCancellationTokenSource =
+            CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCancellationTokenSource.Token);
+
+        var linkedToken = linkedCancellationTokenSource.Token;
+        try {
+            return await VhInvoker.WaitAsync(externalProvider.SignIn(uiContext, false, linkedToken),
+                nameof(IAuthenticationExternalProvider.SignIn), linkedToken).Vhc();
+        }
+        catch (OperationCanceledException ex) when (timeoutCancellationTokenSource.IsCancellationRequested &&
+                                                    !cancellationToken.IsCancellationRequested) {
+            throw new TimeoutException("The identity provider's sign-in did not answer in time.", ex);
+        }
     }
 
     /// <summary>
@@ -368,7 +395,7 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
             try {
                 using var clearCancellationTokenSource = new CancellationTokenSource(SignOutStepTimeout);
                 var clearToken = clearCancellationTokenSource.Token;
-                await PlatformCallWait.WaitAsync(_restoreCredentialProvider.Clear(uiContext, clearToken),
+                await VhInvoker.WaitAsync(_restoreCredentialProvider.Clear(uiContext, clearToken),
                     nameof(IRestoreCredentialProvider.Clear), clearToken).Vhc();
             }
             catch (Exception ex) {
@@ -387,7 +414,7 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
             try {
                 using var signOutCancellationTokenSource = new CancellationTokenSource(SignOutStepTimeout);
                 var signOutToken = signOutCancellationTokenSource.Token;
-                await PlatformCallWait.WaitAsync(externalProvider.SignOut(uiContext, signOutToken),
+                await VhInvoker.WaitAsync(externalProvider.SignOut(uiContext, signOutToken),
                     nameof(IAuthenticationExternalProvider.SignOut), signOutToken).Vhc();
             }
             catch (Exception ex) {
@@ -472,7 +499,7 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
             // another enrolment
             var apiClient = new PortalApiClient(_httpClient, session.AccessToken, this);
             var options = await apiClient.CreateRestoreCredentialRegistrationOptions(linkedToken).Vhc();
-            var responseJson = await PlatformCallWait.WaitAsync(
+            var responseJson = await VhInvoker.WaitAsync(
                 restoreCredentialProvider.Create(uiContext, options.RequestJson, linkedToken),
                 nameof(IRestoreCredentialProvider.Create), linkedToken).Vhc();
 

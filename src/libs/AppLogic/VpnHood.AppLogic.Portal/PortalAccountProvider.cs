@@ -147,10 +147,16 @@ public class PortalAccountProvider : IAccountProvider, IDisposable
     }
 
     /// <inheritdoc/>
-    public Task SetAccessCode(string? accessCode, CancellationToken cancellationToken)
+    public async Task SetAccessCode(string? accessCode, CancellationToken cancellationToken)
     {
-        var apiClient = new PortalApiClient(_httpClient, _authenticationProvider);
-        return apiClient.SetAccessCode(accessCode, cancellationToken);
+        // One read of the session, whose credential alone the request carries: one read as the request is sent could be
+        // another person's, signed in or restored meanwhile, and none at all sent the code with no credential
+        var session = await _authenticationProvider.GetSession(cancellationToken).Vhc() ??
+                      throw new InvalidOperationException(
+                          "Nobody is signed in, so the access code goes to no account; nothing was sent.");
+
+        var apiClient = new PortalApiClient(_httpClient, session.AccessToken, _authenticationProvider);
+        await apiClient.SetAccessCode(accessCode, cancellationToken).Vhc();
     }
 
     /// <inheritdoc/>

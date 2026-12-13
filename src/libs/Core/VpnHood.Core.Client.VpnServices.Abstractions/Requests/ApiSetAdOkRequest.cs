@@ -15,4 +15,11 @@ public class ApiSetAdOkRequest : IApiRequest
 
     /// <summary>Gets the ad's result.</summary>
     public required AdResult AdResult { get; init; }
+
+    /// <summary>
+    /// Gets the session the ad is for, by its <see cref="SessionInfo.LocalSessionId"/>, which the service refuses the
+    /// request for where it is no longer its session, or where a rewarded ad's session waits for no ad; or
+    /// <see langword="null"/>, from an older app, for the session of the moment.
+    /// </summary>
+    public string? LocalSessionId { get; init; }
 }

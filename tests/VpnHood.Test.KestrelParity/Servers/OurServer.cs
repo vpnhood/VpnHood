@@ -46,6 +46,12 @@ internal sealed class OurServer : IAsyncDisposable
             throw new InvalidOperationException(
                 $"{Http01EndPoint} is in use; the parity tests need it for our server's HTTP-01 handler.");
 
+        // the download probes' file
+        var downloadsPath = Path.Combine(storagePath, "downloads");
+        Directory.CreateDirectory(downloadsPath);
+        await File.WriteAllBytesAsync(Path.Combine(downloadsPath, ParityDownload.FileName), ParityDownload.Content,
+            cancellationToken);
+
         var tlsEndPoint = VhUtils.GetFreeTcpEndPoint(IPAddress.Loopback);
         var accessManager = await FileAccessManager.Create(storagePath, new FileAccessManagerOptions {
             PublicEndPoints = [tlsEndPoint],
@@ -58,7 +64,7 @@ internal sealed class OurServer : IAsyncDisposable
             SessionOptions = new SessionOptions { MinClientProtocolVersion = 15 }
         }, cancellationToken);
 
-        var server = CreateServer(accessManager, storagePath);
+        var server = CreateServer(accessManager, storagePath, downloadsPath);
         try {
             var accessToken = await accessManager.AccessTokenService.Create(cancellationToken, tokenName: "parity",
                 maxClientCount: 1);
@@ -78,13 +84,15 @@ internal sealed class OurServer : IAsyncDisposable
     }
 
     // the server owns the access manager once it exists, and disposes it with itself
-    private static VpnHoodServer CreateServer(FileAccessManager accessManager, string storagePath)
+    private static VpnHoodServer CreateServer(FileAccessManager accessManager, string storagePath,
+        string downloadsPath)
     {
         try {
             return new VpnHoodServer(accessManager, new ServerOptions {
                 StoragePath = Path.Combine(storagePath, "server"),
                 PublicIpDiscovery = false,
-                AutoDisposeAccessManager = true
+                AutoDisposeAccessManager = true,
+                DownloadsPath = downloadsPath
             });
         }
         catch {

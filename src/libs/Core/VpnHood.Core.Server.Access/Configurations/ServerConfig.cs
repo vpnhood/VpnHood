@@ -156,9 +156,11 @@ public class ServerConfig
     /// With a key, the server serves a page at <c>/speedtest/{key}/</c> on its TCP endpoints that measures the
     /// connection to the server without the VPN, and plain endpoints beside it for tools such as curl:
     /// <c>ping</c>, <c>download?bytes={count}</c> and <c>upload</c> (POST). A request without the key gets the same
-    /// answer as any other. A key takes at least 16 characters, each a letter, a digit, <c>-</c> or <c>_</c>; with any
-    /// other, the server logs a warning and keeps the speed test off. An empty key turns it off, a local file's over
-    /// the access manager's too. A new key ends the transfers the old one let in; each transfer ends after 5 minutes,
+    /// answer as any other. A key takes at least 4 letters, digits, <c>-</c> or <c>_</c>, as many more as its
+    /// operator likes; with any other, the server logs a warning and keeps the speed test off. An empty key turns it
+    /// off, a local file's over the access manager's too. While it is on, the key that the server's secret gives
+    /// (<c>SpeedTestKeys.FromServerSecret</c>) opens it too, so an app can run it with its access key, which carries the
+    /// secret. A new key ends the transfers the old one let in; each transfer ends after 5 minutes,
     /// or 30 seconds without a byte, and the server runs 16 at once.
     /// </remarks>
     public string? SpeedTestKey { get; set; }

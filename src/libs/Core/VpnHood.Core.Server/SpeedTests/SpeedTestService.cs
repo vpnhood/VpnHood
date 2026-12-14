@@ -3,6 +3,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Logging;
+using VpnHood.Core.Common.Tokens;
 using VpnHood.Core.Server.ProbeResistance;
 using VpnHood.Core.Tunneling;
 using VpnHood.Net.Toolkit.Extensions;
@@ -17,7 +18,7 @@ internal class SpeedTestService
 {
     private const string PathPrefix = "/speedtest/";
     private const string PageName = "VhSpeedTestPage.html";
-    private const int MinKeyLength = 16;
+    private const int MinKeyLength = 4;
     private const long DefaultDownloadSize = 100_000_000;
     private const long MaxTransferSize = 1_000_000_000;
     private const int MaxTransferCount = 16; // the whole server's, so testers who share a key leave the VPN room
@@ -31,27 +32,29 @@ internal class SpeedTestService
 
     // sent again and again: TLS encrypts it, so nothing on the way can compress it, and no CPU goes on fresh bytes
     private static readonly byte[] RandomBlock = RandomNumberGenerator.GetBytes(ChunkSize);
-    private byte[]? _key;
+    private byte[][] _keys = []; // its own, and the one its server's secret gives; none while it is off
     private int _transferCount;
     private long _transferredBytes;
 
-    // An empty key turns the speed test off, as a local file may for its farm's. A key that breaks the rules leaves it
-    // off, not the server: a short key is guessable, and a found one tells a probe what the server is
-    public void Configure(string? key)
+    // An empty key turns the speed test off, as a local file may for its farm's. A key that breaks the rule leaves it
+    // off, not the server; how long a key is past the rule's 4 characters, and so how guessable, is its operator's
+    // choice. While it is on, the key the server's secret gives opens it too, as an app makes it from its access key
+    public void Configure(string? key, byte[] serverSecret)
     {
         if (!string.IsNullOrEmpty(key) && !IsValidKey(key))
             VhLogger.Instance.LogWarning(
-                "The speed test is off: its key needs at least {MinKeyLength} characters, each a letter, a digit, " +
-                "'-' or '_'.", MinKeyLength);
+                "The speed test is off: its key takes at least {MinKeyLength} letters, digits, '-' or '_'.",
+                MinKeyLength);
 
-        var keyBytes = !string.IsNullOrEmpty(key) && IsValidKey(key) ? Encoding.ASCII.GetBytes(key) : null;
+        byte[][] keys = !string.IsNullOrEmpty(key) && IsValidKey(key)
+            ? [Encoding.ASCII.GetBytes(key), Encoding.ASCII.GetBytes(SpeedTestKeys.FromServerSecret(serverSecret))]
+            : [];
 
-        // the same key keeps its bytes, as a transfer ends once the key it came by is no longer the key
-        var oldKey = Volatile.Read(ref _key);
-        if (keyBytes != null && oldKey != null && keyBytes.AsSpan().SequenceEqual(oldKey))
-            return;
-
-        Volatile.Write(ref _key, keyBytes);
+        // a key the server takes already keeps its bytes, as a transfer ends once the key it came by is no longer one
+        var oldKeys = Volatile.Read(ref _keys);
+        Volatile.Write(ref _keys, keys
+            .Select(newKey => oldKeys.FirstOrDefault(oldKey => oldKey.AsSpan().SequenceEqual(newKey)) ?? newKey)
+            .ToArray());
     }
 
     // A request line for the log: a speed test's address holds a key, maybe one this server no longer takes
@@ -67,8 +70,8 @@ internal class SpeedTestService
     public async Task<WebFrontNext?> TryServe(HttpReadStream stream, HttpRequestHead request,
         IPEndPoint remoteEndPoint, CancellationToken cancellationToken)
     {
-        var key = Volatile.Read(ref _key);
-        if (key == null || !TryGetEndpoint(request.Target, key, out var endpoint))
+        var key = FindKey(request.Target, out var endpoint);
+        if (key == null)
             return null;
 
         return endpoint switch {
@@ -81,8 +84,22 @@ internal class SpeedTestService
         };
     }
 
+    // the characters a link's address holds as they are
     private static bool IsValidKey(string key) =>
         key.Length >= MinKeyLength && key.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
+
+    // the key the address names, the speed test's own or the one an app makes from its access key, and the endpoint
+    // after it; null where it names none
+    private byte[]? FindKey(string target, out string endpoint)
+    {
+        foreach (var key in Volatile.Read(ref _keys)) {
+            if (TryGetEndpoint(target, key, out endpoint))
+                return key;
+        }
+
+        endpoint = "";
+        return null;
+    }
 
     // The endpoint after the key, "" for the page, where the path names the key: the path as Kestrel hands it to a
     // route, its literal parts in any case, the key in its own
@@ -294,7 +311,7 @@ internal class SpeedTestService
     }
 
     // a key replaced or turned off ends the transfers it let in, so a new key ends a shared one's use at once
-    private bool IsKey(byte[] key) => ReferenceEquals(Volatile.Read(ref _key), key);
+    private bool IsKey(byte[] key) => Array.IndexOf(Volatile.Read(ref _keys), key) >= 0;
 
     private void CountTransferred(long bytes)
     {

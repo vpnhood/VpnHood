@@ -103,7 +103,7 @@ internal class ServerHost : IAsyncDisposable
         // reconfigure
         DnsServers = configuration.DnsServers;
         Certificates = configuration.Certificates.Select(x => new CertificateHostName(x)).ToArray();
-        _speedTestService.Configure(configuration.SpeedTestKey);
+        _speedTestService.Configure(configuration.SpeedTestKey, _sessionManager.ServerSecret);
 
         var tcpStatuses = await _tcpListenerHost.Configure(configuration.TcpEndPoints, Certificates).Vhc();
         var quicStatuses = await _quicListenerHost.Configure(configuration.QuicEndPoints, Certificates).Vhc();

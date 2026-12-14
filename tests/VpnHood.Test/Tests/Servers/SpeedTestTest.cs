@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
+using VpnHood.Core.Common.Tokens;
 using VpnHood.Core.Server;
 using VpnHood.Core.Server.Access.Configurations;
 using VpnHood.Core.Server.ProbeResistance;
@@ -20,6 +21,7 @@ namespace VpnHood.Test.Tests.Servers;
 public class SpeedTestTest : TestBase
 {
     private const string Key = "Speed-test_key-0123456789";
+    private static readonly byte[] ServerSecret = "a server secret!"u8.ToArray();
 
     private const string Unauthorized =
         "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nDate: *\r\nServer: Kestrel\r\nWWW-Authenticate: Bearer\r\n\r\n";
@@ -45,7 +47,8 @@ public class SpeedTestTest : TestBase
     [TestMethod]
     [DataRow(null)]
     [DataRow("")]
-    [DataRow("short-key")]
+    [DataRow("123")]
+    [DataRow("Speed.test.key")]
     [DataRow("Speed+test+key+0123456789")]
     public async Task Without_a_valid_key_the_server_runs_with_no_speed_test(string? key)
     {
@@ -56,6 +59,18 @@ public class SpeedTestTest : TestBase
         await stream.WriteAsync(Encoding.ASCII.GetBytes($"GET /speedtest/{key ?? Key}/ HTTP/1.1\r\nHost: x\r\n\r\n"),
             TestCt);
         Assert.AreEqual(Unauthorized, WithoutDate(await ReadHead(stream)));
+    }
+
+    // how long a key is, and so how guessable, is its operator's choice (owner, 2026-12-14: "they even can have 1234")
+    [TestMethod]
+    public async Task A_short_key_serves_the_speed_test()
+    {
+        await using var server = await CreateServer("1234");
+        using var tcpClient = new TcpClient();
+        await using var stream = await Connect(server, tcpClient);
+
+        var ping = await Exchange(stream, "GET /speedtest/1234/ping HTTP/1.1\r\nHost: x\r\n\r\n");
+        StringAssert.StartsWith(ping.Head, "HTTP/1.1 200 OK\r\n");
     }
 
     [TestMethod]
@@ -212,24 +227,42 @@ public class SpeedTestTest : TestBase
         Assert.IsEmpty(logCapture.GetLines(key), string.Join(Environment.NewLine, logCapture.GetLines(key)));
     }
 
+    // an app holds its server's secret in its access key, so it can run the speed test to diagnose its connection
+    // with nothing more (owner, 2026-12-14: "let speedtest work with farmkey too ... let client do some diagnose")
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task The_key_an_access_key_gives_opens_it_while_it_is_on(bool isOn)
+    {
+        await using var server = await CreateServer(isOn ? Key : null);
+        var token = await TestHelper.CreateAccessToken(server);
+        var appKey = SpeedTestKeys.FromServerSecret(token.ServerToken.Secret ??
+                                                    throw new InvalidOperationException("The token has no secret."));
+        using var tcpClient = new TcpClient();
+        await using var stream = await Connect(server, tcpClient);
+
+        var ping = await Exchange(stream, $"GET /speedtest/{appKey}/ping HTTP/1.1\r\nHost: x\r\n\r\n");
+        StringAssert.StartsWith(ping.Head, isOn ? "HTTP/1.1 200 OK\r\n" : "HTTP/1.1 401 Unauthorized\r\n");
+    }
+
     // a new key ends the transfers the old one let in, so replacing a shared key ends its use at once; the same key
     // given again ends nothing
     [TestMethod]
     public async Task A_new_key_ends_the_transfers_of_the_old()
     {
         var service = new SpeedTestService();
-        service.Configure(Key);
+        service.Configure(Key, ServerSecret);
         await using var stream = new HttpReadStream(new SlowSinkStream(Encoding.ASCII.GetBytes(
             $"GET /speedtest/{Key}/download?bytes=1000000000 HTTP/1.1\r\nHost: x\r\n\r\n")));
         var request = await WebFront.ReadRequest(stream, TestCt) ??
                       throw new AssertFailedException("The request was refused.");
 
         var serve = service.TryServe(stream, request, IPEndPoint.Parse("127.0.0.1:1"), TestCt);
-        service.Configure(Key);
+        service.Configure(Key, ServerSecret);
         await Task.Delay(300, TestCt);
         Assert.IsFalse(serve.IsCompleted, "The same key ended the download.");
 
-        service.Configure("Another-key-0123456789");
+        service.Configure("Another-key-0123456789", ServerSecret);
         Assert.AreEqual(WebFrontNext.Close, await serve.WaitAsync(TimeSpan.FromSeconds(5), TestCt));
     }
 

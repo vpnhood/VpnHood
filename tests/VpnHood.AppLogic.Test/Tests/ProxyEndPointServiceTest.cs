@@ -123,14 +123,18 @@ public class ProxyEndPointServiceTest : TestAppBase
         await TestAppHelper.Test_Https();
         await dom.App.ForceUpdateState(TestCt);
 
-        // clear status
+        // Clear status: the app's store at once, the live service's counts once the reconfigure that carries the reset
+        // reaches it, as the service's save between the two writes its counts back for a moment
         await dom.App.AppServices.ProxyEndPointService.ResetStates(TestCt);
-        await dom.App.ForceUpdateState(TestCt);
+        await VhTestUtil.AssertEqualsWait(0, async () => {
+            await dom.App.ForceUpdateState(TestCt);
+            return (await ListProxies(dom.App.AppServices.ProxyEndPointService)).Items.Single().Status.SucceededCount;
+        }, "The reset of the proxy's statuses did not stand.", cancellationToken: TestCt);
+
         endPointInfos = (await ListProxies(dom.App.AppServices.ProxyEndPointService)).Items;
         Assert.HasCount(1, endPointInfos);
         Assert.AreEqual(httpProxyServer.ListenerEndPoint.Address.ToString(), endPointInfos[0].EndPoint.Host);
         Assert.AreEqual(httpProxyServer.ListenerEndPoint.Port, endPointInfos[0].EndPoint.Port);
-        Assert.AreEqual(0, endPointInfos[0].Status.SucceededCount);
     }
 
     [TestMethod]

@@ -587,7 +587,7 @@ public class BillingServiceTest : TestAppBase
         await using var app = CreateAppWithAccount(accountProvider);
         var accountService = GetAccountService(app);
         var billingService = GetBillingService(app);
-        await SignIn(accountService);
+        await SignInAtProvider(accountProvider);
 
         // the store bills, then the backend turns the verified order into the entitlement
         accountProvider.TestOrderProcessor.OnCompleteOrder = _ => {

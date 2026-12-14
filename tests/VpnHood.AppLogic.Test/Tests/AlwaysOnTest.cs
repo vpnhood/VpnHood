@@ -749,7 +749,9 @@ public class AlwaysOnTest : TestAppBase
         accessManager.AccessCodes.Add(accessCode, (await TestHelper.CreateAccessToken(server)).TokenId);
         app.VpnProfileService.Update(vpnProfileId, new VpnProfileUpdateParams { AccessCode = accessCode });
         await app.WaitForState(AppConnectionState.Connected, TestCt, timeout: 10000);
-        Assert.AreEqual(AlwaysOnStatus.On, app.State.AlwaysOnState?.Status);
+
+        // the app shows the session up a moment before its connect ends, which always on sorts at that end
+        await AssertEqualsWait(AlwaysOnStatus.On, () => app.State.AlwaysOnState?.Status);
     }
 
     [TestMethod]

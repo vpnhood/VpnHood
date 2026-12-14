@@ -727,7 +727,8 @@ public class VpnServiceManagerTest : TestBase
         await File.WriteAllTextAsync(statusFilePath, StatusJson(ClientState.Disconnecting), TestCt);
         await manager.RefreshState(TestCt);
 
-        var stop = manager.TryStop();
+        // a stop with time past the test's own hold: the gate it waits for, not its 5 seconds, ends it
+        var stop = manager.TryStop(TimeSpan.FromSeconds(30));
         await taken.WaitAsync(TimeSpan.FromSeconds(10), TestCt);
         await Task.Delay(TimeSpan.FromSeconds(1), TestCt);
         Assert.IsFalse(stop.IsCompleted, "The stop took a cut connection for the service's end.");
@@ -1747,7 +1748,8 @@ public class VpnServiceManagerTest : TestBase
             Assert.IsTrue(await service.Connect(forceReconnect: true).WaitAsync(TimeSpan.FromSeconds(30), TestCt));
             var activeClient = service.Client ?? throw new InvalidOperationException("The connect has no client.");
 
-            var stop = manager.TryStop();
+            // a stop with time past the test's own hold: the gate it waits for, not its 5 seconds, ends it
+            var stop = manager.TryStop(TimeSpan.FromSeconds(30));
             await AssertEqualsWait(ClientState.Disposed, () => activeClient.State, "the active client's close");
             Assert.IsFalse(stop.IsCompleted, "The stop ended while a connect taken over held its adapter.");
             await AssertEndPending(device.VpnServiceConfigFolder, "a connect taken over held its adapter");
@@ -1794,7 +1796,8 @@ public class VpnServiceManagerTest : TestBase
             await oldAdapter.DisposeWaiting.WaitAsync(TimeSpan.FromSeconds(30), TestCt);
             var activeClient = service.Client ?? throw new InvalidOperationException("The connect has no client.");
 
-            var stop = manager.TryStop();
+            // a stop with time past the test's own hold: the gate it waits for, not its 5 seconds, ends it
+            var stop = manager.TryStop(TimeSpan.FromSeconds(30));
             await AssertEqualsWait(ClientState.Disposed, () => activeClient.State, "the active client's close");
             Assert.IsFalse(stop.IsCompleted, "The stop ended while a replaced client still closed.");
             await AssertEndPending(device.VpnServiceConfigFolder, "a replaced client still closed");
@@ -2335,7 +2338,8 @@ public class VpnServiceManagerTest : TestBase
                 "A client not started yet does not read as initializing.");
 
             // the app stops the service, which closes that client before its session
-            var stop = manager.TryStop();
+            // a stop with time past the test's own hold: the gate it waits for, not its 5 seconds, ends it
+            var stop = manager.TryStop(TimeSpan.FromSeconds(30));
             await AssertEqualsWait(ClientState.Disposed, () => newClient.State, "the new client's close");
             Assert.IsFalse(stop.IsCompleted, "The stop ended while a replaced client still closed.");
             await AssertEndPending(device.VpnServiceConfigFolder, "a replaced client still closed");

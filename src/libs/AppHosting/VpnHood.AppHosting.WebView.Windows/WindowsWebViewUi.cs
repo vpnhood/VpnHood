@@ -116,28 +116,16 @@ public class WindowsWebViewUi(DesktopWindowFitOptions windowFit) : IDesktopUi
 
         var threadId = Win32MessageBox.CurrentThreadId;
         _messageThreadId = threadId;
-        using var closerStop = new CancellationTokenSource();
-        var closer = new MessageCloser(threadId, closerStop.Token);
         try {
-            ShowMessage(messageParams, closer, cancellationToken);
+            // A cancel closes the box once: one that comes before Windows has made the box finds none, and the box
+            // stays for the person to close. The registration goes with the box, and its dispose waits for a close
+            // under way, so no close reaches the thread's next box
+            using var registration = cancellationToken.Register(() => Win32MessageBox.Close(threadId));
+            Win32MessageBox.Show(messageParams.AppName, messageParams.Text, messageParams.Kind);
         }
         finally {
             _messageThreadId = 0;
-
-            // The closer ends before this thread can show another box, which a close it was about to ask would end too.
-            // It waits on no window of this thread, so the join needs no message loop
-            closerStop.Cancel();
-            closer.Task.VhWaitSync();
         }
-    }
-
-    // the box, until the person or the closer a cancel starts closes it; the cancel's registration goes with it, so no
-    // closer starts later
-    private static void ShowMessage(DesktopUiMessageParams messageParams, MessageCloser closer,
-        CancellationToken cancellationToken)
-    {
-        using var registration = cancellationToken.Register(closer.Start);
-        Win32MessageBox.Show(messageParams.AppName, messageParams.Text, messageParams.Kind);
     }
 
     // The run's launches, the launch's own key first, then those a second launch gave before, then a Quick Launch, all

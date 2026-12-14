@@ -4,10 +4,9 @@ using VpnHood.Net.Toolkit.Graphics;
 
 namespace VpnHood.AppUi.SmokeTest;
 
-// The web view UI's one message in the window's place (WindowsWebViewUi.RunMessage, MessageCloser): a canceled
-// message's closer asked every box of its thread to close until it saw its own message had ended, so a box the thread
-// showed next, between that look and the close, was closed by it. The closer now ends before the thread can show
-// another box. It opens real message boxes, so it needs a desktop.
+// The web view UI's one message in the window's place (WindowsWebViewUi.RunMessage): a cancel closes its box once,
+// and its registration ends with that box, so the thread's next box stays open. It opens real message boxes, so it
+// needs a desktop.
 [TestClass]
 [TestCategory(UiPageWalkTest.Category)]
 public class WindowsWebViewMessageTest
@@ -53,7 +52,7 @@ public class WindowsWebViewMessageTest
             await firstCancel.CancelAsync();
             await ThreadMessageBoxes.WaitFor(messageThreadId, "The second message.", Wait, TestCt);
 
-            // a closer still asking, every 100 ms, would have closed it by now
+            // a close that reached the next box would have closed it by now
             await Task.Delay(TimeSpan.FromMilliseconds(500), TestCt);
             Assert.AreNotEqual(IntPtr.Zero, ThreadMessageBoxes.Find(messageThreadId, "The second message."));
         }

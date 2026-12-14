@@ -18,6 +18,11 @@ public sealed class TestLogCapture : ILoggerProvider, ILogger
 
     // the track lines that hold a test's own text, under that text: the run's whole track log is too much to keep
     private readonly ConcurrentDictionary<string, ConcurrentQueue<string>> _trackLines = new();
+
+    // the lines of any kind that hold a test's own text, under that text; the flag spares every other line of the run
+    // the dictionary's IsEmpty, which takes all its locks while it is empty
+    private readonly ConcurrentDictionary<string, ConcurrentQueue<string>> _textLines = new();
+    private volatile bool _hasTextLines;
     public static TestLogCapture Instance { get; } = Create();
 
     // the name of the event whose lines are kept as they are written, for a test that runs alone
@@ -51,6 +56,16 @@ public sealed class TestLogCapture : ILoggerProvider, ILogger
     public IReadOnlyList<string> GetTrackLines(string text) =>
         _trackLines.TryGetValue(text, out var lines) ? lines.ToArray() : [];
 
+    // an instance method, so the sink is in the log before the test logs anything
+    public void CaptureLines(string text)
+    {
+        _textLines.TryAdd(text, new ConcurrentQueue<string>());
+        _hasTextLines = true;
+    }
+
+    public IReadOnlyList<string> GetLines(string text) =>
+        _textLines.TryGetValue(text, out var lines) ? lines.ToArray() : [];
+
     public ILogger CreateLogger(string categoryName) => this;
     public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
     public bool IsEnabled(LogLevel logLevel) => true;
@@ -69,6 +84,12 @@ public sealed class TestLogCapture : ILoggerProvider, ILogger
 
         if (eventId.Name == CapturedEventName)
             _eventLines.Enqueue(formatter(state, exception));
+
+        if (_hasTextLines) {
+            var line = formatter(state, exception) + exception;
+            foreach (var textLines in _textLines.Where(x => line.Contains(x.Key, StringComparison.Ordinal)))
+                textLines.Value.Enqueue(line);
+        }
 
         if (eventId.Id == GeneralEventId.Track.Id && !_trackLines.IsEmpty) {
             var line = formatter(state, exception);

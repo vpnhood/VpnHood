@@ -1,5 +1,4 @@
 using System.Net;
-using System.Security.Cryptography;
 using Microsoft.Extensions.Logging;
 using VpnHood.Net.Toolkit.Extensions;
 using VpnHood.Net.Toolkit.Logging;
@@ -9,12 +8,10 @@ using VpnHood.Core.Tunneling;
 
 namespace VpnHood.Core.Server;
 
-// The downloads folder's files, and a random file of the size asked, as Kestrel's static files serve them: the
-// connection stays as Kestrel keeps it, which a probe compares with a web server's
+// The downloads folder's files, as Kestrel's static files serve them: the connection stays as Kestrel keeps it, which a
+// probe compares with a web server's
 internal class DownloadService(string? downloadsPath)
 {
-    private const string RandomFileName = "random";
-    private const int DefaultRandomSizeMb = 50;
     private const int ChunkSize = 64 * 1024;
     public string? DownloadPath => downloadsPath;
 
@@ -28,18 +25,13 @@ internal class DownloadService(string? downloadsPath)
             !request.Target.StartsWith("/downloads/", StringComparison.OrdinalIgnoreCase))
             return null;
 
-        var filePath = ResolveFilePath(downloadsPath, request.Target, out var relativePath, out var queryString);
+        var filePath = ResolveFilePath(downloadsPath, request.Target);
         if (filePath == null) {
             VhLogger.Instance.LogDebug(GeneralEventId.Request,
                 "Download file not found or invalid path. UrlPath: {UrlPath}", request.Target);
 
             return null;
         }
-
-        // the random file, of the size asked
-        if (Path.GetFileNameWithoutExtension(relativePath).Equals(RandomFileName, StringComparison.OrdinalIgnoreCase))
-            return await ServeRandomData(stream, request, ParseSizeParameter(queryString, DefaultRandomSizeMb),
-                remoteEndPoint, cancellationToken).Vhc();
 
         // opened before its reply is made: a file gone since the check is no download, and the open file's length
         // is the one the reply declares. Closed once it is sent, before the request's body is drained, which may wait
@@ -54,58 +46,6 @@ internal class DownloadService(string? downloadsPath)
             if (!await SendFile(stream, request, fileStream, remoteEndPoint, cancellationToken).Vhc())
                 return WebFrontNext.Reset;
         }
-
-        return await WebFront.EndRequest(stream, request, cancellationToken).Vhc();
-    }
-
-    private static int ParseSizeParameter(string queryString, int defaultValue)
-    {
-        // Parse query string for size parameter (e.g., "size=10" for 10MB)
-        if (string.IsNullOrEmpty(queryString))
-            return defaultValue;
-
-        var parameters = queryString.Split('&', StringSplitOptions.RemoveEmptyEntries);
-        foreach (var param in parameters) {
-            var keyValue = param.Split('=', 2);
-            if (keyValue.Length == 2 &&
-                keyValue[0].Equals("size", StringComparison.OrdinalIgnoreCase) &&
-                int.TryParse(keyValue[1], out var size) &&
-                size > 0) {
-                // Limit to reasonable size (e.g., 1024MB = 1GB)
-                return Math.Min(size, 1024);
-            }
-        }
-
-        return defaultValue;
-    }
-
-    private static async Task<WebFrontNext> ServeRandomData(HttpReadStream stream, HttpRequestHead request,
-        int sizeMb, IPEndPoint remoteEndPoint, CancellationToken cancellationToken)
-    {
-        var totalBytes = (long)sizeMb * 1024 * 1024;
-        VhLogger.Instance.LogInformation(GeneralEventId.Request,
-            "Download started for random data. SizeMB: {SizeMb}, RemoteEp: {RemoteEp}",
-            sizeMb, VhLogger.Format(remoteEndPoint));
-
-        // each write bounded as the web front's replies are, so a stalled reader does not hold the connection
-        var head = WebReplies.Download(request, totalBytes, "application/octet-stream", RandomFileName);
-        var buffer = CreateBuffer(head);
-        var filled = head.Length;
-        for (var bytesRemaining = totalBytes; bytesRemaining > 0;) {
-            var bytesToWrite = (int)Math.Min(ChunkSize, bytesRemaining);
-            RandomNumberGenerator.Fill(buffer.AsSpan(filled, bytesToWrite));
-            if (!await WebFront.TryWrite(stream, buffer.AsMemory(0, filled + bytesToWrite), cancellationToken).Vhc()) {
-                VhLogger.Instance.LogDebug(GeneralEventId.Request, "The random data's download ended before its end.");
-                return WebFrontNext.Reset;
-            }
-
-            bytesRemaining -= bytesToWrite;
-            filled = 0;
-        }
-
-        VhLogger.Instance.LogInformation(GeneralEventId.Request,
-            "Download completed for random data. SizeMB: {SizeMb}, RemoteEp: {RemoteEp}",
-            sizeMb, VhLogger.Format(remoteEndPoint));
 
         return await WebFront.EndRequest(stream, request, cancellationToken).Vhc();
     }
@@ -163,18 +103,14 @@ internal class DownloadService(string? downloadsPath)
         return buffer;
     }
 
-    internal static string? ResolveFilePath(string downloadsPath, string urlPath, out string relativePath, out string queryString)
+    internal static string? ResolveFilePath(string downloadsPath, string urlPath)
     {
-        relativePath = string.Empty;
-        queryString = string.Empty;
-
         if (!urlPath.StartsWith("/downloads/", StringComparison.OrdinalIgnoreCase))
             return null;
 
         var pathAfterDownloads = urlPath["/downloads/".Length..];
         var queryIndex = pathAfterDownloads.IndexOf('?');
-        relativePath = queryIndex >= 0 ? pathAfterDownloads[..queryIndex] : pathAfterDownloads;
-        queryString = queryIndex >= 0 ? pathAfterDownloads[(queryIndex + 1)..] : string.Empty;
+        var relativePath = queryIndex >= 0 ? pathAfterDownloads[..queryIndex] : pathAfterDownloads;
 
         // the name as the URL escapes it, a space as %20, decoded before the folder check below, never after it
         relativePath = Uri.UnescapeDataString(relativePath);
@@ -187,7 +123,7 @@ internal class DownloadService(string? downloadsPath)
         var rootFullPath = Path.GetFullPath(downloadsPath);
 
         // a name no path can take, as one with a null character, is no file, at Debug as probes send such names;
-        // Path.Combine checks no character, and an out parameter such as relativePath can't go into a lambda
+        // Path.Combine checks no character
         var combinedPath = Path.Combine(rootFullPath, relativePath);
         var filePath = VhInvoker.TryInvoke("resolve a download's path", LogLevel.Debug,
             () => Path.GetFullPath(combinedPath));
@@ -203,7 +139,6 @@ internal class DownloadService(string? downloadsPath)
         if (!filePath.StartsWith(rootFullPath, StringComparison.Ordinal))
             return null;
 
-        // Check if the file exists. Random file is a virtual file and must exist to prevent fingerprinting
         if (!File.Exists(filePath))
             return null;
 

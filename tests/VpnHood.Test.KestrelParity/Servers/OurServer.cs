@@ -61,6 +61,7 @@ internal sealed class OurServer : IAsyncDisposable
             UseExternalLocationService = false,
             LogAnonymizer = false,
             EnableHttp01Challenge = true,
+            SpeedTestKey = ParitySpeedTest.Key,
             SessionOptions = new SessionOptions { MinClientProtocolVersion = 15 }
         }, cancellationToken);
 

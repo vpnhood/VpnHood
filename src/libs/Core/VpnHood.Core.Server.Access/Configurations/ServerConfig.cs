@@ -149,6 +149,20 @@ public class ServerConfig
     /// </summary>
     public bool? EnableHttp01Challenge { get; set; }
 
+    /// <summary>
+    /// Gets or sets the key of the server's speed test, or <see langword="null"/> for none, which turns it off.
+    /// </summary>
+    /// <remarks>
+    /// With a key, the server serves a page at <c>/speedtest/{key}/</c> on its TCP endpoints that measures the
+    /// connection to the server without the VPN, and plain endpoints beside it for tools such as curl:
+    /// <c>ping</c>, <c>download?bytes={count}</c> and <c>upload</c> (POST). A request without the key gets the same
+    /// answer as any other. A key takes at least 16 characters, each a letter, a digit, <c>-</c> or <c>_</c>; with any
+    /// other, the server logs a warning and keeps the speed test off. An empty key turns it off, a local file's over
+    /// the access manager's too. A new key ends the transfers the old one let in; each transfer ends after 5 minutes,
+    /// or 30 seconds without a byte, and the server runs 16 at once.
+    /// </remarks>
+    public string? SpeedTestKey { get; set; }
+
     /// <summary>Gets <see cref="TcpEndPoints"/>, or its default: port 443 on every IPv4 and IPv6 address.</summary>
     [JsonIgnore]
     public IPEndPoint[] TcpEndPointsValue =>
@@ -213,6 +227,7 @@ public class ServerConfig
         if (obj.LogAnonymizer != null) LogAnonymizer = obj.LogAnonymizer;
         if (obj.ServerSecret != null) ServerSecret = obj.ServerSecret;
         if (obj.EnableHttp01Challenge != null) EnableHttp01Challenge = obj.EnableHttp01Challenge;
+        if (obj.SpeedTestKey != null) SpeedTestKey = obj.SpeedTestKey;
     }
 
     /// <summary>

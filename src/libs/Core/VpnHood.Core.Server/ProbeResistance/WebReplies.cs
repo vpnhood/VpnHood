@@ -37,7 +37,8 @@ internal static class WebReplies
         return Encoding.ASCII.GetBytes(reply.ToString());
     }
 
-    private static string? ConnectionHeader(HttpRequestHead request) =>
+    // what the reply's Connection header says, where Kestrel's has one
+    public static string? ConnectionHeader(HttpRequestHead request) =>
         !request.KeepAlive ? "close" : request.IsHttp10 ? "keep-alive" : null;
 
     private static byte[] Reply(int statusCode, string reason, bool isHead, string? connection, string? header)

@@ -21,9 +21,8 @@ public class DownloadServiceTest : TestBase
         File.WriteAllText(Path.Combine(downloadsPath, "file.txt"), "public");
         File.WriteAllText(Path.Combine(privatePath, "secret.txt"), "secret");
 
-        Assert.IsNotNull(DownloadService.ResolveFilePath(downloadsPath, "/downloads/file.txt", out _, out _));
-        Assert.IsNull(DownloadService.ResolveFilePath(downloadsPath, "/downloads/../downloads-private/secret.txt",
-            out _, out _));
+        Assert.IsNotNull(DownloadService.ResolveFilePath(downloadsPath, "/downloads/file.txt"));
+        Assert.IsNull(DownloadService.ResolveFilePath(downloadsPath, "/downloads/../downloads-private/secret.txt"));
     }
 
     // The path was not decoded, so a file whose name the URL escapes, such as one with a space, was never found; it is
@@ -38,10 +37,9 @@ public class DownloadServiceTest : TestBase
         File.WriteAllText(Path.Combine(downloadsPath, "my file.txt"), "public");
         File.WriteAllText(Path.Combine(privatePath, "secret.txt"), "secret");
 
-        Assert.IsNotNull(DownloadService.ResolveFilePath(downloadsPath, "/downloads/my%20file.txt", out _, out _));
-        Assert.IsNull(DownloadService.ResolveFilePath(downloadsPath, "/downloads/..%2Fdownloads-private%2Fsecret.txt",
-            out _, out _));
-        Assert.IsNull(DownloadService.ResolveFilePath(downloadsPath, "/downloads/my%00file.txt", out _, out _));
+        Assert.IsNotNull(DownloadService.ResolveFilePath(downloadsPath, "/downloads/my%20file.txt"));
+        Assert.IsNull(DownloadService.ResolveFilePath(downloadsPath, "/downloads/..%2Fdownloads-private%2Fsecret.txt"));
+        Assert.IsNull(DownloadService.ResolveFilePath(downloadsPath, "/downloads/my%00file.txt"));
     }
 
     // a name beyond ASCII went in the encoded form alone, which Safari shows as it is. As ASP.NET Core writes it: the

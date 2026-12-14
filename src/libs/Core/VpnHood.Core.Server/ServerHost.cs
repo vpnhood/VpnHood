@@ -9,6 +9,7 @@ using VpnHood.Core.Server.Exceptions;
 using VpnHood.Core.Server.Listeners;
 using VpnHood.Core.Server.ProbeResistance;
 using VpnHood.Core.Server.ReverseProxies;
+using VpnHood.Core.Server.SpeedTests;
 using VpnHood.Core.Server.Utils;
 using VpnHood.Net.Toolkit.Extensions;
 using VpnHood.Net.Toolkit.Jobs;
@@ -32,6 +33,7 @@ internal class ServerHost : IAsyncDisposable
     private readonly CancellationTokenSource _cancellationTokenSource = new();
     private readonly SessionManager _sessionManager;
     private readonly DownloadService _downloadService;
+    private readonly SpeedTestService _speedTestService = new();
     private readonly TcpListenerHost _tcpListenerHost;
     private readonly QuicListenerHost _quicListenerHost;
     private readonly UdpListenerHost _udpListenerHost;
@@ -101,6 +103,7 @@ internal class ServerHost : IAsyncDisposable
         // reconfigure
         DnsServers = configuration.DnsServers;
         Certificates = configuration.Certificates.Select(x => new CertificateHostName(x)).ToArray();
+        _speedTestService.Configure(configuration.SpeedTestKey);
 
         var tcpStatuses = await _tcpListenerHost.Configure(configuration.TcpEndPoints, Certificates).Vhc();
         var quicStatuses = await _quicListenerHost.Configure(configuration.QuicEndPoints, Certificates).Vhc();
@@ -147,20 +150,28 @@ internal class ServerHost : IAsyncDisposable
                     return null;
                 }
 
-                VhLogger.Instance.LogDebug(GeneralEventId.Request, "request: {request}", request.RequestLine);
-
-                var clientConnection = await CreateClientConnection(bufferedConnection, request, onAuthenticated,
+                // a speed test's request names its key, so it is answered before the request line is logged, and
+                // the line hides any speed test's address
+                var next = await _speedTestService.TryServe(stream, request, streamConnection.RemoteEndPoint,
                     cancellationToken).Vhc();
-                if (clientConnection != null) {
-                    stream.CompleteHttp();
-                    handedOff = true;
-                    return clientConnection;
-                }
 
-                // a download keeps the connection as the web front's own replies do
-                var next = await _downloadService.TryServeDownload(stream, request, streamConnection.RemoteEndPoint,
+                if (next == null) {
+                    VhLogger.Instance.LogDebug(GeneralEventId.Request, "request: {request}",
+                        SpeedTestService.GetLogLine(request));
+
+                    var clientConnection = await CreateClientConnection(bufferedConnection, request, onAuthenticated,
+                        cancellationToken).Vhc();
+                    if (clientConnection != null) {
+                        stream.CompleteHttp();
+                        handedOff = true;
+                        return clientConnection;
+                    }
+
+                    // a download keeps the connection as the web front's own replies do
+                    next = await _downloadService.TryServeDownload(stream, request, streamConnection.RemoteEndPoint,
                                cancellationToken).Vhc() ??
                            await WebFront.Unauthorized(stream, request, cancellationToken).Vhc();
+                }
 
                 if (next == WebFrontNext.NextRequest)
                     continue;

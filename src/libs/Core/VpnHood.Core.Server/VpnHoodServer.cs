@@ -318,7 +318,8 @@ public class VpnHoodServer : IAsyncDisposable, IDisposable
                 QuicEndPoints = serverConfig.QuicEndPointsValue,
                 Certificates =
                     serverConfig.Certificates.Select(x => X509CertificateLoader.LoadPkcs12(x.RawData, null)).ToArray(),
-                UdpChannelBufferSize = serverConfig.SessionOptions.UdpChannelBufferSizeValue
+                UdpChannelBufferSize = serverConfig.SessionOptions.UdpChannelBufferSizeValue,
+                SpeedTestKey = serverConfig.SpeedTestKey
             }, cancellationToken).Vhc();
 
             //empty array means no error, null means not reported
@@ -509,6 +510,7 @@ public class VpnHoodServer : IAsyncDisposable, IDisposable
         return isAnonymous
             ? JsonUtils.RedactValue(json, [
                 nameof(ServerConfig.ServerSecret),
+                nameof(ServerConfig.SpeedTestKey),
                 nameof(CertificateData.RawData),
                 nameof(ServerConfig.TcpEndPoints),
                 nameof(ServerConfig.UdpEndPoints),
@@ -516,6 +518,7 @@ public class VpnHoodServer : IAsyncDisposable, IDisposable
             ])
             : JsonUtils.RedactValue(json, [
                 nameof(ServerConfig.ServerSecret), // a secret in either mode: a shared log would give it away
+                nameof(ServerConfig.SpeedTestKey),
                 nameof(CertificateData.RawData) // it will ruin the report and useless to see
             ]);
     }

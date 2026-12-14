@@ -1,0 +1,627 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<title>Speed test</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f4f5f7; --card: #fff; --text: #1b2130; --muted: #6a7285; --line: #e3e6ec;
+    --accent: #2f6fed; --button: #2f6fed; --ok: #138a4b; --warn: #b26a00; --bad: #cf2c1f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0e1117; --card: #171b23; --text: #e7eaf0; --muted: #9aa3b5; --line: #282e3a;
+      --accent: #6b9bff; --ok: #3cc47c; --warn: #f0ad3d; --bad: #ff6b5d;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 560px; margin: 0 auto; padding: 28px 16px 40px; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 2px 18px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 0;
+    border-top: 1px solid var(--line); }
+  .row:first-child { border-top: 0; }
+  .label { font-weight: 600; }
+  .label small, .value small { display: block; font-weight: 400; color: var(--muted); font-size: 13px; }
+  .value { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .value b { font-size: 20px; font-weight: 600; }
+  .row.running .value, .row.done .value { color: var(--text); }
+  .row.running .value b { color: var(--accent); }
+  .row.problem .value b { color: var(--bad); }
+  .progress { height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; margin: 18px 0 8px; }
+  .progress div { height: 100%; width: 0; background: var(--accent); transition: width .25s linear; }
+  #status { color: var(--muted); min-height: 1.45em; }
+  .verdict { margin-top: 16px; padding: 12px 16px; border-radius: 12px; border: 1px solid var(--line);
+    border-left-width: 5px; background: var(--card); }
+  .verdict.ok { border-left-color: var(--ok); }
+  .verdict.warn { border-left-color: var(--warn); }
+  .verdict.bad { border-left-color: var(--bad); }
+  .verdict p { margin: 4px 0; }
+  .buttons { display: flex; gap: 10px; margin-top: 16px; }
+  button { font: inherit; padding: 9px 18px; border-radius: 10px; border: 1px solid var(--line);
+    background: var(--card); color: var(--text); cursor: pointer; }
+  button.primary { background: var(--button); border-color: var(--button); color: #fff; }
+  footer { margin-top: 22px; color: var(--muted); font-size: 13px; }
+  #manual { width: 100%; margin-top: 16px; font: 12px/1.4 ui-monospace, monospace; background: var(--card);
+    color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Speed test</h1>
+  <p class="sub">Measures your connection to this server. Turn off any VPN first, so the test sees your own network.</p>
+  <div class="card">
+    <div class="row" id="setup"><div class="label">Connection<small>setup, at page load</small></div><div class="value"><b>&ndash;</b></div></div>
+    <div class="row" id="latency"><div class="label">Latency<small>round trip</small></div><div class="value"><b>&ndash;</b></div></div>
+    <div class="row" id="down1"><div class="label">Download<small>1 connection</small></div><div class="value"><b>&ndash;</b></div></div>
+    <div class="row" id="down4"><div class="label">Download<small>4 connections</small></div><div class="value"><b>&ndash;</b></div></div>
+    <div class="row" id="up1"><div class="label">Upload<small>1 connection</small></div><div class="value"><b>&ndash;</b></div></div>
+    <div class="row" id="up4"><div class="label">Upload<small>4 connections</small></div><div class="value"><b>&ndash;</b></div></div>
+  </div>
+  <div class="progress"><div id="bar"></div></div>
+  <div id="status">This page needs an up-to-date browser.</div>
+  <div id="verdict" class="verdict" hidden></div>
+  <div class="buttons">
+    <button id="action" class="primary" type="button">Stop</button>
+    <button id="copy" type="button" hidden>Copy result</button>
+  </div>
+  <textarea id="manual" rows="11" readonly hidden></textarea>
+  <footer id="footer"></footer>
+</main>
+<script>
+'use strict';
+
+// the endpoints beside this page, whose address ends in the key with or without a slash
+const base = location.pathname.endsWith('/') ? location.pathname : location.pathname + '/';
+const STREAMS = 4;
+const PINGS = 10;
+const LATENCY_LIMIT_MS = 10000;
+const PHASE_MS = 5000; // measured once every connection has its first byte
+const PHASE_BYTES = 50e6; // a phase's data budget, as a phone's data costs its user
+const PHASE_LIMIT_MS = 20000;
+const STALL_MS = 3000;
+const POST_LIMIT_MS = 10000;
+const MIN_POST = 16 * 1024;
+const MAX_POST = 16 * 1024 * 1024;
+const SLOW_MBPS = 1;
+const PHASES = ['setup', 'latency', 'down1', 'down4', 'up1', 'up4'];
+
+class Busy extends Error {}
+class Unreachable extends Error {}
+class Refused extends Error {
+  constructor(status) {
+    super(`The server answered ${status}.`);
+    this.status = status;
+  }
+}
+
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+let run = null;
+let result = null;
+let hidden = false; // the run stopped as the page went out of sight
+
+// one random megabyte, repeated for each upload: TLS encrypts it anyway
+const random = (() => {
+  const bytes = new Uint8Array(1024 * 1024);
+  for (let i = 0; i < bytes.length; i += 65536) crypto.getRandomValues(bytes.subarray(i, i + 65536));
+  return bytes;
+})();
+
+const mbps = (bytes, ms) => ms > 0 ? bytes * 8 / ms / 1000 : 0;
+const speed = v => (v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2)) + ' Mbit/s';
+const size = b => b >= 1e9 ? (b / 1e9).toFixed(2) + ' GB' : b >= 1e6 ? (b / 1e6).toFixed(1) + ' MB'
+  : Math.round(b / 1e3) + ' KB';
+const time = v => Math.round(v) + ' ms';
+
+function setRow(id, main, note, state) {
+  const row = $(id);
+  row.className = 'row' + (state ? ' ' + state : '');
+  const value = row.querySelector('.value');
+  value.replaceChildren();
+  const b = document.createElement('b');
+  b.textContent = main;
+  value.append(b);
+  if (note) {
+    const small = document.createElement('small');
+    small.textContent = note;
+    value.append(small);
+  }
+}
+
+function setStatus(text, phase) {
+  $('status').textContent = text;
+  if (phase !== undefined) $('bar').style.width = (100 * phase / PHASES.length) + '%';
+}
+
+function updateFooter() {
+  $('footer').textContent = `Server: ${location.host}` +
+    (result.dataBytes ? ` · Data used: about ${size(result.dataBytes)}` : '');
+}
+
+// a signal that ends with the given one, or after its own time
+function timeout(signal, ms) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new DOMException('Timed out', 'TimeoutError')), ms);
+  const stop = () => controller.abort(signal.reason);
+  signal.addEventListener('abort', stop, { once: true });
+  return { signal: controller.signal, done: () => { clearTimeout(timer); signal.removeEventListener('abort', stop); } };
+}
+
+// an answer the test can't go on from stops the run: a busy server, or a link whose key no longer works
+function check(response) {
+  if (response.status === 503) throw new Busy();
+  if (!response.ok) throw new Refused(response.status);
+  return response;
+}
+
+const stopsRun = e => e instanceof Busy || e instanceof Refused;
+
+function measureSetup() {
+  const nav = performance.getEntriesByType('navigation')[0];
+  if (!nav || nav.connectEnd <= nav.connectStart) {
+    result.setup = null;
+    setRow('setup', 'reused', 'the browser reused an earlier connection', 'done');
+    return;
+  }
+
+  const tls = nav.secureConnectionStart > 0 ? nav.connectEnd - nav.secureConnectionStart : 0;
+  const tcp = nav.connectEnd - nav.connectStart - tls;
+  const firstByte = nav.responseStart - nav.requestStart;
+  result.setup = { tcp, tls, firstByte };
+  setRow('setup', time(tcp + tls), `TCP ${time(tcp)} · TLS ${time(tls)} · first byte ${time(firstByte)}`,
+    'done');
+}
+
+async function measureLatency(signal) {
+  setRow('latency', '…', null, 'running');
+  const deadline = performance.now() + LATENCY_LIMIT_MS;
+  const samples = [];
+  let tried = 0;
+  let missed = 0; // in a row: a server that stopped answering is told in seconds, not a minute
+  while (tried < PINGS && missed < 3 && performance.now() < deadline) {
+    tried++;
+    const limit = timeout(signal, Math.min(5000, deadline - performance.now()));
+    const start = performance.now();
+    try {
+      const response = check(await fetch(base + 'ping', { cache: 'no-store', signal: limit.signal }));
+      await response.arrayBuffer();
+      samples.push(performance.now() - start);
+      missed = 0;
+    } catch (e) {
+      if (signal.aborted || stopsRun(e)) throw e;
+      missed++;
+    } finally {
+      limit.done();
+    }
+  }
+
+  if (!samples.length) throw new Unreachable();
+  const sorted = [...samples].sort((a, b) => a - b);
+  const middle = sorted.length / 2;
+  const median = sorted.length % 2 ? sorted[Math.floor(middle)] : (sorted[middle - 1] + sorted[middle]) / 2;
+  let jitter = 0;
+  for (let i = 1; i < samples.length; i++) jitter += Math.abs(samples[i] - samples[i - 1]);
+  jitter = samples.length > 1 ? jitter / (samples.length - 1) : 0;
+  result.latency = { median, lowest: sorted[0], jitter, lost: tried - samples.length, tried };
+  setRow('latency', time(median), `lowest ${time(sorted[0])} · jitter ${time(jitter)}` +
+    (result.latency.lost ? ` · ${result.latency.lost} of ${tried} lost` : ''), 'done');
+}
+
+// What a phase's connections share: their bytes over time, the bytes its uploads may still take, and how it ended
+function createPhase(count) {
+  const start = performance.now();
+  return {
+    start, samples: [{ t: start, bytes: 0 }], reserved: 0, trouble: null, end: null, endAt: null,
+    controller: new AbortController(),
+    streams: Array.from({ length: count }, () => ({ bytes: 0, firstAt: null, lastAt: null, posts: [], done: false }))
+  };
+}
+
+const total = phase => phase.streams.reduce((sum, s) => sum + s.bytes, 0);
+const allStarted = phase => phase.streams.every(s => s.firstAt !== null);
+const anyStarted = phase => phase.streams.some(s => s.firstAt !== null);
+
+// when every connection was sending, or the first one, where a phase ended before the others began
+const startedAt = phase => {
+  const starts = phase.streams.map(s => s.firstAt).filter(t => t !== null);
+  return starts.length === phase.streams.length ? Math.max(...starts) : Math.min(...starts);
+};
+
+// the measured time's start: past the first second of ramp-up where there is room for it
+const windowStart = (phase, end) => end - startedAt(phase) >= 2500 ? startedAt(phase) + 1000 : startedAt(phase);
+
+// the end is when it was decided, its byte count taken at that moment: what comes after counts as data used only
+function endPhase(phase, reason) {
+  if (phase.end) return;
+  phase.end = reason;
+  phase.endAt = performance.now();
+  phase.samples.push({ t: phase.endAt, bytes: total(phase) });
+}
+
+function noteTrouble(phase, stream, kind) {
+  if (phase.trouble) return;
+  phase.trouble = { kind, after: stream.bytes };
+  endPhase(phase, 'trouble');
+}
+
+// Mbit/s between two byte counts taken at their own moments: the last before the measured time, and the end
+function downloadSpeed(phase) {
+  if (!anyStarted(phase)) return 0;
+  const samples = phase.samples.filter(s => phase.endAt === null || s.t <= phase.endAt);
+  const end = samples[samples.length - 1];
+  const from = windowStart(phase, end.t);
+  const before = samples.filter(s => s.t <= from).pop();
+  phase.measuredMs = end.t - before.t;
+  return mbps(end.bytes - before.bytes, end.t - before.t);
+}
+
+// Mbit/s from the uploads the server confirmed, each spread evenly over its sending time, within the measured time,
+// over the time any of them was sending: the wait for each answer, when a connection sends nothing, is left out
+function uploadSpeed(phase) {
+  const posts = phase.streams.flatMap(s => s.posts);
+  if (!posts.length) return 0;
+  const to = phase.endAt ?? Math.max(...posts.map(p => p.end));
+  const from = windowStart(phase, to);
+  let bytes = 0;
+  const spans = [];
+  for (const post of posts) {
+    const start = Math.max(post.start, from);
+    const end = Math.min(post.end, to);
+    if (end <= start) continue;
+    bytes += post.bytes * (end - start) / (post.end - post.start);
+    spans.push([start, end]);
+  }
+
+  // the spans' union, so connections sending at once count their time once
+  let sending = 0;
+  let last = -Infinity;
+  for (const [start, end] of spans.sort((a, b) => a[0] - b[0])) {
+    if (end > last) sending += end - Math.max(start, last);
+    last = Math.max(last, end);
+  }
+
+  phase.measuredMs = sending;
+  return mbps(bytes, sending);
+}
+
+async function downloadStream(phase, stream) {
+  const signal = phase.controller.signal;
+  try {
+    const response = check(await fetch(base + 'download?bytes=1000000000', { cache: 'no-store', signal }));
+    const reader = response.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      const now = performance.now();
+      stream.bytes += value.byteLength;
+      stream.lastAt = now;
+      if (phase.end) continue;
+
+      // a connection's start is a moment the measured time may begin at, so its byte count is taken then
+      if (stream.firstAt === null) {
+        stream.firstAt = now;
+        phase.samples.push({ t: now, bytes: total(phase) });
+      }
+
+      // checked at each piece, as a fast line passes the budget between two of the phase's looks
+      if (total(phase) >= PHASE_BYTES) {
+        endPhase(phase, 'budget');
+        phase.controller.abort();
+      }
+    }
+  } catch (e) {
+    if (stopsRun(e)) throw e;
+    if (!signal.aborted) noteTrouble(phase, stream, 'cut');
+  }
+}
+
+// An upload's time without the round trip in it, in which its connection sends nothing: the request's last byte
+// leaves a round trip before the answer comes. Without that, a far server read slow, and a small upload never grew
+const sendTime = took => Math.max(took - (result.latency?.lowest ?? 0), took / 10);
+
+async function uploadStream(phase, stream, count) {
+  const signal = phase.controller.signal;
+  let postSize = Math.max(MIN_POST, 64 * 1024 / count); // a slow uplink shared by several still answers in time
+  while (!phase.end) {
+    // the budget holds what is under way too, as the server confirms an upload only at its end; the phase ends
+    // once every connection is out of it, so the uploads still under way count
+    if (phase.reserved + postSize > PHASE_BYTES) {
+      stream.done = true;
+      if (phase.streams.every(s => s.done)) endPhase(phase, 'budget');
+      return;
+    }
+
+    phase.reserved += postSize;
+    const parts = [];
+    for (let left = postSize; left > 0; left -= random.length)
+      parts.push(left >= random.length ? random : random.subarray(0, left));
+
+    const limit = timeout(signal, POST_LIMIT_MS);
+    const start = performance.now();
+    stream.firstAt ??= start;
+    try {
+      const response = check(await fetch(base + 'upload',
+        { method: 'POST', body: new Blob(parts), cache: 'no-store', signal: limit.signal }));
+      const reply = await response.json();
+      const end = performance.now();
+      stream.bytes += reply.bytes;
+      stream.lastAt = end;
+      stream.posts.push({ start, end: start + sendTime(end - start), bytes: reply.bytes });
+    } catch (e) {
+      if (stopsRun(e)) throw e;
+      if (!signal.aborted) noteTrouble(phase, stream, limit.signal.reason?.name === 'TimeoutError' ? 'stall' : 'cut');
+      return;
+    } finally {
+      limit.done();
+    }
+
+    // about a second per upload: long enough to measure, short enough to end with the phase
+    const took = sendTime(performance.now() - start);
+    postSize = took < 500 ? Math.min(postSize * 2, MAX_POST) : took > 2000 ? Math.max(postSize / 2, MIN_POST) : postSize;
+  }
+}
+
+async function measurePhase(rowId, count, isUpload, signal) {
+  signal.throwIfAborted();
+  const phase = createPhase(count);
+  const stop = () => phase.controller.abort(signal.reason);
+  signal.addEventListener('abort', stop, { once: true });
+  setRow(rowId, '…', null, 'running');
+
+  const phaseSpeed = isUpload ? uploadSpeed : downloadSpeed;
+  const work = Promise.all(phase.streams.map(stream =>
+    isUpload ? uploadStream(phase, stream, count) : downloadStream(phase, stream)));
+  let failure = null;
+  work.catch(e => { failure = e; });
+
+  try {
+    while (!phase.end) {
+      await sleep(100);
+      if (failure) throw failure;
+      signal.throwIfAborted();
+
+      const now = performance.now();
+      const bytes = total(phase);
+      if (!phase.end) phase.samples.push({ t: now, bytes });
+      result.dataBytes = result.phaseData + bytes;
+      updateFooter();
+
+      // a download that sends nothing for a while is stalled; an upload stalls at its own limit
+      if (!isUpload)
+        for (const stream of phase.streams)
+          if (stream.firstAt !== null && now - stream.lastAt > STALL_MS) noteTrouble(phase, stream, 'stall');
+
+      if (anyStarted(phase)) setRow(rowId, speed(phaseSpeed(phase)), size(bytes), 'running');
+      if (phase.end) break;
+      if (allStarted(phase) && now - startedAt(phase) >= PHASE_MS) endPhase(phase, 'time');
+      else if (now - phase.start >= PHASE_LIMIT_MS) {
+        if (!anyStarted(phase)) endPhase(phase, 'nodata');
+        else for (const stream of phase.streams) if (stream.firstAt === null) noteTrouble(phase, stream, 'stall');
+      }
+    }
+
+    // the uploads under way finish, as the server confirms their bytes; each has its own limit
+    if (isUpload && !phase.trouble) await work.catch(() => {});
+    if (failure) throw failure;
+    signal.throwIfAborted();
+  } finally {
+    phase.controller.abort();
+    signal.removeEventListener('abort', stop);
+  }
+
+  await work.catch(() => {});
+  result.phaseData += total(phase);
+  result.dataBytes = result.phaseData;
+  phase.speed = phaseSpeed(phase);
+  phase.bytes = total(phase);
+  setRow(rowId, phase.speed > 0 ? speed(phase.speed) : 'none', outcome(phase, isUpload) ?? size(phase.bytes),
+    phase.trouble || phase.end === 'nodata' ? 'problem' : 'done');
+  return phase;
+}
+
+// what went wrong in a phase, in a few words; null where nothing did
+function outcome(phase, isUpload) {
+  if (phase.end === 'nodata') return 'no data came through';
+  if (phase.trouble?.kind === 'cut' && isUpload && !phase.trouble.after) return 'cut before the first upload ended';
+  if (phase.trouble?.kind === 'cut')
+    return phase.trouble.after ? `cut after ${size(phase.trouble.after)}` : 'no connection';
+  if (phase.trouble?.kind === 'stall')
+    return isUpload ? `no answer for 10 s, ${size(phase.trouble.after)} confirmed` : `stopped after ${size(phase.trouble.after)}`;
+
+  // a fast line can spend the budget before the other connections begin
+  const started = phase.streams.filter(s => s.firstAt !== null).length;
+  if (started < phase.streams.length) return `only ${started} of ${phase.streams.length} connections began`;
+  return null;
+}
+
+const isComplete = phase =>
+  phase && !phase.trouble && phase.end !== 'nodata' && phase.speed > 0 && allStarted(phase);
+
+// a fast line spends a phase's budget in a moment, too short a time for two measures to compare
+const isLongEnough = phase => phase.measuredMs >= 1000;
+
+function verdict() {
+  const lines = [];
+  let level = 'ok';
+  const raise = to => { if (to === 'bad' || level === 'ok') level = to; };
+  for (const [name, one, many, isUpload] of
+    [['Download', result.down1, result.down4, false], ['Upload', result.up1, result.up4, true]]) {
+    for (const phase of [one, many]) {
+      if (!phase) continue;
+      if (phase.trouble?.kind === 'cut') {
+        lines.push(phase.trouble.after
+          ? `${name} was cut after ${size(phase.trouble.after)}: something on the way ended the connection.`
+          : isUpload ? `${name} was cut before the server confirmed its first upload.`
+            : `${name} could not connect: a connection to the server failed.`);
+        raise('bad');
+      } else if (phase.trouble?.kind === 'stall') {
+        lines.push(isUpload
+          ? `${name} got no answer for 10 seconds, after ${size(phase.trouble.after)} confirmed.`
+          : `${name} stopped after ${size(phase.trouble.after)} and did not go on.`);
+        raise('bad');
+      } else if (phase.end === 'nodata') {
+        lines.push(`${name}: no data came through.`);
+        raise('bad');
+      }
+    }
+
+    // slowness is what people complain of, and nothing else above may show it
+    for (const [phase, connections] of [[one, '1 connection'], [many, `${STREAMS} connections`]])
+      if (isComplete(phase) && phase.speed < SLOW_MBPS) {
+        lines.push(`${name} on ${connections} is slow: ${speed(phase.speed)}.`);
+        raise('warn');
+      }
+
+    // only two whole measures compare, the one of several connections with all of them sending
+    if (isComplete(one) && isComplete(many) && allStarted(many) && isLongEnough(one) && isLongEnough(many) &&
+      many.speed > 2 * one.speed) {
+      lines.push(`${name}: ${STREAMS} connections together were ${(many.speed / one.speed).toFixed(1)} times as fast as one.`);
+      raise('warn');
+    }
+  }
+
+  const latency = result.latency;
+  if (latency?.median > 300) { lines.push(`Latency is high: ${time(latency.median)}.`); raise('warn'); }
+  if (latency?.jitter > 100) { lines.push(`Latency varies a lot: jitter ${time(latency.jitter)}.`); raise('warn'); }
+  if (latency?.lost) { lines.push(`${latency.lost} of ${latency.tried} pings got no answer.`); raise('warn'); }
+  if (!lines.length) lines.push('No cut, stall, slowness or latency problem was found.');
+  return { level, lines: [...new Set(lines)] };
+}
+
+function showVerdict(level, lines) {
+  const box = $('verdict');
+  box.className = 'verdict ' + level;
+  box.replaceChildren(...lines.map(line => {
+    const p = document.createElement('p');
+    p.textContent = line;
+    return p;
+  }));
+  box.hidden = false;
+  result.verdict = lines;
+}
+
+function report() {
+  const r = result;
+  const line = (name, phase, isUpload) =>
+    `${name}: ` + (!phase ? 'not measured' : (phase.speed > 0 ? speed(phase.speed) : 'none') +
+      (outcome(phase, isUpload) ? `, ${outcome(phase, isUpload)}` : ''));
+  return [
+    `Speed test to ${r.host}`,
+    r.startedAt.toISOString().replace('T', ' ').slice(0, 19) + ' UTC',
+    r.setup ? `Connection at page load: TCP ${time(r.setup.tcp)}, TLS ${time(r.setup.tls)}, ` +
+      `first byte ${time(r.setup.firstByte)}` : 'Connection at page load: reused',
+    r.latency ? `Latency: ${time(r.latency.median)} (lowest ${time(r.latency.lowest)}, jitter ${time(r.latency.jitter)}, ` +
+      `${r.latency.lost} of ${r.latency.tried} lost)` : 'Latency: not measured',
+    line('Download on 1 connection', r.down1, false),
+    line(`Download on ${STREAMS} connections`, r.down4, false),
+    line('Upload on 1 connection', r.up1, true),
+    line(`Upload on ${STREAMS} connections`, r.up4, true),
+    `Data used: about ${size(r.dataBytes)}`,
+    'Result: ' + (r.verdict ?? []).join(' '),
+    `Browser: ${navigator.userAgent}`
+  ].join('\n');
+}
+
+async function copyReport() {
+  const text = report();
+  let copied = false;
+  try {
+    await navigator.clipboard.writeText(text);
+    copied = true;
+  } catch {
+    const area = document.createElement('textarea');
+    area.value = text;
+    document.body.append(area);
+    area.select();
+    copied = document.execCommand('copy');
+    area.remove();
+  }
+
+  // a browser that copies nothing shows the report to select and copy by hand
+  if (!copied) {
+    const area = $('manual');
+    area.value = text;
+    area.hidden = false;
+    area.select();
+    return;
+  }
+
+  $('copy').textContent = 'Copied';
+  setTimeout(() => { $('copy').textContent = 'Copy result'; }, 2000);
+}
+
+async function start() {
+  const controller = new AbortController();
+  run = controller;
+  hidden = false;
+  result = { host: location.host, startedAt: new Date(), dataBytes: 0, phaseData: 0 };
+  for (const id of PHASES) setRow(id, '–', null, '');
+  $('verdict').hidden = true;
+  $('copy').hidden = true;
+  $('manual').hidden = true;
+  $('action').textContent = 'Stop';
+  updateFooter();
+
+  try {
+    measureSetup();
+    setStatus('Measuring latency…', 1);
+    await measureLatency(controller.signal);
+    setStatus('Measuring download on 1 connection…', 2);
+    result.down1 = await measurePhase('down1', 1, false, controller.signal);
+    setStatus(`Measuring download on ${STREAMS} connections…`, 3);
+    result.down4 = await measurePhase('down4', STREAMS, false, controller.signal);
+    setStatus('Measuring upload on 1 connection…', 4);
+    result.up1 = await measurePhase('up1', 1, true, controller.signal);
+    setStatus(`Measuring upload on ${STREAMS} connections…`, 5);
+    result.up4 = await measurePhase('up4', STREAMS, true, controller.signal);
+    setStatus('Done.', 6);
+    const { level, lines } = verdict();
+    showVerdict(level, lines);
+  } catch (e) {
+    setStatus(!controller.signal.aborted ? '' : hidden ? 'Stopped: keep this page open while it runs.' : 'Stopped.');
+    if (controller.signal.aborted) {
+      // a person's stop needs no verdict
+    } else if (e instanceof Busy) {
+      showVerdict('warn', ['The server is busy with other speed tests. Try again in a minute.']);
+    } else if (e instanceof Refused && e.status === 401) {
+      showVerdict('bad', ['This link no longer works: ask for a new one.']);
+    } else if (e instanceof Unreachable) {
+      showVerdict('bad', ['The server did not answer again after this page loaded: the connection to it dropped.']);
+    } else {
+      showVerdict('bad', [`The test failed: ${e.message}`]);
+    }
+  } finally {
+    for (const id of PHASES)
+      if ($(id).classList.contains('running')) setRow(id, '–', 'stopped', '');
+    if (run === controller) run = null;
+    $('action').textContent = 'Run again';
+    $('copy').hidden = !result.verdict;
+    updateFooter();
+  }
+}
+
+// A page out of sight runs its timers late, and a phone may hold its connections: either would read as a cut or a
+// stall, so the run stops, and one opened out of sight waits to be seen
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && run) {
+    hidden = true;
+    run.abort();
+  }
+});
+
+$('action').addEventListener('click', () => run ? run.abort() : start());
+$('copy').addEventListener('click', copyReport);
+if (document.hidden) document.addEventListener('visibilitychange', () => start(), { once: true });
+else start();
+</script>
+</body>
+</html>

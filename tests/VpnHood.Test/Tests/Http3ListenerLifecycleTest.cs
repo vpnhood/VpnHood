@@ -27,7 +27,8 @@ public class Http3ListenerLifecycleTest : TestBase
             QuicEndPoints = [IPEndPoint.Parse("127.0.0.1:443")],
             DnsServers = null,
             Certificates = [accessManager.DefaultCert],
-            UdpChannelBufferSize = null
+            UdpChannelBufferSize = null,
+            SpeedTestKey = null
         };
 
         try {
@@ -88,7 +89,8 @@ public class Http3ListenerLifecycleTest : TestBase
             QuicEndPoints = [endPoint],
             DnsServers = null,
             Certificates = [accessManager.DefaultCert],
-            UdpChannelBufferSize = null
+            UdpChannelBufferSize = null,
+            SpeedTestKey = null
         };
 
         try {

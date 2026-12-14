@@ -34,6 +34,7 @@ internal static partial class ParityProbes
         .Concat(Arrivals())
         .Concat(Bulk())
         .Concat(Downloads())
+        .Concat(SpeedTests())
         .ToArray();
 
     private static string Host(ProbeTarget target) => target.Sni;

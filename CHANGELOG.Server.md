@@ -1,3 +1,7 @@
+# Latest
+
+* Update: The speed test page leads with its result: a live figure while it runs, then its verdict and the three measures people ask about (latency, download and upload), with Copy result as its first button and every measure under Details
+
 # v9.1.897
 
 * Feature: A speed test, on once `SpeedTestKey` is set: `https://<server>/speedtest/<key>/` opens a page that measures the connection to the server without the VPN, and curl can use its `ping`, `download` and `upload`. A key takes 4 characters or more. While it is on, apps can run it too with their access key, to diagnose their connection. Without a key, the server answers as before

@@ -10,70 +10,174 @@
 <style>
   :root {
     color-scheme: light dark;
-    --bg: #f4f5f7; --card: #fff; --text: #1b2130; --muted: #6a7285; --line: #e3e6ec;
-    --accent: #2f6fed; --button: #2f6fed; --ok: #138a4b; --warn: #b26a00; --bad: #cf2c1f;
+    --bg: #f3f5f8; --card: #fff; --text: #172033; --muted: #5f687b; --line: #e3e7ee; --soft: #eef2f7;
+    --accent: #2f6fed; --track: #dce6fc; --on-accent: #fff;
+    --ok: #12804a; --warn: #a86400; --bad: #c9301f;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #0e1117; --card: #171b23; --text: #e7eaf0; --muted: #9aa3b5; --line: #282e3a;
-      --accent: #6b9bff; --ok: #3cc47c; --warn: #f0ad3d; --bad: #ff6b5d;
+      --bg: #0e1117; --card: #171b23; --text: #e8ebf1; --muted: #9aa3b5; --line: #2a303c; --soft: #1d222c;
+      --accent: #6b9bff; --track: #24324f; --on-accent: #0b1020;
+      --ok: #3cc47c; --warn: #f0ad3d; --bad: #ff6b5d;
     }
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body { margin: 0; background: var(--bg); color: var(--text);
     font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
   main { max-width: 560px; margin: 0 auto; padding: 28px 16px 40px; }
   h1 { font-size: 24px; margin: 0 0 4px; }
-  .sub { color: var(--muted); margin: 0 0 20px; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 2px 18px; }
-  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 0;
-    border-top: 1px solid var(--line); }
-  .row:first-child { border-top: 0; }
-  .label { font-weight: 600; }
-  .label small, .value small { display: block; font-weight: 400; color: var(--muted); font-size: 13px; }
-  .value { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
-  .value b { font-size: 20px; font-weight: 600; }
-  .row.running .value, .row.done .value { color: var(--text); }
-  .row.running .value b { color: var(--accent); }
-  .row.problem .value b { color: var(--bad); }
-  .progress { height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; margin: 18px 0 8px; }
-  .progress div { height: 100%; width: 0; background: var(--accent); transition: width .25s linear; }
-  #status { color: var(--muted); min-height: 1.45em; }
-  .verdict { margin-top: 16px; padding: 12px 16px; border-radius: 12px; border: 1px solid var(--line);
-    border-left-width: 5px; background: var(--card); }
-  .verdict.ok { border-left-color: var(--ok); }
-  .verdict.warn { border-left-color: var(--warn); }
-  .verdict.bad { border-left-color: var(--bad); }
-  .verdict p { margin: 4px 0; }
-  .buttons { display: flex; gap: 10px; margin-top: 16px; }
-  button { font: inherit; padding: 9px 18px; border-radius: 10px; border: 1px solid var(--line);
-    background: var(--card); color: var(--text); cursor: pointer; }
-  button.primary { background: var(--button); border-color: var(--button); color: #fff; }
-  footer { margin-top: 22px; color: var(--muted); font-size: 13px; }
-  #manual { width: 100%; margin-top: 16px; font: 12px/1.4 ui-monospace, monospace; background: var(--card);
+  .sub { color: var(--muted); margin: 0; }
+  .icon { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 2;
+    stroke-linecap: round; stroke-linejoin: round; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .picture { width: 150px; height: 100px; flex: none; }
+  .picture .shadow { fill: var(--soft); }
+  .picture .halo { fill: var(--accent); fill-opacity: .08; }
+  .picture .track, .picture .fill { fill: none; stroke-width: 10; stroke-linecap: round; }
+  .picture .track { stroke: var(--track); }
+  .picture .fill { stroke: var(--accent); }
+  .picture .ticks { stroke: var(--accent); stroke-width: 3; stroke-linecap: round; opacity: .55; }
+  .picture .needle { stroke: var(--text); stroke-width: 5; stroke-linecap: round; }
+  .picture .hub { fill: var(--card); stroke: var(--text); stroke-width: 4; }
+  .picture .badge { fill: var(--accent); }
+  .picture .arrows { fill: none; stroke: var(--on-accent); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+  .note { display: flex; gap: 10px; align-items: flex-start; margin: 16px 0; padding: 10px 14px; border-radius: 12px;
+    background: var(--soft); }
+  .note .icon { color: var(--accent); margin-top: 1px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; }
+
+  /* the live figure while it runs, the verdict once it ends: one place, one height */
+  .hero { padding: 20px 22px; }
+  #live { min-height: 134px; }
+  .eyebrow { color: var(--muted); font-size: 13px; font-weight: 600; min-height: 1.45em; }
+  .figure { display: flex; align-items: baseline; gap: 8px; margin: 4px 0 2px; min-height: 66px; }
+  .figure b { font-size: 56px; line-height: 1.15; font-weight: 600; letter-spacing: -.02em; }
+  .figure span { font-size: 18px; color: var(--muted); font-weight: 600; }
+  .figure-note { color: var(--muted); font-size: 13px; min-height: 1.45em; }
+  .meter { height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; margin-top: 16px; }
+  .meter div { height: 100%; width: 0; border-radius: 3px; background: var(--accent); }
+  .verdict { display: flex; gap: 14px; align-items: flex-start; }
+  .verdict > .icon { width: 34px; height: 34px; }
+  .verdict.ok > .icon { color: var(--ok); }
+  .verdict.warn > .icon { color: var(--warn); }
+  .verdict.bad > .icon { color: var(--bad); }
+  .verdict.stopped > .icon { color: var(--muted); }
+  .verdict h2 { font-size: 20px; line-height: 1.3; margin: 3px 0 6px; }
+  .verdict ul { margin: 0; padding: 0; list-style: none; }
+  .verdict li { margin: 3px 0; }
+
+  .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
+  .tile { padding: 13px 14px 11px; }
+  .tile-label { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; font-weight: 600; }
+  .tile-label .icon { width: 16px; height: 16px; }
+  .tile-label .icon.warn { color: var(--warn); }
+  .tile-label .icon.bad { color: var(--bad); }
+  .tile.running .tile-label::after { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--accent);
+    animation: pulse 1s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .2; } }
+  .tile-value { margin-top: 4px; white-space: nowrap; }
+  .tile-value b { font-size: 26px; font-weight: 600; letter-spacing: -.01em; }
+  .tile-value span { color: var(--muted); font-size: 13px; font-weight: 600; margin-left: 4px; }
+  .tile.waiting .tile-value b { color: var(--muted); font-weight: 400; }
+  .tile-note { color: var(--muted); font-size: 12px; margin-top: 2px; min-height: 1.45em; overflow-wrap: anywhere; }
+
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+  button { display: inline-flex; align-items: center; gap: 8px; font: inherit; font-weight: 600; padding: 9px 18px;
+    border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; }
+  button .icon { width: 18px; height: 18px; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .hint { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
+  #manual { width: 100%; margin-top: 12px; font: 12px/1.4 ui-monospace, monospace; background: var(--card);
     color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
+
+  details { margin-top: 18px; padding: 0 18px; }
+  summary { cursor: pointer; padding: 12px 0; font-weight: 600; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0;
+    border-top: 1px solid var(--line); font-size: 14px; }
+  .label small, .value small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
+  .value { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .value b { font-weight: 600; }
+  .row.running .value, .row.done .value, .row.problem .value { color: var(--text); }
+  footer { margin-top: 16px; color: var(--muted); font-size: 13px; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  @media (max-width: 420px) {
+    .picture { width: 96px; height: 64px; }
+    .hero { padding: 18px; }
+    .figure b { font-size: 48px; }
+    .tiles { gap: 8px; }
+    .tile { padding: 11px 10px 9px; }
+    .tile-value b { font-size: 20px; }
+    .tile-value span { display: block; margin: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .tile.running .tile-label::after { animation: none; }
+    .meter div { transition: none !important; }
+  }
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v5.5M12 7.6v.1"/></symbol>
+  <symbol id="i-ok" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="m7.8 12.4 2.9 2.9 5.6-6"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M10.3 4.3 2.6 17.6a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 4.3a2 2 0 0 0-3.4 0z"/><path d="M12 9.5v4M12 17v.1"/></symbol>
+  <symbol id="i-bad" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="m9 9 6 6m0-6-6 6"/></symbol>
+  <symbol id="i-stopped" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M10 9v6M14 9v6"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2"/><path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5"/></symbol>
+  <symbol id="i-again" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4.6h-4.6"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/></symbol>
+</svg>
 <main>
-  <h1>Speed test</h1>
-  <p class="sub">Measures your connection to this server. Turn off any VPN first, so the test sees your own network.</p>
-  <div class="card">
+  <header class="top">
+    <div><h1>Speed test</h1><p class="sub">Measures your connection to this server.</p></div>
+    <svg class="picture" viewBox="0 0 240 160" aria-hidden="true">
+      <ellipse class="shadow" cx="120" cy="142" rx="92" ry="9"/>
+      <circle class="halo" cx="120" cy="82" r="66"/>
+      <path class="track" d="M56 112 A64 64 0 0 1 184 112"/>
+      <path class="fill" d="M56 112 A64 64 0 0 1 169.0 70.9"/>
+      <path class="ticks" d="M68 112 H76 M75 86 L82 90 M94 67 L98 74 M120 60 V68 M146 67 L142 74 M165 86 L158 90 M172 112 H164"/>
+      <path class="needle" d="M120 112 L155.2 82.4"/>
+      <circle class="hub" cx="120" cy="112" r="8"/>
+      <circle class="badge" cx="186" cy="48" r="19"/>
+      <path class="arrows" d="M179 39 V56 M174 51 L179 56 L184 51 M193 57 V40 M188 45 L193 40 L198 45"/>
+    </svg>
+  </header>
+  <p class="note"><svg class="icon"><use href="#i-info"/></svg><span>Turn off any VPN first, so the test sees your own network.</span></p>
+  <section class="card hero">
+    <div id="live">
+      <div class="eyebrow" id="phase"></div>
+      <div class="figure"><b id="figure">&ndash;</b><span id="unit"></span></div>
+      <div class="figure-note" id="figure-note">This page needs an up-to-date browser.</div>
+      <div class="meter" aria-hidden="true"><div id="bar"></div></div>
+    </div>
+    <div id="verdict" class="verdict" hidden>
+      <svg class="icon" aria-hidden="true"><use id="verdict-icon" href="#i-ok"/></svg>
+      <div><h2 id="verdict-title"></h2><ul id="verdict-lines"></ul></div>
+    </div>
+  </section>
+  <p id="status" class="sr-only" role="status"></p>
+  <section class="tiles">
+    <div class="card tile waiting" id="t-latency"><div class="tile-label">Latency</div><div class="tile-value"><b>&ndash;</b><span></span></div><div class="tile-note"></div></div>
+    <div class="card tile waiting" id="t-down"><div class="tile-label">Download</div><div class="tile-value"><b>&ndash;</b><span></span></div><div class="tile-note"></div></div>
+    <div class="card tile waiting" id="t-up"><div class="tile-label">Upload</div><div class="tile-value"><b>&ndash;</b><span></span></div><div class="tile-note"></div></div>
+  </section>
+  <div class="actions">
+    <button id="copy" class="primary" type="button" hidden><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg><span id="copy-text">Copy result</span></button>
+    <button id="action" type="button"><svg class="icon" aria-hidden="true"><use id="action-icon" href="#i-stop"/></svg><span id="action-text">Stop</span></button>
+  </div>
+  <p class="hint" id="hint" hidden>Send the copied result to the support team that gave you this link.</p>
+  <textarea id="manual" rows="11" readonly hidden></textarea>
+  <details class="card">
+    <summary>Details</summary>
     <div class="row" id="setup"><div class="label">Connection<small>setup, at page load</small></div><div class="value"><b>&ndash;</b></div></div>
     <div class="row" id="latency"><div class="label">Latency<small>round trip</small></div><div class="value"><b>&ndash;</b></div></div>
     <div class="row" id="down1"><div class="label">Download<small>1 connection</small></div><div class="value"><b>&ndash;</b></div></div>
     <div class="row" id="down4"><div class="label">Download<small>4 connections</small></div><div class="value"><b>&ndash;</b></div></div>
     <div class="row" id="up1"><div class="label">Upload<small>1 connection</small></div><div class="value"><b>&ndash;</b></div></div>
     <div class="row" id="up4"><div class="label">Upload<small>4 connections</small></div><div class="value"><b>&ndash;</b></div></div>
-  </div>
-  <div class="progress"><div id="bar"></div></div>
-  <div id="status">This page needs an up-to-date browser.</div>
-  <div id="verdict" class="verdict" hidden></div>
-  <div class="buttons">
-    <button id="action" class="primary" type="button">Stop</button>
-    <button id="copy" type="button" hidden>Copy result</button>
-  </div>
-  <textarea id="manual" rows="11" readonly hidden></textarea>
+  </details>
   <footer id="footer"></footer>
 </main>
 <script>
@@ -122,7 +226,75 @@ const size = b => b >= 1e9 ? (b / 1e9).toFixed(2) + ' GB' : b >= 1e6 ? (b / 1e6)
   : Math.round(b / 1e3) + ' KB';
 const time = v => Math.round(v) + ' ms';
 
+const rows = {}; // each phase's row as last shown: { main, note, state }
+const LIVE = { latency: 'Latency', down1: 'Download · 1 connection', down4: `Download · ${STREAMS} connections`,
+  up1: 'Upload · 1 connection', up4: `Upload · ${STREAMS} connections` };
+
+// "24.8 Mbit/s" as its number and its unit; a word stays whole
+const split = text => { const m = /^([\d.]+) (.+)$/.exec(text); return m ? [m[1], m[2]] : [text, '']; };
+const connections = id => id.endsWith('1') ? '1 connection' : `${STREAMS} connections`;
+
+function showFigure(value, note) {
+  const [num, unit] = split(value);
+  $('figure').textContent = num;
+  $('unit').textContent = unit;
+  $('figure-note').textContent = note ?? '';
+}
+
+function setTile(id, value, note, state) {
+  const tile = $(id);
+  tile.className = 'card tile ' + state;
+  const [num, unit] = split(value);
+  tile.querySelector('.tile-value b').textContent = num;
+  tile.querySelector('.tile-value span').textContent = unit;
+  tile.querySelector('.tile-note').textContent = note ?? '';
+  const label = tile.querySelector('.tile-label');
+  label.querySelector('svg')?.remove();
+  if (state === 'problem')
+    label.insertAdjacentHTML('afterbegin', '<svg class="icon bad" aria-hidden="true"><use href="#i-bad"/></svg>');
+}
+
+// a warning of the verdict on the tile it is about; a problem's mark stays
+function markTile(id, kind) {
+  const label = $(id).querySelector('.tile-label');
+  if (!label.querySelector('svg'))
+    label.insertAdjacentHTML('afterbegin', `<svg class="icon ${kind}" aria-hidden="true"><use href="#i-${kind}"/></svg>`);
+}
+
+// a speed's tile: its best whole result, the trouble of either measure, or that it is under way
+function speedTile(id, rowIds) {
+  const list = rowIds.map(rowId => ({ rowId, ...rows[rowId] }));
+  const ended = list.filter(r => r.state === 'done' || r.state === 'problem');
+  const best = ended.filter(r => parseFloat(r.main) > 0).sort((a, b) => parseFloat(b.main) - parseFloat(a.main))[0];
+  const problem = ended.find(r => r.state === 'problem');
+  if (list.some(r => r.state === 'running'))
+    setTile(id, best?.main ?? '…', 'measuring', 'running');
+  else if (problem)
+    setTile(id, best?.main ?? 'none', `${connections(problem.rowId)}: ${problem.note}`, 'problem');
+  else if (best)
+    setTile(id, best.main, 'on ' + connections(best.rowId), 'done');
+  else
+    setTile(id, '–', list.some(r => r.note === 'stopped') ? 'stopped' : '', 'waiting');
+}
+
+function updateTiles() {
+  const latency = rows.latency ?? {};
+  if (latency.state === 'running') setTile('t-latency', '…', 'measuring', 'running');
+  else if (latency.state === 'done' && result.latency)
+    setTile('t-latency', time(result.latency.median), `jitter ${time(result.latency.jitter)}` +
+      (result.latency.lost ? ` · ${result.latency.lost} lost` : ''), 'done');
+  else setTile('t-latency', '–', latency.note, 'waiting');
+  speedTile('t-down', ['down1', 'down4']);
+  speedTile('t-up', ['up1', 'up4']);
+}
+
 function setRow(id, main, note, state) {
+  rows[id] = { main, note, state };
+  if (state === 'running') {
+    $('phase').textContent = LIVE[id] ?? '';
+    showFigure(main, note ? note + ' so far' : '');
+  }
+  updateTiles();
   const row = $(id);
   row.className = 'row' + (state ? ' ' + state : '');
   const value = row.querySelector('.value');
@@ -139,7 +311,11 @@ function setRow(id, main, note, state) {
 
 function setStatus(text, phase) {
   $('status').textContent = text;
-  if (phase !== undefined) $('bar').style.width = (100 * phase / PHASES.length) + '%';
+  if (phase === undefined) return;
+  const bar = $('bar');
+  const end = phase >= PHASES.length;
+  bar.style.transition = end ? 'width .3s ease-out' : 'width 4.5s linear';
+  bar.style.width = (100 * (end ? 1 : (phase + 1) / PHASES.length)) + '%';
 }
 
 function updateFooter() {
@@ -196,6 +372,8 @@ async function measureLatency(signal) {
       await response.arrayBuffer();
       samples.push(performance.now() - start);
       missed = 0;
+      showFigure(time([...samples].sort((a, b) => a - b)[Math.floor((samples.length - 1) / 2)]),
+        `${samples.length} of ${PINGS} pings`);
     } catch (e) {
       if (signal.aborted || stopsRun(e)) throw e;
       missed++;
@@ -452,9 +630,13 @@ const isLongEnough = phase => phase.measuredMs >= 1000;
 function verdict() {
   const lines = [];
   let level = 'ok';
-  const raise = to => { if (to === 'bad' || level === 'ok') level = to; };
-  for (const [name, one, many, isUpload] of
-    [['Download', result.down1, result.down4, false], ['Upload', result.up1, result.up4, true]]) {
+  const marks = {}; // a tile's worst finding
+  const raise = (to, tile) => {
+    if (to === 'bad' || level === 'ok') level = to;
+    if (marks[tile] !== 'bad') marks[tile] = to;
+  };
+  for (const [name, one, many, isUpload, tile] of
+    [['Download', result.down1, result.down4, false, 't-down'], ['Upload', result.up1, result.up4, true, 't-up']]) {
     for (const phase of [one, many]) {
       if (!phase) continue;
       if (phase.trouble?.kind === 'cut') {
@@ -462,15 +644,15 @@ function verdict() {
           ? `${name} was cut after ${size(phase.trouble.after)}: something on the way ended the connection.`
           : isUpload ? `${name} was cut before the server confirmed its first upload.`
             : `${name} could not connect: a connection to the server failed.`);
-        raise('bad');
+        raise('bad', tile);
       } else if (phase.trouble?.kind === 'stall') {
         lines.push(isUpload
           ? `${name} got no answer for 10 seconds, after ${size(phase.trouble.after)} confirmed.`
           : `${name} stopped after ${size(phase.trouble.after)} and did not go on.`);
-        raise('bad');
+        raise('bad', tile);
       } else if (phase.end === 'nodata') {
         lines.push(`${name}: no data came through.`);
-        raise('bad');
+        raise('bad', tile);
       }
     }
 
@@ -478,35 +660,45 @@ function verdict() {
     for (const [phase, connections] of [[one, '1 connection'], [many, `${STREAMS} connections`]])
       if (isComplete(phase) && phase.speed < SLOW_MBPS) {
         lines.push(`${name} on ${connections} is slow: ${speed(phase.speed)}.`);
-        raise('warn');
+        raise('warn', tile);
       }
 
     // only two whole measures compare, the one of several connections with all of them sending
     if (isComplete(one) && isComplete(many) && allStarted(many) && isLongEnough(one) && isLongEnough(many) &&
       many.speed > 2 * one.speed) {
       lines.push(`${name}: ${STREAMS} connections together were ${(many.speed / one.speed).toFixed(1)} times as fast as one.`);
-      raise('warn');
+      raise('warn', tile);
     }
   }
 
   const latency = result.latency;
-  if (latency?.median > 300) { lines.push(`Latency is high: ${time(latency.median)}.`); raise('warn'); }
-  if (latency?.jitter > 100) { lines.push(`Latency varies a lot: jitter ${time(latency.jitter)}.`); raise('warn'); }
-  if (latency?.lost) { lines.push(`${latency.lost} of ${latency.tried} pings got no answer.`); raise('warn'); }
+  if (latency?.median > 300) { lines.push(`Latency is high: ${time(latency.median)}.`); raise('warn', 't-latency'); }
+  if (latency?.jitter > 100) { lines.push(`Latency varies a lot: jitter ${time(latency.jitter)}.`); raise('warn', 't-latency'); }
+  if (latency?.lost) { lines.push(`${latency.lost} of ${latency.tried} pings got no answer.`); raise('warn', 't-latency'); }
   if (!lines.length) lines.push('No cut, stall, slowness or latency problem was found.');
-  return { level, lines: [...new Set(lines)] };
+  return { level, lines: [...new Set(lines)], marks };
 }
 
-function showVerdict(level, lines) {
-  const box = $('verdict');
-  box.className = 'verdict ' + level;
-  box.replaceChildren(...lines.map(line => {
-    const p = document.createElement('p');
-    p.textContent = line;
-    return p;
+const TITLES = { ok: 'No problem found', warn: 'Possible problem', bad: 'Problem found' };
+
+// the run's end in place of the live figure; a stop shows there too, but is no result to copy
+function showVerdict(level, lines, title = TITLES[level], isResult = true) {
+  $('verdict').className = 'verdict ' + level;
+  $('verdict-icon').setAttribute('href', '#i-' + level);
+  $('verdict-title').textContent = title;
+  $('verdict-lines').replaceChildren(...lines.map(line => {
+    const li = document.createElement('li');
+    li.textContent = line;
+    return li;
   }));
-  box.hidden = false;
-  result.verdict = lines;
+  $('live').hidden = true;
+  $('verdict').hidden = false;
+  if (isResult) result.verdict = lines;
+}
+
+function setAction(isRunning) {
+  $('action-icon').setAttribute('href', isRunning ? '#i-stop' : '#i-again');
+  $('action-text').textContent = isRunning ? 'Stop' : 'Run again';
 }
 
 function report() {
@@ -555,8 +747,8 @@ async function copyReport() {
     return;
   }
 
-  $('copy').textContent = 'Copied';
-  setTimeout(() => { $('copy').textContent = 'Copy result'; }, 2000);
+  $('copy-text').textContent = 'Copied';
+  setTimeout(() => { $('copy-text').textContent = 'Copy result'; }, 2000);
 }
 
 async function start() {
@@ -566,9 +758,17 @@ async function start() {
   result = { host: location.host, startedAt: new Date(), dataBytes: 0, phaseData: 0 };
   for (const id of PHASES) setRow(id, '–', null, '');
   $('verdict').hidden = true;
+  $('live').hidden = false;
+  $('phase').textContent = 'Starting';
+  showFigure('–', '');
+  const bar = $('bar');
+  bar.style.transition = 'none';
+  bar.style.width = '0';
+  void bar.offsetWidth; // the reset lands before the first step's fill begins
   $('copy').hidden = true;
+  $('hint').hidden = true;
   $('manual').hidden = true;
-  $('action').textContent = 'Stop';
+  setAction(true);
   updateFooter();
 
   try {
@@ -584,27 +784,31 @@ async function start() {
     setStatus(`Measuring upload on ${STREAMS} connections…`, 5);
     result.up4 = await measurePhase('up4', STREAMS, true, controller.signal);
     setStatus('Done.', 6);
-    const { level, lines } = verdict();
+    const { level, lines, marks } = verdict();
     showVerdict(level, lines);
+    for (const [tile, kind] of Object.entries(marks)) markTile(tile, kind);
   } catch (e) {
     setStatus(!controller.signal.aborted ? '' : hidden ? 'Stopped: keep this page open while it runs.' : 'Stopped.');
     if (controller.signal.aborted) {
-      // a person's stop needs no verdict
+      // a person's stop needs no verdict, only to say where it stands
+      showVerdict('stopped', hidden ? ['Keep this page open while it runs.'] : [], 'Stopped', false);
     } else if (e instanceof Busy) {
-      showVerdict('warn', ['The server is busy with other speed tests. Try again in a minute.']);
+      showVerdict('warn', ['The server is busy with other speed tests. Try again in a minute.'], 'Server busy');
     } else if (e instanceof Refused && e.status === 401) {
-      showVerdict('bad', ['This link no longer works: ask for a new one.']);
+      showVerdict('bad', ['This link no longer works: ask for a new one.'], 'Link no longer works');
     } else if (e instanceof Unreachable) {
-      showVerdict('bad', ['The server did not answer again after this page loaded: the connection to it dropped.']);
+      showVerdict('bad', ['The server did not answer again after this page loaded: the connection to it dropped.'],
+        'Server not reachable');
     } else {
-      showVerdict('bad', [`The test failed: ${e.message}`]);
+      showVerdict('bad', [`The test failed: ${e.message}`], 'Test failed');
     }
   } finally {
     for (const id of PHASES)
       if ($(id).classList.contains('running')) setRow(id, '–', 'stopped', '');
     if (run === controller) run = null;
-    $('action').textContent = 'Run again';
+    setAction(false);
     $('copy').hidden = !result.verdict;
+    $('hint').hidden = !result.verdict;
     updateFooter();
   }
 }

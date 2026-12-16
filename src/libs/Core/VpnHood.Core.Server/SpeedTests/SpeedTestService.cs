@@ -1,5 +1,7 @@
 using System.Globalization;
+using System.IO.Compression;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Logging;
@@ -29,6 +31,7 @@ internal class SpeedTestService
     // a peer gone without a word, as a phone that changed networks, frees its transfer's slot by this
     private static readonly TimeSpan IdleTimeout = TimeSpan.FromSeconds(30);
     private static readonly Lazy<byte[]> Page = new(ReadPage);
+    private static readonly Lazy<byte[]> CompressedPage = new(() => Compress(Page.Value));
 
     // sent again and again: TLS encrypts it, so nothing on the way can compress it, and no CPU goes on fresh bytes
     private static readonly byte[] RandomBlock = RandomNumberGenerator.GetBytes(ChunkSize);
@@ -131,9 +134,13 @@ internal class SpeedTestService
             VhLogger.Format(remoteEndPoint));
 
         // the page's address holds the key, which no link may carry away, and no other site may run it in a frame
-        var page = Page.Value;
+        const string headers = "Referrer-Policy: no-referrer\r\nX-Frame-Options: DENY";
+
+        // it holds its words in every language, and whoever tests a slow line would wait for them all
+        var isCompressed = AcceptsGzip(request);
+        var page = isCompressed ? CompressedPage.Value : Page.Value;
         var head = Head(200, "OK", page.Length, WebReplies.ConnectionHeader(request), "text/html; charset=utf-8",
-            "Referrer-Policy: no-referrer\r\nX-Frame-Options: DENY");
+            isCompressed ? headers + "\r\nContent-Encoding: gzip" : headers);
         if (!await WebFront.TryWrite(stream, request.IsHead ? head : [.. head, .. page], cancellationToken).Vhc())
             return WebFrontNext.Reset;
 
@@ -356,6 +363,12 @@ internal class SpeedTestService
 
     private static bool IsGetOrHead(HttpRequestHead request) => request.Method == "GET" || request.IsHead;
 
+    private static bool AcceptsGzip(HttpRequestHead request) =>
+        request.Headers.TryGetValue("Accept-Encoding", out var encodings) &&
+        encodings.Split(',').Any(x => StringWithQualityHeaderValue.TryParse(x.Trim(), out var encoding) &&
+                                      encoding.Value.Equals("gzip", StringComparison.OrdinalIgnoreCase) &&
+                                      encoding.Quality != 0);
+
     private static bool ExpectsContinue(HttpRequestHead request) =>
         !request.IsHttp10 && request.Headers.TryGetValue("Expect", out var expect) &&
         expect.Contains("100-continue", StringComparison.OrdinalIgnoreCase);
@@ -406,6 +419,15 @@ internal class SpeedTestService
                            throw new InvalidOperationException($"The speed test page is not embedded: {PageName}");
         using var memoryStream = new MemoryStream();
         stream.CopyTo(memoryStream);
+        return memoryStream.ToArray();
+    }
+
+    private static byte[] Compress(byte[] page)
+    {
+        using var memoryStream = new MemoryStream();
+        using (var gzipStream = new GZipStream(memoryStream, CompressionLevel.SmallestSize, leaveOpen: true))
+            gzipStream.Write(page);
+
         return memoryStream.ToArray();
     }
 }

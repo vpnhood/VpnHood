@@ -1,7 +1,9 @@
+using System.IO.Compression;
 using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 using VpnHood.Core.Common.Tokens;
@@ -87,7 +89,7 @@ public class SpeedTestTest : TestBase
         StringAssert.Contains(page.Head, "\r\nCache-Control: no-store\r\n");
         StringAssert.Contains(page.Head, "\r\nReferrer-Policy: no-referrer\r\n");
         var html = Encoding.UTF8.GetString(page.Body);
-        StringAssert.Contains(html, "<title>Speed test</title>");
+        StringAssert.Contains(html, ">Speed test</title>");
         Assert.DoesNotContain("vpnhood", html.ToLowerInvariant());
         Assert.AreEqual(page.Body.Length,
             (await Exchange(stream, $"GET /speedtest/{Key}/ HTTP/1.1\r\nHost: x\r\n\r\n")).Body.Length);
@@ -107,6 +109,51 @@ public class SpeedTestTest : TestBase
         // the connection goes on to the next request, as any kept by Kestrel
         var next = await Exchange(stream, "GET / HTTP/1.1\r\nHost: x\r\n\r\n");
         StringAssert.StartsWith(next.Head, "HTTP/1.1 401 Unauthorized\r\n");
+    }
+
+    [TestMethod]
+    [DataRow("gzip, deflate, br, zstd", true)]
+    [DataRow("br, GZIP;q=0.5", true)]
+    [DataRow("br, gzip;q=0", false)]
+    [DataRow("identity", false)]
+    public async Task The_page_comes_compressed_to_a_browser_that_takes_gzip(string acceptEncoding, bool isCompressed)
+    {
+        await using var server = await CreateServer(Key);
+        using var tcpClient = new TcpClient();
+        await using var stream = await Connect(server, tcpClient);
+
+        var plain = await Exchange(stream, $"GET /speedtest/{Key}/ HTTP/1.1\r\nHost: x\r\n\r\n");
+        var page = await Exchange(stream,
+            $"GET /speedtest/{Key}/ HTTP/1.1\r\nHost: x\r\nAccept-Encoding: {acceptEncoding}\r\n\r\n");
+        Assert.AreEqual(isCompressed, page.Head.Contains("\r\nContent-Encoding: gzip\r\n", StringComparison.Ordinal));
+        CollectionAssert.AreEqual(plain.Body, isCompressed ? await Decompress(page.Body) : page.Body);
+    }
+
+    // the page's script stops at a word it can't find, and fills in nothing for a {value} a language misspells
+    [TestMethod]
+    public async Task The_page_has_every_word_in_every_language()
+    {
+        await using var server = await CreateServer(Key);
+        using var tcpClient = new TcpClient();
+        await using var stream = await Connect(server, tcpClient);
+
+        var page = await Exchange(stream, $"GET /speedtest/{Key}/ HTTP/1.1\r\nHost: x\r\n\r\n");
+        var html = Encoding.UTF8.GetString(page.Body);
+        var json = Regex.Match(html, "<script id=\"words\"[^>]*>(.+?)</script>", RegexOptions.Singleline).Groups[1].Value;
+        var languages = JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, string>>>(json) ??
+                        throw new AssertFailedException("The page has no words.");
+
+        var english = languages["en"];
+        foreach (var (language, words) in languages) {
+            CollectionAssert.AreEquivalent(english.Keys.ToArray(), words.Keys.Except(["dir", "locale"]).ToArray(),
+                language);
+
+            foreach (var (name, word) in english)
+                CollectionAssert.AreEquivalent(GetValues(word), GetValues(words[name]), $"{language}: {name}");
+        }
+
+        var used = Regex.Matches(html, "data-text=\"(\\w+)\"").Concat(Regex.Matches(html, "word\\('(\\w+)'"));
+        Assert.IsEmpty(used.Select(x => x.Groups[1].Value).Except(english.Keys));
     }
 
     // curl asks before an upload over 1 MB and waits a second for the answer, which would slow its measure
@@ -327,6 +374,17 @@ public class SpeedTestTest : TestBase
         await stream.ReadExactlyAsync(body, TestCt);
         return body;
     }
+
+    private static async Task<byte[]> Decompress(byte[] body)
+    {
+        await using var gzipStream = new GZipStream(new MemoryStream(body), CompressionMode.Decompress);
+        using var memoryStream = new MemoryStream();
+        await gzipStream.CopyToAsync(memoryStream);
+        return memoryStream.ToArray();
+    }
+
+    private static string[] GetValues(string word) =>
+        Regex.Matches(word, "\\{\\w+\\}").Select(x => x.Value).ToArray();
 
     private static string WithoutDate(string reply) =>
         Regex.Replace(reply, "\r\nDate: [^\r]*\r\n", "\r\nDate: *\r\n");

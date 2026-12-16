@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
-<title>Speed test</title>
+<title data-text="title">Speed test</title>
 <link rel="icon" href="data:,">
 <style>
   :root {
     color-scheme: light dark;
     --bg: #f3f5f8; --card: #fff; --text: #172033; --muted: #5f687b; --line: #e3e7ee; --soft: #eef2f7;
-    --accent: #2f6fed; --track: #dce6fc; --on-accent: #fff;
+    --accent: #2563eb; --track: #dce6fc; --on-accent: #fff;
     --ok: #12804a; --warn: #a86400; --bad: #c9301f;
   }
   @media (prefers-color-scheme: dark) {
@@ -25,12 +25,19 @@
   [hidden] { display: none !important; }
   body { margin: 0; background: var(--bg); color: var(--text);
     font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  main { max-width: 560px; margin: 0 auto; padding: 28px 16px 40px; }
-  h1 { font-size: 24px; margin: 0 0 4px; }
+  main, .no-page { max-width: 560px; margin: 0 auto; padding: 12px 16px 40px; }
+  h1 { font-size: 24px; margin: 0 0 4px; hyphens: auto; }
   .sub { color: var(--muted); margin: 0; }
   .icon { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 2;
     stroke-linecap: round; stroke-linejoin: round; }
+
+  /* in place of a page that never starts: cut on its way, or in a browser too old for it. Late, as it may still come */
+  .no-page { animation: late 0s 10s backwards; }
+  main:not([hidden]) ~ .no-page { display: none; }
+  @keyframes late { from { visibility: hidden; } }
+
   .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .top div { min-width: 0; }
   .picture { width: 150px; height: 100px; flex: none; }
   .picture .shadow { fill: var(--soft); }
   .picture .halo { fill: var(--accent); fill-opacity: .08; }
@@ -42,21 +49,28 @@
   .picture .hub { fill: var(--card); stroke: var(--text); stroke-width: 4; }
   .picture .badge { fill: var(--accent); }
   .picture .arrows { fill: none; stroke: var(--on-accent); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
-  .note { display: flex; gap: 10px; align-items: flex-start; margin: 16px 0; padding: 10px 14px; border-radius: 12px;
-    background: var(--soft); }
+  .note { margin: 16px 0; padding: 10px 14px; border-radius: 12px; background: var(--soft); }
+  .note summary { display: flex; gap: 10px; align-items: flex-start; padding: 0; font-weight: 400; list-style: none; }
+  .note summary::-webkit-details-marker { display: none; }
   .note .icon { color: var(--accent); margin-top: 1px; }
+  .note .more, .note .less { color: var(--accent); font-weight: 600; white-space: nowrap; }
+  .note:not([open]) .less, .note[open] .more { display: none; }
+  .note p { margin-block: 8px 2px; margin-inline: 30px 0; font-size: 14px; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; }
 
-  /* the live figure while it runs, the verdict once it ends: one place, one height */
+  /* the Start button before a run, the live figure while it runs, the verdict once it ends: one place */
   .hero { padding: 20px 22px; }
-  #live { min-height: 134px; }
+  #ready, #live { min-height: 134px; }
+  #ready { display: flex; flex-direction: column; justify-content: center; gap: 10px; }
+  #ready button, #ready select { font-size: 17px; padding-block: 12px; }
+  #ready button .icon { width: 20px; height: 20px; }
   .eyebrow { color: var(--muted); font-size: 13px; font-weight: 600; min-height: 1.45em; }
   .figure { display: flex; align-items: baseline; gap: 8px; margin: 4px 0 2px; min-height: 66px; }
   .figure b { font-size: 56px; line-height: 1.15; font-weight: 600; letter-spacing: -.02em; }
   .figure span { font-size: 18px; color: var(--muted); font-weight: 600; }
   .figure-note { color: var(--muted); font-size: 13px; min-height: 1.45em; }
   .meter { height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; margin-top: 16px; }
-  .meter div { height: 100%; width: 0; border-radius: 3px; background: var(--accent); }
+  .meter div { height: 100%; width: 0; border-radius: 3px; background: var(--accent); transition: width 4.5s linear; }
   .verdict { display: flex; gap: 14px; align-items: flex-start; }
   .verdict > .icon { width: 34px; height: 34px; }
   .verdict.ok > .icon { color: var(--ok); }
@@ -76,19 +90,31 @@
   .tile.running .tile-label::after { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--accent);
     animation: pulse 1s ease-in-out infinite; }
   @keyframes pulse { 50% { opacity: .2; } }
-  .tile-value { margin-top: 4px; white-space: nowrap; }
+  .tile-value { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 4px; margin-top: 4px; white-space: nowrap; }
   .tile-value b { font-size: 26px; font-weight: 600; letter-spacing: -.01em; }
-  .tile-value span { color: var(--muted); font-size: 13px; font-weight: 600; margin-left: 4px; }
+  .tile-value span { color: var(--muted); font-size: 13px; font-weight: 600; }
   .tile.waiting .tile-value b { color: var(--muted); font-weight: 400; }
   .tile-note { color: var(--muted); font-size: 12px; margin-top: 2px; min-height: 1.45em; overflow-wrap: anywhere; }
 
   .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
-  button { display: inline-flex; align-items: center; gap: 8px; font: inherit; font-weight: 600; padding: 9px 18px;
-    border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; }
+  .actions:not(:has(button:not([hidden]))) { display: none; }
+  .run { display: flex; flex-wrap: wrap; gap: 8px; } /* a button that starts a run, beside the data it may use */
+  .pick { position: relative; display: flex; }
+  .pick .icon { position: absolute; inset-inline-end: 12px; top: calc(50% - 8px); width: 16px; height: 16px;
+    pointer-events: none; }
+  button, select { font: inherit; font-weight: 600; padding: 9px 18px; border-radius: 10px;
+    border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; }
+  button { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
   button .icon { width: 18px; height: 18px; }
+  select { appearance: none; font-size: 16px; padding-inline: 14px 36px; } /* smaller text makes an iPhone zoom in */
+  .language { width: fit-content; margin-inline-start: auto; color: var(--muted); }
+  .language select { field-sizing: content; padding: 6px 24px; border: 0; background: none; color: inherit; }
+  .language .icon { inset-inline-end: 0; }
+  .language .icon:first-child { inset-inline: 0 auto; }
   button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-  button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .hint { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
+  button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--accent);
+    outline-offset: 2px; }
+  .hint { flex-basis: 100%; color: var(--muted); font-size: 13px; margin: 0; }
   #manual { width: 100%; margin-top: 12px; font: 12px/1.4 ui-monospace, monospace; background: var(--card);
     color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
 
@@ -96,30 +122,42 @@
   summary { cursor: pointer; padding: 12px 0; font-weight: 600; }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0;
     border-top: 1px solid var(--line); font-size: 14px; }
-  .label small, .value small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
-  .value { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .row small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
+  .value { text-align: end; font-variant-numeric: tabular-nums; color: var(--muted); }
   .value b { font-weight: 600; }
   .row.running .value, .row.done .value, .row.problem .value { color: var(--text); }
-  footer { margin-top: 16px; color: var(--muted); font-size: 13px; }
+  footer { margin-top: 16px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
   @media (max-width: 420px) {
     .picture { width: 96px; height: 64px; }
     .hero { padding: 18px; }
+    #ready button, #ready select { font-size: 16px; }
+    #ready button { padding-inline: 14px; }
     .figure b { font-size: 48px; }
     .tiles { gap: 8px; }
-    .tile { padding: 11px 10px 9px; }
+    .tile { position: relative; padding: 11px 10px 9px; }
+    .tile-label .icon, .tile.running .tile-label::after { position: absolute; } /* a long label needs the whole line */
+    .tile-label .icon { top: -6px; inset-inline-end: -4px; border-radius: 50%; background: var(--card); }
+    .tile.running .tile-label::after { top: 6px; inset-inline-end: 6px; }
     .tile-value b { font-size: 20px; }
-    .tile-value span { display: block; margin: 0; }
+    .tile-value span { flex-basis: 100%; white-space: normal; }
+  }
+  @media (max-width: 480px) {
+    button { justify-content: center; }
+    .actions > button, .actions .run { flex: 1 100%; }
+    .actions .run { order: 1; } /* under what to do with the copied result */
+    .run > *, .run select { flex: 1 auto; } /* a line for the two, or a line each in a longer language */
   }
   @media (prefers-reduced-motion: reduce) {
     .tile.running .tile-label::after { animation: none; }
-    .meter div { transition: none !important; }
+    .meter div { transition: none; }
   }
 </style>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-language" viewBox="0 0 24 24"><path d="M8 2.8v2.7M2.5 5.5h11M11.3 5.5c-1 4-3.9 7.3-8.1 9.2M5 8.7c1.2 2.4 3.1 4.3 5.6 5.6"/><path d="m12.3 21.2 4.6-10.7 4.6 10.7M13.9 17.6h6"/></symbol>
   <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v5.5M12 7.6v.1"/></symbol>
   <symbol id="i-ok" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="m7.8 12.4 2.9 2.9 5.6-6"/></symbol>
   <symbol id="i-warn" viewBox="0 0 24 24"><path d="M10.3 4.3 2.6 17.6a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 4.3a2 2 0 0 0-3.4 0z"/><path d="M12 9.5v4M12 17v.1"/></symbol>
@@ -128,10 +166,20 @@
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2"/><path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5"/></symbol>
   <symbol id="i-again" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4.6h-4.6"/></symbol>
   <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/></symbol>
+  <symbol id="i-start" viewBox="0 0 24 24"><path d="M8 5.8v12.4l10-6.2z"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m5.5 9 6.5 6.5L18.5 9"/></symbol>
 </svg>
-<main>
+
+<!-- every data-text names a text of the "words" section at the end of this file -->
+<main hidden>
+  <div class="pick language">
+    <svg class="icon" aria-hidden="true"><use href="#i-language"/></svg>
+    <label class="sr-only" for="language" data-text="language"></label>
+    <select id="language"></select>
+    <svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>
+  </div>
   <header class="top">
-    <div><h1>Speed test</h1><p class="sub">Measures your connection to this server.</p></div>
+    <div><h1 data-text="title"></h1><p class="sub" data-text="subtitle"></p></div>
     <svg class="picture" viewBox="0 0 240 160" aria-hidden="true">
       <ellipse class="shadow" cx="120" cy="142" rx="92" ry="9"/>
       <circle class="halo" cx="120" cy="82" r="66"/>
@@ -144,12 +192,29 @@
       <path class="arrows" d="M179 39 V56 M174 51 L179 56 L184 51 M193 57 V40 M188 45 L193 40 L198 45"/>
     </svg>
   </header>
-  <p class="note"><svg class="icon"><use href="#i-info"/></svg><span>Turn off any VPN first, so the test sees your own network.</span></p>
+  <details class="note">
+    <summary>
+      <svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>
+      <span><span data-text="vpnOff"></span> <span class="more" data-text="more"></span><span class="less" data-text="less"></span></span>
+    </summary>
+    <p data-text="about"></p>
+  </details>
   <section class="card hero">
-    <div id="live">
+    <div id="ready">
+      <div class="run">
+        <button id="start" class="primary" type="button"><svg class="icon" aria-hidden="true"><use href="#i-start"/></svg><span data-text="start"></span></button>
+        <div id="limit" class="pick">
+          <label class="sr-only" for="data-limit" data-text="data"></label>
+          <select id="data-limit"><option value="50"></option><option value="100"></option><option value="200"></option></select>
+          <svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>
+        </div>
+      </div>
+      <div class="figure-note" data-text="dataHint"></div>
+    </div>
+    <div id="live" hidden>
       <div class="eyebrow" id="phase"></div>
-      <div class="figure"><b id="figure">&ndash;</b><span id="unit"></span></div>
-      <div class="figure-note" id="figure-note">This page needs an up-to-date browser.</div>
+      <div class="figure"><b id="figure"></b><span id="unit"></span></div>
+      <div class="figure-note" id="figure-note"></div>
       <div class="meter" aria-hidden="true"><div id="bar"></div></div>
     </div>
     <div id="verdict" class="verdict" hidden>
@@ -159,40 +224,39 @@
   </section>
   <p id="status" class="sr-only" role="status"></p>
   <section class="tiles">
-    <div class="card tile waiting" id="t-latency"><div class="tile-label">Latency</div><div class="tile-value"><b>&ndash;</b><span></span></div><div class="tile-note"></div></div>
-    <div class="card tile waiting" id="t-down"><div class="tile-label">Download</div><div class="tile-value"><b>&ndash;</b><span></span></div><div class="tile-note"></div></div>
-    <div class="card tile waiting" id="t-up"><div class="tile-label">Upload</div><div class="tile-value"><b>&ndash;</b><span></span></div><div class="tile-note"></div></div>
+    <div class="card tile waiting" id="t-latency"><div class="tile-label"><span data-text="latency"></span></div><div class="tile-value"><b>&ndash;</b><span></span></div><div class="tile-note"></div></div>
+    <div class="card tile waiting" id="t-down"><div class="tile-label"><span data-text="download"></span></div><div class="tile-value"><b>&ndash;</b><span></span></div><div class="tile-note"></div></div>
+    <div class="card tile waiting" id="t-up"><div class="tile-label"><span data-text="upload"></span></div><div class="tile-value"><b>&ndash;</b><span></span></div><div class="tile-note"></div></div>
   </section>
   <div class="actions">
-    <button id="copy" class="primary" type="button" hidden><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg><span id="copy-text">Copy result</span></button>
-    <button id="action" type="button"><svg class="icon" aria-hidden="true"><use id="action-icon" href="#i-stop"/></svg><span id="action-text">Stop</span></button>
+    <button id="copy" class="primary" type="button" hidden><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg><span id="copy-text" data-text="copy"></span></button>
+    <div class="run"><button id="action" type="button" hidden><svg class="icon" aria-hidden="true"><use id="action-icon" href="#i-stop"/></svg><span id="action-text"></span></button></div>
+    <p class="hint" id="hint" data-text="copyHint" hidden></p>
   </div>
-  <p class="hint" id="hint" hidden>Send the copied result to the support team that gave you this link.</p>
-  <textarea id="manual" rows="11" readonly hidden></textarea>
+  <textarea id="manual" rows="11" lang="en" dir="ltr" aria-labelledby="hint" readonly hidden></textarea>
   <details class="card">
-    <summary>Details</summary>
-    <div class="row" id="setup"><div class="label">Connection<small>setup, at page load</small></div><div class="value"><b>&ndash;</b></div></div>
-    <div class="row" id="latency"><div class="label">Latency<small>round trip</small></div><div class="value"><b>&ndash;</b></div></div>
-    <div class="row" id="down1"><div class="label">Download<small>1 connection</small></div><div class="value"><b>&ndash;</b></div></div>
-    <div class="row" id="down4"><div class="label">Download<small>4 connections</small></div><div class="value"><b>&ndash;</b></div></div>
-    <div class="row" id="up1"><div class="label">Upload<small>1 connection</small></div><div class="value"><b>&ndash;</b></div></div>
-    <div class="row" id="up4"><div class="label">Upload<small>4 connections</small></div><div class="value"><b>&ndash;</b></div></div>
+    <summary data-text="details"></summary>
+    <div class="row" id="setup"><div class="label"><span data-text="connection"></span><small data-text="connectionNote"></small></div><div class="value"><b>&ndash;</b><small></small></div></div>
+    <div class="row" id="latency"><div class="label"><span data-text="latency"></span><small data-text="latencyNote"></small></div><div class="value"><b>&ndash;</b><small></small></div></div>
+    <div class="row" id="down1"><div class="label"><span data-text="download"></span><small data-text="oneConnection"></small></div><div class="value"><b>&ndash;</b><small></small></div></div>
+    <div class="row" id="down4"><div class="label"><span data-text="download"></span><small data-text="fourConnections"></small></div><div class="value"><b>&ndash;</b><small></small></div></div>
+    <div class="row" id="up1"><div class="label"><span data-text="upload"></span><small data-text="oneConnection"></small></div><div class="value"><b>&ndash;</b><small></small></div></div>
+    <div class="row" id="up4"><div class="label"><span data-text="upload"></span><small data-text="fourConnections"></small></div><div class="value"><b>&ndash;</b><small></small></div></div>
   </details>
   <footer id="footer"></footer>
 </main>
-<script>
-'use strict';
+<p class="no-page">The speed test has not loaded. Check your connection and reload this page, or try a newer browser.</p>
 
+<script type="module">
 // the endpoints beside this page, whose address ends in the key with or without a slash
 const base = location.pathname.endsWith('/') ? location.pathname : location.pathname + '/';
-const STREAMS = 4;
+const STREAMS = 4; // the words say it too
 const PINGS = 10;
 const LATENCY_LIMIT_MS = 10000;
 const PHASE_MS = 5000; // measured once every connection has its first byte
-const PHASE_BYTES = 50e6; // a phase's data budget, as a phone's data costs its user
 const PHASE_LIMIT_MS = 20000;
 const STALL_MS = 3000;
-const POST_LIMIT_MS = 10000;
+const POST_LIMIT_MS = 10000; // the words say it too
 const MIN_POST = 16 * 1024;
 const MAX_POST = 16 * 1024 * 1024;
 const SLOW_MBPS = 1;
@@ -212,6 +276,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 let run = null;
 let result = null;
 let hidden = false; // the run stopped as the page went out of sight
+let pageSetup = connectionSetup(performance.getEntriesByType('navigation')[0]); // of the connection this page came by
 
 // one random megabyte, repeated for each upload: TLS encrypts it anyway
 const random = (() => {
@@ -220,38 +285,68 @@ const random = (() => {
   return bytes;
 })();
 
+// A text is a function of the language it is said in: an element keeps its text, to say it again in another language,
+// and the copied report says in English what the page says in the reader's
+const WORDS = JSON.parse($('words').textContent);
+const texts = new WeakMap();
+let language = 'en';
+
+function show(element, text = () => '') {
+  texts.set(element, text);
+  element.textContent = text(language);
+}
+
+// a text of the words section, its {values} filled in: texts, numbers or plain strings
+const word = (key, values) => lang => WORDS[lang][key].replace(/\{(\w+)\}/g, (_, name) => {
+  const value = values[name];
+  const filled = typeof value === 'function' ? value(lang) : typeof value === 'number' ? format(value, 0, lang) : value;
+  return WORDS[lang].dir === 'rtl' ? `\u2068${filled}\u2069\u200f` : filled; // else Latin words around a value join, out of order
+});
+
+const join = (...parts) => lang => parts.filter(Boolean).map(part => part(lang)).join(' · ');
+
+const formats = {}; // kept, as a number format is slow to make and the live figure needs several at each look
+function format(number, digits, lang) {
+  formats[lang + digits] ??= new Intl.NumberFormat(WORDS[lang].locale ?? lang,
+    { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false });
+  return formats[lang + digits].format(number);
+}
+
+// a text whose number and unit can stand apart, as the large figure and the tiles show them
+function measure(value, digits, unit) {
+  const number = lang => format(value, digits, lang);
+  return Object.assign(lang => `${number(lang)} ${word(unit)(lang)}`, { value, number, unit: word(unit) });
+}
+
+const sign = text => Object.assign(() => text, { value: 0, number: () => text, unit: () => '' });
+const NONE = sign('–');
+const UNDER_WAY = sign('…');
+
 const mbps = (bytes, ms) => ms > 0 ? bytes * 8 / ms / 1000 : 0;
-const speed = v => (v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2)) + ' Mbit/s';
-const size = b => b >= 1e9 ? (b / 1e9).toFixed(2) + ' GB' : b >= 1e6 ? (b / 1e6).toFixed(1) + ' MB'
-  : Math.round(b / 1e3) + ' KB';
-const time = v => Math.round(v) + ' ms';
+const speed = v => v > 0 ? measure(v, v >= 100 ? 0 : v >= 10 ? 1 : 2, 'mbps') : NONE;
+const size = b => b >= 1e9 ? measure(b / 1e9, 2, 'gb') : b >= 1e6 ? measure(b / 1e6, 1, 'mb') : measure(b / 1e3, 0, 'kb');
+const time = ms => measure(ms, 0, 'ms');
 
+const connections = id => word(id.endsWith('1') ? 'oneConnection' : 'fourConnections');
+const STEPS = { setup: word('connection'), latency: word('latency'), down1: join(word('download'), connections('down1')),
+  down4: join(word('download'), connections('down4')), up1: join(word('upload'), connections('up1')),
+  up4: join(word('upload'), connections('up4')) };
 const rows = {}; // each phase's row as last shown: { main, note, state }
-const LIVE = { latency: 'Latency', down1: 'Download · 1 connection', down4: `Download · ${STREAMS} connections`,
-  up1: 'Upload · 1 connection', up4: `Upload · ${STREAMS} connections` };
-
-// "24.8 Mbit/s" as its number and its unit; a word stays whole
-const split = text => { const m = /^([\d.]+) (.+)$/.exec(text); return m ? [m[1], m[2]] : [text, '']; };
-const connections = id => id.endsWith('1') ? '1 connection' : `${STREAMS} connections`;
 
 function showFigure(value, note) {
-  const [num, unit] = split(value);
-  $('figure').textContent = num;
-  $('unit').textContent = unit;
-  $('figure-note').textContent = note ?? '';
+  show($('figure'), value.number);
+  show($('unit'), value.unit);
+  show($('figure-note'), note);
 }
 
 function setTile(id, value, note, state) {
   const tile = $(id);
   tile.className = 'card tile ' + state;
-  const [num, unit] = split(value);
-  tile.querySelector('.tile-value b').textContent = num;
-  tile.querySelector('.tile-value span').textContent = unit;
-  tile.querySelector('.tile-note').textContent = note ?? '';
-  const label = tile.querySelector('.tile-label');
-  label.querySelector('svg')?.remove();
-  if (state === 'problem')
-    label.insertAdjacentHTML('afterbegin', '<svg class="icon bad" aria-hidden="true"><use href="#i-bad"/></svg>');
+  show(tile.querySelector('.tile-value b'), value.number);
+  show(tile.querySelector('.tile-value span'), value.unit);
+  show(tile.querySelector('.tile-note'), note);
+  tile.querySelector('.tile-label svg')?.remove();
+  if (state === 'problem') markTile(id, 'bad');
 }
 
 // a warning of the verdict on the tile it is about; a problem's mark stays
@@ -261,66 +356,51 @@ function markTile(id, kind) {
     label.insertAdjacentHTML('afterbegin', `<svg class="icon ${kind}" aria-hidden="true"><use href="#i-${kind}"/></svg>`);
 }
 
-// a speed's tile: its best whole result, the trouble of either measure, or that it is under way
+// a speed's tile: the measure that failed, else the best one, or that it is under way
 function speedTile(id, rowIds) {
-  const list = rowIds.map(rowId => ({ rowId, ...rows[rowId] }));
-  const ended = list.filter(r => r.state === 'done' || r.state === 'problem');
-  const best = ended.filter(r => parseFloat(r.main) > 0).sort((a, b) => parseFloat(b.main) - parseFloat(a.main))[0];
-  const problem = ended.find(r => r.state === 'problem');
-  if (list.some(r => r.state === 'running'))
-    setTile(id, best?.main ?? '…', 'measuring', 'running');
-  else if (problem)
-    setTile(id, best?.main ?? 'none', `${connections(problem.rowId)}: ${problem.note}`, 'problem');
-  else if (best)
-    setTile(id, best.main, 'on ' + connections(best.rowId), 'done');
-  else
-    setTile(id, '–', list.some(r => r.note === 'stopped') ? 'stopped' : '', 'waiting');
+  const list = rowIds.map(rowId => ({ ...rows[rowId], connections: connections(rowId) }));
+  const best = list.filter(r => r.state === 'done').sort((a, b) => b.main.value - a.main.value)[0];
+  const problem = list.find(r => r.state === 'problem');
+  if (list.some(r => r.state === 'running')) setTile(id, best?.main ?? UNDER_WAY, word('measuring'), 'running');
+  else if (problem) setTile(id, problem.main, join(problem.connections, problem.note), 'problem');
+  else if (best) setTile(id, best.main, best.connections, 'done');
+  else setTile(id, NONE, list.find(r => !r.state)?.note, 'waiting'); // a stopped measure says so
 }
+
+// the jitter, and the pings lost where any were
+const latencyNote = ({ jitter, lost, tried }) =>
+  join(word('jitter', { time: time(jitter) }), lost && word('lost', { count: lost, total: tried }));
 
 function updateTiles() {
   const latency = rows.latency ?? {};
-  if (latency.state === 'running') setTile('t-latency', '…', 'measuring', 'running');
+  if (latency.state === 'running') setTile('t-latency', UNDER_WAY, word('measuring'), 'running');
   else if (latency.state === 'done' && result.latency)
-    setTile('t-latency', time(result.latency.median), `jitter ${time(result.latency.jitter)}` +
-      (result.latency.lost ? ` · ${result.latency.lost} lost` : ''), 'done');
-  else setTile('t-latency', '–', latency.note, 'waiting');
+    setTile('t-latency', time(result.latency.median), latencyNote(result.latency), 'done');
+  else setTile('t-latency', NONE, latency.note, 'waiting');
   speedTile('t-down', ['down1', 'down4']);
   speedTile('t-up', ['up1', 'up4']);
 }
 
-function setRow(id, main, note, state) {
+function setRow(id, main, note, state = '') {
   rows[id] = { main, note, state };
-  if (state === 'running') {
-    $('phase').textContent = LIVE[id] ?? '';
-    showFigure(main, note ? note + ' so far' : '');
-  }
+  if (state === 'running') showFigure(main, note && word('soFar', { size: note }));
   updateTiles();
   const row = $(id);
-  row.className = 'row' + (state ? ' ' + state : '');
-  const value = row.querySelector('.value');
-  value.replaceChildren();
-  const b = document.createElement('b');
-  b.textContent = main;
-  value.append(b);
-  if (note) {
-    const small = document.createElement('small');
-    small.textContent = note;
-    value.append(small);
-  }
+  row.className = 'row ' + state;
+  show(row.querySelector('.value b'), main);
+  show(row.querySelector('.value small'), note);
 }
 
-function setStatus(text, phase) {
-  $('status').textContent = text;
-  if (phase === undefined) return;
-  const bar = $('bar');
-  const end = phase >= PHASES.length;
-  bar.style.transition = end ? 'width .3s ease-out' : 'width 4.5s linear';
-  bar.style.width = (100 * (end ? 1 : (phase + 1) / PHASES.length)) + '%';
+// the step under way, for a screen reader too, and the bar that fills toward its end
+function startStep(id) {
+  show($('phase'), STEPS[id]);
+  show($('status'), STEPS[id]);
+  $('bar').style.width = 100 * (PHASES.indexOf(id) + 1) / PHASES.length + '%';
 }
 
 function updateFooter() {
-  $('footer').textContent = `Server: ${location.host}` +
-    (result.dataBytes ? ` · Data used: about ${size(result.dataBytes)}` : '');
+  show($('footer'), join(word('server', { host: location.host }),
+    result?.dataBytes && word('dataUsed', { size: size(result.dataBytes) })));
 }
 
 // a signal that ends with the given one, or after its own time
@@ -341,24 +421,49 @@ function check(response) {
 
 const stopsRun = e => e instanceof Busy || e instanceof Refused;
 
-function measureSetup() {
-  const nav = performance.getEntriesByType('navigation')[0];
-  if (!nav || nav.connectEnd <= nav.connectStart) {
-    result.setup = null;
-    setRow('setup', 'reused', 'the browser reused an earlier connection', 'done');
+// one round trip, over a connection that stays open for the next request
+async function ping(signal) {
+  const response = check(await fetch(base + 'ping', { cache: 'no-store', signal }));
+  await response.arrayBuffer();
+}
+
+// the setup of the connection a request opened; null where it went over an open one
+function connectionSetup(entry) {
+  if (!entry || entry.connectEnd <= entry.connectStart) return null;
+  const tls = entry.secureConnectionStart > 0 ? entry.connectEnd - entry.secureConnectionStart : 0;
+  return { tcp: entry.connectEnd - entry.connectStart - tls, tls, firstByte: entry.responseStart - entry.requestStart };
+}
+
+// One request ahead of the pings: a person who turns off the VPN, as this page asks, ends the connection the page came
+// by. The test is about the new one, whose setup would count as latency in the first ping
+async function measureSetup(signal) {
+  setRow('setup', UNDER_WAY, undefined, 'running');
+  const limit = timeout(signal, 5000);
+  try {
+    performance.clearResourceTimings();
+    await ping(limit.signal);
+  } catch (e) {
+    if (signal.aborted || stopsRun(e)) throw e;
+    result.setup = word('setupFailed'); // the pings find out whether the server answers at all
+    setRow('setup', NONE, result.setup, 'done');
     return;
+  } finally {
+    limit.done();
   }
 
-  const tls = nav.secureConnectionStart > 0 ? nav.connectEnd - nav.secureConnectionStart : 0;
-  const tcp = nav.connectEnd - nav.connectStart - tls;
-  const firstByte = nav.responseStart - nav.requestStart;
-  result.setup = { tcp, tls, firstByte };
-  setRow('setup', time(tcp + tls), `TCP ${time(tcp)} · TLS ${time(tls)} · first byte ${time(firstByte)}`,
-    'done');
+  const setup = connectionSetup(performance.getEntriesByType('resource').at(-1)) ?? pageSetup;
+  pageSetup = null; // a later run can't tell which of the open connections it goes over
+  if (setup) {
+    result.setup = word('setup', { tcp: time(setup.tcp), tls: time(setup.tls), firstByte: time(setup.firstByte) });
+    setRow('setup', time(setup.tcp + setup.tls), result.setup, 'done');
+  } else {
+    result.setup = word('reused');
+    setRow('setup', result.setup, word('reusedNote'), 'done');
+  }
 }
 
 async function measureLatency(signal) {
-  setRow('latency', '…', null, 'running');
+  setRow('latency', UNDER_WAY, undefined, 'running');
   const deadline = performance.now() + LATENCY_LIMIT_MS;
   const samples = [];
   let tried = 0;
@@ -368,12 +473,11 @@ async function measureLatency(signal) {
     const limit = timeout(signal, Math.min(5000, deadline - performance.now()));
     const start = performance.now();
     try {
-      const response = check(await fetch(base + 'ping', { cache: 'no-store', signal: limit.signal }));
-      await response.arrayBuffer();
+      await ping(limit.signal);
       samples.push(performance.now() - start);
       missed = 0;
       showFigure(time([...samples].sort((a, b) => a - b)[Math.floor((samples.length - 1) / 2)]),
-        `${samples.length} of ${PINGS} pings`);
+        word('pings', { count: samples.length, total: PINGS }));
     } catch (e) {
       if (signal.aborted || stopsRun(e)) throw e;
       missed++;
@@ -390,8 +494,7 @@ async function measureLatency(signal) {
   for (let i = 1; i < samples.length; i++) jitter += Math.abs(samples[i] - samples[i - 1]);
   jitter = samples.length > 1 ? jitter / (samples.length - 1) : 0;
   result.latency = { median, lowest: sorted[0], jitter, lost: tried - samples.length, tried };
-  setRow('latency', time(median), `lowest ${time(sorted[0])} · jitter ${time(jitter)}` +
-    (result.latency.lost ? ` · ${result.latency.lost} of ${tried} lost` : ''), 'done');
+  setRow('latency', time(median), join(word('lowest', { time: time(sorted[0]) }), latencyNote(result.latency)), 'done');
 }
 
 // What a phase's connections share: their bytes over time, the bytes its uploads may still take, and how it ended
@@ -399,6 +502,7 @@ function createPhase(count) {
   const start = performance.now();
   return {
     start, samples: [{ t: start, bytes: 0 }], reserved: 0, trouble: null, end: null, endAt: null,
+    budget: result.dataLimit / 4, // each of the four speed phases may use as much
     controller: new AbortController(),
     streams: Array.from({ length: count }, () => ({ bytes: 0, firstAt: null, lastAt: null, posts: [], done: false }))
   };
@@ -414,8 +518,8 @@ const startedAt = phase => {
   return starts.length === phase.streams.length ? Math.max(...starts) : Math.min(...starts);
 };
 
-// the measured time's start: past the first second of ramp-up where there is room for it
-const windowStart = (phase, end) => end - startedAt(phase) >= 2500 ? startedAt(phase) + 1000 : startedAt(phase);
+// the measured time's start, past the ramp-up: a second in, or halfway where a fast line spends its budget within two
+const windowStart = (phase, end) => startedAt(phase) + Math.min(1000, (end - startedAt(phase)) / 2);
 
 // the end is when it was decided, its byte count taken at that moment: what comes after counts as data used only
 function endPhase(phase, reason) {
@@ -474,7 +578,7 @@ function uploadSpeed(phase) {
 async function downloadStream(phase, stream) {
   const signal = phase.controller.signal;
   try {
-    const response = check(await fetch(base + 'download?bytes=1000000000', { cache: 'no-store', signal }));
+    const response = check(await fetch(`${base}download?bytes=${phase.budget}`, { cache: 'no-store', signal }));
     const reader = response.body.getReader();
     for (;;) {
       const { done, value } = await reader.read();
@@ -484,14 +588,15 @@ async function downloadStream(phase, stream) {
       stream.lastAt = now;
       if (phase.end) continue;
 
-      // a connection's start is a moment the measured time may begin at, so its byte count is taken then
+      // a fast line may end the phase before its next look, so a connection's start has its byte count too
       if (stream.firstAt === null) {
         stream.firstAt = now;
         phase.samples.push({ t: now, bytes: total(phase) });
       }
 
-      // checked at each piece, as a fast line passes the budget between two of the phase's looks
-      if (total(phase) >= PHASE_BYTES) {
+      // checked at each piece, as a fast line passes the budget between two of the phase's looks; a tenth early, for
+      // what is still on the way: it arrives after the end, and the user pays for it too
+      if (total(phase) >= phase.budget * 0.9) {
         endPhase(phase, 'budget');
         phase.controller.abort();
       }
@@ -512,7 +617,7 @@ async function uploadStream(phase, stream, count) {
   while (!phase.end) {
     // the budget holds what is under way too, as the server confirms an upload only at its end; the phase ends
     // once every connection is out of it, so the uploads still under way count
-    if (phase.reserved + postSize > PHASE_BYTES) {
+    if (phase.reserved + postSize > phase.budget) {
       stream.done = true;
       if (phase.streams.every(s => s.done)) endPhase(phase, 'budget');
       return;
@@ -524,9 +629,15 @@ async function uploadStream(phase, stream, count) {
       parts.push(left >= random.length ? random : random.subarray(0, left));
 
     const limit = timeout(signal, POST_LIMIT_MS);
-    const start = performance.now();
-    stream.firstAt ??= start;
+    let start = performance.now();
     try {
+      // the connection opens before its first upload: its round trips, over a second on a far line, are no sending
+      if (stream.firstAt === null) {
+        await ping(limit.signal);
+        start = performance.now();
+        stream.firstAt = start;
+      }
+
       const response = check(await fetch(base + 'upload',
         { method: 'POST', body: new Blob(parts), cache: 'no-store', signal: limit.signal }));
       const reply = await response.json();
@@ -553,7 +664,7 @@ async function measurePhase(rowId, count, isUpload, signal) {
   const phase = createPhase(count);
   const stop = () => phase.controller.abort(signal.reason);
   signal.addEventListener('abort', stop, { once: true });
-  setRow(rowId, '…', null, 'running');
+  setRow(rowId, UNDER_WAY, undefined, 'running');
 
   const phaseSpeed = isUpload ? uploadSpeed : downloadSpeed;
   const work = Promise.all(phase.streams.map(stream =>
@@ -601,94 +712,82 @@ async function measurePhase(rowId, count, isUpload, signal) {
   result.dataBytes = result.phaseData;
   phase.speed = phaseSpeed(phase);
   phase.bytes = total(phase);
-  setRow(rowId, phase.speed > 0 ? speed(phase.speed) : 'none', outcome(phase, isUpload) ?? size(phase.bytes),
-    phase.trouble || phase.end === 'nodata' ? 'problem' : 'done');
+  setRow(rowId, speed(phase.speed), outcome(phase, isUpload) ?? size(phase.bytes),
+    trouble(phase, isUpload) ? 'problem' : 'done');
   return phase;
 }
 
-// what went wrong in a phase, in a few words; null where nothing did
+// what went wrong in a phase, as the key of its words; null where nothing did
+function trouble(phase, isUpload) {
+  if (phase.end === 'nodata') return 'noData';
+  if (!phase.trouble) return null;
+  if (phase.trouble.kind === 'stall') return isUpload ? 'noAnswer' : 'stoppedAfter';
+  return phase.trouble.after ? 'cutAfter' : isUpload ? 'cutFirst' : 'noConnection';
+}
+
+// a phase's note where it is not its data: what went wrong, or how few connections it ran on
 function outcome(phase, isUpload) {
-  if (phase.end === 'nodata') return 'no data came through';
-  if (phase.trouble?.kind === 'cut' && isUpload && !phase.trouble.after) return 'cut before the first upload ended';
-  if (phase.trouble?.kind === 'cut')
-    return phase.trouble.after ? `cut after ${size(phase.trouble.after)}` : 'no connection';
-  if (phase.trouble?.kind === 'stall')
-    return isUpload ? `no answer for 10 s, ${size(phase.trouble.after)} confirmed` : `stopped after ${size(phase.trouble.after)}`;
+  const key = trouble(phase, isUpload);
+  if (key) return word(key, { size: size(phase.trouble?.after ?? 0) });
 
   // a fast line can spend the budget before the other connections begin
   const started = phase.streams.filter(s => s.firstAt !== null).length;
-  if (started < phase.streams.length) return `only ${started} of ${phase.streams.length} connections began`;
-  return null;
+  return started < phase.streams.length ? word('fewConnections', { count: started, total: phase.streams.length }) : null;
 }
 
 const isComplete = phase =>
   phase && !phase.trouble && phase.end !== 'nodata' && phase.speed > 0 && allStarted(phase);
 
 // a fast line spends a phase's budget in a moment, too short a time for two measures to compare
-const isLongEnough = phase => phase.measuredMs >= 1000;
+const isLongEnough = phase => phase.measuredMs >= 500;
 
 function verdict() {
   const lines = [];
   let level = 'ok';
   const marks = {}; // a tile's worst finding
-  const raise = (to, tile) => {
-    if (to === 'bad' || level === 'ok') level = to;
-    if (marks[tile] !== 'bad') marks[tile] = to;
+  const find = (kind, tile, line) => {
+    lines.push(line);
+    if (kind === 'bad' || level === 'ok') level = kind;
+    if (marks[tile] !== 'bad') marks[tile] = kind;
   };
-  for (const [name, one, many, isUpload, tile] of
-    [['Download', result.down1, result.down4, false, 't-down'], ['Upload', result.up1, result.up4, true, 't-up']]) {
-    for (const phase of [one, many]) {
-      if (!phase) continue;
-      if (phase.trouble?.kind === 'cut') {
-        lines.push(phase.trouble.after
-          ? `${name} was cut after ${size(phase.trouble.after)}: something on the way ended the connection.`
-          : isUpload ? `${name} was cut before the server confirmed its first upload.`
-            : `${name} could not connect: a connection to the server failed.`);
-        raise('bad', tile);
-      } else if (phase.trouble?.kind === 'stall') {
-        lines.push(isUpload
-          ? `${name} got no answer for 10 seconds, after ${size(phase.trouble.after)} confirmed.`
-          : `${name} stopped after ${size(phase.trouble.after)} and did not go on.`);
-        raise('bad', tile);
-      } else if (phase.end === 'nodata') {
-        lines.push(`${name}: no data came through.`);
-        raise('bad', tile);
-      }
+
+  for (const [name, one, four, isUpload, tile] of
+    [[word('download'), result.down1, result.down4, false, 't-down'], [word('upload'), result.up1, result.up4, true, 't-up']]) {
+    for (const phase of [one, four]) {
+      const key = phase && trouble(phase, isUpload);
+      if (key) find('bad', tile, word(key + 'Line', { name, size: size(phase.trouble?.after ?? 0) }));
     }
 
     // slowness is what people complain of, and nothing else above may show it
-    for (const [phase, connections] of [[one, '1 connection'], [many, `${STREAMS} connections`]])
-      if (isComplete(phase) && phase.speed < SLOW_MBPS) {
-        lines.push(`${name} on ${connections} is slow: ${speed(phase.speed)}.`);
-        raise('warn', tile);
-      }
+    for (const [phase, connections] of [[one, 'oneConnection'], [four, 'fourConnections']])
+      if (isComplete(phase) && phase.speed < SLOW_MBPS)
+        find('warn', tile, word('slowLine', { name, connections: word(connections), speed: speed(phase.speed) }));
 
     // only two whole measures compare, the one of several connections with all of them sending
-    if (isComplete(one) && isComplete(many) && allStarted(many) && isLongEnough(one) && isLongEnough(many) &&
-      many.speed > 2 * one.speed) {
-      lines.push(`${name}: ${STREAMS} connections together were ${(many.speed / one.speed).toFixed(1)} times as fast as one.`);
-      raise('warn', tile);
-    }
+    if (isComplete(one) && isComplete(four) && isLongEnough(one) && isLongEnough(four) && four.speed > 2 * one.speed)
+      find('warn', tile, word('fasterLine', { name, times: lang => format(four.speed / one.speed, 1, lang) }));
   }
 
-  const latency = result.latency;
-  if (latency?.median > 300) { lines.push(`Latency is high: ${time(latency.median)}.`); raise('warn', 't-latency'); }
-  if (latency?.jitter > 100) { lines.push(`Latency varies a lot: jitter ${time(latency.jitter)}.`); raise('warn', 't-latency'); }
-  if (latency?.lost) { lines.push(`${latency.lost} of ${latency.tried} pings got no answer.`); raise('warn', 't-latency'); }
-  if (!lines.length) lines.push('No cut, stall, slowness or latency problem was found.');
-  return { level, lines: [...new Set(lines)], marks };
+  const { median, jitter, lost, tried } = result.latency;
+  if (median > 300) find('warn', 't-latency', word('highLatencyLine', { time: time(median) }));
+  if (jitter > 100) find('warn', 't-latency', word('jitterLine', { time: time(jitter) }));
+  if (lost) find('warn', 't-latency', word('lostLine', { count: lost, total: tried }));
+  if (!lines.length) lines.push(word('okLine'));
+
+  // both measures of a speed may say the same
+  const unique = new Map(lines.map(line => [line('en'), line]));
+  return { level, lines: [...unique.values()], marks };
 }
 
-const TITLES = { ok: 'No problem found', warn: 'Possible problem', bad: 'Problem found' };
-
 // the run's end in place of the live figure; a stop shows there too, but is no result to copy
-function showVerdict(level, lines, title = TITLES[level], isResult = true) {
+function showVerdict(level, lines, title = word(level), isResult = true) {
   $('verdict').className = 'verdict ' + level;
   $('verdict-icon').setAttribute('href', '#i-' + level);
-  $('verdict-title').textContent = title;
+  show($('verdict-title'), title);
+  show($('status'), title);
   $('verdict-lines').replaceChildren(...lines.map(line => {
     const li = document.createElement('li');
-    li.textContent = line;
+    show(li, line);
     return li;
   }));
   $('live').hidden = true;
@@ -698,27 +797,31 @@ function showVerdict(level, lines, title = TITLES[level], isResult = true) {
 
 function setAction(isRunning) {
   $('action-icon').setAttribute('href', isRunning ? '#i-stop' : '#i-again');
-  $('action-text').textContent = isRunning ? 'Stop' : 'Run again';
+  show($('action-text'), word(isRunning ? 'stop' : 'again'));
+  $('limit').hidden = isRunning;
 }
 
+// in English whatever the page's language, as it goes to the support team
 function report() {
   const r = result;
-  const line = (name, phase, isUpload) =>
-    `${name}: ` + (!phase ? 'not measured' : (phase.speed > 0 ? speed(phase.speed) : 'none') +
-      (outcome(phase, isUpload) ? `, ${outcome(phase, isUpload)}` : ''));
+  const en = text => text('en').replaceAll(' · ', ', ');
+  const line = (name, phase, isUpload) => {
+    if (!phase) return `${name}: not measured`;
+    const note = outcome(phase, isUpload);
+    return `${name}: ${phase.speed > 0 ? en(speed(phase.speed)) : 'none'}${note ? `, ${en(note)}` : ''}`;
+  };
   return [
     `Speed test to ${r.host}`,
     r.startedAt.toISOString().replace('T', ' ').slice(0, 19) + ' UTC',
-    r.setup ? `Connection at page load: TCP ${time(r.setup.tcp)}, TLS ${time(r.setup.tls)}, ` +
-      `first byte ${time(r.setup.firstByte)}` : 'Connection at page load: reused',
-    r.latency ? `Latency: ${time(r.latency.median)} (lowest ${time(r.latency.lowest)}, jitter ${time(r.latency.jitter)}, ` +
-      `${r.latency.lost} of ${r.latency.tried} lost)` : 'Latency: not measured',
+    `Connection setup: ${r.setup ? en(r.setup) : 'not measured'}`,
+    r.latency ? `Latency: ${en(time(r.latency.median))} (lowest ${en(time(r.latency.lowest))}, ` +
+      `jitter ${en(time(r.latency.jitter))}, ${r.latency.lost} of ${r.latency.tried} lost)` : 'Latency: not measured',
     line('Download on 1 connection', r.down1, false),
     line(`Download on ${STREAMS} connections`, r.down4, false),
     line('Upload on 1 connection', r.up1, true),
     line(`Upload on ${STREAMS} connections`, r.up4, true),
-    `Data used: about ${size(r.dataBytes)}`,
-    'Result: ' + (r.verdict ?? []).join(' '),
+    `Data used: about ${en(size(r.dataBytes))} of up to ${r.dataLimit / 1e6} MB`,
+    'Result: ' + (r.verdict ?? []).map(en).join(' '),
     `Browser: ${navigator.userAgent}`
   ].join('\n');
 }
@@ -747,24 +850,27 @@ async function copyReport() {
     return;
   }
 
-  $('copy-text').textContent = 'Copied';
-  setTimeout(() => { $('copy-text').textContent = 'Copy result'; }, 2000);
+  show($('copy-text'), word('copied'));
+  setTimeout(() => show($('copy-text'), word('copy')), 2000);
 }
 
 async function start() {
   const controller = new AbortController();
   run = controller;
   hidden = false;
-  result = { host: location.host, startedAt: new Date(), dataBytes: 0, phaseData: 0 };
-  for (const id of PHASES) setRow(id, '–', null, '');
+  result = { host: location.host, startedAt: new Date(), dataLimit: $('data-limit').value * 1e6, dataBytes: 0,
+    phaseData: 0 };
+  for (const id of PHASES) setRow(id, NONE);
+  $('ready').hidden = true;
   $('verdict').hidden = true;
   $('live').hidden = false;
-  $('phase').textContent = 'Starting';
-  showFigure('–', '');
+  $('action').hidden = false;
+  $('action').after($('limit')); // it goes with the button that starts a run: Run again, from now on
   const bar = $('bar');
   bar.style.transition = 'none';
   bar.style.width = '0';
   void bar.offsetWidth; // the reset lands before the first step's fill begins
+  bar.style.transition = '';
   $('copy').hidden = true;
   $('hint').hidden = true;
   $('manual').hidden = true;
@@ -772,39 +878,33 @@ async function start() {
   updateFooter();
 
   try {
-    measureSetup();
-    setStatus('Measuring latency…', 1);
+    startStep('setup');
+    await measureSetup(controller.signal);
+    startStep('latency');
     await measureLatency(controller.signal);
-    setStatus('Measuring download on 1 connection…', 2);
-    result.down1 = await measurePhase('down1', 1, false, controller.signal);
-    setStatus(`Measuring download on ${STREAMS} connections…`, 3);
-    result.down4 = await measurePhase('down4', STREAMS, false, controller.signal);
-    setStatus('Measuring upload on 1 connection…', 4);
-    result.up1 = await measurePhase('up1', 1, true, controller.signal);
-    setStatus(`Measuring upload on ${STREAMS} connections…`, 5);
-    result.up4 = await measurePhase('up4', STREAMS, true, controller.signal);
-    setStatus('Done.', 6);
+    for (const [id, count, isUpload] of
+      [['down1', 1, false], ['down4', STREAMS, false], ['up1', 1, true], ['up4', STREAMS, true]]) {
+      startStep(id);
+      result[id] = await measurePhase(id, count, isUpload, controller.signal);
+    }
+
     const { level, lines, marks } = verdict();
     showVerdict(level, lines);
     for (const [tile, kind] of Object.entries(marks)) markTile(tile, kind);
   } catch (e) {
-    setStatus(!controller.signal.aborted ? '' : hidden ? 'Stopped: keep this page open while it runs.' : 'Stopped.');
-    if (controller.signal.aborted) {
+    if (controller.signal.aborted)
       // a person's stop needs no verdict, only to say where it stands
-      showVerdict('stopped', hidden ? ['Keep this page open while it runs.'] : [], 'Stopped', false);
-    } else if (e instanceof Busy) {
-      showVerdict('warn', ['The server is busy with other speed tests. Try again in a minute.'], 'Server busy');
-    } else if (e instanceof Refused && e.status === 401) {
-      showVerdict('bad', ['This link no longer works: ask for a new one.'], 'Link no longer works');
-    } else if (e instanceof Unreachable) {
-      showVerdict('bad', ['The server did not answer again after this page loaded: the connection to it dropped.'],
-        'Server not reachable');
-    } else {
-      showVerdict('bad', [`The test failed: ${e.message}`], 'Test failed');
+      showVerdict('stopped', hidden ? [word('stoppedLine')] : [], word('stopped'), false);
+    else if (e instanceof Busy) showVerdict('warn', [word('busyLine')], word('busy'));
+    else if (e instanceof Refused && e.status === 401) showVerdict('bad', [word('linkEndedLine')], word('linkEnded'));
+    else if (e instanceof Unreachable) showVerdict('bad', [word('unreachableLine')], word('unreachable'));
+    else {
+      const reason = e instanceof Refused ? word('serverAnswered', { status: String(e.status) }) : e.message;
+      showVerdict('bad', [word('failedLine', { reason })], word('failed'));
     }
   } finally {
     for (const id of PHASES)
-      if ($(id).classList.contains('running')) setRow(id, '–', 'stopped', '');
+      if (rows[id].state === 'running') setRow(id, NONE, word('stoppedNote'));
     if (run === controller) run = null;
     setAction(false);
     $('copy').hidden = !result.verdict;
@@ -813,8 +913,27 @@ async function start() {
   }
 }
 
+// the one the address names (…/#fa), else the browser's first that the page has
+function findLanguage() {
+  const codes = Object.keys(WORDS);
+  for (const tag of [location.hash.slice(1), ...navigator.languages].map(t => t.toLowerCase())) {
+    const code = codes.find(c => c.toLowerCase() === tag) ?? codes.find(c => c === tag.split('-')[0]);
+    if (code) return code;
+  }
+  return 'en';
+}
+
+function setLanguage(code) {
+  language = code;
+  $('language').value = code;
+  document.documentElement.lang = code;
+  document.documentElement.dir = WORDS[code].dir ?? 'ltr';
+  for (const element of document.querySelectorAll('*'))
+    if (texts.has(element)) show(element, texts.get(element));
+}
+
 // A page out of sight runs its timers late, and a phone may hold its connections: either would read as a cut or a
-// stall, so the run stops, and one opened out of sight waits to be seen
+// stall, so the run stops
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && run) {
     hidden = true;
@@ -822,10 +941,1179 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
+// a run starts on its button alone, after the VPN is off, as it costs a phone's data
+$('start').addEventListener('click', () => {
+  start();
+  $('action').focus(); // the Start button is gone, and Stop takes its place for the keyboard
+});
 $('action').addEventListener('click', () => run ? run.abort() : start());
 $('copy').addEventListener('click', copyReport);
-if (document.hidden) document.addEventListener('visibilitychange', () => start(), { once: true });
-else start();
+$('language').addEventListener('change', () => {
+  setLanguage($('language').value);
+  history.replaceState(null, '', '#' + language); // a reload keeps the choice, and so does the link sent on
+});
+addEventListener('hashchange', () => setLanguage(findLanguage()));
+
+for (const [code, { name }] of Object.entries(WORDS))
+  $('language').add(Object.assign(new Option(name, code), { lang: code }));
+for (const element of document.querySelectorAll('[data-text]')) show(element, word(element.dataset.text));
+for (const option of $('data-limit').options) show(option, word('upTo', { size: measure(+option.value, 0, 'mb') }));
+updateFooter();
+setLanguage(findLanguage());
+document.querySelector('main').hidden = false;
+</script>
+
+<!-- The words, a block for each language with the same names in each. A {name} in braces is a value the script fills in.
+     The copied result stays in English, from the first block. -->
+<script id="words" type="application/json">
+{
+  "en": {
+    "name": "English",
+
+    "title": "Speed test",
+    "subtitle": "Measures your connection to this server.",
+    "language": "Language",
+    "vpnOff": "Turn off any VPN first, so the test sees your own network.",
+    "more": "More info",
+    "less": "Show less",
+    "about": "This test reaches the server like any website, over a plain web connection with no VPN. If it fails or finds a problem, the problem is in the connection between your network and this server. A VPN to this server runs over this same connection, so changing the VPN's protocol or settings most likely won't help: send the result to the support team instead.",
+
+    "start": "Start test",
+    "stop": "Stop",
+    "again": "Run again",
+    "data": "Data the test may use",
+    "upTo": "Up to {size}",
+    "dataHint": "Choose how much data the test may use. A fast connection needs more.",
+    "copy": "Copy result",
+    "copied": "Copied",
+    "copyHint": "Send the copied result to the support team that gave you this link.",
+
+    "latency": "Latency",
+    "download": "Download",
+    "upload": "Upload",
+    "oneConnection": "1 connection",
+    "fourConnections": "4 connections",
+    "measuring": "measuring",
+    "stoppedNote": "stopped",
+    "pings": "{count} of {total} pings",
+    "soFar": "{size} so far",
+    "jitter": "jitter {time}",
+    "lost": "{count} of {total} lost",
+
+    "details": "Details",
+    "connection": "Connection",
+    "connectionNote": "setup",
+    "latencyNote": "round trip",
+    "reused": "reused",
+    "reusedNote": "the browser reused an earlier connection",
+    "setupFailed": "the first request failed",
+    "setup": "TCP {tcp} · TLS {tls} · first byte {firstByte}",
+    "lowest": "lowest {time}",
+
+    "noData": "no data came through",
+    "noConnection": "no connection",
+    "cutAfter": "cut after {size}",
+    "cutFirst": "cut before the first upload ended",
+    "stoppedAfter": "stopped after {size}",
+    "noAnswer": "no answer for 10 s, {size} confirmed",
+    "fewConnections": "only {count} of {total} connections began",
+
+    "ok": "No problem found",
+    "okLine": "No cut, stall, slowness or latency problem was found.",
+    "warn": "Possible problem",
+    "bad": "Problem found",
+    "noDataLine": "{name}: no data came through.",
+    "noConnectionLine": "{name} could not connect: a connection to the server failed.",
+    "cutAfterLine": "{name} was cut after {size}: something on the way ended the connection.",
+    "cutFirstLine": "{name} was cut before the server confirmed its first upload.",
+    "stoppedAfterLine": "{name} stopped after {size} and did not go on.",
+    "noAnswerLine": "{name} got no answer for 10 seconds, after {size} confirmed.",
+    "slowLine": "{name} on {connections} is slow: {speed}.",
+    "fasterLine": "{name}: 4 connections together were {times} times as fast as one.",
+    "highLatencyLine": "Latency is high: {time}.",
+    "jitterLine": "Latency varies a lot: jitter {time}.",
+    "lostLine": "{count} of {total} pings got no answer.",
+
+    "stopped": "Stopped",
+    "stoppedLine": "Keep this page on the screen until the test ends.",
+    "busy": "Server busy",
+    "busyLine": "The server is busy with other speed tests. Try again in a minute.",
+    "linkEnded": "Link no longer works",
+    "linkEndedLine": "This link no longer works: ask for a new one.",
+    "unreachable": "Server not reachable",
+    "unreachableLine": "The server stopped answering: the connection to it dropped.",
+    "failed": "Test failed",
+    "failedLine": "The test failed: {reason}",
+    "serverAnswered": "The server answered {status}.",
+
+    "server": "Server: {host}",
+    "dataUsed": "Data used: about {size}",
+    "kb": "KB",
+    "mb": "MB",
+    "gb": "GB",
+    "ms": "ms",
+    "mbps": "Mbit/s"
+  },
+
+  "ar": {
+    "name": "العربية",
+    "dir": "rtl",
+    "locale": "ar-u-nu-latn",
+
+    "title": "اختبار السرعة",
+    "subtitle": "يقيس اتصالك بهذا الخادم.",
+    "language": "اللغة",
+    "vpnOff": "أوقف أي VPN أولًا، ليقيس الاختبار شبكتك نفسها.",
+    "more": "مزيد من المعلومات",
+    "less": "عرض أقل",
+    "about": "يتصل هذا الاختبار بالخادم كما يتصل متصفحك بأي موقع: عبر اتصال ويب عادي، من دون VPN. فإذا فشل الاختبار أو وجد مشكلة، فالمشكلة في الاتصال بين شبكتك وهذا الخادم. وأي VPN إلى هذا الخادم يمر عبر الاتصال نفسه، لذلك من المرجح ألا يفيد تغيير بروتوكول VPN أو إعداداته؛ أرسل النتيجة إلى فريق الدعم بدلًا من ذلك.",
+
+    "start": "بدء الاختبار",
+    "stop": "إيقاف",
+    "again": "إعادة الاختبار",
+    "data": "البيانات التي يمكن للاختبار استهلاكها",
+    "upTo": "حتى {size}",
+    "dataHint": "اختر مقدار البيانات التي يمكن للاختبار استهلاكها. الاتصال السريع يحتاج إلى بيانات أكثر.",
+    "copy": "نسخ النتيجة",
+    "copied": "تم النسخ",
+    "copyHint": "تُنسخ النتيجة بالإنجليزية. أرسلها إلى فريق الدعم الذي أعطاك هذا الرابط.",
+
+    "latency": "زمن الاستجابة",
+    "download": "التنزيل",
+    "upload": "الرفع",
+    "oneConnection": "اتصال واحد",
+    "fourConnections": "4 اتصالات",
+    "measuring": "جارٍ القياس",
+    "stoppedNote": "توقف",
+    "pings": "{count} من {total} طلبات ping",
+    "soFar": "{size} حتى الآن",
+    "jitter": "التذبذب {time}",
+    "lost": "فُقد {count} من {total}",
+
+    "details": "التفاصيل",
+    "connection": "الاتصال",
+    "connectionNote": "مدة إنشائه",
+    "latencyNote": "ذهابًا وإيابًا",
+    "reused": "معاد استخدامه",
+    "reusedNote": "أعاد المتصفح استخدام اتصال سابق",
+    "setupFailed": "فشل الطلب الأول",
+    "setup": "TCP {tcp} · TLS {tls} · أول بايت {firstByte}",
+    "lowest": "الأدنى {time}",
+
+    "noData": "لم تمر أي بيانات",
+    "noConnection": "تعذر الاتصال",
+    "cutAfter": "انقطع بعد {size}",
+    "cutFirst": "انقطع قبل اكتمال أول رفع",
+    "stoppedAfter": "توقف بعد {size}",
+    "noAnswer": "لا رد خلال 10 ثوانٍ، وتم تأكيد {size}",
+    "fewConnections": "بدأ {count} فقط من {total} اتصالات",
+
+    "ok": "لم يتم العثور على مشكلة",
+    "okLine": "لم يتم العثور على انقطاع أو توقف أو بطء أو مشكلة في زمن الاستجابة.",
+    "warn": "مشكلة محتملة",
+    "bad": "تم العثور على مشكلة",
+    "noDataLine": "{name}: لم تمر أي بيانات.",
+    "noConnectionLine": "{name}: تعذر الاتصال بالخادم.",
+    "cutAfterLine": "{name}: انقطع بعد {size}. شيء ما في الطريق قطع الاتصال.",
+    "cutFirstLine": "{name}: انقطع قبل أن يؤكد الخادم أول رفع.",
+    "stoppedAfterLine": "{name}: توقف بعد {size} ولم يُستأنف.",
+    "noAnswerLine": "{name}: لم يصل رد لمدة 10 ثوانٍ، بعد تأكيد {size}.",
+    "slowLine": "{name} عبر {connections} بطيء: {speed}.",
+    "fasterLine": "{name}: كانت 4 اتصالات معًا أسرع بـ {times} مرة من اتصال واحد.",
+    "highLatencyLine": "زمن الاستجابة مرتفع: {time}.",
+    "jitterLine": "زمن الاستجابة متذبذب جدًا: التذبذب {time}.",
+    "lostLine": "طلبات ping من دون رد: {count} من {total}.",
+
+    "stopped": "تم إيقاف الاختبار",
+    "stoppedLine": "أبقِ هذه الصفحة ظاهرة على الشاشة حتى ينتهي الاختبار.",
+    "busy": "الخادم مشغول",
+    "busyLine": "الخادم مشغول باختبارات سرعة أخرى. حاول مرة أخرى بعد دقيقة.",
+    "linkEnded": "الرابط لم يعد يعمل",
+    "linkEndedLine": "لم يعد هذا الرابط يعمل: اطلب رابطًا جديدًا.",
+    "unreachable": "تعذر الوصول إلى الخادم",
+    "unreachableLine": "توقف الخادم عن الرد: انقطع الاتصال به.",
+    "failed": "فشل الاختبار",
+    "failedLine": "فشل الاختبار: {reason}",
+    "serverAnswered": "رد الخادم بالرمز {status}.",
+
+    "server": "الخادم: {host}",
+    "dataUsed": "البيانات المستهلكة: نحو {size}",
+    "kb": "كيلوبايت",
+    "mb": "ميجابايت",
+    "gb": "جيجابايت",
+    "ms": "مللي ثانية",
+    "mbps": "ميجابت/ث"
+  },
+
+  "de": {
+    "name": "Deutsch",
+
+    "title": "Geschwindigkeitstest",
+    "subtitle": "Misst Ihre Verbindung zu diesem Server.",
+    "language": "Sprache",
+    "vpnOff": "Schalten Sie zuerst jedes VPN aus, damit der Test Ihr eigenes Netzwerk misst.",
+    "more": "Mehr Infos",
+    "less": "Weniger anzeigen",
+    "about": "Dieser Test erreicht den Server wie jede Website: über eine normale Webverbindung, ohne VPN. Schlägt er fehl oder findet er ein Problem, liegt es an der Verbindung zwischen Ihrem Netzwerk und diesem Server. Ein VPN zu diesem Server läuft über dieselbe Verbindung, daher hilft es höchstwahrscheinlich nicht, das Protokoll oder die Einstellungen des VPN zu ändern. Senden Sie stattdessen das Ergebnis an das Support-Team.",
+
+    "start": "Test starten",
+    "stop": "Stoppen",
+    "again": "Erneut testen",
+    "data": "Daten, die der Test verbrauchen darf",
+    "upTo": "Bis zu {size}",
+    "dataHint": "Wählen Sie, wie viele Daten der Test verbrauchen darf. Eine schnelle Verbindung braucht mehr.",
+    "copy": "Ergebnis kopieren",
+    "copied": "Kopiert",
+    "copyHint": "Das Ergebnis wird auf Englisch kopiert. Senden Sie es an das Support-Team, von dem Sie diesen Link haben.",
+
+    "latency": "Latenz",
+    "download": "Download",
+    "upload": "Upload",
+    "oneConnection": "1 Verbindung",
+    "fourConnections": "4 Verbindungen",
+    "measuring": "wird gemessen",
+    "stoppedNote": "gestoppt",
+    "pings": "{count} von {total} Pings",
+    "soFar": "bisher {size}",
+    "jitter": "Jitter {time}",
+    "lost": "{count} von {total} verloren",
+
+    "details": "Details",
+    "connection": "Verbindung",
+    "connectionNote": "Aufbau",
+    "latencyNote": "Hin- und Rückweg",
+    "reused": "wiederverwendet",
+    "reusedNote": "der Browser hat eine frühere Verbindung wiederverwendet",
+    "setupFailed": "die erste Anfrage ist fehlgeschlagen",
+    "setup": "TCP {tcp} · TLS {tls} · erstes Byte {firstByte}",
+    "lowest": "Minimum {time}",
+
+    "noData": "keine Daten übertragen",
+    "noConnection": "keine Verbindung",
+    "cutAfter": "Abbruch nach {size}",
+    "cutFirst": "Abbruch vor dem Ende des ersten Uploads",
+    "stoppedAfter": "Stillstand nach {size}",
+    "noAnswer": "10 s ohne Antwort, {size} bestätigt",
+    "fewConnections": "nur {count} von {total} Verbindungen gestartet",
+
+    "ok": "Kein Problem gefunden",
+    "okLine": "Keine Abbrüche, Aussetzer, Tempo- oder Latenzprobleme gefunden.",
+    "warn": "Mögliches Problem",
+    "bad": "Problem gefunden",
+    "noDataLine": "{name}: Es wurden keine Daten übertragen.",
+    "noConnectionLine": "{name}: Die Verbindung zum Server ist fehlgeschlagen.",
+    "cutAfterLine": "{name}: Abbruch nach {size}. Etwas auf dem Weg hat die Verbindung beendet.",
+    "cutFirstLine": "{name}: Abbruch, bevor der Server den ersten Upload bestätigt hat.",
+    "stoppedAfterLine": "{name}: Stillstand nach {size}, danach ging es nicht weiter.",
+    "noAnswerLine": "{name}: 10 Sekunden lang keine Antwort, nachdem {size} bestätigt waren.",
+    "slowLine": "{name} über {connections} ist langsam: {speed}.",
+    "fasterLine": "{name}: 4 Verbindungen zusammen waren {times}-mal so schnell wie eine.",
+    "highLatencyLine": "Die Latenz ist hoch: {time}.",
+    "jitterLine": "Die Latenz schwankt stark: Jitter {time}.",
+    "lostLine": "Pings ohne Antwort: {count} von {total}.",
+
+    "stopped": "Test gestoppt",
+    "stoppedLine": "Lassen Sie diese Seite auf dem Bildschirm sichtbar, bis der Test endet.",
+    "busy": "Server ausgelastet",
+    "busyLine": "Der Server ist mit anderen Geschwindigkeitstests ausgelastet. Versuchen Sie es in einer Minute erneut.",
+    "linkEnded": "Link funktioniert nicht mehr",
+    "linkEndedLine": "Dieser Link funktioniert nicht mehr: Bitten Sie um einen neuen.",
+    "unreachable": "Server nicht erreichbar",
+    "unreachableLine": "Der Server antwortet nicht mehr: Die Verbindung zu ihm ist abgebrochen.",
+    "failed": "Test fehlgeschlagen",
+    "failedLine": "Der Test ist fehlgeschlagen: {reason}",
+    "serverAnswered": "Der Server hat mit {status} geantwortet.",
+
+    "server": "Server: {host}",
+    "dataUsed": "Verbrauchte Daten: etwa {size}",
+    "kb": "KB",
+    "mb": "MB",
+    "gb": "GB",
+    "ms": "ms",
+    "mbps": "Mbit/s"
+  },
+
+  "es": {
+    "name": "Español",
+
+    "title": "Prueba de velocidad",
+    "subtitle": "Mide tu conexión con este servidor.",
+    "language": "Idioma",
+    "vpnOff": "Desactiva primero cualquier VPN para que la prueba mida tu propia red.",
+    "more": "Más información",
+    "less": "Mostrar menos",
+    "about": "Esta prueba llega al servidor como a cualquier sitio web: por una conexión web normal, sin VPN. Si falla o encuentra un problema, el problema está en la conexión entre tu red y este servidor. Una VPN a este servidor pasa por esa misma conexión, así que lo más probable es que cambiar el protocolo o los ajustes de la VPN no ayude: en su lugar, envía el resultado al equipo de soporte.",
+
+    "start": "Iniciar prueba",
+    "stop": "Detener",
+    "again": "Repetir prueba",
+    "data": "Datos que puede usar la prueba",
+    "upTo": "Hasta {size}",
+    "dataHint": "Elige cuántos datos puede usar la prueba. Una conexión rápida necesita más.",
+    "copy": "Copiar resultado",
+    "copied": "Copiado",
+    "copyHint": "El resultado se copia en inglés. Envíalo al equipo de soporte que te dio este enlace.",
+
+    "latency": "Latencia",
+    "download": "Descarga",
+    "upload": "Subida",
+    "oneConnection": "1 conexión",
+    "fourConnections": "4 conexiones",
+    "measuring": "midiendo",
+    "stoppedNote": "prueba detenida",
+    "pings": "{count} de {total} pings",
+    "soFar": "{size} hasta ahora",
+    "jitter": "fluctuación {time}",
+    "lost": "perdidos: {count} de {total}",
+
+    "details": "Detalles",
+    "connection": "Conexión",
+    "connectionNote": "establecimiento",
+    "latencyNote": "ida y vuelta",
+    "reused": "reutilizada",
+    "reusedNote": "el navegador reutilizó una conexión anterior",
+    "setupFailed": "falló la primera solicitud",
+    "setup": "TCP {tcp} · TLS {tls} · primer byte {firstByte}",
+    "lowest": "mínima {time}",
+
+    "noData": "no pasaron datos",
+    "noConnection": "sin conexión",
+    "cutAfter": "corte tras {size}",
+    "cutFirst": "corte antes de terminar la primera subida",
+    "stoppedAfter": "atasco tras {size}",
+    "noAnswer": "10 s sin respuesta, {size} confirmados",
+    "fewConnections": "conexiones iniciadas: solo {count} de {total}",
+
+    "ok": "No se encontraron problemas",
+    "okLine": "No se encontraron cortes, atascos, lentitud ni problemas de latencia.",
+    "warn": "Posible problema",
+    "bad": "Se encontró un problema",
+    "noDataLine": "{name}: no pasaron datos.",
+    "noConnectionLine": "{name}: falló la conexión con el servidor.",
+    "cutAfterLine": "{name}: corte tras {size}. Algo en el camino cerró la conexión.",
+    "cutFirstLine": "{name}: corte antes de que el servidor confirmara la primera subida.",
+    "stoppedAfterLine": "{name}: se detuvo tras {size} y no continuó.",
+    "noAnswerLine": "{name}: 10 segundos sin respuesta, tras {size} confirmados.",
+    "slowLine": "{name} lenta con {connections}: {speed}.",
+    "fasterLine": "{name}: 4 conexiones juntas fueron {times} veces más rápidas que una sola.",
+    "highLatencyLine": "La latencia es alta: {time}.",
+    "jitterLine": "La latencia varía mucho: fluctuación de {time}.",
+    "lostLine": "Pings sin respuesta: {count} de {total}.",
+
+    "stopped": "Prueba detenida",
+    "stoppedLine": "Mantén esta página visible en la pantalla hasta que termine la prueba.",
+    "busy": "Servidor ocupado",
+    "busyLine": "El servidor está ocupado con otras pruebas de velocidad. Inténtalo de nuevo en un minuto.",
+    "linkEnded": "El enlace ya no funciona",
+    "linkEndedLine": "Este enlace ya no funciona: pide uno nuevo.",
+    "unreachable": "No se puede acceder al servidor",
+    "unreachableLine": "El servidor dejó de responder: se perdió la conexión con él.",
+    "failed": "La prueba falló",
+    "failedLine": "La prueba falló: {reason}",
+    "serverAnswered": "El servidor respondió {status}.",
+
+    "server": "Servidor: {host}",
+    "dataUsed": "Datos usados: aprox. {size}",
+    "kb": "KB",
+    "mb": "MB",
+    "gb": "GB",
+    "ms": "ms",
+    "mbps": "Mbit/s"
+  },
+
+  "fa": {
+    "name": "فارسی",
+    "dir": "rtl",
+
+    "title": "تست سرعت",
+    "subtitle": "اتصال شما به این سرور را می‌سنجد.",
+    "language": "زبان",
+    "vpnOff": "ابتدا VPN را خاموش کنید تا شبکه خودتان سنجیده شود.",
+    "more": "اطلاعات بیشتر",
+    "less": "نمایش کمتر",
+    "about": "این تست مثل باز کردن هر وب‌سایتی، با یک اتصال معمولی وب و بدون VPN به سرور وصل می‌شود. اگر تست انجام نشود یا مشکلی پیدا کند، مشکل از اتصال بین شبکه شما و این سرور است. VPN این سرور هم از همین اتصال عبور می‌کند، پس تغییر پروتکل یا تنظیمات VPN به احتمال زیاد کمکی نمی‌کند؛ به‌جای آن، نتیجه را برای تیم پشتیبانی بفرستید.",
+
+    "start": "شروع تست",
+    "stop": "توقف",
+    "again": "تست دوباره",
+    "data": "داده‌ای که تست می‌تواند مصرف کند",
+    "upTo": "حداکثر {size}",
+    "dataHint": "انتخاب کنید تست حداکثر چقدر داده مصرف کند. اتصال سریع به داده بیشتری نیاز دارد.",
+    "copy": "کپی نتیجه",
+    "copied": "کپی شد",
+    "copyHint": "نتیجه به زبان انگلیسی کپی می‌شود. آن را برای تیم پشتیبانی که این لینک را به شما داده بفرستید.",
+
+    "latency": "تأخیر",
+    "download": "دانلود",
+    "upload": "آپلود",
+    "oneConnection": "یک اتصال",
+    "fourConnections": "چهار اتصال",
+    "measuring": "در حال سنجش",
+    "stoppedNote": "متوقف شد",
+    "pings": "{count} از {total} پینگ",
+    "soFar": "تا اینجا {size}",
+    "jitter": "نوسان {time}",
+    "lost": "بی‌پاسخ: {count} از {total}",
+
+    "details": "جزئیات",
+    "connection": "اتصال",
+    "connectionNote": "زمان برقراری",
+    "latencyNote": "رفت و برگشت",
+    "reused": "استفاده دوباره",
+    "reusedNote": "مرورگر از یک اتصال قبلی استفاده کرد",
+    "setupFailed": "اولین درخواست ناموفق بود",
+    "setup": "TCP {tcp} · TLS {tls} · اولین بایت {firstByte}",
+    "lowest": "کمترین {time}",
+
+    "noData": "هیچ داده‌ای عبور نکرد",
+    "noConnection": "اتصال برقرار نشد",
+    "cutAfter": "پس از {size} قطع شد",
+    "cutFirst": "پیش از پایان اولین آپلود قطع شد",
+    "stoppedAfter": "پس از {size} متوقف شد",
+    "noAnswer": "تا ۱۰ ثانیه بی‌پاسخ، {size} تأیید شد",
+    "fewConnections": "فقط {count} از {total} اتصال شروع شد",
+
+    "ok": "مشکلی پیدا نشد",
+    "okLine": "هیچ قطعی، وقفه، کندی یا مشکل تأخیری پیدا نشد.",
+    "warn": "مشکل احتمالی",
+    "bad": "مشکل پیدا شد",
+    "noDataLine": "{name}: هیچ داده‌ای عبور نکرد.",
+    "noConnectionLine": "{name}: اتصال به سرور برقرار نشد.",
+    "cutAfterLine": "{name} پس از {size} قطع شد: چیزی در مسیر، این اتصال را قطع کرد.",
+    "cutFirstLine": "{name} پیش از آنکه سرور اولین آپلود را تأیید کند، قطع شد.",
+    "stoppedAfterLine": "{name} پس از {size} متوقف شد و ادامه پیدا نکرد.",
+    "noAnswerLine": "{name}: پس از تأیید {size}، تا ۱۰ ثانیه پاسخی نرسید.",
+    "slowLine": "{name} روی {connections} کند است: {speed}.",
+    "fasterLine": "{name}: سرعت چهار اتصال هم‌زمان، {times} برابر سرعت یک اتصال بود.",
+    "highLatencyLine": "تأخیر زیاد است: {time}.",
+    "jitterLine": "تأخیر نوسان زیادی دارد: {time}.",
+    "lostLine": "{count} پینگ از {total} پینگ بی‌پاسخ ماند.",
+
+    "stopped": "تست متوقف شد",
+    "stoppedLine": "تا پایان تست، از این صفحه بیرون نروید و نمایشگر را خاموش نکنید.",
+    "busy": "سرور مشغول است",
+    "busyLine": "سرور مشغول تست‌های سرعت دیگری است. یک دقیقه دیگر دوباره امتحان کنید.",
+    "linkEnded": "لینک دیگر کار نمی‌کند",
+    "linkEndedLine": "این لینک دیگر کار نمی‌کند؛ یک لینک جدید بخواهید.",
+    "unreachable": "سرور در دسترس نیست",
+    "unreachableLine": "سرور دیگر پاسخ نمی‌دهد: اتصال به آن قطع شد.",
+    "failed": "تست ناموفق بود",
+    "failedLine": "تست ناموفق بود: {reason}",
+    "serverAnswered": "سرور با کد {status} پاسخ داد.",
+
+    "server": "سرور: {host}",
+    "dataUsed": "داده مصرف‌شده: حدود {size}",
+    "kb": "کیلوبایت",
+    "mb": "مگابایت",
+    "gb": "گیگابایت",
+    "ms": "میلی‌ثانیه",
+    "mbps": "مگابیت بر ثانیه"
+  },
+
+  "fr": {
+    "name": "Français",
+
+    "title": "Test de débit",
+    "subtitle": "Mesure votre connexion à ce serveur.",
+    "language": "Langue",
+    "vpnOff": "Désactivez d'abord tout VPN, afin que le test mesure votre propre réseau.",
+    "more": "Plus d'infos",
+    "less": "Afficher moins",
+    "about": "Ce test joint le serveur comme n'importe quel site web, par une connexion web ordinaire, sans VPN. S'il échoue ou détecte un problème, ce problème vient de la connexion entre votre réseau et ce serveur. Un VPN vers ce serveur passe par cette même connexion : modifier le protocole ou les paramètres du VPN n'y changera donc très probablement rien. Envoyez plutôt le résultat à l'équipe de support.",
+
+    "start": "Lancer le test",
+    "stop": "Arrêter",
+    "again": "Relancer le test",
+    "data": "Données que le test peut utiliser",
+    "upTo": "Jusqu'à {size}",
+    "dataHint": "Choisissez combien de données le test peut utiliser. Une connexion rapide en demande plus.",
+    "copy": "Copier le résultat",
+    "copied": "Copié",
+    "copyHint": "Le résultat est copié en anglais. Envoyez-le à l'équipe de support qui vous a donné ce lien.",
+
+    "latency": "Latence",
+    "download": "Descendant",
+    "upload": "Montant",
+    "oneConnection": "1 connexion",
+    "fourConnections": "4 connexions",
+    "measuring": "mesure en cours",
+    "stoppedNote": "test arrêté",
+    "pings": "réponses reçues : {count} sur {total}",
+    "soFar": "déjà {size}",
+    "jitter": "gigue {time}",
+    "lost": "pertes : {count} sur {total}",
+
+    "details": "Détails",
+    "connection": "Connexion",
+    "connectionNote": "établissement",
+    "latencyNote": "aller-retour",
+    "reused": "réutilisée",
+    "reusedNote": "le navigateur a réutilisé une connexion précédente",
+    "setupFailed": "la première requête a échoué",
+    "setup": "TCP {tcp} · TLS {tls} · premier octet {firstByte}",
+    "lowest": "minimum {time}",
+
+    "noData": "aucune donnée n'est passée",
+    "noConnection": "pas de connexion",
+    "cutAfter": "coupure après {size}",
+    "cutFirst": "coupure avant la fin du premier envoi",
+    "stoppedAfter": "blocage après {size}",
+    "noAnswer": "10 s sans réponse, volume confirmé : {size}",
+    "fewConnections": "connexions démarrées : {count} sur {total} seulement",
+
+    "ok": "Aucun problème détecté",
+    "okLine": "Ni coupure, ni blocage, ni lenteur, ni problème de latence détecté.",
+    "warn": "Problème possible",
+    "bad": "Problème détecté",
+    "noDataLine": "{name} : aucune donnée n'est passée.",
+    "noConnectionLine": "{name} : la connexion au serveur a échoué.",
+    "cutAfterLine": "{name} : coupure après {size}. Quelque chose sur le trajet a mis fin à la connexion.",
+    "cutFirstLine": "{name} : coupure avant que le serveur ne confirme le premier envoi.",
+    "stoppedAfterLine": "{name} : blocage après {size}, sans reprise.",
+    "noAnswerLine": "{name} : aucune réponse pendant 10 secondes. Volume confirmé : {size}.",
+    "slowLine": "{name} : débit faible sur {connections}, {speed}.",
+    "fasterLine": "{name} : 4 connexions ensemble ont été {times} fois plus rapides qu'une seule.",
+    "highLatencyLine": "La latence est élevée : {time}.",
+    "jitterLine": "La latence varie beaucoup : gigue de {time}.",
+    "lostLine": "Pings sans réponse : {count} sur {total}.",
+
+    "stopped": "Test arrêté",
+    "stoppedLine": "Gardez cette page affichée à l'écran jusqu'à la fin du test.",
+    "busy": "Serveur occupé",
+    "busyLine": "Le serveur est occupé par d'autres tests de débit. Réessayez dans une minute.",
+    "linkEnded": "Le lien ne fonctionne plus",
+    "linkEndedLine": "Ce lien ne fonctionne plus : demandez-en un nouveau.",
+    "unreachable": "Serveur injoignable",
+    "unreachableLine": "Le serveur ne répond plus : la connexion avec lui s'est interrompue.",
+    "failed": "Échec du test",
+    "failedLine": "Le test a échoué : {reason}",
+    "serverAnswered": "Le serveur a répondu {status}.",
+
+    "server": "Serveur : {host}",
+    "dataUsed": "Données utilisées : environ {size}",
+    "kb": "Ko",
+    "mb": "Mo",
+    "gb": "Go",
+    "ms": "ms",
+    "mbps": "Mbit/s"
+  },
+
+  "hi": {
+    "name": "हिन्दी",
+
+    "title": "स्पीड टेस्ट",
+    "subtitle": "इस सर्वर से आपके कनेक्शन को मापता है।",
+    "language": "भाषा",
+    "vpnOff": "पहले हर VPN बंद करें, ताकि टेस्ट आपके अपने नेटवर्क को मापे।",
+    "more": "और जानकारी",
+    "less": "कम दिखाएँ",
+    "about": "यह टेस्ट किसी भी वेबसाइट की तरह, VPN के बिना, एक साधारण वेब कनेक्शन से सर्वर तक पहुँचता है। अगर यह नाकाम हो या कोई समस्या मिले, तो समस्या आपके नेटवर्क और इस सर्वर के बीच के कनेक्शन में है। इस सर्वर का VPN भी इसी कनेक्शन पर चलता है, इसलिए VPN का प्रोटोकॉल या सेटिंग्स बदलने से शायद ही कोई फ़ायदा होगा। इसके बजाय नतीजा सहायता टीम को भेजें।",
+
+    "start": "टेस्ट शुरू करें",
+    "stop": "रोकें",
+    "again": "फिर से टेस्ट करें",
+    "data": "टेस्ट कितना डेटा इस्तेमाल कर सकता है",
+    "upTo": "{size} तक",
+    "dataHint": "चुनें कि टेस्ट कितना डेटा इस्तेमाल कर सकता है। तेज़ कनेक्शन को ज़्यादा डेटा चाहिए।",
+    "copy": "नतीजा कॉपी करें",
+    "copied": "कॉपी हो गया",
+    "copyHint": "नतीजा अंग्रेज़ी में कॉपी होता है। इसे उस सहायता टीम को भेजें जिसने आपको यह लिंक दिया है।",
+
+    "latency": "लेटेंसी",
+    "download": "डाउनलोड",
+    "upload": "अपलोड",
+    "oneConnection": "1 कनेक्शन",
+    "fourConnections": "4 कनेक्शन",
+    "measuring": "माप जारी है",
+    "stoppedNote": "रोका गया",
+    "pings": "{total} में से {count} पिंग",
+    "soFar": "अब तक {size}",
+    "jitter": "जिटर {time}",
+    "lost": "जवाब नहीं मिला: {count}/{total}",
+
+    "details": "विवरण",
+    "connection": "कनेक्शन",
+    "connectionNote": "बनने का समय",
+    "latencyNote": "आने-जाने का समय",
+    "reused": "दोबारा इस्तेमाल",
+    "reusedNote": "ब्राउज़र ने पहले का कनेक्शन दोबारा इस्तेमाल किया",
+    "setupFailed": "पहला अनुरोध नाकाम रहा",
+    "setup": "TCP {tcp} · TLS {tls} · पहला बाइट {firstByte}",
+    "lowest": "सबसे कम {time}",
+
+    "noData": "कोई डेटा नहीं पहुँचा",
+    "noConnection": "कनेक्शन नहीं बना",
+    "cutAfter": "{size} के बाद कट गया",
+    "cutFirst": "पहला अपलोड पूरा होने से पहले कट गया",
+    "stoppedAfter": "{size} के बाद अटक गया",
+    "noAnswer": "10 सेकंड तक जवाब नहीं, {size} की पुष्टि हुई",
+    "fewConnections": "शुरू हुए कनेक्शन: सिर्फ़ {count}/{total}",
+
+    "ok": "कोई समस्या नहीं मिली",
+    "okLine": "कनेक्शन के कटने, अटकने, धीमा होने या लेटेंसी की कोई समस्या नहीं मिली।",
+    "warn": "संभावित समस्या",
+    "bad": "समस्या मिली",
+    "noDataLine": "{name}: कोई डेटा नहीं पहुँचा।",
+    "noConnectionLine": "{name}: सर्वर से कनेक्शन नहीं बन सका।",
+    "cutAfterLine": "{name}: {size} के बाद कट गया। रास्ते में किसी चीज़ ने कनेक्शन तोड़ दिया।",
+    "cutFirstLine": "{name}: सर्वर पहले अपलोड की पुष्टि करता, उससे पहले ही कट गया।",
+    "stoppedAfterLine": "{name}: {size} के बाद अटक गया और आगे नहीं बढ़ा।",
+    "noAnswerLine": "{name}: {size} की पुष्टि के बाद 10 सेकंड तक कोई जवाब नहीं मिला।",
+    "slowLine": "{connections} पर {name} धीमा है: {speed}।",
+    "fasterLine": "{name}: 4 कनेक्शन मिलकर एक कनेक्शन से {times} गुना तेज़ थे।",
+    "highLatencyLine": "लेटेंसी ज़्यादा है: {time}।",
+    "jitterLine": "लेटेंसी में बहुत उतार-चढ़ाव है: जिटर {time}।",
+    "lostLine": "{total} में से {count} बार पिंग का जवाब नहीं मिला।",
+
+    "stopped": "टेस्ट रोका गया",
+    "stoppedLine": "टेस्ट पूरा होने तक इस पेज को स्क्रीन पर खुला रखें।",
+    "busy": "सर्वर व्यस्त है",
+    "busyLine": "सर्वर दूसरे स्पीड टेस्ट में व्यस्त है। एक मिनट बाद फिर कोशिश करें।",
+    "linkEnded": "लिंक अब काम नहीं करता",
+    "linkEndedLine": "यह लिंक अब काम नहीं करता: नया लिंक माँगें।",
+    "unreachable": "सर्वर तक नहीं पहुँच सके",
+    "unreachableLine": "सर्वर ने जवाब देना बंद कर दिया: उससे कनेक्शन टूट गया।",
+    "failed": "टेस्ट नाकाम रहा",
+    "failedLine": "टेस्ट नाकाम रहा: {reason}",
+    "serverAnswered": "सर्वर से HTTP कोड {status} मिला।",
+
+    "server": "सर्वर: {host}",
+    "dataUsed": "इस्तेमाल हुआ डेटा: लगभग {size}",
+    "kb": "KB",
+    "mb": "MB",
+    "gb": "GB",
+    "ms": "ms",
+    "mbps": "Mbit/s"
+  },
+
+  "it": {
+    "name": "Italiano",
+
+    "title": "Test di velocità",
+    "subtitle": "Misura la tua connessione a questo server.",
+    "language": "Lingua",
+    "vpnOff": "Disattiva prima qualsiasi VPN, così il test misura la tua rete.",
+    "more": "Più informazioni",
+    "less": "Mostra meno",
+    "about": "Questo test raggiunge il server come qualsiasi sito web, con una normale connessione web e senza VPN. Se non riesce o trova un problema, il problema è nella connessione tra la tua rete e questo server. Una VPN verso questo server passa per questa stessa connessione, quindi cambiare il protocollo o le impostazioni della VPN molto probabilmente non servirà: invia invece il risultato al team di supporto.",
+
+    "start": "Avvia test",
+    "stop": "Interrompi",
+    "again": "Ripeti test",
+    "data": "Dati che il test può usare",
+    "upTo": "Fino a {size}",
+    "dataHint": "Scegli quanti dati può usare il test. Una connessione veloce ne richiede di più.",
+    "copy": "Copia risultato",
+    "copied": "Copiato",
+    "copyHint": "Il risultato viene copiato in inglese. Invialo al team di supporto che ti ha dato questo link.",
+
+    "latency": "Latenza",
+    "download": "Download",
+    "upload": "Upload",
+    "oneConnection": "1 connessione",
+    "fourConnections": "4 connessioni",
+    "measuring": "in corso",
+    "stoppedNote": "test interrotto",
+    "pings": "{count} ping su {total}",
+    "soFar": "{size} finora",
+    "jitter": "jitter {time}",
+    "lost": "persi: {count} su {total}",
+
+    "details": "Dettagli",
+    "connection": "Connessione",
+    "connectionNote": "apertura",
+    "latencyNote": "andata e ritorno",
+    "reused": "riutilizzata",
+    "reusedNote": "il browser ha riutilizzato una connessione precedente",
+    "setupFailed": "la prima richiesta non è riuscita",
+    "setup": "TCP {tcp} · TLS {tls} · primo byte {firstByte}",
+    "lowest": "minima {time}",
+
+    "noData": "nessun dato trasferito",
+    "noConnection": "nessuna connessione",
+    "cutAfter": "interruzione dopo {size}",
+    "cutFirst": "interruzione prima della fine del primo upload",
+    "stoppedAfter": "stallo dopo {size}",
+    "noAnswer": "10 s senza risposta, {size} confermati",
+    "fewConnections": "connessioni avviate: solo {count} su {total}",
+
+    "ok": "Nessun problema rilevato",
+    "okLine": "Non sono stati rilevati interruzioni, stalli, lentezza o problemi di latenza.",
+    "warn": "Possibile problema",
+    "bad": "Problema rilevato",
+    "noDataLine": "{name}: nessun dato trasferito.",
+    "noConnectionLine": "{name}: la connessione al server non è riuscita.",
+    "cutAfterLine": "{name}: interruzione dopo {size}. Qualcosa lungo il percorso ha chiuso la connessione.",
+    "cutFirstLine": "{name}: interruzione prima che il server confermasse il primo upload.",
+    "stoppedAfterLine": "{name}: si è fermato dopo {size} e non è ripartito.",
+    "noAnswerLine": "{name}: 10 secondi senza risposta, dopo {size} confermati.",
+    "slowLine": "{name} lento con {connections}: {speed}.",
+    "fasterLine": "{name}: 4 connessioni insieme sono state {times} volte più veloci di una sola.",
+    "highLatencyLine": "La latenza è alta: {time}.",
+    "jitterLine": "La latenza varia molto: jitter di {time}.",
+    "lostLine": "Ping senza risposta: {count} su {total}.",
+
+    "stopped": "Test interrotto",
+    "stoppedLine": "Tieni questa pagina visibile sullo schermo fino alla fine del test.",
+    "busy": "Server occupato",
+    "busyLine": "Il server è occupato con altri test di velocità. Riprova tra un minuto.",
+    "linkEnded": "Il link non funziona più",
+    "linkEndedLine": "Questo link non funziona più: chiedine uno nuovo.",
+    "unreachable": "Server non raggiungibile",
+    "unreachableLine": "Il server ha smesso di rispondere: la connessione è caduta.",
+    "failed": "Test non riuscito",
+    "failedLine": "Il test non è riuscito: {reason}",
+    "serverAnswered": "Il server ha risposto {status}.",
+
+    "server": "Server: {host}",
+    "dataUsed": "Dati usati: circa {size}",
+    "kb": "KB",
+    "mb": "MB",
+    "gb": "GB",
+    "ms": "ms",
+    "mbps": "Mbit/s"
+  },
+
+  "pt": {
+    "name": "Português",
+
+    "title": "Teste de velocidade",
+    "subtitle": "Mede a sua ligação a este servidor.",
+    "language": "Idioma",
+    "vpnOff": "Desligue primeiro qualquer VPN, para que o teste meça a sua própria rede.",
+    "more": "Mais informações",
+    "less": "Mostrar menos",
+    "about": "Este teste chega ao servidor como a qualquer site, por uma ligação web normal e sem VPN. Se falhar ou encontrar um problema, o problema está na ligação entre a sua rede e este servidor. Uma VPN para este servidor passa por esta mesma ligação, por isso alterar o protocolo ou as definições da VPN muito provavelmente não vai ajudar: envie antes o resultado à equipa de suporte.",
+
+    "start": "Iniciar teste",
+    "stop": "Parar",
+    "again": "Repetir teste",
+    "data": "Dados que o teste pode usar",
+    "upTo": "Até {size}",
+    "dataHint": "Escolha quantos dados o teste pode usar. Uma ligação rápida precisa de mais.",
+    "copy": "Copiar resultado",
+    "copied": "Copiado",
+    "copyHint": "O resultado é copiado em inglês. Envie-o à equipa de suporte que lhe deu este link.",
+
+    "latency": "Latência",
+    "download": "Download",
+    "upload": "Upload",
+    "oneConnection": "1 ligação",
+    "fourConnections": "4 ligações",
+    "measuring": "a medir",
+    "stoppedNote": "teste parado",
+    "pings": "{count} de {total} pings",
+    "soFar": "{size} até agora",
+    "jitter": "jitter {time}",
+    "lost": "perdidos: {count} de {total}",
+
+    "details": "Detalhes",
+    "connection": "Ligação",
+    "connectionNote": "estabelecimento",
+    "latencyNote": "ida e volta",
+    "reused": "reutilizada",
+    "reusedNote": "o browser reutilizou uma ligação anterior",
+    "setupFailed": "o primeiro pedido falhou",
+    "setup": "TCP {tcp} · TLS {tls} · primeiro byte {firstByte}",
+    "lowest": "mínima {time}",
+
+    "noData": "não passaram dados",
+    "noConnection": "sem ligação",
+    "cutAfter": "corte após {size}",
+    "cutFirst": "corte antes do fim do primeiro upload",
+    "stoppedAfter": "paragem após {size}",
+    "noAnswer": "10 s sem resposta, {size} confirmados",
+    "fewConnections": "ligações iniciadas: só {count} de {total}",
+
+    "ok": "Nenhum problema encontrado",
+    "okLine": "Não foram encontrados cortes, paragens, lentidão nem problemas de latência.",
+    "warn": "Possível problema",
+    "bad": "Problema encontrado",
+    "noDataLine": "{name}: não passaram dados.",
+    "noConnectionLine": "{name}: a ligação ao servidor falhou.",
+    "cutAfterLine": "{name}: corte após {size}. Algo no caminho terminou a ligação.",
+    "cutFirstLine": "{name}: corte antes de o servidor confirmar o primeiro upload.",
+    "stoppedAfterLine": "{name}: parou após {size} e não continuou.",
+    "noAnswerLine": "{name}: 10 segundos sem resposta, após {size} confirmados.",
+    "slowLine": "{name} lento com {connections}: {speed}.",
+    "fasterLine": "{name}: 4 ligações em conjunto foram {times} vezes mais rápidas do que uma só.",
+    "highLatencyLine": "A latência é alta: {time}.",
+    "jitterLine": "A latência varia muito: jitter de {time}.",
+    "lostLine": "Pings sem resposta: {count} de {total}.",
+
+    "stopped": "Teste parado",
+    "stoppedLine": "Mantenha esta página visível no ecrã até o teste terminar.",
+    "busy": "Servidor ocupado",
+    "busyLine": "O servidor está ocupado com outros testes de velocidade. Tente novamente dentro de um minuto.",
+    "linkEnded": "O link já não funciona",
+    "linkEndedLine": "Este link já não funciona: peça um novo.",
+    "unreachable": "Servidor inacessível",
+    "unreachableLine": "O servidor deixou de responder: a ligação a ele caiu.",
+    "failed": "O teste falhou",
+    "failedLine": "O teste falhou: {reason}",
+    "serverAnswered": "O servidor respondeu {status}.",
+
+    "server": "Servidor: {host}",
+    "dataUsed": "Dados usados: cerca de {size}",
+    "kb": "KB",
+    "mb": "MB",
+    "gb": "GB",
+    "ms": "ms",
+    "mbps": "Mbit/s"
+  },
+
+  "pt-BR": {
+    "name": "Português (Brasil)",
+
+    "title": "Teste de velocidade",
+    "subtitle": "Mede sua conexão com este servidor.",
+    "language": "Idioma",
+    "vpnOff": "Desligue primeiro qualquer VPN, para que o teste meça a sua própria rede.",
+    "more": "Mais informações",
+    "less": "Mostrar menos",
+    "about": "Este teste chega ao servidor como a qualquer site, por uma conexão web comum e sem VPN. Se ele falhar ou encontrar um problema, o problema está na conexão entre a sua rede e este servidor. Uma VPN para este servidor passa por essa mesma conexão, então alterar o protocolo ou as configurações da VPN muito provavelmente não vai ajudar: em vez disso, envie o resultado à equipe de suporte.",
+
+    "start": "Iniciar teste",
+    "stop": "Parar",
+    "again": "Repetir teste",
+    "data": "Dados que o teste pode usar",
+    "upTo": "Até {size}",
+    "dataHint": "Escolha quantos dados o teste pode usar. Uma conexão rápida precisa de mais.",
+    "copy": "Copiar resultado",
+    "copied": "Copiado",
+    "copyHint": "O resultado é copiado em inglês. Envie-o à equipe de suporte que deu este link a você.",
+
+    "latency": "Latência",
+    "download": "Download",
+    "upload": "Upload",
+    "oneConnection": "1 conexão",
+    "fourConnections": "4 conexões",
+    "measuring": "medindo",
+    "stoppedNote": "teste interrompido",
+    "pings": "{count} de {total} pings",
+    "soFar": "{size} até agora",
+    "jitter": "jitter {time}",
+    "lost": "perdidos: {count} de {total}",
+
+    "details": "Detalhes",
+    "connection": "Conexão",
+    "connectionNote": "abertura",
+    "latencyNote": "ida e volta",
+    "reused": "reutilizada",
+    "reusedNote": "o navegador reutilizou uma conexão anterior",
+    "setupFailed": "a primeira solicitação falhou",
+    "setup": "TCP {tcp} · TLS {tls} · primeiro byte {firstByte}",
+    "lowest": "mínima {time}",
+
+    "noData": "nenhum dado passou",
+    "noConnection": "sem conexão",
+    "cutAfter": "queda após {size}",
+    "cutFirst": "queda antes do fim do primeiro upload",
+    "stoppedAfter": "travamento após {size}",
+    "noAnswer": "10 s sem resposta, {size} confirmados",
+    "fewConnections": "conexões iniciadas: só {count} de {total}",
+
+    "ok": "Nenhum problema encontrado",
+    "okLine": "Não foram encontradas quedas, travamentos, lentidão nem problemas de latência.",
+    "warn": "Possível problema",
+    "bad": "Problema encontrado",
+    "noDataLine": "{name}: nenhum dado passou.",
+    "noConnectionLine": "{name}: a conexão com o servidor falhou.",
+    "cutAfterLine": "{name}: queda após {size}. Algo no caminho encerrou a conexão.",
+    "cutFirstLine": "{name}: queda antes que o servidor confirmasse o primeiro upload.",
+    "stoppedAfterLine": "{name}: travou após {size} e não continuou.",
+    "noAnswerLine": "{name}: 10 segundos sem resposta, após {size} confirmados.",
+    "slowLine": "{name} lento com {connections}: {speed}.",
+    "fasterLine": "{name}: 4 conexões juntas foram {times} vezes mais rápidas que uma só.",
+    "highLatencyLine": "A latência está alta: {time}.",
+    "jitterLine": "A latência varia muito: jitter de {time}.",
+    "lostLine": "Pings sem resposta: {count} de {total}.",
+
+    "stopped": "Teste interrompido",
+    "stoppedLine": "Mantenha esta página visível na tela até o teste terminar.",
+    "busy": "Servidor ocupado",
+    "busyLine": "O servidor está ocupado com outros testes de velocidade. Tente novamente em um minuto.",
+    "linkEnded": "O link não funciona mais",
+    "linkEndedLine": "Este link não funciona mais: peça um novo.",
+    "unreachable": "Servidor inacessível",
+    "unreachableLine": "O servidor parou de responder: a conexão com ele caiu.",
+    "failed": "O teste falhou",
+    "failedLine": "O teste falhou: {reason}",
+    "serverAnswered": "O servidor respondeu {status}.",
+
+    "server": "Servidor: {host}",
+    "dataUsed": "Dados usados: cerca de {size}",
+    "kb": "KB",
+    "mb": "MB",
+    "gb": "GB",
+    "ms": "ms",
+    "mbps": "Mbit/s"
+  },
+
+  "ru": {
+    "name": "Русский",
+
+    "title": "Тест скорости",
+    "subtitle": "Измеряет ваше соединение с этим сервером.",
+    "language": "Язык",
+    "vpnOff": "Сначала отключите все VPN, чтобы тест измерил вашу собственную сеть.",
+    "more": "Подробнее",
+    "less": "Свернуть",
+    "about": "Этот тест обращается к серверу как к любому сайту: по обычному веб-соединению, без VPN. Если тест не проходит или находит проблему, значит, проблема в соединении между вашей сетью и этим сервером. VPN к этому серверу работает поверх того же соединения, поэтому смена протокола или настроек VPN, скорее всего, не поможет: лучше отправьте результат в службу поддержки.",
+
+    "start": "Начать тест",
+    "stop": "Остановить",
+    "again": "Повторить тест",
+    "data": "Трафик, который может израсходовать тест",
+    "upTo": "До {size}",
+    "dataHint": "Выберите, сколько трафика может израсходовать тест. Быстрому соединению нужно больше.",
+    "copy": "Скопировать результат",
+    "copied": "Скопировано",
+    "copyHint": "Результат копируется на английском. Отправьте его в службу поддержки, которая дала вам эту ссылку.",
+
+    "latency": "Задержка",
+    "download": "Скачивание",
+    "upload": "Отдача",
+    "oneConnection": "1 соединение",
+    "fourConnections": "4 соединения",
+    "measuring": "измеряется",
+    "stoppedNote": "остановлено",
+    "pings": "{count} из {total} ping-запросов",
+    "soFar": "пока {size}",
+    "jitter": "джиттер {time}",
+    "lost": "потеряно {count} из {total}",
+
+    "details": "Подробности",
+    "connection": "Соединение",
+    "connectionNote": "установка",
+    "latencyNote": "туда и обратно",
+    "reused": "использовано повторно",
+    "reusedNote": "браузер использовал прежнее соединение",
+    "setupFailed": "первый запрос не удался",
+    "setup": "TCP {tcp} · TLS {tls} · первый байт {firstByte}",
+    "lowest": "минимум {time}",
+
+    "noData": "данные не прошли",
+    "noConnection": "нет соединения",
+    "cutAfter": "обрыв после {size}",
+    "cutFirst": "обрыв до конца первой отправки",
+    "stoppedAfter": "зависание после {size}",
+    "noAnswer": "10 с без ответа, подтверждено {size}",
+    "fewConnections": "передача началась только по {count} из {total} соединений",
+
+    "ok": "Проблем не найдено",
+    "okLine": "Обрывов, зависаний, низкой скорости и проблем с задержкой не обнаружено.",
+    "warn": "Возможная проблема",
+    "bad": "Найдена проблема",
+    "noDataLine": "{name}: данные не прошли.",
+    "noConnectionLine": "{name}: не удалось установить соединение с сервером.",
+    "cutAfterLine": "{name}: обрыв после {size}. Что-то по пути разорвало соединение.",
+    "cutFirstLine": "{name}: обрыв до того, как сервер подтвердил первую отправку.",
+    "stoppedAfterLine": "{name}: зависание после {size}, передача не возобновилась.",
+    "noAnswerLine": "{name}: 10 секунд без ответа, подтверждено {size}.",
+    "slowLine": "{name}, {connections}: низкая скорость, {speed}.",
+    "fasterLine": "{name}: 4 соединения вместе оказались в {times} раза быстрее одного.",
+    "highLatencyLine": "Высокая задержка: {time}.",
+    "jitterLine": "Задержка сильно колеблется: джиттер {time}.",
+    "lostLine": "Ping-запросы без ответа: {count} из {total}.",
+
+    "stopped": "Тест остановлен",
+    "stoppedLine": "Не уходите с этой страницы и не выключайте экран, пока идёт тест.",
+    "busy": "Сервер занят",
+    "busyLine": "Сервер занят другими тестами скорости. Повторите попытку через минуту.",
+    "linkEnded": "Ссылка больше не работает",
+    "linkEndedLine": "Эта ссылка больше не работает: попросите новую.",
+    "unreachable": "Сервер недоступен",
+    "unreachableLine": "Сервер перестал отвечать: соединение с ним прервалось.",
+    "failed": "Тест не удался",
+    "failedLine": "Тест не удался: {reason}",
+    "serverAnswered": "Сервер ответил кодом {status}.",
+
+    "server": "Сервер: {host}",
+    "dataUsed": "Израсходовано: около {size}",
+    "kb": "КБ",
+    "mb": "МБ",
+    "gb": "ГБ",
+    "ms": "мс",
+    "mbps": "Мбит/с"
+  },
+
+  "tr": {
+    "name": "Türkçe",
+
+    "title": "Hız testi",
+    "subtitle": "Bu sunucuya olan bağlantınızı ölçer.",
+    "language": "Dil",
+    "vpnOff": "Testin kendi ağınızı ölçmesi için önce tüm VPN'leri kapatın.",
+    "more": "Daha fazla bilgi",
+    "less": "Daha az göster",
+    "about": "Bu test sunucuya, herhangi bir web sitesine bağlanır gibi, VPN olmadan, sıradan bir web bağlantısıyla bağlanır. Test başarısız olursa veya bir sorun bulursa, sorun ağınızla bu sunucu arasındaki bağlantıdadır. Bu sunucuya kurulan bir VPN de aynı bağlantıyı kullanır; bu yüzden VPN protokolünü veya ayarlarını değiştirmek büyük olasılıkla işe yaramaz. Bunun yerine sonucu destek ekibine gönderin.",
+
+    "start": "Testi başlat",
+    "stop": "Durdur",
+    "again": "Yeniden test et",
+    "data": "Testin kullanabileceği veri",
+    "upTo": "En fazla {size}",
+    "dataHint": "Testin ne kadar veri kullanabileceğini seçin. Hızlı bir bağlantı daha fazlasını gerektirir.",
+    "copy": "Sonucu kopyala",
+    "copied": "Kopyalandı",
+    "copyHint": "Sonuç İngilizce olarak kopyalanır. Sonucu, size bu linki veren destek ekibine gönderin.",
+
+    "latency": "Gecikme",
+    "download": "İndirme",
+    "upload": "Yükleme",
+    "oneConnection": "1 bağlantı",
+    "fourConnections": "4 bağlantı",
+    "measuring": "ölçülüyor",
+    "stoppedNote": "durduruldu",
+    "pings": "{count}/{total} ping",
+    "soFar": "şu ana kadar {size}",
+    "jitter": "dalgalanma {time}",
+    "lost": "kayıp: {count}/{total}",
+
+    "details": "Ayrıntılar",
+    "connection": "Bağlantı",
+    "connectionNote": "kurulum",
+    "latencyNote": "gidiş dönüş",
+    "reused": "yeniden kullanıldı",
+    "reusedNote": "tarayıcı önceki bir bağlantıyı yeniden kullandı",
+    "setupFailed": "ilk istek başarısız oldu",
+    "setup": "TCP {tcp} · TLS {tls} · ilk bayt {firstByte}",
+    "lowest": "en düşük {time}",
+
+    "noData": "hiç veri geçmedi",
+    "noConnection": "bağlantı yok",
+    "cutAfter": "{size} sonrasında kesildi",
+    "cutFirst": "ilk yükleme bitmeden kesildi",
+    "stoppedAfter": "{size} sonrasında durdu",
+    "noAnswer": "10 sn yanıt yok, {size} onaylandı",
+    "fewConnections": "{total} bağlantıdan yalnızca {count} tanesi başladı",
+
+    "ok": "Sorun bulunamadı",
+    "okLine": "Kesinti, duraksama, yavaşlık veya gecikme sorunu bulunamadı.",
+    "warn": "Olası sorun",
+    "bad": "Sorun bulundu",
+    "noDataLine": "{name}: hiç veri geçmedi.",
+    "noConnectionLine": "{name}: sunucuya bağlantı kurulamadı.",
+    "cutAfterLine": "{name}: {size} sonrasında kesildi. Yol üzerindeki bir şey bağlantıyı sonlandırdı.",
+    "cutFirstLine": "{name}: sunucu ilk yüklemeyi onaylamadan kesildi.",
+    "stoppedAfterLine": "{name}: {size} sonrasında durdu ve devam etmedi.",
+    "noAnswerLine": "{name}: {size} onaylandıktan sonra 10 saniye boyunca yanıt gelmedi.",
+    "slowLine": "{name} ({connections}) yavaş: {speed}.",
+    "fasterLine": "{name}: 4 bağlantının toplam hızı, tek bağlantının {times} katıydı.",
+    "highLatencyLine": "Gecikme yüksek: {time}.",
+    "jitterLine": "Gecikme çok değişiyor: dalgalanma {time}.",
+    "lostLine": "{total} pingden {count} tanesi yanıtsız kaldı.",
+
+    "stopped": "Test durduruldu",
+    "stoppedLine": "Test bitene kadar bu sayfayı ekranda açık tutun.",
+    "busy": "Sunucu meşgul",
+    "busyLine": "Sunucu diğer hız testleriyle meşgul. Bir dakika sonra yeniden deneyin.",
+    "linkEnded": "Link artık çalışmıyor",
+    "linkEndedLine": "Bu link artık çalışmıyor: yeni bir link isteyin.",
+    "unreachable": "Sunucuya ulaşılamıyor",
+    "unreachableLine": "Sunucu yanıt vermeyi bıraktı: bağlantı koptu.",
+    "failed": "Test başarısız oldu",
+    "failedLine": "Test başarısız oldu: {reason}",
+    "serverAnswered": "Sunucu {status} yanıtını verdi.",
+
+    "server": "Sunucu: {host}",
+    "dataUsed": "Kullanılan veri: yaklaşık {size}",
+    "kb": "KB",
+    "mb": "MB",
+    "gb": "GB",
+    "ms": "ms",
+    "mbps": "Mbit/s"
+  },
+
+  "zh": {
+    "name": "中文",
+
+    "title": "测速",
+    "subtitle": "测量您到此服务器的连接。",
+    "language": "语言",
+    "vpnOff": "请先关闭所有 VPN，让测试测量您自己的网络。",
+    "more": "更多信息",
+    "less": "收起",
+    "about": "此测试像打开任何网站一样，通过普通的网页连接访问服务器，不经过 VPN。如果测试失败或发现问题，说明问题出在您的网络与此服务器之间的连接上。连接此服务器的 VPN 也走同一条连接，因此更改 VPN 协议或设置很可能不会有帮助，请将结果发送给客服团队。",
+
+    "start": "开始测试",
+    "stop": "停止",
+    "again": "重新测试",
+    "data": "测试可以使用的流量",
+    "upTo": "最多 {size}",
+    "dataHint": "请选择测试可以使用多少流量。连接越快，需要的流量越多。",
+    "copy": "复制结果",
+    "copied": "已复制",
+    "copyHint": "结果将以英文复制。请发送给向您提供此链接的客服团队。",
+
+    "latency": "延迟",
+    "download": "下载",
+    "upload": "上传",
+    "oneConnection": "1 个连接",
+    "fourConnections": "4 个连接",
+    "measuring": "测量中",
+    "stoppedNote": "已停止",
+    "pings": "ping {count}/{total}",
+    "soFar": "目前 {size}",
+    "jitter": "抖动 {time}",
+    "lost": "丢失 {count}/{total}",
+
+    "details": "详细信息",
+    "connection": "连接",
+    "connectionNote": "建立连接的时间",
+    "latencyNote": "往返",
+    "reused": "已复用",
+    "reusedNote": "浏览器复用了之前的连接",
+    "setupFailed": "首次请求失败",
+    "setup": "TCP {tcp} · TLS {tls} · 首字节 {firstByte}",
+    "lowest": "最低 {time}",
+
+    "noData": "没有数据通过",
+    "noConnection": "无法连接",
+    "cutAfter": "传输 {size} 后中断",
+    "cutFirst": "首次上传完成前中断",
+    "stoppedAfter": "传输 {size} 后停滞",
+    "noAnswer": "10 秒无响应，已确认 {size}",
+    "fewConnections": "{total} 个连接中只有 {count} 个开始传输",
+
+    "ok": "未发现问题",
+    "okLine": "未发现中断、停滞、速度慢或延迟问题。",
+    "warn": "可能存在问题",
+    "bad": "发现问题",
+    "noDataLine": "{name}：没有数据通过。",
+    "noConnectionLine": "{name}：与服务器的连接失败。",
+    "cutAfterLine": "{name}：传输 {size} 后中断，途中有某个环节切断了连接。",
+    "cutFirstLine": "{name}：在服务器确认首次上传之前中断。",
+    "stoppedAfterLine": "{name}：传输 {size} 后停滞，没有继续。",
+    "noAnswerLine": "{name}：确认 {size} 后，10 秒内没有收到响应。",
+    "slowLine": "{name}（{connections}）速度慢：{speed}。",
+    "fasterLine": "{name}：4 个连接同时传输的速度是单个连接的 {times} 倍。",
+    "highLatencyLine": "延迟较高：{time}。",
+    "jitterLine": "延迟波动很大：抖动 {time}。",
+    "lostLine": "{total} 次 ping 中有 {count} 次没有响应。",
+
+    "stopped": "测试已停止",
+    "stoppedLine": "测试结束前，请让此页面一直显示在屏幕上。",
+    "busy": "服务器繁忙",
+    "busyLine": "服务器正忙于其他测速，请一分钟后重试。",
+    "linkEnded": "链接已失效",
+    "linkEndedLine": "此链接已失效，请索取新链接。",
+    "unreachable": "无法访问服务器",
+    "unreachableLine": "服务器停止响应：与服务器的连接已断开。",
+    "failed": "测试失败",
+    "failedLine": "测试失败：{reason}",
+    "serverAnswered": "服务器返回了 {status}。",
+
+    "server": "服务器：{host}",
+    "dataUsed": "已用流量：约 {size}",
+    "kb": "KB",
+    "mb": "MB",
+    "gb": "GB",
+    "ms": "ms",
+    "mbps": "Mbit/s"
+  }
+}
 </script>
 </body>
 </html>

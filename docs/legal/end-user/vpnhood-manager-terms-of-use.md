@@ -55,6 +55,19 @@ We reserve the right to limit or prohibit orders that, in our sole judgment, app
 
 You agree to provide current, complete, and accurate purchase and account information for all purchases made through our Service. You agree to promptly update your account and other information, including your email address and credit card numbers and expiration dates, so that we can complete your transactions and contact you as needed.  
 
+## PAID PLANS, RENEWALS, AND REFUNDS
+
+VpnHood! MANAGER has a free plan and paid plans. It shows you what each plan covers and its price, in US dollars, before you order.
+
+- **Payment.** A paid plan is for one project. You pay for it a month at a time, in advance, on our payment page.
+- **Renewal.** A plan renews automatically only if you agree to it, when you pay or later on the Billing page. We then charge your saved payment method for the next month when the paid month ends, until you cancel the plan or turn automatic payment off, which you can do at any time. If you have not agreed, or the charge is refused, we email the project's owners, and the next month is yours to pay.
+- **A month that is not paid.** The project keeps its plan for 7 days after the paid month ends. It then moves to the free plan.
+- **Changing the plan.** A bigger plan starts when you pay for it, and the unused part of the month you paid for is taken off its price. A smaller plan starts when the paid month ends.
+- **Going over the plan.** Nothing a project has is stopped or deleted for being over its plan. A project that stays more than 20% over its plan's active devices for a whole month moves to the plan that fits at its next renewal, and we email its owners first.
+- **Canceling.** An owner of the project can cancel its plan at any time on the Billing page. The plan stays active until the paid month ends, the project then moves to the free plan, and nobody is charged for it again.
+- **Refunds.** Canceling a plan or deleting a project does not refund the month already paid. If a payment went wrong, write to [support@vpnhood.com](mailto:support@vpnhood.com), and we will put it right. These terms do not limit any right to a refund or to withdraw from a purchase that the law of your country gives you.
+- **Price changes.** A new price applies to later months, never to one you have paid. We do not charge your saved payment method more than you last agreed to: we ask you first.
+
 ## PERSONAL INFORMATION
 
 Our Privacy Policy governs your submission of personal information through the Service.

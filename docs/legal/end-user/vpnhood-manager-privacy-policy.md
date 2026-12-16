@@ -1,6 +1,6 @@
 # VpnHood! MANAGER - Privacy Policy
 
-*Effective: 2026-11-16.*
+*Effective: 2026-12-16.*
 
 **PLEASE NOTE:** This privacy policy applies just to "VpnHood! MANAGER". To see the privacy policies of our other products, visit the following page: https://www.vpnhood.com/legal/  
 
@@ -21,6 +21,14 @@ If you choose to use our service, you agree to the collection and use of informa
 ## Sign up for VpnHood! MANAGER
 
 **Email address.** We store your email address and public profile as part of the registration process. It is necessary to create a VpnHood! MANAGER account.  
+
+## Payments
+
+**Invoices.** If you pay for a plan, we keep its invoices: the project, the plan, the amounts and the dates, and the name and email address of the person who paid.  
+
+**The payment.** It goes through PaymentHood, our own payment service, and the payment provider you choose on the payment page: Stripe, PayPal or OxaPay. The provider receives the amount, what it is for, and your name and email address, and you give it your payment details. We do not receive your full card number.  
+
+**A saved payment method.** If you save one on the payment page, the provider keeps it, and we charge it only as you agreed. You can remove it at any time, from the Billing page.  
 
 ## VpnHood Server IP
 
@@ -62,7 +70,7 @@ You can choose one of the following options for your clients' Activities, and yo
 
 ## Your Data
 
-We do not sell or share any data of you and your clients with any third party.  
+We do not sell any data of you and your clients. We share none of it with any third party, except what a payment needs, as described under Payments.  
 
 ## How Long We Keep Data
 
@@ -72,6 +80,7 @@ We do not sell or share any data of you and your clients with any third party.
 - **What you delete:** access keys, servers, server farms, certificates and profiles you delete are removed 6 months later.  
 - **Unused free projects:** a free project that was never used is deleted 6 months after it was created. A free project that has had no activity for a year gets one email to its people, and is deleted 30 days later unless someone uses it in the meantime. Paid projects are never deleted this way.  
 - **Deleted projects:** when you delete a project, we remove it and everything in it 30 days later.  
+- **Invoices:** for as long as we must keep records of our sales, also after the project or your account is deleted.  
 - **Your account:** if you have no project and have not signed in for a year, we delete your account.  
 
 ## Delete Your Account

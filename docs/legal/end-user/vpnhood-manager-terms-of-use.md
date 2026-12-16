@@ -1,5 +1,7 @@
 # VpnHood! MANAGER - Terms of Use
 
+*Effective: 2026-12-16.*
+
 ## SUMMARY (SIMPLIFIED)
 
 We have limited liability, and you are not permitted to engage in any illegal activity, as per the country that hosts our VpnHood Server. We want you to know that you are responsible for any unlawful activity by your clients. We reserve the right to suspend our service at any time. Please read these Terms of Use carefully.
@@ -60,7 +62,7 @@ You agree to provide current, complete, and accurate purchase and account inform
 VpnHood! MANAGER has a free plan and paid plans. It shows you what each plan covers and its price, in US dollars, before you order.
 
 - **Payment.** A paid plan is for one project. You pay for it a month at a time, in advance, on our payment page.
-- **Renewal.** A plan renews automatically only if you agree to it, when you pay or later on the Billing page. We then charge your saved payment method for the next month when the paid month ends, until you cancel the plan or turn automatic payment off, which you can do at any time. If you have not agreed, or the charge is refused, we email the project's owners, and the next month is yours to pay.
+- **Renewal.** When you order a plan, automatic renewal is on unless you turn it off before you pay. You can also turn it off, or on again, at any time on the Billing page. If you pay with it on, you agree that we charge your saved payment method for the next month each time a paid month ends, until you cancel the plan or turn automatic payment off. If it is off, or the charge is refused, we email the project's owners, and the next month is yours to pay.
 - **A month that is not paid.** The project keeps its plan for 7 days after the paid month ends. It then moves to the free plan.
 - **Changing the plan.** A bigger plan starts when you pay for it, and the unused part of the month you paid for is taken off its price. A smaller plan starts when the paid month ends.
 - **Going over the plan.** Nothing a project has is stopped or deleted for being over its plan. A project that stays more than 20% over its plan's active devices for a whole month moves to the plan that fits at its next renewal, and we email its owners first.

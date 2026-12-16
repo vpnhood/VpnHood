@@ -6,20 +6,30 @@
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
 <title data-text="title">Speed test</title>
-<link rel="icon" href="data:,">
+<!-- the tab's icon, a speed dial: inline, as everything on this page -->
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' stroke='white' stroke-width='3' stroke-linecap='round'%3E%3Crect width='32' height='32' rx='8' fill='%232563eb' stroke='none'/%3E%3Cpath d='M7 22a10.2 10.2 0 1 1 18 0M16 18.8l4.2-5' fill='none'/%3E%3Ccircle cx='16' cy='18.8' r='1.1' fill='white'/%3E%3C/svg%3E">
+<script>
+  // Light or dark: the system's mode, until the button picks the other for as long as the tab is open. Up here, as a
+  // dark page would flash white while a slow line brings the rest
+  const systemDark = matchMedia('(prefers-color-scheme: dark)');
+  function showMode() {
+    document.documentElement.classList.toggle('dark', history.state?.isDark ?? systemDark.matches);
+  }
+  showMode();
+  systemDark.addEventListener('change', showMode);
+</script>
 <style>
   :root {
-    color-scheme: light dark;
+    color-scheme: light;
     --bg: #f3f5f8; --card: #fff; --text: #172033; --muted: #5f687b; --line: #e3e7ee; --soft: #eef2f7;
     --accent: #2563eb; --track: #dce6fc; --on-accent: #fff;
     --ok: #12804a; --warn: #a86400; --bad: #c9301f;
   }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #0e1117; --card: #171b23; --text: #e8ebf1; --muted: #9aa3b5; --line: #2a303c; --soft: #1d222c;
-      --accent: #6b9bff; --track: #24324f; --on-accent: #0b1020;
-      --ok: #3cc47c; --warn: #f0ad3d; --bad: #ff6b5d;
-    }
+  :root.dark {
+    color-scheme: dark;
+    --bg: #0e1117; --card: #171b23; --text: #e8ebf1; --muted: #9aa3b5; --line: #2a303c; --soft: #1d222c;
+    --accent: #6b9bff; --track: #24324f; --on-accent: #0b1020;
+    --ok: #3cc47c; --warn: #f0ad3d; --bad: #ff6b5d;
   }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
@@ -107,8 +117,11 @@
   button { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
   button .icon { width: 18px; height: 18px; }
   select { appearance: none; font-size: 16px; padding-inline: 14px 36px; } /* smaller text makes an iPhone zoom in */
-  .language { width: fit-content; margin-inline-start: auto; color: var(--muted); }
-  .language select { field-sizing: content; padding: 6px 24px; border: 0; background: none; color: inherit; }
+  .bar { display: flex; align-items: center; justify-content: flex-end; gap: 6px; color: var(--muted); }
+  .bar button, .bar select { border: 0; background: none; color: inherit; }
+  .bar button { padding: 8px; }
+  .dark .to-dark, :root:not(.dark) .to-light { display: none; }
+  .language select { field-sizing: content; padding: 6px 24px; }
   .language .icon { inset-inline-end: 0; }
   .language .icon:first-child { inset-inline: 0 auto; }
   button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
@@ -157,6 +170,8 @@
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-dark" viewBox="0 0 24 24"><path d="M20.5 14.3A8.9 8.9 0 1 1 9.7 3.5a7.2 7.2 0 0 0 10.8 10.8z"/></symbol>
+  <symbol id="i-light" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></symbol>
   <symbol id="i-language" viewBox="0 0 24 24"><path d="M8 2.8v2.7M2.5 5.5h11M11.3 5.5c-1 4-3.9 7.3-8.1 9.2M5 8.7c1.2 2.4 3.1 4.3 5.6 5.6"/><path d="m12.3 21.2 4.6-10.7 4.6 10.7M13.9 17.6h6"/></symbol>
   <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v5.5M12 7.6v.1"/></symbol>
   <symbol id="i-ok" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="m7.8 12.4 2.9 2.9 5.6-6"/></symbol>
@@ -172,11 +187,17 @@
 
 <!-- every data-text names a text of the "words" section at the end of this file -->
 <main hidden>
-  <div class="pick language">
-    <svg class="icon" aria-hidden="true"><use href="#i-language"/></svg>
-    <label class="sr-only" for="language" data-text="language"></label>
-    <select id="language"></select>
-    <svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>
+  <div class="bar">
+    <button id="mode" type="button">
+      <svg class="icon to-dark" aria-hidden="true"><use href="#i-dark"/></svg><span class="sr-only to-dark" data-text="darkMode"></span>
+      <svg class="icon to-light" aria-hidden="true"><use href="#i-light"/></svg><span class="sr-only to-light" data-text="lightMode"></span>
+    </button>
+    <div class="pick language">
+      <svg class="icon" aria-hidden="true"><use href="#i-language"/></svg>
+      <label class="sr-only" for="language" data-text="language"></label>
+      <select id="language"></select>
+      <svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>
+    </div>
   </div>
   <header class="top">
     <div><h1 data-text="title"></h1><p class="sub" data-text="subtitle"></p></div>
@@ -950,7 +971,12 @@ $('action').addEventListener('click', () => run ? run.abort() : start());
 $('copy').addEventListener('click', copyReport);
 $('language').addEventListener('change', () => {
   setLanguage($('language').value);
-  history.replaceState(null, '', '#' + language); // a reload keeps the choice, and so does the link sent on
+  history.replaceState(history.state, '', '#' + language); // a reload keeps the choice, and so does the link sent on
+});
+$('mode').addEventListener('click', () => {
+  const isDark = !document.documentElement.classList.contains('dark');
+  history.replaceState(isDark === systemDark.matches ? null : { isDark }, ''); // in the system's mode again, it follows the system
+  showMode();
 });
 addEventListener('hashchange', () => setLanguage(findLanguage()));
 
@@ -973,6 +999,8 @@ document.querySelector('main').hidden = false;
     "title": "Speed test",
     "subtitle": "Measures your connection to this server.",
     "language": "Language",
+    "darkMode": "Dark mode",
+    "lightMode": "Light mode",
     "vpnOff": "Turn off any VPN first, so the test sees your own network.",
     "more": "More info",
     "less": "Show less",
@@ -1063,6 +1091,8 @@ document.querySelector('main').hidden = false;
     "title": "اختبار السرعة",
     "subtitle": "يقيس اتصالك بهذا الخادم.",
     "language": "اللغة",
+    "darkMode": "الوضع الداكن",
+    "lightMode": "الوضع الفاتح",
     "vpnOff": "أوقف أي VPN أولًا، ليقيس الاختبار شبكتك نفسها.",
     "more": "مزيد من المعلومات",
     "less": "عرض أقل",
@@ -1151,6 +1181,8 @@ document.querySelector('main').hidden = false;
     "title": "Geschwindigkeitstest",
     "subtitle": "Misst Ihre Verbindung zu diesem Server.",
     "language": "Sprache",
+    "darkMode": "Dunkler Modus",
+    "lightMode": "Heller Modus",
     "vpnOff": "Schalten Sie zuerst jedes VPN aus, damit der Test Ihr eigenes Netzwerk misst.",
     "more": "Mehr Infos",
     "less": "Weniger anzeigen",
@@ -1239,6 +1271,8 @@ document.querySelector('main').hidden = false;
     "title": "Prueba de velocidad",
     "subtitle": "Mide tu conexión con este servidor.",
     "language": "Idioma",
+    "darkMode": "Modo oscuro",
+    "lightMode": "Modo claro",
     "vpnOff": "Desactiva primero cualquier VPN para que la prueba mida tu propia red.",
     "more": "Más información",
     "less": "Mostrar menos",
@@ -1328,6 +1362,8 @@ document.querySelector('main').hidden = false;
     "title": "تست سرعت",
     "subtitle": "اتصال شما به این سرور را می‌سنجد.",
     "language": "زبان",
+    "darkMode": "حالت تاریک",
+    "lightMode": "حالت روشن",
     "vpnOff": "ابتدا VPN را خاموش کنید تا شبکه خودتان سنجیده شود.",
     "more": "اطلاعات بیشتر",
     "less": "نمایش کمتر",
@@ -1416,6 +1452,8 @@ document.querySelector('main').hidden = false;
     "title": "Test de débit",
     "subtitle": "Mesure votre connexion à ce serveur.",
     "language": "Langue",
+    "darkMode": "Mode sombre",
+    "lightMode": "Mode clair",
     "vpnOff": "Désactivez d'abord tout VPN, afin que le test mesure votre propre réseau.",
     "more": "Plus d'infos",
     "less": "Afficher moins",
@@ -1504,6 +1542,8 @@ document.querySelector('main').hidden = false;
     "title": "स्पीड टेस्ट",
     "subtitle": "इस सर्वर से आपके कनेक्शन को मापता है।",
     "language": "भाषा",
+    "darkMode": "डार्क मोड",
+    "lightMode": "लाइट मोड",
     "vpnOff": "पहले हर VPN बंद करें, ताकि टेस्ट आपके अपने नेटवर्क को मापे।",
     "more": "और जानकारी",
     "less": "कम दिखाएँ",
@@ -1592,6 +1632,8 @@ document.querySelector('main').hidden = false;
     "title": "Test di velocità",
     "subtitle": "Misura la tua connessione a questo server.",
     "language": "Lingua",
+    "darkMode": "Modalità scura",
+    "lightMode": "Modalità chiara",
     "vpnOff": "Disattiva prima qualsiasi VPN, così il test misura la tua rete.",
     "more": "Più informazioni",
     "less": "Mostra meno",
@@ -1680,6 +1722,8 @@ document.querySelector('main').hidden = false;
     "title": "Teste de velocidade",
     "subtitle": "Mede a sua ligação a este servidor.",
     "language": "Idioma",
+    "darkMode": "Modo escuro",
+    "lightMode": "Modo claro",
     "vpnOff": "Desligue primeiro qualquer VPN, para que o teste meça a sua própria rede.",
     "more": "Mais informações",
     "less": "Mostrar menos",
@@ -1768,6 +1812,8 @@ document.querySelector('main').hidden = false;
     "title": "Teste de velocidade",
     "subtitle": "Mede sua conexão com este servidor.",
     "language": "Idioma",
+    "darkMode": "Modo escuro",
+    "lightMode": "Modo claro",
     "vpnOff": "Desligue primeiro qualquer VPN, para que o teste meça a sua própria rede.",
     "more": "Mais informações",
     "less": "Mostrar menos",
@@ -1856,6 +1902,8 @@ document.querySelector('main').hidden = false;
     "title": "Тест скорости",
     "subtitle": "Измеряет ваше соединение с этим сервером.",
     "language": "Язык",
+    "darkMode": "Тёмная тема",
+    "lightMode": "Светлая тема",
     "vpnOff": "Сначала отключите все VPN, чтобы тест измерил вашу собственную сеть.",
     "more": "Подробнее",
     "less": "Свернуть",
@@ -1944,6 +1992,8 @@ document.querySelector('main').hidden = false;
     "title": "Hız testi",
     "subtitle": "Bu sunucuya olan bağlantınızı ölçer.",
     "language": "Dil",
+    "darkMode": "Koyu mod",
+    "lightMode": "Açık mod",
     "vpnOff": "Testin kendi ağınızı ölçmesi için önce tüm VPN'leri kapatın.",
     "more": "Daha fazla bilgi",
     "less": "Daha az göster",
@@ -2032,6 +2082,8 @@ document.querySelector('main').hidden = false;
     "title": "测速",
     "subtitle": "测量您到此服务器的连接。",
     "language": "语言",
+    "darkMode": "深色模式",
+    "lightMode": "浅色模式",
     "vpnOff": "请先关闭所有 VPN，让测试测量您自己的网络。",
     "more": "更多信息",
     "less": "收起",

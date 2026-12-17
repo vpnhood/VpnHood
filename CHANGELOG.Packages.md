@@ -1,5 +1,6 @@
 # Latest
 
+* Security: VpnHood.Net.Quic.MsQuic and VpnHood.Net.Quic.Android bring MsQuic with Microsoft's fixes through 2026-12-08, CVE-2026-135352 among them: Microsoft.Native.Quic.MsQuic.OpenSSL 2.6.5 on Windows, and VpnHood.Net.Quic.MsQuic.LinuxNative and VpnHood.Net.Quic.MsQuic.AndroidNative 9.0.22 on Linux and Android
 * Feature: ServerConfig.SpeedTestKey (VpnHood.Core.Server.Access) turns on the server's speed test, a page and endpoints under `/speedtest/{key}/` that measure the connection to the server without the VPN; null keeps it off
 * Feature: SpeedTestKeys.FromServerSecret (VpnHood.Core.Common) gives the speed test key a server's secret makes, which a server with its speed test on takes beside its own key, so an app can run the speed test with its access key
 * Feature: NetFilterOptions.BlockBitTorrent (VpnHood.Core.Server.Access) has the server block the BitTorrent it recognizes by how its messages begin, over TCP and UDP, and, while a client shows any and for 10 minutes after, that client's new TCP connections to ports from 1024 up whose first bytes look like an encrypted peer's; null is off

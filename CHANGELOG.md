@@ -1,5 +1,6 @@
 # Latest
 
+* Security: The QUIC protocol has Microsoft's latest security fixes #android #windows #linux #openwrt
 * Feature: On Apple TV, the app connects with the QUIC protocol too when you choose it, where it had TCP only #ios
 * Update: Persian is shown in the Vazirmatn font, and Arabic in Noto Sans Arabic
 * Fix: Several fixes to ads, Always On, Google sign-in and redeemed codes when the connection or the account changes

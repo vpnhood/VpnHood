@@ -1,5 +1,6 @@
 # Latest
 
+* Security: On Linux, QUIC has Microsoft's latest fixes, among them one that let anyone who reached the QUIC port run code on the server (CVE-2026-135352) #linux
 * Feature: `BlockBitTorrent` in a server's NetFilter, off by default, refuses its users' BitTorrent on any port, as it can get a server's IP address reported for copyright. It knows it by how its messages begin and reads no domain or URL. It stops most of it, not all: some encrypted connections, for example, may still get through. While it sees a user running a torrent app, and for 10 minutes after, it also refuses that user's new TCP connections to ports from 1024 up that look encrypted from their first byte, as encrypted torrent connections do, so some proxies, other VPNs and cryptocurrency nodes may not connect meanwhile; apps that use TLS are not affected
 * Update: The speed test page leads with its result: a live figure while it runs, then its verdict and the three measures people ask about (latency, download and upload), with Copy result as its first button and every measure under Details
 * Update: The speed test page waits for its Start test button, and its user picks how much data it may use: up to 50, 100 or 200 MB

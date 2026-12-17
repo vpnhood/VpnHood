@@ -1,0 +1,77 @@
+name: MsQuic security check
+
+# Fails when Microsoft has published a security fix of MsQuic after our fork last took Microsoft's code, and GitHub then
+# emails the failure to the account that set the schedule. VpnHood's apps and servers on Linux and Android run the MsQuic
+# that fork builds (vpnhood/VpnHood.Net.Quic.MsQuic.AndroidNative), which no Dependabot alert can name, and GitHub's
+# advisory database misses some of MsQuic's fixes (2026's October and November ones). Microsoft's own list has them all.
+#
+# The fork's last take of Microsoft's code is its newest merge commit whose second parent is Microsoft's, a commit
+# microsoft/msquic has. The check passes again once the fork merges Microsoft's code anew (the fork's
+# android/DEV-GUIDE.md, "Updating from upstream msquic") and VpnHood takes the packages that push publishes.
+# A run by hand with an earlier date in "since" shows the alert.
+
+on:
+  schedule:
+    - cron: "23 7 * * *"   # every day, 07:23 UTC
+  workflow_dispatch:
+    inputs:
+      since:
+        description: "To see the alert: a date, as 2026-12-01, taken as the fork's last merge"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    # VpnHood's own build: a fork of VpnHood that builds its own MsQuic watches its own
+    if: github.repository_owner == 'vpnhood'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      FORK: vpnhood/VpnHood.Net.Quic.MsQuic.AndroidNative
+      SINCE: ${{ inputs.since }}
+    steps:
+      - name: Compare Microsoft's advisories with the fork's last merge
+        run: |
+          set -euo pipefail
+          merged=$SINCE
+          if [ -z "$merged" ]; then
+            # newest first; a commit of the fork's own is not found in microsoft/msquic
+            for page in 1 2 3; do
+              merges=$(gh api "repos/$FORK/commits?sha=main&per_page=100&page=$page" \
+                --jq '.[] | select((.parents | length) == 2) | .sha + "," + .parents[1].sha + "," + .commit.committer.date')
+              for merge in $merges; do
+                IFS=, read -r sha parent date <<< "$merge"
+                if gh api "repos/microsoft/msquic/commits/$parent" --jq .sha > /dev/null 2>&1; then
+                  merged=$date
+                  echo "The fork last merged Microsoft's code in ${sha:0:9}, on $merged."
+                  break 2
+                fi
+              done
+            done
+          fi
+          if [ -z "$merged" ]; then
+            echo "::error::None of the fork's last 300 commits merges Microsoft's code: look at its history by hand."
+            exit 1
+          fi
+
+          newer=$(gh api "repos/microsoft/msquic/security-advisories?state=published&per_page=100" --paginate \
+            --jq ".[] | select(.withdrawn_at == null and .published_at > \"$merged\") | \"\(.published_at[0:10]) \(.severity) \(.cve_id // .ghsa_id) \(.html_url)\"")
+          if [ -z "$newer" ]; then
+            echo "Microsoft has published no MsQuic security fix since."
+            exit 0
+          fi
+
+          echo "$newer"
+          {
+            echo "### MsQuic security fixes published after the fork's last merge of Microsoft's code"
+            echo
+            while IFS= read -r line; do echo "- $line"; done <<< "$newer"
+            echo
+            echo "Merge Microsoft's code into the fork (its android/DEV-GUIDE.md), then take the packages that push publishes."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::Microsoft published MsQuic security fixes after the fork last merged their code: merge again (the fork's android/DEV-GUIDE.md) and take the packages that push publishes."
+          exit 1

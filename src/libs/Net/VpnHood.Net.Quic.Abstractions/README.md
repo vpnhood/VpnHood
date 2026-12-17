@@ -68,7 +68,9 @@ had to add as root. Every Linux publish carries the library in the app's folder,
 before any copy the system has, so the Linux packages, the OpenWrt packages and the server's Docker image need nothing
 installed, and a server installed without root has QUIC too. Each build is checked before it is published, on x64 and
 arm64, in 14 glibc distributions and Alpine; the fork's `linux/README.md` says why and how, and what it gives up: a fix
-to MsQuic or its OpenSSL reaches the apps with a VpnHood release, not with the system's updates.
+to MsQuic or its OpenSSL reaches the apps with a VpnHood release, not with the system's updates. No Dependabot alert
+can name a library built there, so the `msquic_security_check` workflow reads Microsoft's MsQuic security advisories
+every day and fails when one is newer than the fork's last merge of Microsoft's code.
 
 ### Client — the QUIC of the client's socket factory
 `IQuicClientFactory` is the platform's QUIC:

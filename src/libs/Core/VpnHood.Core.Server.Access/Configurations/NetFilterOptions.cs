@@ -5,7 +5,7 @@ using VpnHood.Net.Toolkit.Utils;
 namespace VpnHood.Core.Server.Access.Configurations;
 
 /// <summary>
-/// Represents which destinations the server's clients may reach, and what their VPN adapters capture.
+/// Represents which of its clients' traffic the server lets through, and what their VPN adapters capture.
 /// </summary>
 /// <remarks>
 /// A setting left <see langword="null"/> takes its default, which the property of its name ending in <c>Value</c>
@@ -71,6 +71,20 @@ public class NetFilterOptions
     /// </summary>
     public IReadOnlyList<PortRange>? BlockUdpPorts { get; set; }
 
+    /// <summary>
+    /// Gets or sets a value indicating whether the server blocks the BitTorrent traffic it recognizes, or
+    /// <see langword="null"/> for <see langword="false"/>.
+    /// </summary>
+    /// <remarks>
+    /// The server recognizes it by how its messages begin, whatever their ports, and reads no domain name or URL. What it
+    /// cannot recognize passes, and so does a connection that is open already when the block is turned on. While a client
+    /// shows BitTorrent, and for 10 minutes after, the server also blocks its new TCP connections to a port from 1024 up
+    /// that open with the random bytes of an encrypted peer. Another app's encrypted protocol that opens so, as some
+    /// proxies' do, is blocked with them; TLS is not. With <see cref="SessionOptions.AllowUdpPacket"/> off, the server sees
+    /// less of BitTorrent, and blocks less.
+    /// </remarks>
+    public bool? BlockBitTorrent { get; set; }
+
     /// <summary>Gets <see cref="NetworkIsolation"/>, or its default, <see langword="true"/>.</summary>
     [JsonIgnore]
     public bool NetworkIsolationValue => NetworkIsolation ?? true;
@@ -94,6 +108,10 @@ public class NetFilterOptions
     [JsonIgnore]
     public IReadOnlyList<PortRange> BlockUdpPortsValue => BlockUdpPorts ?? [];
 
+    /// <summary>Gets <see cref="BlockBitTorrent"/>, or its default, <see langword="false"/>.</summary>
+    [JsonIgnore]
+    public bool BlockBitTorrentValue => BlockBitTorrent ?? false;
+
     /// <summary>Copies over these options each one another set sets.</summary>
     /// <param name="obj">The options that win where they are set.</param>
     public void Merge(NetFilterOptions obj)
@@ -107,6 +125,7 @@ public class NetFilterOptions
         if (obj.BlockIpV6 != null) BlockIpV6 = obj.BlockIpV6;
         if (obj.BlockTcpPorts != null) BlockTcpPorts = obj.BlockTcpPorts;
         if (obj.BlockUdpPorts != null) BlockUdpPorts = obj.BlockUdpPorts;
+        if (obj.BlockBitTorrent != null) BlockBitTorrent = obj.BlockBitTorrent;
     }
 
     /// <summary>
@@ -119,6 +138,7 @@ public class NetFilterOptions
         BlockIpV6 = BlockIpV6Value;
         BlockTcpPorts = BlockTcpPortsValue;
         BlockUdpPorts = BlockUdpPortsValue;
+        BlockBitTorrent = BlockBitTorrentValue;
     }
 
     /// <summary>

@@ -293,7 +293,9 @@ public class VpnHoodServer : IAsyncDisposable, IDisposable
                 IpMapper = _netFilter.IpMapper
             };
 
-            SessionManager.Configure(new SessionPolicy(netFilter, serverConfig.SessionOptions, serverConfig.TrackingOptions));
+            SessionManager.Configure(new SessionPolicy(netFilter, serverConfig.NetFilterOptions,
+                serverConfig.SessionOptions, serverConfig.TrackingOptions));
+
             WarnIfProbeResistanceIsOff();
 
             // The sessions it had before a restart, once, before the listeners take their requests: a session takes

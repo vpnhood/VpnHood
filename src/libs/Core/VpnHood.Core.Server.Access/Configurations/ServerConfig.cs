@@ -23,7 +23,7 @@ public class ServerConfig
     [JsonPropertyName("Session")]
     public SessionOptions SessionOptions { get; set; } = new();
 
-    /// <summary>Gets or sets which destinations the server's clients may reach.</summary>
+    /// <summary>Gets or sets which of its clients' traffic the server lets through.</summary>
     [JsonPropertyName("NetFilter")]
     public NetFilterOptions NetFilterOptions { get; set; } = new();
 

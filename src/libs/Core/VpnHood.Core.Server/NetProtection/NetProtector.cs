@@ -1,5 +1,6 @@
 using VpnHood.Core.Filtering.Abstractions;
 using VpnHood.Core.Tunneling;
+using VpnHood.Core.Tunneling.Connections;
 using VpnHood.Net.Packets;
 using VpnHood.Net.Packets.Extensions;
 using VpnHood.Net.Toolkit.Logging;
@@ -8,8 +9,10 @@ using VpnHood.Net.Toolkit.Utils;
 
 namespace VpnHood.Core.Server.NetProtection;
 
-// A session's limits on what its client sends; the server's NetFilter is the same for every session
-internal sealed class NetProtector(NetProtectorOptions options, LogScope logScope) : IDisposable
+// A session's limits on what its client sends, and its block of BitTorrent; the server's NetFilter is the same for every
+// session, and judges a flow by where it goes, never by what it carries
+internal sealed class NetProtector(NetProtectorOptions options, LogScope logScope, INetProtectorCallbacks callbacks)
+    : IDisposable
 {
     private const byte TcpSynFlag = 0b0000_0010;
     private const byte TcpAckFlag = 0b0001_0000;
@@ -38,6 +41,8 @@ internal sealed class NetProtector(NetProtectorOptions options, LogScope logScop
         "Some fragments and IPv6 packets with unread extension headers have been dropped.", GeneralEventId.NetProtect,
         logScope);
 
+    private readonly BitTorrentBlocker _bitTorrentBlocker = new(options.BlockBitTorrent, logScope, callbacks);
+
     // its reporter takes each refusal once
     public int NetScanErrorCount => _netScanReporter.TotalEventCount;
 
@@ -53,21 +58,43 @@ internal sealed class NetProtector(NetProtectorOptions options, LogScope logScop
         return false;
     }
 
-    // false for a packet over its limit
+    // false for a packet over its limit, or of BitTorrent where the server blocks it
     public bool VerifyPacket(IpPacket ipPacket, IpProtocol protocol, IpEndPointValue destinationEndPoint)
     {
+        // the header is the one the destination was read from
+        return protocol switch {
+            IpProtocol.Tcp => VerifyTcpPacket(ipPacket.PayloadPacket as TcpPacket ?? ipPacket.ExtractTcp(),
+                destinationEndPoint),
+            IpProtocol.Udp => VerifyUdpPacket(ipPacket.PayloadPacket as UdpPacket ?? ipPacket.ExtractUdp(),
+                destinationEndPoint),
+            _ => true
+        };
+    }
+
+    private bool VerifyTcpPacket(TcpPacket tcpPacket, IpEndPointValue destinationEndPoint)
+    {
         // a TCP connection's first packet, SYN without ACK, as the TUN takes it; a request for TCP forwarding is checked
-        // where the session takes it. The header is the one the destination was read from
-        if (protocol == IpProtocol.Tcp) {
-            var tcpPacket = ipPacket.PayloadPacket as TcpPacket ?? ipPacket.ExtractTcp();
-            return (tcpPacket.Flags & (TcpSynFlag | TcpAckFlag)) != TcpSynFlag || VerifyTcpConnect(destinationEndPoint);
-        }
+        // where the session takes it
+        if ((tcpPacket.Flags & (TcpSynFlag | TcpAckFlag)) == TcpSynFlag && !VerifyTcpConnect(destinationEndPoint))
+            return false;
+
+        // last, as it notes each connection that begins: one refused above never does
+        return _bitTorrentBlocker.VerifyTcpPacket(tcpPacket, destinationEndPoint);
+    }
+
+    private bool VerifyUdpPacket(UdpPacket udpPacket, IpEndPointValue destinationEndPoint)
+    {
+        if (!_bitTorrentBlocker.VerifyUdpPacket(udpPacket, destinationEndPoint))
+            return false;
 
         // DNS over UDP, whatever sends it, the adapter or the forwarders: a flood of it gets the server's address reported
-        if (protocol == IpProtocol.Udp && DnsPorts.IsDnsPort(destinationEndPoint.Port))
-            return TryAcquire(_udpDnsLimiter, _udpDnsLimitReporter);
+        return !DnsPorts.IsDnsPort(destinationEndPoint.Port) || TryAcquire(_udpDnsLimiter, _udpDnsLimitReporter);
+    }
 
-        return true;
+    // a forwarded connection's way to its destination, as its channel takes it
+    public IStreamConnection ProtectHostConnection(IStreamConnection hostConnection)
+    {
+        return _bitTorrentBlocker.ProtectHostConnection(hostConnection);
     }
 
     // false while its network's endpoints are over NetScanLimit; a refused endpoint counts too, until it expires
@@ -102,6 +129,7 @@ internal sealed class NetProtector(NetProtectorOptions options, LogScope logScop
 
             _udpDnsLimiter.MaxCount = newOptions.MaxUdpDnsPacketsPerSecond;
             _tcpConnectLimiter.MaxCount = newOptions.MaxTcpConnectsPerSecond;
+            _bitTorrentBlocker.IsEnabled = newOptions.BlockBitTorrent;
 
             // a replaced detector is left to the collector, not disposed: a check that read it before the swap may
             // still use it, and it holds nothing but memory
@@ -150,6 +178,7 @@ internal sealed class NetProtector(NetProtectorOptions options, LogScope logScop
         _tcpConnectLimitReporter.Dispose();
         _netScanReporter.Dispose();
         _unreadableReporter.Dispose();
+        _bitTorrentBlocker.Dispose();
         _netScanDetector?.Dispose();
     }
 }

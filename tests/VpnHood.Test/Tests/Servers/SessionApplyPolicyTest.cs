@@ -38,7 +38,9 @@ public class SessionApplyPolicyTest : TestBase
         using var session = CreateSession(accessManager, netFilter, CreateTcpOptions(allowTcpPacket));
         await using var channel = new TestPacketChannel();
         session.Tunnel.AddChannel(channel);
-        session.ApplyPolicy(new SessionPolicy(netFilter, CreateTcpOptions(!allowTcpPacket), new TrackingOptions()), []);
+        session.ApplyPolicy(new SessionPolicy(netFilter, new NetFilterOptions(), CreateTcpOptions(!allowTcpPacket),
+            new TrackingOptions()), []);
+
         Assert.AreEqual(allowTcpPacket, session.AllowTcpPacket);
         Assert.AreEqual(!allowTcpPacket, session.AllowTcpForwarding);
 
@@ -75,7 +77,7 @@ public class SessionApplyPolicyTest : TestBase
         session.Tunnel.AddChannel(channel);
 
         // switched off, the UDP to the port goes no further than the session, and other UDP still reaches the filter
-        session.ApplyPolicy(new SessionPolicy(netFilter, CreateQuicOptions(allowQuicPacket: false),
+        session.ApplyPolicy(new SessionPolicy(netFilter, new NetFilterOptions(), CreateQuicOptions(allowQuicPacket: false),
             new TrackingOptions()), []);
 
         channel.Receive(BuildUdp(session, quicPort));
@@ -83,7 +85,7 @@ public class SessionApplyPolicyTest : TestBase
         CollectionAssert.AreEqual(new[] { 1234 }, ipFilter.Ports);
 
         // switched on again, it reaches the filter
-        session.ApplyPolicy(new SessionPolicy(netFilter, CreateQuicOptions(allowQuicPacket: true),
+        session.ApplyPolicy(new SessionPolicy(netFilter, new NetFilterOptions(), CreateQuicOptions(allowQuicPacket: true),
             new TrackingOptions()), []);
 
         channel.Receive(BuildUdp(session, quicPort));
@@ -122,7 +124,9 @@ public class SessionApplyPolicyTest : TestBase
         await using var streamConnection = new StreamConnectionDecorator(tunnelConnection, tunnelStream);
 
         // the configuration comes at one step of the forward
-        var blockingPolicy = new SessionPolicy(blockingNetFilter, new SessionOptions(), new TrackingOptions());
+        var blockingPolicy = new SessionPolicy(blockingNetFilter, new NetFilterOptions(), new SessionOptions(),
+            new TrackingOptions());
+
         Action block = () => session.ApplyPolicy(blockingPolicy, []);
         switch (blockedWhile) {
             case "mapping":
@@ -191,7 +195,7 @@ public class SessionApplyPolicyTest : TestBase
             }
         };
 
-        var policy = new SessionPolicy(netFilter, new SessionOptions(), new TrackingOptions());
+        var policy = new SessionPolicy(netFilter, new NetFilterOptions(), new SessionOptions(), new TrackingOptions());
         var forwardingChannels = new ForwardingChannels();
         var blockedChannel = new FakeForwardingChannel();
         var endedChannel = new FakeForwardingChannel { State = PacketChannelState.Disposed };
@@ -238,7 +242,8 @@ public class SessionApplyPolicyTest : TestBase
     {
         return new Session(accessManager, vpnAdapter: null, socketFactory ?? new TestSocketFactory(),
             new SessionResponseEx { ErrorCode = SessionErrorCode.Ok, SessionId = 1, SessionKey = new byte[16] },
-            new SessionPolicy(netFilter, options ?? new SessionOptions(), new TrackingOptions()), new SessionExtraData(),
+            new SessionPolicy(netFilter, new NetFilterOptions(), options ?? new SessionOptions(), new TrackingOptions()),
+            new SessionExtraData(),
             new VirtualIpBundle { IpV4 = IPAddress.Parse("10.10.0.2"), IpV6 = IPAddress.Parse("fd00::2") },
             allowTcpPacket: null, allowTcpForwarding: null, startPadding: null);
     }

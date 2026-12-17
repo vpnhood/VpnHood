@@ -8,7 +8,11 @@ namespace VpnHood.Core.Server;
 // A configuration's rules for its sessions, the live ones too; a new configuration brings a new policy. What a session
 // reads after its making is taken at the build: the filter, the switches, the limits and a copy of the tracking
 // options. The session options stay the configuration's own object, which a session reads at its making only
-internal sealed class SessionPolicy(NetFilter netFilter, SessionOptions sessionOptions, TrackingOptions trackingOptions)
+internal sealed class SessionPolicy(
+    NetFilter netFilter,
+    NetFilterOptions netFilterOptions,
+    SessionOptions sessionOptions,
+    TrackingOptions trackingOptions)
 {
     private readonly bool _allowUdpPacket = sessionOptions.AllowUdpPacketValue;
     private readonly bool _allowQuicPacket = sessionOptions.AllowQuicPacketValue;
@@ -20,7 +24,8 @@ internal sealed class SessionPolicy(NetFilter netFilter, SessionOptions sessionO
         MaxUdpDnsPacketsPerSecond = sessionOptions.MaxUdpDnsPacketsPerSecondValue,
         MaxTcpConnectsPerSecond = sessionOptions.MaxTcpConnectsPerSecondValue,
         NetScanLimit = sessionOptions.NetScanLimit,
-        NetScanTimeout = sessionOptions.NetScanTimeout
+        NetScanTimeout = sessionOptions.NetScanTimeout,
+        BlockBitTorrent = netFilterOptions.BlockBitTorrentValue
     };
 
     // the TCP transport a new session takes and keeps (Session.AllowTcpPacket, Session.AllowTcpForwarding)

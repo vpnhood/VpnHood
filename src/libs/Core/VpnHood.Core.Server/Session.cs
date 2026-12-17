@@ -30,7 +30,7 @@ using VpnHood.Core.Common.Configuration;
 
 namespace VpnHood.Core.Server;
 
-internal class Session : IDisposable
+internal class Session : IDisposable, INetProtectorCallbacks
 {
     private const double ReceiveSpeedGrace = 1.2;
     private readonly IAccessManager _accessManager;
@@ -143,7 +143,7 @@ internal class Session : IDisposable
         _maxTcpConnectWaitExceptionReporter.LogScope.Data.AddRange(logScope.Data);
         _maxTcpChannelExceptionReporter.LogScope.Data.AddRange(logScope.Data);
         _filterBlockDestinationReporter.LogScope.Data.AddRange(logScope.Data);
-        _netProtector = new NetProtector(policy.NetProtectorOptions, logScope);
+        _netProtector = new NetProtector(policy.NetProtectorOptions, logScope, this);
         StartPadding = startPadding ?? options.StartPaddingValue;
         AllowTcpPacket = allowTcpPacket ?? policy.AllowTcpPacket;
         AllowTcpForwarding = allowTcpForwarding ?? policy.AllowTcpForwarding;
@@ -461,6 +461,11 @@ internal class Session : IDisposable
             localPortStr, destinationIpStr, destinationPortStr, result);
     }
 
+    void INetProtectorCallbacks.OnBitTorrentBlocked(IpProtocol protocol, IpEndPointValue destinationEndPoint)
+    {
+        LogTrack(protocol, null, destinationEndPoint, false, true, "BitTorrent");
+    }
+
     // the source port the VPN adapter's NAT gave a connection, which the server never sees itself. Only where the
     // session takes the port, as its other lines do: a line without it would keep its destination alone
     internal void LogNatMapping(NatMapping mapping)
@@ -655,8 +660,8 @@ internal class Session : IDisposable
             // connect to requested destination
             try {
                 await tcpClientHost.ConnectAsync(request.DestinationEndPoint, cancellationToken).Vhc();
-                tcpConnectionHost = new TcpStreamConnection(tcpClientHost, connectionId: request.RequestId,
-                    connectionName: "host", isServer: true);
+                tcpConnectionHost = _netProtector.ProtectHostConnection(new TcpStreamConnection(tcpClientHost,
+                    connectionId: request.RequestId, connectionName: "host", isServer: true));
             }
             catch (Exception ex) {
                 var message =

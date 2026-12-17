@@ -19,6 +19,7 @@ using VpnHood.Net.Toolkit.Utils;
 using VpnHood.Test.AccessManagers;
 using VpnHood.Test.Device;
 using VpnHood.Test.Extensions;
+using VpnHood.Test.Packets;
 using VpnHood.Test.Providers;
 
 namespace VpnHood.Test.Tests.Servers;
@@ -67,6 +68,31 @@ public class SessionPolicyTest : TestBase
         await Reconfigure(server, accessManager);
         await TestHelper.Test_UdpEcho(udpClient, udpEndPoint);
         await TestHelper.Test_TcpUpload(tcpEndPoint: tcpEndPoint);
+        Assert.AreEqual(ClientState.Connected, client.State);
+    }
+
+    // the same for BitTorrent, by its messages rather than where they go: the rest of the user's traffic goes on
+    [TestMethod]
+    public async Task A_new_block_of_BitTorrent_reaches_a_live_session_and_its_lift_lets_it_through_again()
+    {
+        var udpEndPoint = MockEps.UdpV4EndPoint1;
+        using var accessManager = await TestHelper.CreateAccessManager();
+        await using var server = await TestHelper.CreateServer(accessManager);
+        await using var client = await TestHelper.CreateClient(await TestHelper.CreateAccessToken(server));
+        using var udpClient = new UdpClient(AddressFamily.InterNetwork);
+        Assert.IsTrue(await IsEchoed(udpClient, udpEndPoint, BitTorrentMessages.DhtPing));
+
+        accessManager.ServerConfig.NetFilterOptions.BlockBitTorrent = true;
+        await Reconfigure(server, accessManager);
+        Assert.IsFalse(await IsEchoed(udpClient, udpEndPoint, BitTorrentMessages.DhtPing));
+        Assert.IsFalse(await IsEchoed(udpClient, udpEndPoint, BitTorrentMessages.TrackerConnect));
+        Assert.IsFalse(await IsEchoed(udpClient, udpEndPoint, BitTorrentMessages.UtpStart));
+        await TestHelper.Test_UdpEcho(udpClient, udpEndPoint);
+        await TestHelper.Test_Https();
+
+        accessManager.ServerConfig.NetFilterOptions.BlockBitTorrent = null;
+        await Reconfigure(server, accessManager);
+        Assert.IsTrue(await IsEchoed(udpClient, udpEndPoint, BitTorrentMessages.DhtPing));
         Assert.AreEqual(ClientState.Connected, client.State);
     }
 
@@ -491,7 +517,7 @@ public class SessionPolicyTest : TestBase
     {
         var trackingOptions = new TrackingOptions { TrackDestinationPort = true };
         using var netFilter = new NetFilter();
-        var policy = new SessionPolicy(netFilter, new SessionOptions(), trackingOptions);
+        var policy = new SessionPolicy(netFilter, new NetFilterOptions(), new SessionOptions(), trackingOptions);
 
         trackingOptions.TrackDestinationPort = false;
         Assert.IsTrue(policy.TrackingOptions.TrackDestinationPortValue);
@@ -521,7 +547,9 @@ public class SessionPolicyTest : TestBase
     {
         // a second's budget, spent; a check that spans a second's turn has two budgets, so it is tried again
         while (true) {
-            using var netProtector = new NetProtector(CreateNetProtectorOptions(), new LogScope());
+            using var netProtector = new NetProtector(CreateNetProtectorOptions(), new LogScope(),
+                new TestNetProtectorCallbacks());
+
             var windowIndex = Environment.TickCount64 / 1000;
             Assert.IsTrue(netProtector.TryAcquireTcpConnect());
             Assert.IsTrue(netProtector.VerifyNetScan(IPEndPoint.Parse("10.10.10.1:80").ToValue()));
@@ -543,7 +571,9 @@ public class SessionPolicyTest : TestBase
     [TestMethod]
     public void A_changed_net_scan_limit_keeps_the_endpoints_counted()
     {
-        using var netProtector = new NetProtector(CreateNetProtectorOptions(netScanLimit: 2), new LogScope());
+        using var netProtector = new NetProtector(CreateNetProtectorOptions(netScanLimit: 2), new LogScope(),
+            new TestNetProtectorCallbacks());
+
         Assert.IsTrue(netProtector.VerifyNetScan(IPEndPoint.Parse("10.10.10.1:80").ToValue()));
         Assert.IsTrue(netProtector.VerifyNetScan(IPEndPoint.Parse("10.10.10.2:80").ToValue()));
 
@@ -566,7 +596,8 @@ public class SessionPolicyTest : TestBase
             MaxUdpDnsPacketsPerSecond = 1000,
             MaxTcpConnectsPerSecond = 1,
             NetScanLimit = netScanLimit,
-            NetScanTimeout = netScanTimeout ?? TimeSpan.FromHours(1)
+            NetScanTimeout = netScanTimeout ?? TimeSpan.FromHours(1),
+            BlockBitTorrent = false
         };
     }
 
@@ -647,6 +678,21 @@ public class SessionPolicyTest : TestBase
         };
 
         return session.SendRequest<SessionResponse>(request, TestCt);
+    }
+
+    // whether the echo server's answer to the datagram comes back within two seconds
+    private async Task<bool> IsEchoed(UdpClient udpClient, IPEndPoint udpEndPoint, ReadOnlyMemory<byte> datagram)
+    {
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(TestCt);
+        timeoutCts.CancelAfter(TimeSpan.FromSeconds(2));
+        await udpClient.SendAsync(datagram, udpEndPoint, timeoutCts.Token);
+        try {
+            var result = await udpClient.ReceiveAsync(timeoutCts.Token);
+            return datagram.Span.SequenceEqual(result.Buffer);
+        }
+        catch (OperationCanceledException) when (!TestCt.IsCancellationRequested) {
+            return false;
+        }
     }
 
     // true where the stream ends within a few seconds, by its end or an error; a read that waits that long finds it open

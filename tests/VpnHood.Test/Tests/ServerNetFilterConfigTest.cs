@@ -326,6 +326,28 @@ public class ServerNetFilterConfigTest : TestBase
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => PortRange.Parse("30-20"));
     }
 
+    // off unless set; a later set wins only where it sets it, as a server's own setting over its profile's
+    [TestMethod]
+    public void BlockBitTorrent_json_default_and_merge()
+    {
+        var options = JsonSerializer.Deserialize<NetFilterOptions>("{}");
+        Assert.IsNotNull(options);
+        Assert.IsNull(options.BlockBitTorrent);
+        Assert.IsFalse(options.BlockBitTorrentValue);
+
+        options.Merge(new NetFilterOptions { BlockBitTorrent = true });
+        Assert.IsTrue(options.BlockBitTorrentValue);
+        options.Merge(new NetFilterOptions());
+        Assert.IsTrue(options.BlockBitTorrentValue);
+        StringAssert.Contains(JsonSerializer.Serialize(options), "\"BlockBitTorrent\":true");
+        options.Merge(new NetFilterOptions { BlockBitTorrent = false });
+        Assert.IsFalse(options.BlockBitTorrentValue);
+
+        var defaultOptions = new NetFilterOptions();
+        defaultOptions.ApplyDefaults();
+        Assert.IsFalse(defaultOptions.BlockBitTorrent);
+    }
+
     [TestMethod]
     public async Task BlockPorts_drop_without_closing_the_session()
     {

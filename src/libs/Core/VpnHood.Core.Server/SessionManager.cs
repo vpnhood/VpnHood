@@ -113,7 +113,7 @@ public class SessionManager : IAsyncDisposable, IDisposable, ISessionResponseHan
             Path.Combine(storagePath, "last-virtual-ips.json"));
 
         Tracker = tracker;
-        _policy = new SessionPolicy(netFilter, new SessionOptions(), new TrackingOptions());
+        _policy = new SessionPolicy(netFilter, new NetFilterOptions(), new SessionOptions(), new TrackingOptions());
         ServerVersion = serverVersion;
         if (_vpnAdapter != null)
             _vpnAdapter.PacketReceived += VpnAdapter_PacketReceived;

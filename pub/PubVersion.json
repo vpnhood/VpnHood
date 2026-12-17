@@ -1,7 +1,7 @@
 {
-  "Version": "9.1.901",
-  "BumpTime": "2026-12-17T13:45:16.8134646Z",
-  "Prerelease": true,
+  "Version": "9.1.902",
+  "BumpTime": "2026-12-17T13:55:07.1301816Z",
+  "Prerelease": false,
   "DeprecatedVersion": "9.1.0",
   "NotificationDelay": "03:00:00"
 }

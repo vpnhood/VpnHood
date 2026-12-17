@@ -281,6 +281,8 @@ const POST_LIMIT_MS = 10000; // the words say it too
 const MIN_POST = 16 * 1024;
 const MAX_POST = 16 * 1024 * 1024;
 const SLOW_MBPS = 1;
+const ENOUGH_MBPS = 25; // for one connection: a person asks no more of it
+const FAR_MS = 200; // latency to a far server
 const PHASES = ['setup', 'latency', 'down1', 'down4', 'up1', 'up4'];
 
 class Busy extends Error {}
@@ -784,8 +786,11 @@ function verdict() {
       if (isComplete(phase) && phase.speed < SLOW_MBPS)
         find('warn', tile, word('slowLine', { name, connections: word(connections), speed: speed(phase.speed) }));
 
-    // only two whole measures compare, the one of several connections with all of them sending
-    if (isComplete(one) && isComplete(four) && isLongEnough(one) && isLongEnough(four) && four.speed > 2 * one.speed)
+    // a network that holds each connection back makes four of them up to four times as fast as one. Only two whole
+    // measures compare, the one of several connections with all of them sending, and only where one is slow. To a far
+    // server one needs seconds to reach its speed, so twice as fast is no sign there
+    if (isComplete(one) && isComplete(four) && isLongEnough(one) && isLongEnough(four) &&
+      one.speed < ENOUGH_MBPS && four.speed > (result.latency.median > FAR_MS ? 3 : 2) * one.speed)
       find('warn', tile, word('fasterLine', { name, times: lang => format(four.speed / one.speed, 1, lang) }));
   }
 

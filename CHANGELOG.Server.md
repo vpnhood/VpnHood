@@ -5,7 +5,7 @@
 * Update: The speed test page waits for its Start test button, and its user picks how much data it may use: up to 50, 100 or 200 MB
 * Update: The speed test page comes in 13 languages and opens in the browser's; the copied result stays in English
 * Update: The speed test page switches between light and dark mode, starting in the device's, and has an icon in the browser's tab
-* Fix: On a healthy connection to a far server, the speed test no longer warns about the upload
+* Fix: On a healthy connection to a far server, the speed test no longer warns about its speed
 
 # v9.1.897
 

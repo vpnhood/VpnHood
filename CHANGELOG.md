@@ -1,4 +1,4 @@
-# v9.1.899
+# Latest
 
 * Security: The QUIC protocol has Microsoft's latest security fixes #android #windows #linux #openwrt
 * Feature: On Apple TV, the app connects with the QUIC protocol too when you choose it, where it had TCP only #ios
@@ -12,6 +12,7 @@
 * Fix: With the QUIC protocol on a network that blocks it, the app switches to TCP on its own, and back to QUIC once QUIC gets through again, where it stayed connected with nothing going through; meanwhile the Protocols page marks QUIC "Blocked on this network"
 * Fix: On Android, when the store did not answer, the next purchase tries again, where every try failed until the app was restarted; the plans and Restore stop waiting after 30 seconds #android #store
 * Fix: When someone else signs in on the same device, as from a paired phone on a TV, nothing of the earlier person's account stays, their premium and the prices in their currency included
+* Fix: When the servers change what they offer, the connect page shows it at once, where the old choices stayed until the app was restarted
 
 # v9.1.893
 

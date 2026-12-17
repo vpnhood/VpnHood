@@ -12,7 +12,10 @@ namespace VpnHood.AppLogic.Api.App;
 /// <summary>Represents the app's state as it stands, which the UI polls to refresh.</summary>
 public class AppState
 {
-    /// <summary>Gets when the app's settings last changed, which tells the UI to read them again.</summary>
+    /// <summary>
+    /// Gets when the app's settings or its VPN profiles last changed, which tells the UI to read them again: a key a
+    /// server sends changes a profile's choices with nobody asking.
+    /// </summary>
     public required DateTime ConfigTime { get; init; }
 
     /// <summary>Gets when the account last changed, from any UI, or <see langword="null"/> where the build has no accounts (<see cref="AppDescriptor.IsAccountSupported"/>).</summary>

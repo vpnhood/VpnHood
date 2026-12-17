@@ -10,7 +10,7 @@ namespace VpnHood.AppLogic.Api.App;
 /// </summary>
 /// <remarks>
 /// <see cref="IAppApi.Configure"/> gives it once the UI has declared its languages, and <see cref="IAppApi.GetInfo"/>
-/// reads it again whenever the state says the settings changed (<see cref="AppState.ConfigTime"/>).
+/// reads it again whenever the state says the settings or the VPN profiles changed (<see cref="AppState.ConfigTime"/>).
 /// </remarks>
 public class AppInfo
 {

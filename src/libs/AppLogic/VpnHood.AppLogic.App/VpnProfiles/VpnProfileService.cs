@@ -49,6 +49,10 @@ public class VpnProfileService
     // after each write of the store, off the writer's thread and lock
     internal event EventHandler? Changed;
 
+    // how many times the store was written, which the app's state watches so a UI reads the profiles again (ConfigTime)
+    private long _saveCount;
+    internal long SaveCount => Interlocked.Read(ref _saveCount);
+
     // authenticationProvider: who is signed in when a code is typed, the account the code then waits for; null where
     // the app has no accounts
     internal VpnProfileService(Storage storage, AppDescriptor appDescriptor,
@@ -623,6 +627,7 @@ public class VpnProfileService
                 var profilesJson = JsonSerializer.Serialize(_vpnProfiles);
                 _storage.Write(FilenameProfiles, profilesJson);
                 _savedProfilesJson = profilesJson;
+                Interlocked.Increment(ref _saveCount);
             }
             catch {
                 _vpnProfiles = [.. JsonUtils.Deserialize<VpnProfile[]>(_savedProfilesJson)];

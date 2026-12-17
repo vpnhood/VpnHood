@@ -5,6 +5,7 @@ using VpnHood.AppLogic.App.Services.Ads;
 using VpnHood.AppLogic.Test;
 using VpnHood.AppLogic.Test.Providers;
 using VpnHood.AppUi.Avalonia.Classic.Views;
+using VpnHood.AppUi.Common;
 using VpnHood.Core.Common.Tokens;
 using VpnHood.Test;
 
@@ -60,6 +61,37 @@ public class PromoteViewTest : UiTestBase
             var rows = (Panel?)freeRow.Parent ?? throw new InvalidOperationException("FreeRow has no parent.");
             Assert.IsLessThan(rows.Children.IndexOf(adRow), rows.Children.IndexOf(freeRow),
                 "The ad's free time is not after the plain free time.");
+        });
+    }
+
+    // a key the server sent changed the choices, and the page showed the old ones until the app restarted
+    [TestMethod]
+    public Task The_page_shows_a_key_s_new_choices_without_a_restart()
+    {
+        return RunUi(async () => {
+            using var accessManager = await TestHelper.CreateAccessManager();
+            var app = CreateApp(appOptions => appOptions.AdProviderItems =
+                [new AppAdProviderItem { AdProvider = new TestAdProvider(accessManager) }]);
+            app.UpdateClientCountry("US");
+            var token = CreateToken(new ClientPolicy {
+                ClientCountries = ["*"], Normal = 0, PremiumByRewardedAd = 60, PremiumByTrial = 10, PremiumByPurchase = true
+            });
+            var vpnProfile = app.VpnProfileService.ImportAccessKey(token.ToAccessKey());
+            var host = await StartUi();
+
+            // the key again, as the server sends it, with the new policy; then the state, as the UI's clock reads it
+            token.ClientPolicies = [new ClientPolicy {
+                ClientCountries = ["*"], Normal = 60, NormalByRewardedAd = 180, PremiumByTrial = 10, PremiumByPurchase = true
+            }];
+            app.VpnProfileService.ImportAccessKey(token.ToAccessKey());
+            await VhApp.ReloadState(TestCt);
+
+            var page = new PromoteView(host, vpnProfile.VpnProfileId, "*/*", isPremiumLocation: false);
+            host.Navigate(page);
+            Settle();
+
+            Assert.IsTrue(page.FindControl<Button>("FreeAdRow")?.IsVisible, "The page shows the key's old choices.");
+            Assert.AreEqual("Free access for 60 minutes.", page.FindControl<TextBlock>("FreeDesc")?.Text);
         });
     }
 

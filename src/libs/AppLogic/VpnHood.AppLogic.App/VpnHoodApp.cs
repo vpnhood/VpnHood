@@ -99,6 +99,10 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
     private readonly AppErrorReporter _errorReporter;
     private readonly AppAlwaysOnService _alwaysOnService;
     private readonly AppKillSwitchService? _killSwitchService;
+    private readonly Lock _configTimeLock = new(); // the state's ConfigTime and the writes it last saw (GetConfigTime)
+    private DateTime _configTime;
+    private DateTime _configTimeSettings;
+    private long _configTimeProfileSaves = -1;
     private ConnectionInfo ConnectionInfo => _vpnServiceManager.ConnectionInfo;
     internal IIpRangeLocationProvider? IpRangeLocationProvider => _ipRangeLocationProvider;
     internal string TempFolderPath => Path.Combine(NoBackupStorageFolderPath, FolderNameTemp);
@@ -820,6 +824,26 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
         return BuildState(systemBarsInfo);
     }
 
+    // The state's ConfigTime, which a UI compares between two states to read its information again: moved whenever the
+    // settings or the profiles were written since it was last read, as a key the server sent changes a profile's
+    // choices with no settings saved, and the UI showed them only after a restart. Always forward, and by a millisecond
+    // at least, the precision a browser's UI reads it at: a clock set back would hide a later of two times
+    private DateTime GetConfigTime()
+    {
+        lock (_configTimeLock) {
+            var settingsTime = Settings.ConfigTime;
+            var profileSaves = VpnProfileService.SaveCount;
+            if (settingsTime != _configTimeSettings || profileSaves != _configTimeProfileSaves) {
+                _configTimeSettings = settingsTime;
+                _configTimeProfileSaves = profileSaves;
+                var now = DateTime.UtcNow;
+                _configTime = now >= _configTime.AddMilliseconds(1) ? now : _configTime.AddMilliseconds(1);
+            }
+
+            return _configTime;
+        }
+    }
+
     private AppState BuildState(VpnHood.AppLogic.Api.Device.SystemBarsInfo systemBarsInfo)
     {
         var vpnProfileInfo = CurrentVpnProfileInfo;
@@ -830,7 +854,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
         var connectionInfo = isIdle ? null : lastConnectionInfo;
 
         var appState = new AppState {
-            ConfigTime = Settings.ConfigTime,
+            ConfigTime = GetConfigTime(),
             AccountTime = AppServices.AccountService?.AccountTime,
             SessionStatus = connectionInfo?.SessionStatus?.ToAppDto(AdManager.CanExtendByRewardedAd),
             SessionInfo = connectionInfo?.SessionInfo?.ToAppDto(vpnProfileInfo),

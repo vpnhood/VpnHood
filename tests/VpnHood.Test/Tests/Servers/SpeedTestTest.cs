@@ -89,7 +89,7 @@ public class SpeedTestTest : TestBase
         StringAssert.Contains(page.Head, "\r\nCache-Control: no-store\r\n");
         StringAssert.Contains(page.Head, "\r\nReferrer-Policy: no-referrer\r\n");
         var html = Encoding.UTF8.GetString(page.Body);
-        StringAssert.Contains(html, ">Speed test</title>");
+        StringAssert.Contains(html, ">Speed Test</title>");
         Assert.DoesNotContain("vpnhood", html.ToLowerInvariant());
         Assert.AreEqual(page.Body.Length,
             (await Exchange(stream, $"GET /speedtest/{Key}/ HTTP/1.1\r\nHost: x\r\n\r\n")).Body.Length);

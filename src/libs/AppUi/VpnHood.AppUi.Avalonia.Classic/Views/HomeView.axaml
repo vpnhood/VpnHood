@@ -78,10 +78,11 @@
            and the header, the circle and the rows stay where they are. -->
       <Grid Grid.Row="0" Grid.RowSpan="2" Grid.Column="0" Grid.ColumnSpan="3" Margin="0,52,0,0" VerticalAlignment="Top">
         <StackPanel HorizontalAlignment="Center">
-          <!-- CountDown: the time left in a trial or a rewarded session, and the way to extend it -->
+          <!-- CountDown: the time left in a timed session and the way to extend it; the crown only on a premium
+               one, as a free session's time, by an ad or not, never is -->
           <Border x:Name="CountdownChip" Classes="chip countdown comfortable" IsVisible="{Binding ShowCountdown}">
             <StackPanel Orientation="Horizontal" Spacing="6">
-              <TextBlock x:Name="CountdownCrown" Classes="mdi countdown-crown" FontSize="18" Text="{x:Static res:Mdi.Crown}" />
+              <TextBlock Classes="mdi countdown-crown" FontSize="18" Text="{x:Static res:Mdi.Crown}" IsVisible="{Binding IsPremiumSession}" />
               <TextBlock Text="{Binding CountdownText}" Width="63" />
               <Button Classes="pill small bold countdown-extend" IsVisible="{Binding CanExtendByRewardedAd}" Click="OnExtendClick">
                 <StackPanel Orientation="Horizontal" Spacing="2">

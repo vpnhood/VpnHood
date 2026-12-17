@@ -1250,7 +1250,7 @@ public sealed partial class Strings
     /// <summary>Free Server by Ad</summary>
     public string SelectedFreeServerByRewardedAd => Get("SELECTED_FREE_SERVER_BY_REWARDED_AD");
 
-    /// <summary>Watch an ad for {minutes} minutes of free.</summary>
+    /// <summary>Watch an ad for {minutes} minutes of free access.</summary>
     /// <param name="minutes">The value in place of <c>{minutes}</c>.</param>
     /// <returns>The words, with the values in place.</returns>
     public string SelectedFreeServerByRewardedAdDesc(object minutes) => Get("SELECTED_FREE_SERVER_BY_REWARDED_AD_DESC", ("minutes", minutes));

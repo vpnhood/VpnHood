@@ -48,7 +48,8 @@ public partial class PromoteView : UserControl, IPage
         FreeAdDesc.Text = options?.NormalByRewardedAd == 0
             ? s.SelectedFreeServerByRewardedAdUnlimitedDesc
             : s.SelectedFreeServerByRewardedAdDesc(options?.NormalByRewardedAd ?? 0);
-        OrRow.IsVisible = isFree;
+        // the "or" parts the free side from premium, whichever free rows there are
+        OrRow.IsVisible = isFree || isFreeByAd;
 
         if (options?.PremiumByRewardedAd is { } adMinutes)
             PremiumRows.Children.Add(new PromoteRow(Mdi.PlayBoxLockOpenOutline, s.WatchRewardedAd, s.WatchRewardedAdDesc(adMinutes), s.Connect,

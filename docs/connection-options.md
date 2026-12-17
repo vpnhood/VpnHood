@@ -13,9 +13,9 @@ This page keeps the rule for VpnHood's own screens: where an app shows premium.
 An app either **sells premium**, with a premium plan of its own, as VpnHood! CONNECT does, or **sells none**, as
 VpnHood! CLIENT does, where people add access keys they got from anyone.
 
-- **An app that sells premium** marks it wherever it applies: the crown on the session's countdown, the gold connection
-  circle, "You are premium", "Go premium", and the crown on premium settings and premium locations. Premium there is
-  the app's own plan.
+- **An app that sells premium** marks it wherever it applies: the crown on a premium session's countdown (a free
+  session's countdown has none, whether an ad gave its time or not), the gold connection circle, "You are premium",
+  "Go premium", and the crown on premium settings and premium locations. Premium there is the app's own plan.
 - **An app that sells none shows no premium mark**, with one exception below. Its keys come from different companies
   and people, and the app must not make them compete: any key's owner can mark the key premium, even all of it, and a
   premium mark on the home screen would tell the person it is a better connection when it may be a poor server.

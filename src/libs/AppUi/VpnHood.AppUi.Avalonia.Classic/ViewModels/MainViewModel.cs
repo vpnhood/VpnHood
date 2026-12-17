@@ -337,9 +337,10 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 
         // HomeConnectionInfo
         IsConnected = VhApp.IsConnected(state);
-        // the circle's gold: only where the app sells premium - a Client's own key is premium by
-        // its token, and Client sells nothing - and set before the phase, so a premium connect
-        // arrives in gold
+        // the circle's gold and the countdown's crown: only where the app sells premium - a Client's
+        // own key is premium by its token, and Client sells nothing, and its keys come from different
+        // owners whom the home must not rank (connection-options.md) - and set before the phase, so a
+        // premium connect arrives in gold
         IsPremiumSession = VhApp.IsPremiumSupported && IsConnected &&
                            (VhApp.IsPremiumUser || state.SessionInfo?.IsPremiumSession == true);
         Phase = connectionState switch {

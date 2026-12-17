@@ -8,9 +8,9 @@
 * Fix: The window opened from the tray shows the connection as it is at once, where for a second it showed an old state, which a press could act on #windows #linux
 * Fix: On Windows, the setup no longer stops with "could not register its service" on a PC where others may change the app's folder #windows
 * Fix: With the kill switch on, an address you exclude in Split IPs Via Device stays reachable even when it is your VPN server's own, as for SSH to the computer that runs your server #linux #windows
-* Fix: Check for update no longer says it could not check when the App Store or Galaxy Store has nothing newer #store
+* Fix: Check for update no longer says it could not check when there is no newer version #store
 * Fix: With the QUIC protocol on a network that blocks it, the app switches to TCP on its own, and back to QUIC once QUIC gets through again, where it stayed connected with nothing going through; meanwhile the Protocols page marks QUIC "Blocked on this network"
-* Fix: On Android, when Google Play did not answer the app's connection, the next purchase tries a new one, where every try failed until the app was restarted; the plans and Restore stop waiting for Play after 30 seconds #android #store
+* Fix: On Android, when the store did not answer, the next purchase tries again, where every try failed until the app was restarted; the plans and Restore stop waiting after 30 seconds #android #store
 * Fix: When someone else signs in on the same device, as from a paired phone on a TV, nothing of the earlier person's account stays, their premium and the prices in their currency included
 
 # v9.1.893

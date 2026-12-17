@@ -346,6 +346,7 @@ const NONE = sign('–');
 const UNDER_WAY = sign('…');
 
 const mbps = (bytes, ms) => ms > 0 ? bytes * 8 / ms / 1000 : 0;
+const bytesPerMs = post => post.bytes / (post.end - post.start);
 const speed = v => v > 0 ? measure(v, v >= 100 ? 0 : v >= 10 ? 1 : 2, 'mbps') : NONE;
 const size = b => b >= 1e9 ? measure(b / 1e9, 2, 'gb') : b >= 1e6 ? measure(b / 1e6, 1, 'mb') : measure(b / 1e3, 0, 'kb');
 const time = ms => measure(ms, 0, 'ms');
@@ -574,17 +575,26 @@ function downloadSpeed(phase) {
 function uploadSpeed(phase) {
   const posts = phase.streams.flatMap(s => s.posts);
   if (!posts.length) return 0;
-  const to = phase.endAt ?? Math.max(...posts.map(p => p.end));
+
+  // it ends as the first connection sends its last upload: one left alone after it, at its own pace, is no longer
+  // several together, and made them read as slow as it
+  const lastEnds = phase.streams.filter(s => s.posts.length).map(s => s.posts[s.posts.length - 1].end);
+  const to = Math.min(phase.endAt ?? Infinity, ...lastEnds);
   const from = windowStart(phase, to);
   let bytes = 0;
   const spans = [];
-  for (const post of posts) {
-    const start = Math.max(post.start, from);
-    const end = Math.min(post.end, to);
-    if (end <= start) continue;
-    bytes += post.bytes * (end - start) / (post.end - post.start);
-    spans.push([start, end]);
-  }
+  for (const stream of phase.streams)
+    stream.posts.forEach((post, i) => {
+      const start = Math.max(post.start, from);
+      const end = Math.min(post.end, to);
+      if (end <= start) return;
+
+      // one still under way at the end may speed up after it, as the others leave it the line: its part goes no faster
+      // than the upload before it, so the measure never reads above the line
+      const pace = post.end > to && i > 0 ? Math.min(bytesPerMs(post), bytesPerMs(stream.posts[i - 1])) : bytesPerMs(post);
+      bytes += pace * (end - start);
+      spans.push([start, end]);
+    });
 
   // the spans' union, so connections sending at once count their time once
   let sending = 0;

@@ -1,6 +1,6 @@
 # VpnHood! CONNECT - Privacy Policy
 
-*Effective: 2026-12-02.*
+*Effective: 2026-12-17.*
 
 **OmegaHood LLC** ("we", "us", or "our") is the controller of the data described in this policy. This policy applies to the official **VpnHood! CONNECT** app and to the VPN servers we operate. Unlike VpnHood! CLIENT, CONNECT comes with its own built-in access and does not let you add another provider's server, so the servers you use are ours and this policy covers them.
 
@@ -98,6 +98,8 @@ When you connect, our servers record what any VPN server must see to run the ser
 **One exception to the 30 days.** If we receive a legal preservation request, or a claim we have to defend, the records it covers stop expiring until the matter is resolved. That is the only thing that keeps an entry past its 30 days, and it applies whether or not the account behind it still exists — destroying records after being formally put on notice is not something we are permitted to do.
 
 **Important!** We do not record your browsing. Our servers never inspect your traffic for the domains or URLs you visit, and we do not record the addresses your connections go to: the connection records above keep a connection's port and, in place of its address, a token that cannot be turned back into it, like those in the diagnostic logs below. Our code is open source, so you can verify this for yourself.
+
+**BitTorrent.** Some of our servers refuse BitTorrent traffic, as it gets their addresses reported and blocked. They recognise it by how its messages begin, never by the sites you visit or what is shared. The connection records above mark a connection refused this way.
 
 **Diagnostic logs.** Apart from the connection records above, our servers keep technical logs used to find faults — failed connections, protocol errors, and the like. These are kept for **30 days** from the moment each entry is written, then deleted, and they are never backed up. They also note each session you start, with your IP address, as the connection records do.
 

@@ -1,6 +1,6 @@
 # VpnHood! CONNECT — Terms of Use
 
-*Effective: 2026-08-31.*
+*Effective: 2026-12-17.*
 
 These Terms of Use ("Terms") are an agreement between you and **OmegaHood LLC** ("we", "us", or
 "our") for the official **VpnHood! CONNECT** application and the VPN service it accesses
@@ -79,6 +79,8 @@ believe this section has been materially breached, where a service provider iden
 session, or where action is necessary to protect users or systems or to comply with law. We use
 only the records described in the Privacy Policy for this purpose; we do not record the browsing
 destinations you visit. If you believe a restriction was a mistake, contact us.
+
+We may refuse kinds of traffic that get our servers reported or blocked, such as BitTorrent.
 
 ## Copyright complaints and repeat infringers
 

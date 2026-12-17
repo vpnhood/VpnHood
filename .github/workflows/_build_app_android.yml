@@ -107,19 +107,32 @@ jobs:
       # Central now and then refuses a runner (429 Too Many Requests: CONNECT's builds of 2026-12-02 and 2026-12-07).
       # So they are fetched first, into the cache the build reads (MavenCacheDirectory's central/ layout), each
       # retried with waits; the build then finds them there. The pom says whether the library is an .aar or a .jar.
+      # Central refused one runner through all its retries (CLIENT 9.1.899, 2026-12-17), so a file it won't give
+      # comes from Google's mirror of Maven Central, which serves the same files under the same paths; the source that
+      # refused goes second for the files after it. Each transfer is bounded, so a stalled one reaches the other source.
       - name: Fetch the Maven libraries
         shell: bash
+        timeout-minutes: 30
         run: |
           set -euo pipefail
           cache="$HOME/.cache/dotnet-android/MavenCacheDirectory/central"
+          first=https://repo1.maven.org/maven2; second=https://maven-central.storage-download.googleapis.com/maven2
           libraries=$(grep -rhoE '<AndroidMavenLibrary Include="[^"]+" Version="[^"]+"' code/src --include=*.csproj | sort -u || true)
           while read -r line; do
             [ -n "$line" ] || continue
             id=$(sed -E 's/.*Include="([^"]+)".*/\1/' <<<"$line"); version=$(sed -E 's/.*Version="([^"]+)".*/\1/' <<<"$line")
             group=${id%%:*}; artifact=${id##*:}; dir="$cache/$group/$artifact/$version"
-            base="https://repo1.maven.org/maven2/${group//.//}/$artifact/$version/$artifact-$version"
+            path="${group//.//}/$artifact/$version/$artifact-$version"
             mkdir -p "$dir"
-            fetch() { curl -fsSL --retry 8 --retry-delay 20 --retry-all-errors --retry-max-time 600 -o "$dir/$artifact-$version.$1" "$base.$1"; }
+            get() {
+              curl -fsSL --connect-timeout 20 --max-time 300 --retry "$2" --retry-delay "$3" --retry-all-errors --retry-max-time 600 \
+                -o "$dir/$artifact-$version.$1" "$4/$path.$1"
+            }
+            fetch() {
+              get "$1" 4 15 "$first" && return
+              local refused=$first; first=$second; second=$refused
+              get "$1" 8 20 "$first"
+            }
             fetch pom
             packaging=$(sed -nE 's#.*<packaging>([^<]+)</packaging>.*#\1#p' "$dir/$artifact-$version.pom" | head -n1)
             fetch "${packaging:-jar}"

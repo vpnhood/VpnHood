@@ -41,7 +41,9 @@ internal sealed class NetProtector(NetProtectorOptions options, LogScope logScop
         "Some fragments and IPv6 packets with unread extension headers have been dropped.", GeneralEventId.NetProtect,
         logScope);
 
-    private readonly BitTorrentBlocker _bitTorrentBlocker = new(options.BlockBitTorrent, logScope, callbacks);
+    // made where a configuration first blocks BitTorrent, as most never do; a later one turns it off and on
+    private BitTorrentBlocker? _bitTorrentBlocker =
+        options.BlockBitTorrent ? new BitTorrentBlocker(logScope, callbacks) : null;
 
     // its reporter takes each refusal once
     public int NetScanErrorCount => _netScanReporter.TotalEventCount;
@@ -79,12 +81,14 @@ internal sealed class NetProtector(NetProtectorOptions options, LogScope logScop
             return false;
 
         // last, as it notes each connection that begins: one refused above never does
-        return _bitTorrentBlocker.VerifyTcpPacket(tcpPacket, destinationEndPoint);
+        var bitTorrentBlocker = Volatile.Read(ref _bitTorrentBlocker);
+        return bitTorrentBlocker == null || bitTorrentBlocker.VerifyTcpPacket(tcpPacket, destinationEndPoint);
     }
 
     private bool VerifyUdpPacket(UdpPacket udpPacket, IpEndPointValue destinationEndPoint)
     {
-        if (!_bitTorrentBlocker.VerifyUdpPacket(udpPacket, destinationEndPoint))
+        var bitTorrentBlocker = Volatile.Read(ref _bitTorrentBlocker);
+        if (bitTorrentBlocker != null && !bitTorrentBlocker.VerifyUdpPacket(udpPacket, destinationEndPoint))
             return false;
 
         // DNS over UDP, whatever sends it, the adapter or the forwarders: a flood of it gets the server's address reported
@@ -94,7 +98,7 @@ internal sealed class NetProtector(NetProtectorOptions options, LogScope logScop
     // a forwarded connection's way to its destination, as its channel takes it
     public IStreamConnection ProtectHostConnection(IStreamConnection hostConnection)
     {
-        return _bitTorrentBlocker.ProtectHostConnection(hostConnection);
+        return Volatile.Read(ref _bitTorrentBlocker)?.ProtectHostConnection(hostConnection) ?? hostConnection;
     }
 
     // false while its network's endpoints are over NetScanLimit; a refused endpoint counts too, until it expires
@@ -129,7 +133,11 @@ internal sealed class NetProtector(NetProtectorOptions options, LogScope logScop
 
             _udpDnsLimiter.MaxCount = newOptions.MaxUdpDnsPacketsPerSecond;
             _tcpConnectLimiter.MaxCount = newOptions.MaxTcpConnectsPerSecond;
-            _bitTorrentBlocker.IsEnabled = newOptions.BlockBitTorrent;
+
+            if (_bitTorrentBlocker != null)
+                _bitTorrentBlocker.IsEnabled = newOptions.BlockBitTorrent;
+            else if (newOptions.BlockBitTorrent)
+                Volatile.Write(ref _bitTorrentBlocker, new BitTorrentBlocker(logScope, callbacks));
 
             // a replaced detector is left to the collector, not disposed: a check that read it before the swap may
             // still use it, and it holds nothing but memory
@@ -178,7 +186,7 @@ internal sealed class NetProtector(NetProtectorOptions options, LogScope logScop
         _tcpConnectLimitReporter.Dispose();
         _netScanReporter.Dispose();
         _unreadableReporter.Dispose();
-        _bitTorrentBlocker.Dispose();
+        _bitTorrentBlocker?.Dispose();
         _netScanDetector?.Dispose();
     }
 }

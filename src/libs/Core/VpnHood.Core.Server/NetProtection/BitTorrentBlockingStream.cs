@@ -15,25 +15,33 @@ internal sealed class BitTorrentBlockingStream(
     : StreamDecoratorAsync(sourceStream, leaveOpen: false)
 {
     private int _matchedLength; // how much of the handshake the app has sent; -1 once its bytes are judged no more
-    private bool _hasWritten;
 
     public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
     {
-        // turned off meanwhile, the block leaves this connection alone, like those open already
-        if (_matchedLength >= 0 && !bitTorrentBlocker.IsEnabled)
-            _matchedLength = -1;
+        if (_matchedLength >= 0)
+            Verify(buffer.Span);
 
-        if (_matchedLength >= 0 && CompletesHandshake(buffer.Span)) {
+        return base.WriteAsync(buffer, cancellationToken);
+    }
+
+    // throws where the bytes are BitTorrent's
+    private void Verify(ReadOnlySpan<byte> bytes)
+    {
+        // turned off meanwhile, the block leaves this connection alone, like those open already
+        if (!bitTorrentBlocker.IsEnabled) {
+            _matchedLength = -1;
+            return;
+        }
+
+        var isFirst = _matchedLength == 0;
+        if (CompletesHandshake(bytes)) {
             bitTorrentBlocker.ReportSign(IpProtocol.Tcp, destinationEndPoint);
             throw CreateException();
         }
 
         // an encrypted peer's first message comes whole in the first write, as its app waits for the other side's after it
-        if (!_hasWritten && !bitTorrentBlocker.VerifyFirstBytes(buffer.Span, destinationEndPoint))
+        if (isFirst && !bitTorrentBlocker.VerifyFirstBytes(bytes, destinationEndPoint))
             throw CreateException();
-
-        _hasWritten = true;
-        return base.WriteAsync(buffer, cancellationToken);
     }
 
     private NetFilterException CreateException()

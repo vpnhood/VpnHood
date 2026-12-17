@@ -7,19 +7,23 @@ using VpnHood.Net.Toolkit.Utils;
 
 namespace VpnHood.Core.Server.NetProtection;
 
-// A session's block of BitTorrent, on or off as its server's configuration says: each packet by its first bytes, and a
-// forwarded connection by its app's. An encrypted peer's are random, as another app's may be, so they count only while the
-// session shows BitTorrent besides, as a torrent app does for as long as it looks for peers
-internal sealed class BitTorrentBlocker(bool isEnabled, LogScope logScope, INetProtectorCallbacks callbacks) : IDisposable
+// A session's block of BitTorrent, made on: each packet by its first bytes, and a forwarded connection by its app's. An
+// encrypted peer's are random, as another app's may be, so they count only while the session shows BitTorrent besides, as a
+// torrent app does for as long as it looks for peers
+internal sealed class BitTorrentBlocker(LogScope logScope, INetProtectorCallbacks callbacks) : IDisposable
 {
     private const int FirstPeerPort = 1024; // a torrent app listens from here up; mail, the web and SSH are below
 
-    private readonly EventReporter _reporter = new(
-        "Some BitTorrent traffic has been blocked.", GeneralEventId.NetProtect, logScope);
+    // How many of the latest connections to keep, until the session shows BitTorrent and from then on. Eight torrent apps at
+    // once began 106 in their busiest second, and at most 262 others between a connection's start and its first data, which
+    // comes again and again where it is refused
+    private const int ConnectionCapacity = 128;
+    private const int TorrentConnectionCapacity = 1024;
 
-    // to the ports a peer may have; made at the session's first one
-    private readonly Lazy<RecentTcpConnections> _tcpConnections = new(() => new RecentTcpConnections());
-
+    private readonly RecentTcpConnections _tcpConnections = new(); // to the ports a peer may have
+    private readonly Lock _reportLock = new(); // a refusal and the close, one at a time
+    private EventReporter? _reporter; // made at the first refusal, as its job would cost every session
+    private bool _disposed;
     private long _lastSignTickCount; // when the session last showed what is surely BitTorrent; 0 for never
 
     // a configuration changes it while packets pass; turned off, the block forgets what the session showed
@@ -30,7 +34,7 @@ internal sealed class BitTorrentBlocker(bool isEnabled, LogScope logScope, INetP
             if (!value)
                 Volatile.Write(ref _lastSignTickCount, 0);
         }
-    } = isEnabled;
+    } = true;
 
     // how long after its last sign the session still shows BitTorrent: an app's searches come far more often
     public TimeSpan SignLifetime { get; init; } = TimeSpan.FromMinutes(10);
@@ -56,7 +60,7 @@ internal sealed class BitTorrentBlocker(bool isEnabled, LogScope logScope, INetP
         // kept before the session shows BitTorrent too: a torrent app that runs as the VPN connects begins its connections
         // in the same moment as it first shows itself
         if (tcpPacket is { Synchronize: true, Acknowledgment: false }) {
-            _tcpConnections.Value.Add(tcpPacket);
+            _tcpConnections.Add(tcpPacket, IsShown ? TorrentConnectionCapacity : ConnectionCapacity);
             return true;
         }
 
@@ -109,8 +113,18 @@ internal sealed class BitTorrentBlocker(bool isEnabled, LogScope logScope, INetP
     // each is counted, and the session hears of the first since the last report
     private void Report(IpProtocol protocol, IpEndPointValue destinationEndPoint)
     {
-        if (_reporter.Raise())
-            callbacks.OnBitTorrentBlocked(protocol, destinationEndPoint);
+        lock (_reportLock) {
+            if (_disposed)
+                return;
+
+            _reporter ??= new EventReporter(
+                "Some BitTorrent traffic has been blocked.", GeneralEventId.NetProtect, logScope);
+
+            if (!_reporter.Raise())
+                return;
+        }
+
+        callbacks.OnBitTorrentBlocked(protocol, destinationEndPoint);
     }
 
     // whether the packet holds a connection's first data, sent again too, and an encrypted peer's, while the session shows
@@ -119,11 +133,14 @@ internal sealed class BitTorrentBlocker(bool isEnabled, LogScope logScope, INetP
     {
         return IsShown &&
                BitTorrentDetector.MayBeEncryptedPeer(tcpPacket.Payload.Span) &&
-               _tcpConnections.Value.IsFirstData(tcpPacket);
+               _tcpConnections.IsFirstData(tcpPacket);
     }
 
     public void Dispose()
     {
-        _reporter.Dispose();
+        lock (_reportLock)
+            _disposed = true;
+
+        _reporter?.Dispose();
     }
 }

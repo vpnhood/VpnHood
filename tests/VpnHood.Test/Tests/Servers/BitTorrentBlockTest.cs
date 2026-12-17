@@ -138,10 +138,16 @@ public class BitTorrentBlockTest : TestBase
     [TestMethod]
     public void An_encrypted_peer_begun_just_before_the_session_shows_BitTorrent_is_blocked()
     {
-        using var netProtector = CreateNetProtector(blockBitTorrent: true);
-        Assert.IsTrue(SendTcp(netProtector, "192.0.2.1:40000", sequenceNumber: 1000, isSyn: true));
+        using var netProtector = CreateNetProtector(blockBitTorrent: true, maxTcpConnectsPerSecond: int.MaxValue);
+        for (var i = 0; i < 120; i++)
+            Assert.IsTrue(SendTcp(netProtector, "192.0.2.1:40000", sequenceNumber: (uint)i * 1000, isSyn: true));
+
         BlockSearch(netProtector);
-        Assert.IsFalse(SendTcp(netProtector, "192.0.2.1:40000", sequenceNumber: 1001, isRandom: true));
+        for (var i = 120; i < 1024; i++)
+            Assert.IsTrue(SendTcp(netProtector, "192.0.2.1:40000", sequenceNumber: (uint)i * 1000, isSyn: true));
+
+        for (var i = 0; i < 1024; i++)
+            Assert.IsFalse(SendTcp(netProtector, "192.0.2.1:40000", sequenceNumber: (uint)i * 1000 + 1, isRandom: true));
     }
 
     // Linux and Android give two connections to different destinations one source port, so a torrent app's unanswered
@@ -164,14 +170,31 @@ public class BitTorrentBlockTest : TestBase
     // One peer that gets through is enough for a whole download. A torrent app tries hundreds of them at once, and its TCP
     // sends each unanswered SYN again and again: none of that may push a connection out before its first data comes
     [TestMethod]
-    public void An_encrypted_peer_is_known_among_a_thousand_tries()
+    public void An_encrypted_peer_is_known_among_thousands_of_tries()
     {
         using var netProtector = CreateNetProtector(blockBitTorrent: true, maxTcpConnectsPerSecond: int.MaxValue);
         BlockSearch(netProtector);
+        Assert.IsTrue(SendTcp(netProtector, "192.0.2.1:40000", sequenceNumber: 1000, isSyn: true));
         for (var i = 0; i < 4000; i++)
-            Assert.IsTrue(SendTcp(netProtector, "192.0.2.1:40000", sequenceNumber: (uint)(i % 1000) * 1000, isSyn: true));
+            Assert.IsTrue(SendTcp(netProtector, "192.0.2.2:40000", sequenceNumber: (uint)(i % 500 + 2) * 1000, isSyn: true));
 
-        for (var i = 0; i < 1000; i++)
+        Assert.IsFalse(SendTcp(netProtector, "192.0.2.1:40000", sequenceNumber: 1001, isRandom: true));
+    }
+
+    // a session that runs for long keeps its latest connections, and those it has once it shows BitTorrent
+    [TestMethod]
+    public void The_latest_connections_stay_known_once_the_session_shows_BitTorrent()
+    {
+        using var netProtector = CreateNetProtector(blockBitTorrent: true, maxTcpConnectsPerSecond: int.MaxValue);
+        for (var i = 0; i < 300; i++)
+            Assert.IsTrue(SendTcp(netProtector, "192.0.2.1:40000", sequenceNumber: (uint)i * 1000, isSyn: true));
+
+        BlockSearch(netProtector);
+        for (var i = 300; i < 1196; i++)
+            Assert.IsTrue(SendTcp(netProtector, "192.0.2.1:40000", sequenceNumber: (uint)i * 1000, isSyn: true));
+
+        // the 128 before the sign and the 896 after it
+        for (var i = 172; i < 1196; i++)
             Assert.IsFalse(SendTcp(netProtector, "192.0.2.1:40000", sequenceNumber: (uint)i * 1000 + 1, isRandom: true));
     }
 
@@ -192,7 +215,7 @@ public class BitTorrentBlockTest : TestBase
     [TestMethod]
     public async Task An_encrypted_peer_passes_once_the_session_has_shown_no_BitTorrent_for_a_while()
     {
-        using var bitTorrentBlocker = new BitTorrentBlocker(isEnabled: true, new LogScope(), new TestNetProtectorCallbacks()) {
+        using var bitTorrentBlocker = new BitTorrentBlocker(new LogScope(), new TestNetProtectorCallbacks()) {
             SignLifetime = TimeSpan.FromMilliseconds(500)
         };
 
@@ -303,6 +326,17 @@ public class BitTorrentBlockTest : TestBase
         finally {
             VhLogger.MinLogLevel = minLogLevel;
         }
+    }
+
+    // a packet that comes as its session closes is refused still, and tells the session nothing more
+    [TestMethod]
+    public void A_closed_net_protector_refuses_BitTorrent_in_silence()
+    {
+        var callbacks = new TestNetProtectorCallbacks();
+        var netProtector = CreateNetProtector(blockBitTorrent: true, callbacks);
+        netProtector.Dispose();
+        BlockSearch(netProtector);
+        Assert.AreEqual(0, callbacks.BitTorrentCount);
     }
 
     // a session's packets through the server's VPN adapter, each from a port of its own, so what comes out tells which
@@ -511,6 +545,12 @@ public class BitTorrentBlockTest : TestBase
         using var netProtector = CreateNetProtector(blockBitTorrent: false);
         using var hostConnection = new TestStreamConnection(new WriteRecordingStream([]));
         Assert.AreSame(hostConnection, netProtector.ProtectHostConnection(hostConnection));
+
+        // and once it was on
+        netProtector.ApplyOptions(CreateNetProtectorOptions(blockBitTorrent: true));
+        Assert.AreNotSame(hostConnection, netProtector.ProtectHostConnection(hostConnection));
+        netProtector.ApplyOptions(CreateNetProtectorOptions(blockBitTorrent: false));
+        Assert.AreSame(hostConnection, netProtector.ProtectHostConnection(hostConnection));
     }
 
     // a byte at a time, the last one of the pattern is refused, and so is everything after it
@@ -538,7 +578,7 @@ public class BitTorrentBlockTest : TestBase
 
     // the block turned off before the app has sent the whole handshake leaves the connection alone, turned on again too
     [TestMethod]
-    public async Task A_protected_connection_is_judged_no_more_once_the_block_is_off()
+    public async Task A_protected_connection_that_writes_while_the_block_is_off_is_judged_no_more()
     {
         using var netProtector = CreateNetProtector(blockBitTorrent: true);
         var stream = new WriteRecordingStream([]);

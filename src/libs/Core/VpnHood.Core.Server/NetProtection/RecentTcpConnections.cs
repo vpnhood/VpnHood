@@ -7,25 +7,40 @@ namespace VpnHood.Core.Server.NetProtection;
 // two connections to different destinations may share a source port
 internal sealed class RecentTcpConnections
 {
-    // 8 KB. With eight torrent apps at once, at most 262 others began between a connection's start and its first data
-    private readonly ulong[] _connections = new ulong[1024];
-    private int _addedCount;
+    private readonly Lock _addLock = new();
+    private ulong[] _connections = []; // replaced where it grows; a check reads it once
+    private int _nextIndex;
 
-    public void Add(TcpPacket synPacket)
+    // it grows to the capacity where it has less, and then the oldest makes room
+    public void Add(TcpPacket synPacket, int capacity)
     {
-        // an unanswered SYN comes again and again, and would push the others out
         var connection = GetConnection(synPacket.SourcePort, unchecked(synPacket.SequenceNumber + 1));
-        if (_connections.AsSpan().Contains(connection))
-            return;
+        lock (_addLock) {
+            // an unanswered SYN comes again and again, and would push the others out
+            var connections = _connections;
+            if (connections.AsSpan().Contains(connection))
+                return;
 
-        var index = unchecked((uint)Interlocked.Increment(ref _addedCount)) % _connections.Length;
-        Volatile.Write(ref _connections[index], connection);
+            // all it has stays, the oldest first, so that one still makes room first
+            if (connections.Length < capacity) {
+                var grown = new ulong[capacity];
+                connections.AsSpan(_nextIndex).CopyTo(grown);
+                connections.AsSpan(0, _nextIndex).CopyTo(grown.AsSpan(connections.Length - _nextIndex));
+                _nextIndex = connections.Length;
+                connections = grown;
+            }
+
+            connections[_nextIndex] = connection;
+            _nextIndex = (_nextIndex + 1) % connections.Length;
+            Volatile.Write(ref _connections, connections);
+        }
     }
 
     // true for the data sent again too
     public bool IsFirstData(TcpPacket tcpPacket)
     {
-        return _connections.AsSpan().Contains(GetConnection(tcpPacket.SourcePort, tcpPacket.SequenceNumber));
+        return Volatile.Read(ref _connections).AsSpan()
+            .Contains(GetConnection(tcpPacket.SourcePort, tcpPacket.SequenceNumber));
     }
 
     private static ulong GetConnection(ushort sourcePort, uint firstDataNumber)

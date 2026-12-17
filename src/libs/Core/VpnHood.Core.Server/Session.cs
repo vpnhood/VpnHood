@@ -30,7 +30,7 @@ using VpnHood.Core.Common.Configuration;
 
 namespace VpnHood.Core.Server;
 
-internal class Session : IDisposable, INetProtectorCallbacks
+internal class Session : IDisposable
 {
     private const double ReceiveSpeedGrace = 1.2;
     private readonly IAccessManager _accessManager;
@@ -143,7 +143,7 @@ internal class Session : IDisposable, INetProtectorCallbacks
         _maxTcpConnectWaitExceptionReporter.LogScope.Data.AddRange(logScope.Data);
         _maxTcpChannelExceptionReporter.LogScope.Data.AddRange(logScope.Data);
         _filterBlockDestinationReporter.LogScope.Data.AddRange(logScope.Data);
-        _netProtector = new NetProtector(policy.NetProtectorOptions, logScope, this);
+        _netProtector = new NetProtector(policy.NetProtectorOptions, logScope, new NetProtectorCallbacks(this));
         StartPadding = startPadding ?? options.StartPaddingValue;
         AllowTcpPacket = allowTcpPacket ?? policy.AllowTcpPacket;
         AllowTcpForwarding = allowTcpForwarding ?? policy.AllowTcpForwarding;
@@ -459,11 +459,6 @@ internal class Session : IDisposable, INetProtectorCallbacks
             protocol, SessionId, mode,
             TcpChannelCount, _forwardingManager.UdpClientCount, _tcpConnectWaitCount, netScanCount,
             localPortStr, destinationIpStr, destinationPortStr, result);
-    }
-
-    void INetProtectorCallbacks.OnBitTorrentBlocked(IpProtocol protocol, IpEndPointValue destinationEndPoint)
-    {
-        LogTrack(protocol, null, destinationEndPoint, false, true, "BitTorrent");
     }
 
     // the source port the VPN adapter's NAT gave a connection, which the server never sees itself. Only where the
@@ -847,6 +842,14 @@ internal class Session : IDisposable, INetProtectorCallbacks
         {
             session.LogTrack(protocolType, localEndPoint, remoteEndPoint, isNewLocalEndPoint,
                 isNewRemoteEndPoint, null);
+        }
+    }
+
+    private class NetProtectorCallbacks(Session session) : INetProtectorCallbacks
+    {
+        public void OnBitTorrentBlocked(IpProtocol protocol, IpEndPointValue destinationEndPoint)
+        {
+            session.LogTrack(protocol, null, destinationEndPoint, false, true, "BitTorrent");
         }
     }
 }

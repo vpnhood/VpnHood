@@ -53,6 +53,12 @@ built by a service unless it is submitted from the account of the business it be
 ([guideline 4.2.6](https://developer.apple.com/app-store/review/guidelines/#4.2.6)), so on path A
 we work inside your account rather than publishing from ours.
 
+**Are you a developer?** Start from the [app template](https://github.com/vpnhood/VpnHood.App.Template),
+which holds only your app ([Build your VPN app](../build-your-app.md)). The pipeline of path B builds a
+copy of the whole project, not the template, so you build, sign and upload each version yourself.
+Steps 3 to 7, 10 and the store pages are the same for you; your name, identifiers, logo and links go
+in the template's `app/` folder instead of step 8, and steps 9 and 11 are about the pipeline.
+
 ---
 
 ## 3. What the stores demand of VPN apps

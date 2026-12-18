@@ -1,8 +1,8 @@
 # Build your VPN app
 
 Start from [VpnHood.App.Template](https://github.com/vpnhood/VpnHood.App.Template): a repository that holds only your
-app, for Android, iOS, Windows and Linux. Every part of VpnHood comes into it as a NuGet package, so you neither fork
-nor build VpnHood itself, and taking a newer VpnHood means changing one version number.
+app, for Android, iOS, the Apple TV, Windows and Linux. Every part of VpnHood comes into it as a NuGet package, so you
+neither fork nor build VpnHood itself, and taking a newer VpnHood means changing one version number.
 
 ## Three steps to a running app
 
@@ -39,8 +39,9 @@ VpnHood's packages do the rest. The template has a head for each build:
 | Head | The build it makes |
 | --- | --- |
 | `src/VpnApp.Android.Google` | Android, for Google Play: Google's sign-in, and Play's billing, updates and reviews |
+| `src/VpnApp.Android.Samsung` | Android, for Galaxy Store: Google's sign-in, and Samsung's billing, updates and reviews |
 | `src/VpnApp.Android.Web` | Android, an APK from your website: your portal's sign-in, checkout in the browser, and updates from your website |
-| `src/VpnApp.Ios.Apple` | iOS, for the App Store: Sign in with Apple, and the App Store's billing, updates and reviews. Its VPN runs in a head of its own, `src/VpnApp.Ios.Extension` |
+| `src/VpnApp.Ios.Apple` | iOS and the Apple TV, for the App Store: Sign in with Apple, and the App Store's billing, updates and reviews. Its VPN runs in a head of its own, `src/VpnApp.Ios.Extension` |
 | `src/VpnApp.Windows.Web` | Windows, from your website: your portal's sign-in and checkout in the browser. Its VPN runs in `src/VpnApp.Windows.VpnHost` |
 | `src/VpnApp.Linux.Web` | Linux, from your website, as on Windows. Its VPN runs in `src/VpnApp.Linux.VpnHost` |
 

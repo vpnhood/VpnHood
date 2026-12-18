@@ -152,7 +152,8 @@ internal class ClientSessionBuilder(
                 MaxProtocolVersion = VpnHoodClientConfig.MaxProtocolVersion,
                 UserAgent = config.UserAgent,
                 AppId = config.AppId,
-                AppIdBase = config.AppIdBase
+                AppIdBase = config.AppIdBase,
+                StoreId = config.StoreId
             };
 
             var helloRequest = new HelloRequest {

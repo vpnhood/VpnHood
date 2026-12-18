@@ -2,6 +2,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using VpnHood.AppLogic.Abstractions.Billing;
 using VpnHood.AppLogic.Api.App;
 using VpnHood.AppLogic.Api.Exceptions;
 using VpnHood.AppLogic.App;
@@ -243,6 +244,28 @@ public class ClientAppTest : TestAppBase
         var clientInfo = accessManager.LastClientInfo ?? throw new InvalidOperationException("No hello came.");
         Assert.AreEqual("com.vpnhood.client.test", clientInfo.AppId);
         Assert.AreEqual("com.vpnhood.client", clientInfo.AppIdBase);
+        Assert.IsNull(clientInfo.StoreId, "an app that sells nothing names no store");
+    }
+
+    // the servers may tell a store's build from the website's by it, as a store's rules differ from the website's
+    [TestMethod]
+    public async Task The_servers_get_the_apps_store()
+    {
+        using var accessManager = await TestHelper.CreateAccessManager();
+        await using var server = await TestHelper.CreateServer(accessManager);
+        var token = await TestHelper.CreateAccessToken(server);
+
+        var appOptions = TestAppHelper.CreateAppOptions();
+        var accountProvider = new TestAccountProvider();
+        accountProvider.TestBillingProvider.ProviderId = StoreIds.GalaxyStore;
+        appOptions.AccountProvider = accountProvider;
+        await using var app = TestAppHelper.CreateClientApp(appOptions, device: TestAppHelper.CreateDevice());
+        var vpnProfile = app.VpnProfileService.ImportAccessKey(token.ToAccessKey());
+        await app.Connect(vpnProfile.VpnProfileId, cancellationToken: TestCt);
+        await app.WaitForState(AppConnectionState.Connected, TestCt);
+
+        var clientInfo = accessManager.LastClientInfo ?? throw new InvalidOperationException("No hello came.");
+        Assert.AreEqual(StoreIds.GalaxyStore, clientInfo.StoreId);
     }
 
     [TestMethod]

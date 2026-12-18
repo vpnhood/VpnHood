@@ -132,6 +132,12 @@ public class VpnHoodClientConfig
     public required string? AppIdBase { get; init; }
 
     /// <summary>
+    /// Gets the ID of the store the app sells through, which the servers get, or <see langword="null"/>
+    /// (<see cref="ClientOptions.StoreId"/>).
+    /// </summary>
+    public required string? StoreId { get; init; }
+
+    /// <summary>
     /// Gets a value indicating whether the client keeps its links to the server for the next request
     /// (<see cref="ClientOptions.AllowChannelReuse"/>).
     /// </summary>

@@ -8,14 +8,22 @@ namespace VpnHood.AppLogic.Api.VpnProfiles;
 // rename.
 
 /// <summary>
-/// Represents what an access key's issuer offers the people of a set of countries: free and premium plans, and which
-/// locations they may pick.
+/// Represents what an access key's issuer offers the people of a set of countries, in the apps of a set of stores: free
+/// and premium plans, and which locations they may pick.
 /// </summary>
 public class ClientPolicy
 {
     /// <summary>Gets the country codes the policy is for; <c>*</c> stands for any country with no policy of its own.</summary>
     [JsonPropertyName("ccs")]
     public required IReadOnlyList<string> ClientCountries { get; init; }
+
+    /// <summary>
+    /// Gets the stores whose apps the policy is for, by their IDs (<see cref="App.AppDescriptor.StoreId"/>), or
+    /// <see langword="null"/> or none for an app of any store.
+    /// </summary>
+    // ReSharper disable once StringLiteralTypo
+    [JsonPropertyName("sts")]
+    public IReadOnlyList<string>? ClientStores { get; init; }
 
     /// <summary>Gets the country codes of the locations free connections may use, or <see langword="null"/>.</summary>
     [JsonPropertyName("free")]
@@ -89,7 +97,8 @@ public class ClientPolicy
     /// <remarks>
     /// A shop named here takes the place of the app's own store: the app shows its page and no other, so an in-app store
     /// and an outside shop are never offered together. A build whose
-    /// <see cref="Premium.AppPremiumOptions.IsPurchaseUrlSupported"/> is <see langword="false"/> ignores it.
+    /// <see cref="Premium.AppPremiumOptions.IsPurchaseUrlSupported"/> is <see langword="false"/> shows it only from a
+    /// policy that lists its store (<see cref="ClientStores"/>).
     /// </remarks>
     [JsonPropertyName("pur_url")]
     public Uri? PurchaseUrl { get; init; }

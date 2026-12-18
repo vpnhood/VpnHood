@@ -95,6 +95,7 @@ internal sealed class VpnServiceOptionsBuilder(
             AdapterName = config.AdapterName,
             AppId = descriptor.AppId,
             AppIdBase = config.AppIdBase,
+            StoreId = descriptor.StoreId,
             ClientId = descriptor.ClientId,
             AccessKey = token.ToAccessKey(),
             Transport = config.Transport,

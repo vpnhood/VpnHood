@@ -347,6 +347,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             UiTheme = options.UiTheme,
             IsAccountSupported = options.AccountProvider != null,
             IsBillingSupported = options.AccountProvider?.Billing != null,
+            StoreId = options.AccountProvider?.Billing?.Provider.ProviderId,
             AuthProviderIds = options.AccountProvider?.AuthenticationProvider.ProviderIds ?? [],
             IsQuicSupported = isQuicSupported,
             AlwaysOnSupport = vpnEngineInfo.Features.AlwaysOn
@@ -1795,10 +1796,11 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
         var premium = Descriptor.Premium;
 
         // The operator's own shop, read only by a build that MAY open one. The URL arrives from the
-        // SERVER — every access token carries its operator's own — and that operator cannot know
-        // which store shipped this binary, so a store head drops it unread: Apple 3.1.1/3.1.3 and
-        // Play's Payments policy forbid steering a buyer out, and no token may talk a build into it.
-        var purchaseUrl = premium?.IsPurchaseUrlSupported == true ? clientPolicy?.PurchaseUrl : null;
+        // SERVER — every access token carries its operator's own — so a store head shows it only from
+        // a policy that lists its store: Apple 3.1.1/3.1.3 and Play's Payments policy forbid steering a
+        // buyer out but in some countries, and a policy that lists no store cannot talk a store build
+        // into it.
+        var purchaseUrl = Descriptor.IsPurchaseUrlAllowed(clientPolicy?.ClientStores) ? clientPolicy?.PurchaseUrl : null;
 
         // ONE purchase surface, never two side by side. An operator that names its own shop sells
         // its own way, so the in-app store is not merely hidden — it is never asked: its plans are

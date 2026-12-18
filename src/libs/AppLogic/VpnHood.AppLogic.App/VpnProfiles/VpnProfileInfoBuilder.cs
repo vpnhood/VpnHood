@@ -28,8 +28,8 @@ internal static class VpnProfileInfoBuilder
     public static VpnProfileInfo Build(VpnProfile vpnProfile, AppDescriptor appDescriptor)
     {
         var token = vpnProfile.Token;
-        var clientPolicy = FindClientPolicy(token);
-        var locationInfos = ServerLocationItemBuilder.Build(vpnProfile, appDescriptor);
+        var clientPolicy = token.ClientPolicies.FindFor(AppRegionInfo.CurrentRegion.Name, appDescriptor.StoreId);
+        var locationInfos = ServerLocationItemBuilder.Build(vpnProfile, clientPolicy, appDescriptor);
 
         // the selected location, else the automatic one, else the first
         var selectedLocationInfo =
@@ -60,15 +60,6 @@ internal static class VpnProfileInfoBuilder
             SelectedLocationInfo = selectedLocationInfo,
             ClientPolicy = clientPolicy?.ToAppDto()
         };
-    }
-
-    // the policy for the client's country, else the one for any country
-    private static Core.Common.Tokens.ClientPolicy? FindClientPolicy(Token token)
-    {
-        var countryCode = AppRegionInfo.CurrentRegion.Name;
-        return token.ClientPolicies?.FirstOrDefault(x =>
-                   x.ClientCountries.Any(y => y.Equals(countryCode, StringComparison.OrdinalIgnoreCase))) ??
-               token.ClientPolicies?.FirstOrDefault(x => x.ClientCountries.Any(y => y == "*"));
     }
 
     private static string GetTitle(VpnProfile vpnProfile)

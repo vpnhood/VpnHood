@@ -125,6 +125,12 @@ To receive renewals, cancellations and refunds, set up **real-time developer not
 Google can call your billing portal. Add **license testers** (Play Console → Setup → License
 testing) so you can buy your own subscriptions without being charged.
 
+The Play build sells through Play and never shows your access key's own shop link (`pur_url`), as
+Play's payments policy forbids sending a buyer out of the app. Where Play allows it, as for users in
+Russia, add a client policy for those countries that lists the store too: `"sts": ["googleplay"]`. The
+Play build takes that policy there, before one for any store, and shows its shop in those countries
+alone.
+
 ---
 
 ## 7. The first release

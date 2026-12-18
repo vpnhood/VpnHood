@@ -4,14 +4,28 @@ using VpnHood.Net.Toolkit.Converters;
 namespace VpnHood.Core.Common.Tokens;
 
 /// <summary>
-/// Represents what an access key's issuer offers the people of a set of countries: free and premium plans, and which
-/// locations they may pick.
+/// Represents what an access key's issuer offers the people of a set of countries, in the apps of a set of stores: free
+/// and premium plans, and which locations they may pick.
 /// </summary>
+/// <remarks>The client and the access manager pick the same one (<see cref="ClientPolicyExtensions.FindFor"/>).</remarks>
 public class ClientPolicy
 {
     /// <summary>Gets the country codes the policy is for; <c>*</c> stands for any country with no policy of its own.</summary>
     [JsonPropertyName("ccs")]
     public required string[] ClientCountries { get; init; }
+
+    /// <summary>
+    /// Gets the stores whose apps the policy is for, by their IDs (<c>googleplay</c>, <c>galaxystore</c>,
+    /// <c>appstore</c>, <c>microsoft</c>, <c>web</c>), or <see langword="null"/> or none for an app of any store.
+    /// </summary>
+    /// <remarks>
+    /// The app of a listed store takes this policy before one that lists none for the same country. An app older than
+    /// the list takes it for any store, so such a policy offers what a policy for any store there would, but for a
+    /// store's own rules, such as <see cref="PurchaseUrl"/>.
+    /// </remarks>
+    // ReSharper disable once StringLiteralTypo
+    [JsonPropertyName("sts")]
+    public IReadOnlyList<string>? ClientStores { get; init; }
 
     /// <summary>Gets the country codes of the locations free connections may use, or <see langword="null"/>.</summary>
     [JsonPropertyName("free")]
@@ -88,8 +102,8 @@ public class ClientPolicy
     /// <summary>
     /// The shop this operator sells through. Naming one REPLACES the app's own store: the client
     /// shows this page and nothing else, so an in-app store and an outside shop are never offered
-    /// side by side. A build shipped through a store ignores it outright — where the link may be
-    /// shown is a property of the BUILD, never of a country or a server.
+    /// side by side. A build shipped through a store shows it only from a policy that lists its store
+    /// (<see cref="ClientStores"/>), as a store allows an outside shop in some countries alone.
     /// </summary>
     [JsonPropertyName("pur_url")]
     public Uri? PurchaseUrl { get; init; }

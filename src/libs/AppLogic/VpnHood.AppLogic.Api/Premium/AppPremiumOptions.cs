@@ -34,9 +34,9 @@ public class AppPremiumOptions
     /// <see langword="false"/>.
     /// </summary>
     /// <remarks>
-    /// The shop's address comes from the server, as each access key carries its operator's, so no policy can know which
-    /// store this build came through. Apple's and Google Play's rules forbid sending a buyer out of the app, so a build
-    /// sold through either keeps it off, and the link stays hidden whatever the access key says.
+    /// The shop's address comes from the server, as each access key carries its operator's. Apple's and Google Play's
+    /// rules forbid sending a buyer out of the app but in some countries, so a build sold through either keeps it off, and
+    /// shows the link only from a policy that lists its store (<see cref="VpnProfiles.ClientPolicy.ClientStores"/>).
     /// </remarks>
     public bool IsPurchaseUrlSupported { get; init; }
 }

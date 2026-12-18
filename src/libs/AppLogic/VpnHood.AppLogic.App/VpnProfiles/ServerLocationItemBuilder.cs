@@ -18,16 +18,11 @@ namespace VpnHood.AppLogic.App.VpnProfiles;
 // built once, at the end.
 internal static class ServerLocationItemBuilder
 {
-    public static ServerLocationItem[] Build(VpnProfile vpnProfile, AppDescriptor appDescriptor)
+    // the policy is the one for the client's country and store (ClientPolicyExtensions.FindFor)
+    public static ServerLocationItem[] Build(VpnProfile vpnProfile, Core.Common.Tokens.ClientPolicy? policy,
+        AppDescriptor appDescriptor)
     {
-        var clientCountry = AppRegionInfo.CurrentRegion.Name;
         var token = vpnProfile.Token;
-
-        // get country policy
-        var policy = token.ClientPolicies?.FirstOrDefault(x =>
-                         x.ClientCountries.Any(y => y.Equals(clientCountry, StringComparison.OrdinalIgnoreCase))) ??
-                     token.ClientPolicies?.FirstOrDefault(x => x.ClientCountries.Any(y => y == "*"));
-
         var drafts = AddCategoryGaps(token.ServerToken.ServerLocations ?? [], policy?.FreeLocations);
 
         // every location's options, an unmanaged key's too, whose locations are all free: it kept the draft's default,
@@ -102,7 +97,8 @@ internal static class ServerLocationItemBuilder
         // an empty purchase page, or none at all.
         var premium = appDescriptor.Premium;
         var isPurchasableHere = premium != null && (appDescriptor.IsBillingSupported ||
-                                                    (premium.IsPurchaseUrlSupported && policy.PurchaseUrl != null));
+                                                    (appDescriptor.IsPurchaseUrlAllowed(policy.ClientStores) &&
+                                                     policy.PurchaseUrl != null));
         options.PremiumByPurchase = policy.PremiumByPurchase && isPurchasableHere;
         options.PremiumByCode = policy.PremiumByCode && premium?.AllowImportAccessCode == true;
 

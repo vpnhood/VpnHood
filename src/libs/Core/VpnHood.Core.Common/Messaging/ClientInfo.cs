@@ -34,6 +34,13 @@ public class ClientInfo
     /// <remarks>The client states it, and nothing checks it: it serves records, never a decision.</remarks>
     public string? AppIdBase { get; init; }
 
+    /// <summary>
+    /// Gets the ID of the store the client's app sells through, such as <c>googleplay</c> or <c>web</c>, or
+    /// <see langword="null"/> where the app sells nothing.
+    /// </summary>
+    /// <remarks>The client states it, and nothing checks it.</remarks>
+    public string? StoreId { get; init; }
+
     /// <summary>Writes the client's ID, as <c>ClientId=...</c>.</summary>
     /// <returns>The text.</returns>
     public override string ToString()

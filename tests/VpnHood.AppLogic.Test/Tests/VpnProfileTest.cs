@@ -1,4 +1,5 @@
 ﻿using System.Net;
+using VpnHood.AppLogic.Abstractions.Billing;
 using VpnHood.AppLogic.Api.App;
 using VpnHood.AppLogic.App;
 using VpnHood.AppLogic.App.VpnProfiles;
@@ -777,6 +778,72 @@ public class VpnProfileTest : TestAppBase
         var infoWithoutBilling = profileWithoutBilling.ToInfo(appWithoutBilling.Descriptor);
         Assert.IsFalse(infoWithoutBilling.SelectedLocationInfo?.Options.PremiumByPurchase,
             "no store and no permitted shop leaves nothing to offer");
+    }
+
+    [TestMethod]
+    [DoNotParallelize] // mutates the process-global AppRegionInfo
+    public async Task ClientPolicy_is_picked_by_country_and_store()
+    {
+        using var accessManager = await TestHelper.CreateAccessManager();
+
+        // a build shipped through a store, which names its store by its in-app purchasing
+        var appOptions = TestAppHelper.CreateAppOptions();
+        appOptions.Premium = new AppPremiumOptions { AllowImportAccessCode = true }; // and no outside shop
+        var accountProvider = new TestAccountProvider();
+        accountProvider.TestBillingProvider.ProviderId = StoreIds.GooglePlay;
+        appOptions.AccountProvider = accountProvider;
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        Assert.AreEqual(StoreIds.GooglePlay, app.Descriptor.StoreId);
+
+        // a build that may send a buyer out, with no store of its own
+        await using var webApp = TestAppHelper.CreateClientApp(TestAppHelper.CreateAppOptions());
+
+        // the policies in an order that is not the order they are picked in
+        var token = CreateToken();
+        token.IsPublic = true;
+        var anyPolicy = new ClientPolicy { ClientCountries = ["*"], Normal = 10, PurchaseUrl = new Uri("http://localhost/any") };
+        var anyPlayPolicy = new ClientPolicy { ClientCountries = ["*"], ClientStores = [StoreIds.GooglePlay], Normal = 40 };
+        var ruPolicy = new ClientPolicy { ClientCountries = ["RU"], Normal = 20, PurchaseUrl = new Uri("http://localhost/ru") };
+        var ruPlayPolicy = new ClientPolicy {
+            ClientCountries = ["RU"],
+            ClientStores = [StoreIds.GooglePlay],
+            Normal = 60,
+            PurchaseUrl = new Uri("http://localhost/ru-play")
+        };
+        var cnGalaxyPolicy = new ClientPolicy { ClientCountries = ["CN"], ClientStores = [StoreIds.GalaxyStore], Normal = 30 };
+        var cnPolicy = new ClientPolicy { ClientCountries = ["CN"], Normal = 25, PurchaseUrl = new Uri("http://localhost/cn") };
+        token.ClientPolicies = [anyPolicy, anyPlayPolicy, ruPolicy, ruPlayPolicy, cnGalaxyPolicy, cnPolicy];
+        var vpnProfile = app.VpnProfileService.ImportAccessKey(token.ToAccessKey());
+        app.UserSettings.VpnProfileId = vpnProfile.VpnProfileId;
+        var webProfile = webApp.VpnProfileService.ImportAccessKey(token.ToAccessKey());
+
+        // the store's build: its country and store first, then its country for any store, then * the same way
+        app.UpdateClientCountry("RU");
+        Assert.AreEqual(ruPlayPolicy.Normal, app.VpnProfileService.Get(vpnProfile.VpnProfileId).ToInfo(app.Descriptor).ClientPolicy?.Normal);
+        var purchaseOptions = await app.GetPurchaseOptions(vpnProfile.VpnProfileId, TestCt);
+        Assert.AreEqual(ruPlayPolicy.PurchaseUrl, purchaseOptions.PurchaseUrl, "a policy that lists its store may steer a store build out");
+        Assert.IsFalse(purchaseOptions.IsStoreAvailable, "a named shop must not be offered beside the store");
+
+        app.UpdateClientCountry("CN");
+        Assert.AreEqual(cnPolicy.Normal, app.VpnProfileService.Get(vpnProfile.VpnProfileId).ToInfo(app.Descriptor).ClientPolicy?.Normal,
+            "the country's policy for any store comes before * for this store, and one for another store never fits");
+        purchaseOptions = await app.GetPurchaseOptions(vpnProfile.VpnProfileId, TestCt);
+        Assert.IsNull(purchaseOptions.PurchaseUrl, "a policy that lists no store must not steer a store build out");
+        Assert.IsTrue(purchaseOptions.IsStoreAvailable);
+
+        app.UpdateClientCountry("US");
+        Assert.AreEqual(anyPlayPolicy.Normal, app.VpnProfileService.Get(vpnProfile.VpnProfileId).ToInfo(app.Descriptor).ClientPolicy?.Normal);
+
+        // the website's build: a policy that lists a store is not for it, and it shows any policy's shop
+        webApp.UpdateClientCountry("RU");
+        Assert.AreEqual(ruPolicy.Normal, webApp.VpnProfileService.Get(webProfile.VpnProfileId).ToInfo(webApp.Descriptor).ClientPolicy?.Normal);
+        purchaseOptions = await webApp.GetPurchaseOptions(webProfile.VpnProfileId, TestCt);
+        Assert.AreEqual(ruPolicy.PurchaseUrl, purchaseOptions.PurchaseUrl);
+
+        webApp.UpdateClientCountry("US");
+        Assert.AreEqual(anyPolicy.Normal, webApp.VpnProfileService.Get(webProfile.VpnProfileId).ToInfo(webApp.Descriptor).ClientPolicy?.Normal);
+        purchaseOptions = await webApp.GetPurchaseOptions(webProfile.VpnProfileId, TestCt);
+        Assert.AreEqual(anyPolicy.PurchaseUrl, purchaseOptions.PurchaseUrl);
     }
 
     [TestMethod]

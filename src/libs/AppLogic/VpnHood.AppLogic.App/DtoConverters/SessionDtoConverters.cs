@@ -182,6 +182,7 @@ internal static class SessionDtoConverters
     {
         return new ClientPolicy {
             ClientCountries = policy.ClientCountries,
+            ClientStores = policy.ClientStores,
             FreeLocations = policy.FreeLocations,
             AutoLocationOnly = policy.AutoLocationOnly,
             UnblockableOnly = policy.UnblockableOnly,

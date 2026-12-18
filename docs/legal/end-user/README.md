@@ -34,7 +34,7 @@ Currently here:
 - [vpnhood-connect-terms-of-use.md](vpnhood-connect-terms-of-use.md) — VpnHood! CONNECT licence, service, billing, and acceptable-use terms
 - [vpnhood-manager-privacy-policy.md](vpnhood-manager-privacy-policy.md) — VpnHood! MANAGER
 - [vpnhood-manager-terms-of-use.md](vpnhood-manager-terms-of-use.md) — VpnHood! MANAGER terms of use
-- [vpnhood-manager-rented-servers-terms.md](vpnhood-manager-rented-servers-terms.md) — VpnHood! MANAGER terms for the servers a project rents from us
+- [vpnhood-manager-rented-servers-terms.md](vpnhood-manager-rented-servers-terms.md) — VpnHood! MANAGER terms for the servers we host for a project (the file keeps its first name)
 - [vpnhood-id-privacy-policy.md](vpnhood-id-privacy-policy.md) — the VpnHood ID, the account people sign in to VpnHood's services with (id.vpnhood.com); its sign-in pages link to it
 - [vpnhood-id-terms-of-use.md](vpnhood-id-terms-of-use.md) — VpnHood ID account and acceptable-use terms
 - [vpnhood-seller-privacy-policy.md](vpnhood-seller-privacy-policy.md) — VpnHood! SELLER, the hosted service for running a seller account (seller.vpnhood.com), for the people who own an account or work in one; a seller's own customers are under that seller's policy. Until 2026-11-24 it was VpnHood! STORE's, in `vpnhood-store-privacy-policy.md`

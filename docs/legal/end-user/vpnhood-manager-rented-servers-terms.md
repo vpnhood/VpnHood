@@ -1,23 +1,26 @@
-# VpnHood! MANAGER - Terms for Rented Servers
+# VpnHood! MANAGER - Terms for Hosted Servers
 
-*Effective: 2026-12-17.*
+*Effective: 2026-12-18.*
 
 ## Summary
 
-A project in VpnHood! MANAGER can rent servers from us by the month. These terms are for those servers alone. They add to the
-[VpnHood! MANAGER Terms of Use](https://www.vpnhood.com/legal/vpnhood-manager/terms-of-use/), which you accepted already, and
-where the two differ about a rented server, these apply. You accept them when you rent a server. In short: we run the machine and
-you run the VPN server on it; some of its settings are ours; you pay each month, and a server that isn't paid stops at once; a
-server may move or change its address; and you are responsible for what is done over it.
+A project in VpnHood! MANAGER can add VPN servers that we host, paid by the month. These terms are for those servers alone. They
+add to the [VpnHood! MANAGER Terms of Use](https://www.vpnhood.com/legal/vpnhood-manager/terms-of-use/), which you accepted
+already, and where the two differ about a hosted server, these apply. You accept them when you add a hosted server. In short: we
+host and operate the server, and you manage it in VpnHood! MANAGER and run your VPN service with it; some of its settings are ours;
+you pay each month, and a server that isn't paid stops at once; a server may move or change its address; and you are responsible
+for what is done over it.
 
-## What You Rent
+## What You Get
 
-- **A VPN server, not a machine.** We run the machine, keep it up to date, and nobody else signs in to it. You manage the VPN server
-  in VpnHood! MANAGER, like your other servers. As the machine is ours, keeping it secure is ours too.
-- **Managed by VpnHood.** We set some settings of every rented server ourselves, as they protect the machine, other people and us:
+- **A service, not a machine.** We host and operate the VPN server, and keep it and its machine up to date and secure. You manage
+  the VPN server in VpnHood! MANAGER, like your other servers, and may sell VPN access over it to your users. You get no machine, no
+  access to one, and no right in a machine, an IP address or a hosting company's service.
+- **Your contract is with us alone.** The hosting companies that keep the machines are our subcontractors.
+- **Managed by VpnHood.** We set some settings of every hosted server ourselves, as they protect the machine, other people and us:
   its swap memory, IP addresses and updates, its blocks of BitTorrent, outgoing mail on port 25, its local network and network
   scans, its limits for each user, and its connection log. VpnHood! MANAGER shows them as "Managed by VpnHood", with a lock, before
-  you rent a server and on its page. You cannot change them, and you agree not to work around them. A block does not catch
+  you add a server and on its page. You cannot change them, and you agree not to work around them. A block does not catch
   everything, so you stay responsible for what passes.
 - **Networks.** Our servers come from several hosting providers. We show each provider's network by a name we give it, not by the
   provider's own. A network is shared with the provider's other customers, and the speed and traffic we show for it are what the
@@ -31,7 +34,7 @@ server may move or change its address; and you are responsible for what is done 
 
 - **The first month** is a whole one, from the moment you pay for it. If the server takes more than an hour to get ready, the wait
   is added to its month. If it is not ready within 24 hours of your payment, you may cancel it, and we refund the payment in full.
-- **After it,** one invoice a month covers all the servers the project rents. We email it to the project's owners 7 days before it
+- **After it,** one invoice a month covers all the project's hosted servers. We email it to the project's owners 7 days before it
   has to be paid. The first time, a server's line is an adjustment: it covers the days from the end of its first month to the 1st
   of the next month, so it is not the monthly price. An adjustment of $4 or less goes on the next month's invoice.
 - **Automatic payment.** If you pay with automatic renewal on, you agree that we charge your saved payment method for these servers
@@ -40,9 +43,9 @@ server may move or change its address; and you are responsible for what is done 
 - **Not paid, a server stops at once** when its paid time ends, and nobody can connect to it. If you pay within 7 days, it starts
   again, and the new month counts from when the old one ended. After 7 days we delete it, and you owe nothing for it. We email the
   owners before it stops, when it stops, and before we delete it.
-- **Canceling.** An owner can cancel a server at any time on the Rented Servers page. It works until its paid time ends, and we then
+- **Canceling.** An owner can cancel a server at any time on the Hosted Servers page. It works until its paid time ends, and we then
   delete it. Deleting the project ends its servers at once. The time already paid is not refunded.
-- **Price changes.** We may change the price of a server you rent. We email the owners 30 days before the first month it applies
+- **Price changes.** We may change the price of a hosted server. We email the owners 30 days before the first month it applies
   to. If you do not agree, cancel the server before that month.
 - **Taxes.** Prices do not include taxes. If a tax applies to your purchase, you pay it.
 - **Disputed payments.** If you dispute a payment with your bank or card company, we may stop the servers it paid for until the
@@ -69,10 +72,11 @@ The machines are run by hosting companies, and we do not control everything they
 - **No server is always available.** We do not promise that yours is.
 - **Nothing on the machine is kept.** Your settings, users and access keys are in VpnHood! MANAGER. What is on the machine itself,
   such as its logs, is gone when it is deleted or replaced.
-- **If we stop renting servers,** or stop a place or a network, we email the owners at least 30 days before. The servers work until
-  then, and we refund the days paid for after it.
+- **If we stop hosting servers,** or stop a place or a network, we email the owners at least 30 days before. The servers work until
+  then, and we refund the days paid for after it. Where a hosting company ends it sooner, we email the owners as soon as we know,
+  and refund those days too.
 - **Changes to these terms.** We may change these terms, and the settings Managed by VpnHood. We email the owners 30 days before a
-  change applies to servers already rented, unless the law or a sudden risk needs it sooner. If you do not accept it, cancel the
+  change applies to servers you already have, unless the law or a sudden risk needs it sooner. If you do not accept it, cancel the
   server before then.
 
 ## What Your Users Do
@@ -85,7 +89,7 @@ You are responsible for what is done over your servers, by you and by your users
 - material that sexually exploits children;
 - fraud, or anything else that is against the law of the United States or of the place where the server is. Some places restrict
   VPN services: you choose the place, so you follow its law too;
-- mining cryptocurrency, running an open proxy, or renting out the machine itself.
+- mining cryptocurrency, running an open proxy, or anything other than being a VPN server of your project.
 
 Your own terms must hold your users to these rules, and you block a user who breaks them. Your users are your customers, not ours:
 we make them no promise.
@@ -103,9 +107,9 @@ we make them no promise.
 
 ## The Connection Log
 
-- Each rented server keeps a connection log, which lets us tell you which of your users a report is about. It holds when a
+- Each hosted server keeps a connection log, which lets us tell you which of your users a report is about. It holds when a
   connection was made and the port it left from, and is deleted after 30 days. Your server profile decides what else it holds.
-  You cannot turn it off, so do not promise your users a service without logs on a rented server.
+  You cannot turn it off, so do not promise your users a service without logs on a hosted server.
 - We keep the connection log and use it to answer reports, for our own protection; there we decide what it holds and who sees it.
   For the rest of your users' data you are the controller, and we process it for you, to run the servers. The hosting companies
   that keep the machines work for us, and we answer for them as for ourselves. Where data-protection law gives you the right to
@@ -114,13 +118,13 @@ we make them no promise.
   answer a subpoena or a court order about your servers or your users, you pay our reasonable cost of answering it.
 - The machines are in the place the project chose. When a server is deleted, its log goes with it.
 
-## Who May Rent, and Our Liability
+## Who May Add a Server, and Our Liability
 
-- You may not rent a server if you are on a sanctions list of the United States, the European Union, the United Kingdom or the
+- You may not add a hosted server if you are on a sanctions list of the United States, the European Union, the United Kingdom or the
   United Nations, or act for someone who is. Tell us at once if that changes.
-- We may refuse an order, or limit how many servers a project rents.
+- We may refuse an order, or limit how many hosted servers a project has.
 - You will protect us from the claims of others, and their costs, that come from what you or your users do over your servers.
-- To the extent the law permits, our total liability for a rented server is what you paid for it in the 12 months before the
+- To the extent the law permits, our total liability for a hosted server is what you paid for it in the 12 months before the
   claim. This limit does not cover harm we cause on purpose or by gross negligence.
 
 ## Notices

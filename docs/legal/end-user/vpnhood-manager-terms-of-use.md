@@ -1,6 +1,6 @@
 # VpnHood! MANAGER - Terms of Use
 
-*Effective: 2026-12-16.*
+*Effective: 2026-12-18.*
 
 ## SUMMARY (SIMPLIFIED)
 
@@ -57,10 +57,13 @@ We reserve the right to limit or prohibit orders that, in our sole judgment, app
 
 You agree to provide current, complete, and accurate purchase and account information for all purchases made through our Service. You agree to promptly update your account and other information, including your email address and credit card numbers and expiration dates, so that we can complete your transactions and contact you as needed.  
 
-## PAID PLANS, RENEWALS, AND REFUNDS
+## PLANS, RENEWALS, AND REFUNDS
 
 VpnHood! MANAGER has a free plan and paid plans. It shows you what each plan covers and its price, in US dollars, before you order.
 
+- **Active devices.** A plan covers a number of active devices. An active device connected to the project in the last 30 days, on more than one day; we count them once a day. A plan also allows 10 access keys for each active device it covers; expired and disabled keys don't count.
+- **The free plan.** Each account may own one free project. If a free project has more active devices than its plan covers, we email its owners. If it still does 7 days later, new devices can't connect until it is back within its plan or on a paid plan. Devices already in use keep working.
+- **Fair use.** Everything in a project that the plans don't list, such as certificates and profiles, is under fair use. If a project reaches a limit there, its owners can ask us, and we raise it for free.
 - **Payment.** A paid plan is for one project. You pay for it a month at a time, in advance, on our payment page.
 - **Renewal.** When you order a plan, automatic renewal is on unless you turn it off before you pay. You can also turn it off, or on again, at any time on the Billing page. If you pay with it on, you agree that we charge your saved payment method for the next month each time a paid month ends, until you cancel the plan or turn automatic payment off. If it is off, or the charge is refused, we email the project's owners, and the next month is yours to pay.
 - **A month that is not paid.** The project keeps its plan for 7 days after the paid month ends. It then moves to the free plan.

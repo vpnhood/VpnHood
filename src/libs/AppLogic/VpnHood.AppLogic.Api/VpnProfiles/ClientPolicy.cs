@@ -18,8 +18,8 @@ public class ClientPolicy
     public required IReadOnlyList<string> ClientCountries { get; init; }
 
     /// <summary>
-    /// Gets the stores whose apps the policy is for, by their IDs (<see cref="App.AppDescriptor.StoreId"/>), or
-    /// <see langword="null"/> or none for an app of any store.
+    /// Gets the stores whose apps the policy is for, by the IDs of the stores they sell through
+    /// (<see cref="App.AppDescriptor.BillingStoreId"/>), or <see langword="null"/> or none for an app of any store.
     /// </summary>
     // ReSharper disable once StringLiteralTypo
     [JsonPropertyName("sts")]

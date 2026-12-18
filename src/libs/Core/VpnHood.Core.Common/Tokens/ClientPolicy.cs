@@ -15,13 +15,16 @@ public class ClientPolicy
     public required string[] ClientCountries { get; init; }
 
     /// <summary>
-    /// Gets the stores whose apps the policy is for, by their IDs (<c>googleplay</c>, <c>galaxystore</c>,
-    /// <c>appstore</c>, <c>microsoft</c>, <c>web</c>), or <see langword="null"/> or none for an app of any store.
+    /// Gets the stores whose apps the policy is for, by the IDs of the stores they sell through (<c>googleplay</c>,
+    /// <c>galaxystore</c>, <c>appstore</c>, <c>microsoft</c>, <c>web</c>), or <see langword="null"/> or none for an
+    /// app of any store.
     /// </summary>
     /// <remarks>
-    /// The app of a listed store takes this policy before one that lists none for the same country. An app older than
-    /// the list takes it for any store, so such a policy offers what a policy for any store there would, but for a
-    /// store's own rules, such as <see cref="PurchaseUrl"/>.
+    /// An app that sells through a listed store takes this policy before one that lists none for the same country,
+    /// and an app with no in-app purchasing takes only one that lists none. An app older than the list takes it for
+    /// any store, an older server passes the access manager no store, and nothing checks the store an app states, so
+    /// such a policy offers what a policy for any store there would, but for a store's own rules, such as
+    /// <see cref="PurchaseUrl"/>.
     /// </remarks>
     // ReSharper disable once StringLiteralTypo
     [JsonPropertyName("sts")]

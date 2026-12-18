@@ -347,7 +347,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             UiTheme = options.UiTheme,
             IsAccountSupported = options.AccountProvider != null,
             IsBillingSupported = options.AccountProvider?.Billing != null,
-            StoreId = options.AccountProvider?.Billing?.Provider.ProviderId,
+            BillingStoreId = options.AccountProvider?.Billing?.Provider.ProviderId,
             AuthProviderIds = options.AccountProvider?.AuthenticationProvider.ProviderIds ?? [],
             IsQuicSupported = isQuicSupported,
             AlwaysOnSupport = vpnEngineInfo.Features.AlwaysOn

@@ -244,10 +244,10 @@ public class ClientAppTest : TestAppBase
         var clientInfo = accessManager.LastClientInfo ?? throw new InvalidOperationException("No hello came.");
         Assert.AreEqual("com.vpnhood.client.test", clientInfo.AppId);
         Assert.AreEqual("com.vpnhood.client", clientInfo.AppIdBase);
-        Assert.IsNull(clientInfo.StoreId, "an app that sells nothing names no store");
+        Assert.IsNull(clientInfo.BillingStoreId, "an app with no in-app purchasing names no store");
     }
 
-    // the servers may tell a store's build from the website's by it, as a store's rules differ from the website's
+    // the servers may tell by it the store an app sells through, as a store's rules differ from the website's
     [TestMethod]
     public async Task The_servers_get_the_apps_store()
     {
@@ -265,7 +265,7 @@ public class ClientAppTest : TestAppBase
         await app.WaitForState(AppConnectionState.Connected, TestCt);
 
         var clientInfo = accessManager.LastClientInfo ?? throw new InvalidOperationException("No hello came.");
-        Assert.AreEqual(StoreIds.GalaxyStore, clientInfo.StoreId);
+        Assert.AreEqual(StoreIds.GalaxyStore, clientInfo.BillingStoreId);
     }
 
     [TestMethod]

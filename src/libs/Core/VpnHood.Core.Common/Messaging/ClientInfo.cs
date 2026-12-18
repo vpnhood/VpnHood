@@ -36,10 +36,10 @@ public class ClientInfo
 
     /// <summary>
     /// Gets the ID of the store the client's app sells through, such as <c>googleplay</c> or <c>web</c>, or
-    /// <see langword="null"/> where the app sells nothing.
+    /// <see langword="null"/> for an app with no in-app purchasing.
     /// </summary>
     /// <remarks>The client states it, and nothing checks it.</remarks>
-    public string? StoreId { get; init; }
+    public string? BillingStoreId { get; init; }
 
     /// <summary>Writes the client's ID, as <c>ClientId=...</c>.</summary>
     /// <returns>The text.</returns>

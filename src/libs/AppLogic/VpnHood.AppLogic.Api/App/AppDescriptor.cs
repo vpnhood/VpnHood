@@ -54,7 +54,7 @@ public class AppDescriptor
     /// Gets the ID of the store the app sells through, as its in-app purchasing names it, such as <c>googleplay</c> or
     /// <c>web</c>, or <see langword="null"/> where it has none.
     /// </summary>
-    public required string? StoreId { get; init; }
+    public required string? BillingStoreId { get; init; }
 
     /// <summary>
     /// Gets the IDs of the sign-in methods the app offers (<see cref="VpnHood.AppLogic.Api.Accounts.AuthProviders"/>), as its

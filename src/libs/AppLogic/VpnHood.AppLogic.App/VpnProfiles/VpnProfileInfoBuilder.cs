@@ -28,7 +28,7 @@ internal static class VpnProfileInfoBuilder
     public static VpnProfileInfo Build(VpnProfile vpnProfile, AppDescriptor appDescriptor)
     {
         var token = vpnProfile.Token;
-        var clientPolicy = token.ClientPolicies.FindFor(AppRegionInfo.CurrentRegion.Name, appDescriptor.StoreId);
+        var clientPolicy = token.ClientPolicies.FindFor(AppRegionInfo.CurrentRegion.Name, appDescriptor.BillingStoreId);
         var locationInfos = ServerLocationItemBuilder.Build(vpnProfile, clientPolicy, appDescriptor);
 
         // the selected location, else the automatic one, else the first

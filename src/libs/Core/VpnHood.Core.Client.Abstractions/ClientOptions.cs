@@ -61,7 +61,7 @@ public class ClientOptions
     /// Gets or sets the ID of the store the app sells through, which the servers get beside <see cref="AppId"/>, or
     /// <see langword="null"/>.
     /// </summary>
-    public string? StoreId { get; set; }
+    public string? BillingStoreId { get; set; }
 
     /// <summary>Gets or sets the access key to connect with, in its text form.</summary>
     public required string AccessKey { get; set; }

@@ -12,7 +12,7 @@ internal static class AppDescriptorExtensions
             return false;
 
         return premium.IsPurchaseUrlSupported ||
-               (descriptor.StoreId != null &&
-                clientStores?.Contains(descriptor.StoreId, StringComparer.OrdinalIgnoreCase) == true);
+               (descriptor.BillingStoreId != null &&
+                clientStores?.Contains(descriptor.BillingStoreId, StringComparer.OrdinalIgnoreCase) == true);
     }
 }

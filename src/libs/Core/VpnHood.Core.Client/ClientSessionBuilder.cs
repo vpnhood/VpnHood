@@ -153,7 +153,7 @@ internal class ClientSessionBuilder(
                 UserAgent = config.UserAgent,
                 AppId = config.AppId,
                 AppIdBase = config.AppIdBase,
-                StoreId = config.StoreId
+                BillingStoreId = config.BillingStoreId
             };
 
             var helloRequest = new HelloRequest {

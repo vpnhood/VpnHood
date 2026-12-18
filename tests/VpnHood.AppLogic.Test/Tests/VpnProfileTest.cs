@@ -793,7 +793,7 @@ public class VpnProfileTest : TestAppBase
         accountProvider.TestBillingProvider.ProviderId = StoreIds.GooglePlay;
         appOptions.AccountProvider = accountProvider;
         await using var app = TestAppHelper.CreateClientApp(appOptions);
-        Assert.AreEqual(StoreIds.GooglePlay, app.Descriptor.StoreId);
+        Assert.AreEqual(StoreIds.GooglePlay, app.Descriptor.BillingStoreId);
 
         // a build that may send a buyer out, with no store of its own
         await using var webApp = TestAppHelper.CreateClientApp(TestAppHelper.CreateAppOptions());
@@ -844,6 +844,55 @@ public class VpnProfileTest : TestAppBase
         Assert.AreEqual(anyPolicy.Normal, webApp.VpnProfileService.Get(webProfile.VpnProfileId).ToInfo(webApp.Descriptor).ClientPolicy?.Normal);
         purchaseOptions = await webApp.GetPurchaseOptions(webProfile.VpnProfileId, TestCt);
         Assert.AreEqual(anyPolicy.PurchaseUrl, purchaseOptions.PurchaseUrl);
+    }
+
+    [TestMethod]
+    [DoNotParallelize] // mutates the process-global AppRegionInfo
+    public async Task A_store_build_with_no_in_app_purchasing_takes_only_a_policy_for_any_store()
+    {
+        using var accessManager = await TestHelper.CreateAccessManager();
+
+        // a fork's Play build without its account backend: it may not send a buyer out and sells nothing in the app,
+        // so it has no store, and neither a policy for the website's builds nor one for Play may steer it out
+        var appOptions = TestAppHelper.CreateAppOptions();
+        appOptions.Premium = new AppPremiumOptions { AllowImportAccessCode = true }; // and no outside shop
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        Assert.IsNull(app.Descriptor.BillingStoreId);
+
+        var token = CreateToken();
+        token.IsPublic = true;
+        token.ServerToken.ServerLocations = ["US/California"];
+        var ruWebPolicy = new ClientPolicy {
+            ClientCountries = ["RU"],
+            ClientStores = [StoreIds.Web],
+            Normal = 20,
+            PremiumByPurchase = true,
+            PurchaseUrl = new Uri("http://localhost/ru-web")
+        };
+        var ruPlayPolicy = new ClientPolicy {
+            ClientCountries = ["RU"],
+            ClientStores = [StoreIds.GooglePlay],
+            Normal = 30,
+            PremiumByPurchase = true,
+            PurchaseUrl = new Uri("http://localhost/ru-play")
+        };
+        var anyPolicy = new ClientPolicy {
+            ClientCountries = ["*"],
+            Normal = 10,
+            PremiumByPurchase = true,
+            PurchaseUrl = new Uri("http://localhost/any")
+        };
+        token.ClientPolicies = [ruWebPolicy, ruPlayPolicy, anyPolicy];
+        var vpnProfile = app.VpnProfileService.ImportAccessKey(token.ToAccessKey());
+        app.UserSettings.VpnProfileId = vpnProfile.VpnProfileId;
+
+        app.UpdateClientCountry("RU");
+        Assert.AreEqual("RU", AppRegionInfo.CurrentRegion.Name, "else its country, not its store, passes the Russian policies by");
+        var vpnProfileInfo = app.VpnProfileService.Get(vpnProfile.VpnProfileId).ToInfo(app.Descriptor);
+        Assert.AreEqual(anyPolicy.Normal, vpnProfileInfo.ClientPolicy?.Normal, "a build with no store takes a policy for any store");
+        Assert.IsFalse(vpnProfileInfo.SelectedLocationInfo?.Options.PremiumByPurchase, "it can complete no purchase");
+        var purchaseOptions = await app.GetPurchaseOptions(vpnProfile.VpnProfileId, TestCt);
+        Assert.IsNull(purchaseOptions.PurchaseUrl, "and shows no shop");
     }
 
     [TestMethod]

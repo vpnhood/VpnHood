@@ -60,6 +60,14 @@ async function token() {
 }
 
 async function call(method, apiPath, body, url = BASE + apiPath) {
+  const r = await send(method, url, body);
+  if (r.status !== 401) return r;
+  // a new token ends the service account's earlier one, and a release sends CLIENT and CONNECT at the same time
+  accessToken = null;
+  return await send(method, url, body);
+}
+
+async function send(method, url, body) {
   const headers = { Authorization: `Bearer ${await token()}`, 'service-account-id': process.env.GALAXYSTORE_SERVICE_ACCOUNT_ID };
   if (!(body instanceof FormData)) headers['Content-Type'] = 'application/json';
   const res = await fetch(url, { method, headers, body: body === undefined || body instanceof FormData ? body : JSON.stringify(body) });

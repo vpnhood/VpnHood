@@ -223,12 +223,9 @@ public class AndroidAppMainActivityHandler
         TakeUiContext();
     }
 
-    /// <summary>
-    /// Makes this activity the app's UI context, unless it is already, as a context made again would tell the app of a new
-    /// window, which may start an ad's preload and an update check once more.
-    /// </summary>
-    /// <remarks>An activity whose view asks for the context as it is built takes it before its own create builds that view.</remarks>
-    public void TakeUiContext()
+    // Makes this activity the app's UI context, unless it is already: a context made again would tell the app of a new
+    // window, which may start an ad's preload and an update check once more
+    private void TakeUiContext()
     {
         var appUiContext = (AndroidUiContext?)AppUiContext.Context;
         if (appUiContext?.ActivityEvent != ActivityEvent)

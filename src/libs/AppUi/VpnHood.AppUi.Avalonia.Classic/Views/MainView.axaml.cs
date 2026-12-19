@@ -100,10 +100,11 @@ public partial class MainView : UserControl
         var features = VhApp.Descriptor;
         if (MainViewModel.IsConsentPending(VhApp.State))
             Navigate(new PrivacyPolicyView(this));
-        // the account, once, for a build that has one; the pages that change
-        // it read it again themselves
+        // the account, once, for a build that has one; the pages that change it read it again themselves.
+        // Posted: on Android the app gets its window only after this view is made, and a read with no window
+        // skips zero-tap sign-in restoration, so a person on a restored phone would sign in again by hand
         if (features.IsAccountSupported)
-            _ = LoadAccount(CancellationToken.None);
+            Dispatcher.UIThread.Post(() => _ = LoadAccount(CancellationToken.None));
     }
 
     private async Task LoadAccount(CancellationToken cancellationToken)

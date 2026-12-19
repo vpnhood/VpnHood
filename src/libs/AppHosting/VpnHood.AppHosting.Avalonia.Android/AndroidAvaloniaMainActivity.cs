@@ -65,8 +65,8 @@ public class AndroidAvaloniaMainActivity<TUi> : AvaloniaMainActivity, IActivityE
     /// <inheritdoc/>
     /// <remarks>
     /// Before the view is made, it prepares the UI's content, waiting on a version's first run while the package's zip is
-    /// extracted, gives the app its UI context, and requests portrait on a phone; then it raises
-    /// <see cref="CreateEvent"/>.
+    /// extracted, and requests portrait on a phone; then it raises <see cref="CreateEvent"/>, at which the app takes the
+    /// activity as its UI context.
     /// </remarks>
     /// <exception cref="InvalidOperationException">The app's options name no UI content.</exception>
     protected override void OnCreate(Bundle? savedInstanceState)
@@ -87,13 +87,12 @@ public class AndroidAvaloniaMainActivity<TUi> : AvaloniaMainActivity, IActivityE
         MainActivityHandler = new AndroidAvaloniaMainActivityHandler(this, CreateActivityOptions(),
             Task.FromResult((AvaloniaApplication.Current as VpnHoodAvaloniaAppBase)?.ChromeColor));
 
-        // and the app's UI context before the view, which reads the account as it is built: a read with
-        // no window skips zero-tap sign-in restoration, and on a restored phone the person would have
-        // to sign in again by hand
-        MainActivityHandler.TakeUiContext();
-
         ApplyOrientation();
         base.OnCreate(savedInstanceState);
+
+        // The app gets this activity here, never before the view. Whoever has it may read its window on
+        // a thread of its own, as the ads SDK does, and the first read of a window builds it: beside
+        // base.OnCreate, which builds it too, that crashed the start.
         CreateEvent?.Invoke(this, new CreateEventArgs { SavedInstanceState = savedInstanceState });
     }
 

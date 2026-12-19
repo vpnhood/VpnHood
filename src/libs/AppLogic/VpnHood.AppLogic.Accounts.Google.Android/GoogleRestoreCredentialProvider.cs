@@ -40,7 +40,7 @@ public class GoogleRestoreCredentialProvider : IRestoreCredentialProvider
         catch (ApiException ex) when (ex.Is<E2eeUnavailableException>()) {
             // Android then refuses the key itself, not its backup alone: without a second try the device has none
             VhLogger.Instance.LogInformation(
-                "The device has no encrypted backup. Its restore credential moves only device to device.");
+                "The device has no encrypted backup. Asking for a credential that only moves device to device.");
 
             return await CreateCredential(appUiContext, credentialManager, requestJson, isCloudBackupEnabled: false,
                 cancellationToken).ConfigureAwait(false);

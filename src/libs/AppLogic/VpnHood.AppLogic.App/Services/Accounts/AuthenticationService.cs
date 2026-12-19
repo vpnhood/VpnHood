@@ -33,6 +33,28 @@ internal class AuthenticationService(
         return session != null;
     }
 
+    /// <summary>
+    /// The same cue for somebody signed in: asked for the session, the provider may register the restore credential,
+    /// which signs this person in on their next device, where this device has none yet. The account is read from its
+    /// file here while nothing it holds has expired, so the provider might never be asked otherwise. Best-effort.
+    /// </summary>
+    public async Task TryRegisterRestoreCredential(CancellationToken cancellationToken)
+    {
+        if (UserId == null)
+            return;
+
+        try {
+            await accountProvider.GetSession(cancellationToken).Vhc();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+            throw;
+        }
+        catch (Exception ex) {
+            VhLogger.Instance.LogWarning(ex,
+                "Could not ask for the session, at which a missing restore credential is registered.");
+        }
+    }
+
     // the signed-in account with its credential, read together, or null
     public Task<AuthenticationSession?> GetSession(CancellationToken cancellationToken)
     {

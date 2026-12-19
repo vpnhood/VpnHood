@@ -30,8 +30,13 @@ internal class TestAuthenticationProvider : IAuthenticationProvider
     /// </summary>
     public Exception? SignOutException { get; set; }
 
+    /// <summary>The times the app asked for the session, a provider's cue to register a restore credential.</summary>
+    public int GetSessionCalls => _getSessionCalls;
+    private int _getSessionCalls;
+
     public Task<AuthenticationSession?> GetSession(CancellationToken cancellationToken)
     {
+        Interlocked.Increment(ref _getSessionCalls);
         return Task.FromResult(UserId is { } userId
             ? new AuthenticationSession { UserId = userId, AccessToken = AccessToken }
             : null);

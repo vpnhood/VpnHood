@@ -39,8 +39,9 @@ public interface IAuthenticationProvider : IDisposable
     /// Gets the signed-in account with its session's credential, read together, or null when nobody is signed in; an
     /// anonymous call simply never asks for one. Async, and hence not a property beside <see cref="UserId" />, as a
     /// provider may have to work for it: the portal's tries a zero-tap restore of the sign-in where nobody is signed
-    /// in. The portal never renews the credential: its sessions have no time limit and last until the backend refuses
-    /// them (<see cref="InvalidateAccessToken" />).
+    /// in, and where somebody is, registers the restore credential this device still lacks. The portal never renews the
+    /// credential: its sessions have no time limit and last until the backend refuses them
+    /// (<see cref="InvalidateAccessToken" />).
     /// </summary>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>

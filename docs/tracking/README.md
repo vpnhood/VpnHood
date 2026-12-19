@@ -85,9 +85,9 @@ a head lists in `AppOptions.TrackerFactories` ([`AppOptions`](../../src/libs/App
 The list is empty by default, so a head that means to report names its own; VpnHood's products list
 GA4 with the id from their private appsettings, and Connect's Google Play head lists Firebase's
 Android SDK in its place. Each factory makes one tracker, and several report as one, each getting the
-switch and every event (`CompositeTracker`). A Debug build makes none, whatever the head lists, and a
-GA4 factory without an id makes a `NullTracker`. Nothing is sent then, and the UI hides the switch
-(`AppDescriptor.IsAnonymousTrackerSupported`).
+switch and every event (`CompositeTracker`). A Debug build makes them switched off and uses none, whatever
+the head lists, and a GA4 factory without an id makes a `NullTracker`. Nothing is sent then, and the UI
+hides the switch (`AppDescriptor.IsAnonymousTrackerSupported`).
 
 **The app sends** ([`AppTrackerBuilder`](../../src/libs/AppLogic/VpnHood.AppLogic.App/AppTrackerBuilder.cs),
 [`TrackerExtensions`](../../src/libs/Net/VpnHood.Net.Toolkit/Extensions/TrackerExtensions.cs)):
@@ -202,7 +202,7 @@ UI of one's own shows its first-run page while that state is set and saves the b
 | Head | The app's tracker |
 | --- | --- |
 | Client, Google Play, website Android, Windows, Linux; Connect, website Android, Windows, Linux | the id in its private `appsettings.json`, embedded at build (CI writes it from the publishing repo's `APPSETTINGS` variable); endpoint tracking as that file sets it |
-| Connect, Google Play and Galaxy Store | Firebase's Android SDK ([`FirebaseAnalyticsTracker`](../../src/libs/AppLogic/VpnHood.AppLogic.Tracking.Firebase.Android/FirebaseAnalyticsTracker.cs)), in the app's process and in the VPN service's own, each set to the switch; Crashlytics follows the same switch and, turned off, deletes the reports it has not sent. Both are off in the manifest, so a fresh install sends nothing before the switch is read. An error nobody catches on a background thread reaches it as a crash, as one on the main thread does ([`VpnHoodAndroidApp`](../../src/libs/AppLogic/VpnHood.AppLogic.App.Android/VpnHoodAndroidApp.cs)). The native crashes Android recorded since the last start, which Crashlytics cannot catch, go to it as non-fatals with their abort message and what the .NET runtime wrote as it ended the process, from the app's process and with the switch on ([`NativeCrashReporter`](../../src/libs/AppLogic/VpnHood.AppLogic.Tracking.Firebase.Android/NativeCrashReporter.cs)); with it off they go to the log only |
+| Connect, Google Play and Galaxy Store | Firebase's Android SDK ([`FirebaseAnalyticsTrackerFactory`](../../src/libs/AppLogic/VpnHood.AppLogic.Tracking.Firebase.Android/FirebaseAnalyticsTrackerFactory.cs), all that the head names), in the app's process from its start and in the VPN service's own from its connect, each set to the switch; Crashlytics follows the same switch and, turned off, deletes the reports it has not sent. Both are off in the manifest, so a fresh install sends nothing before the switch is read. An error nobody catches on a background thread reaches it as a crash, as one on the main thread does ([`VpnHoodAndroidApp`](../../src/libs/AppLogic/VpnHood.AppLogic.App.Android/VpnHoodAndroidApp.cs)). The native crashes Android recorded since the last start, which Crashlytics cannot catch, go to it as non-fatals with their abort message and what the .NET runtime wrote as it ended the process, from the app's process and with the switch on ([`NativeCrashReporter`](../../src/libs/AppLogic/VpnHood.AppLogic.Tracking.Firebase.Android/NativeCrashReporter.cs)); with it off they go to the log only |
 | Client and Connect, iOS | none: no tracker factory and no endpoint tracking ([`AppDelegate`](../../src/apps/Client/Client.Ios.Apple/AppDelegate.cs)), until Apple's rules for a VPN app are checked |
 | Any head, Debug build | none |
 

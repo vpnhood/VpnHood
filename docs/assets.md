@@ -30,6 +30,11 @@ forward, and reaching the zip's own directory at its end would mean reading it a
 unchanged zip is never extracted twice. A zip without a stamp, a fork's packed by its own tool, is
 read whole and hashed instead, with a warning in the log.
 
+The copy gets a marker, `.complete`, about ten seconds after it is extracted, once its files have
+reached the disk. A start that finds none compares the files with the zip and writes what is missing
+or differs: a slow phone's extraction that was cut short goes on where it ended, and a file that a
+power loss left damaged is written again.
+
 ## How a zip is placed
 
 Each producer owns a targets file that places its own file — a package's in `buildTransitive/`

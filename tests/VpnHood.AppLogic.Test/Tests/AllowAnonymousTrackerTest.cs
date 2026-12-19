@@ -12,7 +12,7 @@ namespace VpnHood.AppLogic.Test.Tests;
 
 // The usage-data switch and the first-run terms, which every tracker follows: the app's, made at its
 // start, and the VPN service's, made at each connect, one per factory. A test that wants trackers runs
-// as a Release build, since a Debug build makes none.
+// as a Release build, since a Debug build uses none.
 [TestClass]
 [DoNotParallelize] // reads the process-global recording factory
 public class AllowAnonymousTrackerTest : TestAppBase
@@ -261,8 +261,10 @@ public class AllowAnonymousTrackerTest : TestAppBase
         Assert.IsFalse(accessManager.AllowAnonymousTracker);
     }
 
+    // Firebase keeps the switch itself, so a Debug build installed over a Release one must turn it off, and not only
+    // leave it alone
     [TestMethod]
-    public async Task A_debug_build_makes_no_tracker()
+    public async Task A_debug_build_makes_its_tracker_switched_off_and_uses_none()
     {
         RecordingTrackerFactory.Made.Clear();
         var appOptions = TestAppHelper.CreateAppOptions(isDebugMode: true);
@@ -270,7 +272,8 @@ public class AllowAnonymousTrackerTest : TestAppBase
         await using var app = TestAppHelper.CreateClientApp(appOptions);
         AcceptTerms(app);
 
-        Assert.IsEmpty(RecordingTrackerFactory.Made);
+        var tracker = MadeTrackers().Single();
+        Assert.IsFalse(tracker.IsEnabled, "switched off, the terms accepted or not");
         Assert.IsInstanceOfType<NullTracker>(app.AppServices.TrackerService.Tracker);
         Assert.IsFalse(app.Descriptor.IsAnonymousTrackerSupported);
         Assert.IsEmpty(app.AppServices.TrackerService.TrackerFactoryInfos);

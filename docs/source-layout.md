@@ -286,9 +286,10 @@ It is deliberately small. Everything that varies per platform stays in the head,
 that a fork would want different stays out of the libraries underneath.
 
 CONNECT's Android heads that carry Google's services, Google Play's and Galaxy Store's, take Firebase from
-`VpnHood.AppLogic.Tracking.Firebase.Android`: the analytics tracker (`FirebaseAnalyticsTracker`), the native
-crash report (`NativeCrashReporter`), Firebase's manifest flags and Crashlytics' build id. Its Firebase
-packages pass their build steps on to the app (`PrivateAssets="none"`), and each head brings its own
+`VpnHood.AppLogic.Tracking.Firebase.Android`: the tracker, the crash reports, native ones too, Firebase's
+manifest flags and Crashlytics' build id. A head names its factory (`FirebaseAnalyticsTrackerFactory`) in
+`AppOptions.TrackerFactories` and starts nothing itself. The package's Firebase packages pass their build
+steps on to the app (`PrivateAssets="none"`), and each head brings its own
 `Properties/google-services.json`, as Firebase knows each package as an app of its own.
 
 ## The app's identity

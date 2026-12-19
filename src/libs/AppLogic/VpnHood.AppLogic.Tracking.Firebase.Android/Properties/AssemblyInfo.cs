@@ -8,8 +8,8 @@
 #if DEBUG
 // A Debug build of this package, as an app's project reference makes it, runs Firebase as Release does but
 // sends nothing. This holds from a fresh install. Where a Release build ran before, Crashlytics' saved choice
-// outweighs its flag until the app turns the tracker off (CONNECT's App.OnCreate), which applies from the next
-// start. The published package is a Release build: an app's Debug build turns the tracker off itself.
+// outweighs its flag until the app makes its tracker, which a Debug build makes switched off (AppTrackerService);
+// that applies from the next start, and also covers the published package, a Release build.
 [assembly: MetaData("firebase_analytics_collection_deactivated", Value = "true")]
 #else
 [assembly: MetaData("firebase_analytics_collection_enabled", Value = "false")]

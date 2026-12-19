@@ -10,8 +10,9 @@ namespace VpnHood.AppHosting.WebView.Android;
 /// </summary>
 /// <remarks>
 /// Android makes it in every process of the package, the VPN service's and the Quick Settings tile's too, and the app
-/// starts only in the app's own; the page is the activity's. A head that must do something before the app starts, as an
-/// analytics SDK that reports from every process, overrides <see cref="OnCreate"/> and calls this one after.
+/// starts only in the app's own; the page is the activity's. A head that must do something before the app starts
+/// overrides <see cref="OnCreate"/> and calls this one after; a tracker needs nothing there, only its factory in the
+/// app's options.
 /// </remarks>
 /// <param name="javaReference">The handle of the Java object.</param>
 /// <param name="transfer">How the handle is owned.</param>

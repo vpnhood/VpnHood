@@ -309,7 +309,7 @@ public class AdTest : TestAppBase
         // the ad's post-load delay keeps the connect waiting
         var accessToken = await accessManager.AccessTokenService.Create(TestCt, adRequirement: AdRequirement.Flexible);
         var token = accessManager.GetToken(accessToken);
-        var appOptions = TestAppHelper.CreateAppOptions(isDebugMode: false); // a Debug build makes no tracker
+        var appOptions = TestAppHelper.CreateAppOptions(isDebugMode: false); // a Debug build uses no tracker
         appOptions.AdOptions.PreloadAd = false;
         appOptions.AdOptions.LoadAdPostDelay = TimeSpan.FromSeconds(60);
         appOptions.AdProviderItems = [

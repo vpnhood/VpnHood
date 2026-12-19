@@ -1,23 +1,19 @@
-﻿using VpnHood.AppLogic.App.Utils;
-using Android.Runtime;
+﻿using Android.Runtime;
 using Microsoft.Extensions.Logging;
 using VpnHood.AppLogic.Tracking.Firebase.Android;
 using VpnHood.AppUi.Avalonia.Classic;
-using VpnHood.AppLogic.Api.Accounts;
 using VpnHood.AppLogic.App;
 using VpnHood.AppLogic.Abstractions.Accounts;
 using VpnHood.AppLogic.Abstractions.Billing;
 using VpnHood.AppHosting.Avalonia.Android;
 using VpnHood.AppLogic.Accounts.Google.Android;
 using VpnHood.AppLogic.Ads.AdMob.Android;
-using VpnHood.AppLogic.App.Android;
 using VpnHood.AppLogic.App.Android.Constants;
 using VpnHood.AppLogic.Stores.GooglePlay;
 using VpnHood.AppLogic.Stores.GooglePlay.Billing;
 using VpnHood.AppLogic.Portal;
 using VpnHood.AppLogic.App.Services.Ads;
 using VpnHood.AppLogic.App.Services.Updaters;
-using VpnHood.Core.Client.Devices.Android;
 using VpnHood.Core.Client.Devices.Android.Utils;
 using VpnHood.Net.Toolkit.Logging;
 
@@ -39,9 +35,6 @@ namespace VpnHood.App.Connect.Android.Google;
 public class App(IntPtr javaReference, JniHandleOwnership transfer)
     : AndroidAvaloniaApplication<ClassicAvaloniaApp>(javaReference, transfer)
 {
-    // Read at run time rather than as the constant, so a Release build's branches are not unreachable code.
-    private static bool IsDebug => AppConstants.IsDebugMode;
-
     // Called by the platform only in the app's own process: never in the VPN service's or the tile's.
     protected override AppInitParams CreateInitParams()
     {
@@ -86,41 +79,6 @@ public class App(IntPtr javaReference, JniHandleOwnership transfer)
             PromptDelay = TimeSpan.FromDays(3)
         };
         return options;
-    }
-
-    public override void OnCreate()
-    {
-        // Init Firebase Analytics as a singleton as soon as possible, but not in the tile process: it
-        // never reports anything, and FirebaseInitProvider runs only in the default process, so this
-        // call would be the whole Firebase start-up cost inside the tile's executing-service window
-        // (Play ANR group "Executing service …QuickLaunchTileService"), nor in the VPN service's, where
-        // it comes below.
-        if (!FirebaseAnalyticsTracker.IsInit &&
-            !QuickLaunchTileService.IsTileProcess && !AndroidDevice.IsVpnServiceProcess)
-            InitFirebase();
-
-        // the app, then the UI
-        base.OnCreate();
-
-        // What gives Crashlytics crash reporting in the VPN service's process too, on a background thread: on
-        // the main one the VPN service would come up only after it
-        if (AndroidDevice.IsVpnServiceProcess)
-            _ = Task.Run(InitFirebase);
-
-        // the native crashes since the last start, which Crashlytics cannot catch itself
-        if (AndroidDevice.IsMainProcess)
-            _ = Task.Run(NativeCrashReporter.Report);
-    }
-
-    private static void InitFirebase()
-    {
-        FirebaseAnalyticsTracker.Init();
-
-        // A Debug build runs Firebase as Release does, so what Firebase brings shows in Debug too,
-        // but makes no tracker to apply the switch: it is turned off here, and the manifest's flags
-        // cover a fresh install (Properties/AssemblyInfo.cs).
-        if (IsDebug)
-            FirebaseAnalyticsTracker.Instance.IsEnabled = false;
     }
 
     // AdMob's units are settings; where they name none, the head loads Google's test units and warns,

@@ -28,15 +28,12 @@ public class FolderAssetProvider : IAssetProvider
     /// <inheritdoc/>
     public Task<Stream> OpenReadAsync(string assetPath, CancellationToken cancellationToken)
     {
-        // Under the folder or nothing: an asset path may come from outside, and ".." is not an
-        // asset. The folder itself is not a file either.
-        var path = Path.GetFullPath(Path.Combine(_folderPath, assetPath.Replace('/', Path.DirectorySeparatorChar)));
-        var isInside = path.StartsWith(_folderPrefix, StringComparison.Ordinal);
-        if (!isInside || !File.Exists(path))
+        var path = GetFilePath(assetPath);
+        if (path == null || !File.Exists(path))
             throw new AssetNotFoundException(assetPath);
 
         // The file may go between the look above, which also tells a folder from a file, and the open. A writer is let
-        // in, as ZipAssetProvider's flush needs one on Windows
+        // in, as ZipAssetProvider opens one to flush the file on Windows
         try {
             return Task.FromResult<Stream>(new FileStream(path, FileMode.Open, FileAccess.Read,
                 FileShare.ReadWrite | FileShare.Delete));
@@ -44,5 +41,13 @@ public class FolderAssetProvider : IAssetProvider
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) {
             throw new AssetNotFoundException(assetPath, ex);
         }
+    }
+
+    // Under the folder or null: an asset path may come from outside, and ".." is not an asset. The folder itself is not
+    // a file either. Whether there is such a file is for the caller to see
+    internal string? GetFilePath(string assetPath)
+    {
+        var path = Path.GetFullPath(Path.Combine(_folderPath, assetPath.Replace('/', Path.DirectorySeparatorChar)));
+        return path.StartsWith(_folderPrefix, StringComparison.Ordinal) ? path : null;
     }
 }

@@ -172,7 +172,7 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
     public Task<AuthenticationSession?> GetSessionAfterNetworkChange(CancellationToken cancellationToken)
     {
         if (!Interlocked.Exchange(ref _isNetworkChangeTaken, true)) {
-            _sessionStore.AddRestoreTurn();
+            _sessionStore.RenewRestoreTurn();
             Volatile.Write(ref _isEnrolTried, false);
         }
 

@@ -8,68 +8,8 @@ namespace VpnHood.Test.Tests;
 [TestClass]
 public class ZipAssetProviderTest : TestBase
 {
-    // Windows refuses a folder's move while something holds a file of it open, as a scanner may for a moment after
-    // the write, which failed the first start after an install: the move is tried again
-    [TestMethod]
-    public async Task A_move_into_place_the_system_refuses_for_a_moment_is_tried_again()
-    {
-        var folderPath = Path.Combine(TestHelper.WorkingPath, Guid.NewGuid().ToString());
-        var zipPath = await WriteZip(folderPath, stamped: true, "a.txt", "hello");
-        var refusals = 2;
-        var assetProvider = new ZipAssetProvider(new FileAsset(zipPath), Path.Combine(folderPath, "extracted")) {
-            MoveDirectory = (source, destination) => {
-                if (refusals-- > 0)
-                    throw new UnauthorizedAccessException($"Access to the path '{source}' is denied.");
-
-                Directory.Move(source, destination);
-            }
-        };
-
-        Assert.AreEqual("hello", await ReadEntry(assetProvider, "a.txt"));
-        Assert.AreEqual(-1, refusals, "moved at the third try");
-    }
-
-    // Another instance finished the version first, and each move met a refusal, not the folder that is there: the
-    // finished copy is taken, where the move was tried again for five seconds and then failed.
-    [TestMethod]
-    public async Task A_finished_copy_in_place_is_taken_whichever_refusal_the_move_meets()
-    {
-        var folderPath = Path.Combine(TestHelper.WorkingPath, Guid.NewGuid().ToString());
-        var zipPath = await WriteZip(folderPath, stamped: true, "a.txt", "hello");
-        var moves = 0;
-        var assetProvider = new ZipAssetProvider(new FileAsset(zipPath), Path.Combine(folderPath, "extracted")) {
-            MoveDirectory = (source, destination) => {
-                // the other instance's copy, its marker in it, lands as this move comes
-                if (moves++ == 0)
-                    foreach (var file in Directory.GetFiles(source, "*", SearchOption.AllDirectories)) {
-                        var target = Path.Combine(destination, Path.GetRelativePath(source, file));
-                        Directory.CreateDirectory(Path.GetDirectoryName(target) ?? destination);
-                        File.Copy(file, target);
-                    }
-
-                throw new UnauthorizedAccessException($"Access to the path '{source}' is denied.");
-            }
-        };
-
-        Assert.AreEqual("hello", await ReadEntry(assetProvider, "a.txt"));
-        Assert.AreEqual(1, moves, "the finished copy at once");
-    }
-
-    // a folder of the version without its marker, as a cleanup stopped half-way leaves, blocked the move into place for
-    // good, as a move does not replace a folder
-    [TestMethod]
-    public async Task An_unfinished_copy_in_the_versions_place_is_replaced()
-    {
-        var folderPath = Path.Combine(TestHelper.WorkingPath, Guid.NewGuid().ToString());
-        var extractPath = Path.Combine(folderPath, "extracted");
-        var zipPath = await WriteZip(folderPath, stamped: true, "a.txt", "hello");
-        var zip = new FileAsset(zipPath);
-        var versionPath = Path.Combine(extractPath, await ZipStamp.ReadAsync(zip, TestCt));
-        Directory.CreateDirectory(versionPath);
-        await File.WriteAllTextAsync(Path.Combine(versionPath, "a.txt"), "half", TestCt);
-
-        Assert.AreEqual("hello", await ReadEntry(new ZipAssetProvider(zip, extractPath), "a.txt"));
-    }
+    // longer than the provider's buffer, so it is compared in more than one part
+    private static string LongText { get; } = string.Concat(Enumerable.Range(0, 40_000).Select(x => $"{x:D5}"));
 
     // a zip's entries are extracted once, then read from the copy as files
     [TestMethod]
@@ -82,148 +22,137 @@ public class ZipAssetProviderTest : TestBase
         Assert.AreEqual("hello", await ReadEntry(assetProvider, "dir/a.txt"));
     }
 
-    // the device has gone down since the copy was made
-    private static DateTime RestartedSince => DateTime.UtcNow.AddMinutes(1);
-
-    // A phone that lost its power right after an update kept the copy's files with their length and zeros in them, and
-    // the app then failed at each start, for good: until the copy is known to be on the disk, the start after it checks
-    // them
+    // A start that ended half-way leaves files missing and one cut short, and a phone that lost its power right after
+    // an update left files of the right length that hold zeros, at which the app failed at each start, for good. What
+    // is whole stays as it is, so a slow phone's next start has less to do
     [TestMethod]
-    public async Task A_copy_damaged_before_it_reached_the_disk_is_written_again()
+    public async Task A_copy_without_its_marker_gets_what_it_lacks()
     {
         var folderPath = Path.Combine(TestHelper.WorkingPath, Guid.NewGuid().ToString());
         var extractPath = Path.Combine(folderPath, "extracted");
-        var zip = new FileAsset(await WriteZip(folderPath, stamped: true, new SortedList<string, string> {
-            ["cut.txt"] = "whole", ["dir/gone.txt"] = "there", ["sound.txt"] = "sound", ["zeros.txt"] = "hello"
-        }));
+        var entries = new SortedList<string, string> {
+            ["cut.txt"] = "whole", ["dir/gone.txt"] = "there", ["empty.txt"] = "", ["long.txt"] = LongText,
+            ["longer.txt"] = "short", ["sound.txt"] = "sound", ["zeros.txt"] = "hello"
+        };
 
-        var copyPath = Path.Combine(extractPath, await ZipStamp.ReadAsync(zip, TestCt));
-        Assert.AreEqual("hello", await ReadEntry(new ZipAssetProvider(zip, extractPath), "zeros.txt"));
+        var zip = new FileAsset(await WriteZip(folderPath, stamped: true, entries));
+        var copyPath = await GetCopyPath(zip, extractPath);
+        Directory.CreateDirectory(copyPath);
+        await File.WriteAllTextAsync(Path.Combine(copyPath, "cut.txt"), "wh", TestCt);
+        await File.WriteAllTextAsync(Path.Combine(copyPath, "longer.txt"), "short and more", TestCt);
+        await File.WriteAllBytesAsync(Path.Combine(copyPath, "zeros.txt"), new byte["hello".Length], TestCt);
+
+        // zeros from the middle to the end, as where the first pages had reached the disk
+        var longBytes = Encoding.ASCII.GetBytes(LongText);
+        longBytes.AsSpan(longBytes.Length / 2).Clear();
+        await File.WriteAllBytesAsync(Path.Combine(copyPath, "long.txt"), longBytes, TestCt);
 
         var soundPath = Path.Combine(copyPath, "sound.txt");
         var soundTime = DateTime.UtcNow - TimeSpan.FromDays(1);
+        await File.WriteAllTextAsync(soundPath, "sound", TestCt);
         File.SetLastWriteTimeUtc(soundPath, soundTime);
-        await File.WriteAllBytesAsync(Path.Combine(copyPath, "zeros.txt"), new byte["hello".Length], TestCt);
-        await File.WriteAllTextAsync(Path.Combine(copyPath, "cut.txt"), "wh", TestCt);
-        File.Delete(Path.Combine(copyPath, "dir", "gone.txt"));
+        soundTime = File.GetLastWriteTimeUtc(soundPath); // as the file system keeps it
 
-        var assetProvider = new ZipAssetProvider(zip, extractPath) { SystemStartTime = RestartedSince };
-        Assert.AreEqual("hello", await ReadEntry(assetProvider, "zeros.txt"));
-        Assert.AreEqual("there", await ReadEntry(assetProvider, "dir/gone.txt"));
-        Assert.AreEqual("whole", await ReadEntry(assetProvider, "cut.txt"));
-        Assert.AreEqual(soundTime, File.GetLastWriteTimeUtc(soundPath), "A sound file was written again.");
+        var assetProvider = new ZipAssetProvider(zip, extractPath);
+        foreach (var (entryName, text) in entries)
+            Assert.AreEqual(text, await ReadEntry(assetProvider, entryName), entryName);
+
+        Assert.AreEqual(soundTime, File.GetLastWriteTimeUtc(soundPath), "A whole file was written again.");
     }
 
-    // The app's window and its service may share a copy: one's flush, which on Windows needs a handle that may write,
-    // ended the other's check before the damaged files after it
+    // An extraction that failed, as where the zip could not be read to its end, goes on at the next read
     [TestMethod]
-    public async Task A_copy_another_process_flushes_is_still_checked()
+    public async Task An_extraction_that_failed_goes_on_at_the_next_read()
     {
         var folderPath = Path.Combine(TestHelper.WorkingPath, Guid.NewGuid().ToString());
-        var extractPath = Path.Combine(folderPath, "extracted");
-        var zip = new FileAsset(await WriteZip(folderPath, stamped: true,
-            new SortedList<string, string> { ["a.txt"] = "flushed", ["b.txt"] = "hello" }));
-        var copyPath = Path.Combine(extractPath, await ZipStamp.ReadAsync(zip, TestCt));
-        Assert.AreEqual("hello", await ReadEntry(new ZipAssetProvider(zip, extractPath), "b.txt"));
-
-        await File.WriteAllBytesAsync(Path.Combine(copyPath, "b.txt"), new byte["hello".Length], TestCt);
-        using var flush = File.OpenHandle(Path.Combine(copyPath, "a.txt"), FileMode.Open, FileAccess.ReadWrite,
-            FileShare.ReadWrite | FileShare.Delete);
-
-        var assetProvider = new ZipAssetProvider(zip, extractPath) { SystemStartTime = RestartedSince };
-        Assert.AreEqual("hello", await ReadEntry(assetProvider, "b.txt"));
-    }
-
-    // A check that failed was flushed and marked all the same, so its damaged files stayed for good
-    [TestMethod]
-    public async Task A_copy_whose_check_failed_is_checked_again()
-    {
-        var folderPath = Path.Combine(TestHelper.WorkingPath, Guid.NewGuid().ToString());
-        var extractPath = Path.Combine(folderPath, "extracted");
         var zip = new FileAsset(await WriteZip(folderPath, stamped: true, "a.txt", "hello"));
-        var copyPath = Path.Combine(extractPath, await ZipStamp.ReadAsync(zip, TestCt));
-        Assert.AreEqual("hello", await ReadEntry(new ZipAssetProvider(zip, extractPath), "a.txt"));
-        await File.WriteAllBytesAsync(Path.Combine(copyPath, "a.txt"), new byte["hello".Length], TestCt);
+        var assetProvider = new ZipAssetProvider(new FailingOnceAsset(zip), Path.Combine(folderPath, "extracted"));
 
-        // the zip gives its stamp, and fails for the check
-        var failingProvider = new ZipAssetProvider(new StampOnlyAsset(zip), extractPath) {
-            FlushDelay = TimeSpan.Zero, SystemStartTime = RestartedSince
-        };
-
-        Assert.AreEqual("\0\0\0\0\0", await ReadEntry(failingProvider, "a.txt"));
-        await failingProvider.FlushTask.WaitAsync(TestCt);
-
-        var assetProvider = new ZipAssetProvider(zip, extractPath) { SystemStartTime = RestartedSince };
+        await Assert.ThrowsExactlyAsync<IOException>(() => ReadEntry(assetProvider, "a.txt"));
         Assert.AreEqual("hello", await ReadEntry(assetProvider, "a.txt"));
     }
 
-    private class StampOnlyAsset(IAsset asset) : IAsset
+    // It gives the zip's stamp, then fails the first read of the zip itself
+    private class FailingOnceAsset(IAsset asset) : IAsset
     {
-        private bool _isStampRead;
+        private int _reads;
 
         public Task<Stream> OpenReadAsync(CancellationToken cancellationToken)
         {
-            return Interlocked.Exchange(ref _isStampRead, true)
+            return Interlocked.Increment(ref _reads) == 2
                 ? Task.FromException<Stream>(new IOException("Test: the zip cannot be read."))
                 : asset.OpenReadAsync(cancellationToken);
         }
     }
 
-    // A check that passed was made again at each start until one lived through the minute before the flush, and the app
-    // waits for it at its start
+    // Two processes may start on a new zip at once, and one's files are then written, flushed and read by the other
     [TestMethod]
-    public async Task A_copy_is_checked_once_after_a_restart()
+    public async Task Extractions_at_once_leave_one_whole_copy()
     {
         var folderPath = Path.Combine(TestHelper.WorkingPath, Guid.NewGuid().ToString());
         var extractPath = Path.Combine(folderPath, "extracted");
-        var zip = new FileAsset(await WriteZip(folderPath, stamped: true, "a.txt", "hello"));
-        var copyPath = Path.Combine(extractPath, await ZipStamp.ReadAsync(zip, TestCt));
-        Assert.AreEqual("hello", await ReadEntry(new ZipAssetProvider(zip, extractPath), "a.txt"));
+        var entries = new SortedList<string, string> { ["long.txt"] = LongText };
+        for (var i = 0; i < 30; i++)
+            entries[$"dir{i % 3}/{i}.txt"] = $"text {i}";
 
-        // a copy of before the restart, damaged by it
-        var restartTime = DateTime.UtcNow.AddSeconds(-10);
-        File.SetLastWriteTimeUtc(Path.Combine(copyPath, ".version"), restartTime.AddMinutes(-1));
-        await File.WriteAllBytesAsync(Path.Combine(copyPath, "a.txt"), new byte["hello".Length], TestCt);
-        var checkingProvider = new ZipAssetProvider(zip, extractPath) { SystemStartTime = restartTime };
-        Assert.AreEqual("hello", await ReadEntry(checkingProvider, "a.txt"));
+        var zip = new FileAsset(await WriteZip(folderPath, stamped: true, entries));
+        await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(async () => {
+            var assetProvider = new ZipAssetProvider(zip, extractPath) { MarkDelay = TimeSpan.Zero };
+            foreach (var (entryName, text) in entries)
+                Assert.AreEqual(text, await ReadEntry(assetProvider, entryName), entryName);
 
-        // the app's next start, before any flush
-        await File.WriteAllTextAsync(Path.Combine(copyPath, "a.txt"), "other", TestCt);
-        var nextProvider = new ZipAssetProvider(zip, extractPath) { SystemStartTime = restartTime };
-        Assert.AreEqual("other", await ReadEntry(nextProvider, "a.txt"));
+            await assetProvider.MarkTask.WaitAsync(TestCt);
+        }, TestCt)));
+
+        AssertMarked(await GetCopyPath(zip, extractPath));
     }
 
-    // An app that ended has lost nothing it wrote, and a start pays for no check then
+    // Once the copy is on the disk, a start reads no more than the zip's stamp. A reader of the copy never stops the
+    // marking's flush, nor the flush a reader
     [TestMethod]
-    public async Task A_copy_is_not_checked_while_the_device_has_not_restarted()
+    public async Task A_copy_with_its_marker_is_taken_as_it_stands()
     {
         var folderPath = Path.Combine(TestHelper.WorkingPath, Guid.NewGuid().ToString());
         var extractPath = Path.Combine(folderPath, "extracted");
         var zip = new FileAsset(await WriteZip(folderPath, stamped: true, "a.txt", "hello"));
-        var copyPath = Path.Combine(extractPath, await ZipStamp.ReadAsync(zip, TestCt));
-        Assert.AreEqual("hello", await ReadEntry(new ZipAssetProvider(zip, extractPath), "a.txt"));
+        var assetProvider = new ZipAssetProvider(zip, extractPath) { MarkDelay = TimeSpan.Zero };
+        await using (await assetProvider.OpenReadAsync("a.txt", TestCt))
+            await assetProvider.MarkTask.WaitAsync(TestCt);
 
+        var copyPath = await GetCopyPath(zip, extractPath);
+        AssertMarked(copyPath);
         await File.WriteAllTextAsync(Path.Combine(copyPath, "a.txt"), "other", TestCt);
         Assert.AreEqual("other", await ReadEntry(new ZipAssetProvider(zip, extractPath), "a.txt"));
     }
 
-    // Once the copy is on the disk, a start reads no more than the zip's stamp, also after a restart. A reader of the
-    // copy never stops the flush, nor the flush a reader
+    // a copy that lost a file before its marking is not whole, and the next start writes the file again
     [TestMethod]
-    public async Task A_flushed_copy_is_taken_as_it_stands()
+    public async Task A_copy_that_lost_a_file_gets_no_marker()
     {
         var folderPath = Path.Combine(TestHelper.WorkingPath, Guid.NewGuid().ToString());
         var extractPath = Path.Combine(folderPath, "extracted");
         var zip = new FileAsset(await WriteZip(folderPath, stamped: true, "a.txt", "hello"));
-        var assetProvider = new ZipAssetProvider(zip, extractPath) { FlushDelay = TimeSpan.Zero };
-        await using (await assetProvider.OpenReadAsync("a.txt", TestCt))
-            await assetProvider.FlushTask.WaitAsync(TestCt);
+        var assetProvider = new ZipAssetProvider(zip, extractPath) { MarkDelay = TimeSpan.FromSeconds(1) };
+        Assert.AreEqual("hello", await ReadEntry(assetProvider, "a.txt"));
 
-        var copyPath = Path.Combine(extractPath, await ZipStamp.ReadAsync(zip, TestCt));
-        Assert.IsTrue(File.Exists(Path.Combine(copyPath, ".flushed")), "The copy was not flushed.");
-        await File.WriteAllTextAsync(Path.Combine(copyPath, "a.txt"), "other", TestCt);
-        var nextProvider = new ZipAssetProvider(zip, extractPath) { SystemStartTime = RestartedSince };
-        Assert.AreEqual("other", await ReadEntry(nextProvider, "a.txt"));
+        var copyPath = await GetCopyPath(zip, extractPath);
+        File.Delete(Path.Combine(copyPath, "a.txt"));
+        await assetProvider.MarkTask.WaitAsync(TestCt);
+        Assert.IsFalse(File.Exists(Path.Combine(copyPath, ".complete")), "A copy with a file missing has its marker.");
+        Assert.AreEqual("hello", await ReadEntry(new ZipAssetProvider(zip, extractPath), "a.txt"));
+    }
+
+    // the folder is the provider's alone, and a zip's entry writes nowhere else
+    [TestMethod]
+    public async Task An_entry_that_leads_outside_the_copy_is_refused()
+    {
+        var folderPath = Path.Combine(TestHelper.WorkingPath, Guid.NewGuid().ToString());
+        var zip = new FileAsset(await WriteZip(folderPath, stamped: true, "../../outside.txt", "hello"));
+
+        await Assert.ThrowsExactlyAsync<InvalidDataException>(() =>
+            ReadEntry(new ZipAssetProvider(zip, Path.Combine(folderPath, "extracted")), "a.txt"));
+
+        Assert.IsFalse(File.Exists(Path.Combine(folderPath, "outside.txt")));
     }
 
     // The stamp names the copy, and nothing else of the zip is read to tell it: the same stamp keeps
@@ -236,8 +165,10 @@ public class ZipAssetProviderTest : TestBase
         var zipPath = await WriteZip(folderPath, stamped: true, "a.txt", "first");
         var zip = new FileAsset(zipPath);
         var firstStamp = await ZipStamp.ReadAsync(zip, TestCt);
-        Assert.AreEqual("first", await ReadEntry(new ZipAssetProvider(zip, extractPath), "a.txt"));
-        Assert.IsTrue(Directory.Exists(Path.Combine(extractPath, firstStamp)));
+        var firstProvider = new ZipAssetProvider(zip, extractPath) { MarkDelay = TimeSpan.Zero };
+        Assert.AreEqual("first", await ReadEntry(firstProvider, "a.txt"));
+        await firstProvider.MarkTask.WaitAsync(TestCt);
+        AssertMarked(Path.Combine(extractPath, firstStamp));
 
         // new bytes under the same stamp: the copy stands
         await WriteZip(folderPath, stamped: true, "a.txt", "second");
@@ -252,30 +183,21 @@ public class ZipAssetProviderTest : TestBase
             Directory.GetDirectories(extractPath).Select(Path.GetFileName).ToArray());
     }
 
-    // The cleanup after an extraction takes old versions and unfinished copies, but not a copy another instance is
-    // writing at that moment: deleted under its writer, it would be finished and marked with files missing.
+    // an older version's copy goes once the new one serves, and so does a copy an earlier release left half-written
     [TestMethod]
-    public async Task A_copy_another_instance_is_writing_is_left_alone_and_a_leftover_goes()
+    public async Task The_other_copies_are_deleted()
     {
         var folderPath = Path.Combine(TestHelper.WorkingPath, Guid.NewGuid().ToString());
         var extractPath = Path.Combine(folderPath, "extracted");
-        var zipPath = await WriteZip(folderPath, stamped: true, "a.txt", "hello");
-
-        var writingPath = Path.Combine(extractPath, $"0123456789abcdef.{Guid.NewGuid():N}.tmp");
-        var leftoverPath = Path.Combine(extractPath, $"0123456789abcdef.{Guid.NewGuid():N}.tmp");
-        var oldVersionPath = Path.Combine(extractPath, "fedcba9876543210");
-        foreach (var path in new[] { writingPath, leftoverPath, oldVersionPath }) {
-            Directory.CreateDirectory(path);
-            await File.WriteAllTextAsync(Path.Combine(path, "a.txt"), "other", TestCt);
+        var zip = new FileAsset(await WriteZip(folderPath, stamped: true, "a.txt", "hello"));
+        foreach (var folderName in new[] { "fedcba9876543210", $"0123456789abcdef.{Guid.NewGuid():N}.tmp" }) {
+            Directory.CreateDirectory(Path.Combine(extractPath, folderName));
+            await File.WriteAllTextAsync(Path.Combine(extractPath, folderName, "a.txt"), "other", TestCt);
         }
 
-        // the leftover's writer is long gone
-        Directory.SetLastWriteTimeUtc(leftoverPath, DateTime.UtcNow - TimeSpan.FromHours(2));
-
-        Assert.AreEqual("hello", await ReadEntry(new ZipAssetProvider(new FileAsset(zipPath), extractPath), "a.txt"));
-        Assert.IsTrue(File.Exists(Path.Combine(writingPath, "a.txt")), "The copy being written was deleted.");
-        Assert.IsFalse(Directory.Exists(leftoverPath));
-        Assert.IsFalse(Directory.Exists(oldVersionPath));
+        Assert.AreEqual("hello", await ReadEntry(new ZipAssetProvider(zip, extractPath), "a.txt"));
+        CollectionAssert.AreEqual(new[] { await ZipStamp.ReadAsync(zip, TestCt) },
+            Directory.GetDirectories(extractPath).Select(Path.GetFileName).ToArray());
     }
 
     // a zip without a stamp, a fork's packed by its own tool, still extracts, named by its hash
@@ -312,6 +234,16 @@ public class ZipAssetProviderTest : TestBase
         }
 
         return zipPath;
+    }
+
+    private async Task<string> GetCopyPath(FileAsset zip, string extractPath)
+    {
+        return Path.Combine(extractPath, await ZipStamp.ReadAsync(zip, TestCt));
+    }
+
+    private static void AssertMarked(string copyPath)
+    {
+        Assert.IsTrue(File.Exists(Path.Combine(copyPath, ".complete")), "The copy has no marker.");
     }
 
     // the stamp's digits sit right after "VHSTAMP:"

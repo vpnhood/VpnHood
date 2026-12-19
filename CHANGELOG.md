@@ -4,6 +4,7 @@
 * Fix: The Quick Settings tile no longer freezes on slow phones #android #store
 * Fix: Sign in with Google works on Android 7 and 8 #android #connect #store
 * Fix: The app opens again after a phone that went off right after its installation or update left some of its files damaged #android
+* Fix: On slow phones, the first start after an update goes on where it stopped if you closed the app before it was ready #android
 * Fix: Disconnect in the notification no longer shows an error when you press it while the app is connecting #android
 * Fix: On a new phone, you stay signed in even when the network blocks our website until you connect #android #connect #store
 

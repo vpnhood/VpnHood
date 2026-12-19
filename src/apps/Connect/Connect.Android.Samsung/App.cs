@@ -5,7 +5,6 @@ using VpnHood.AppLogic.Abstractions.Accounts;
 using VpnHood.AppLogic.Accounts.Google.Android;
 using VpnHood.AppLogic.Ads.AdMob.Android;
 using VpnHood.AppLogic.App;
-using VpnHood.AppLogic.App.Android;
 using VpnHood.AppLogic.App.Android.Constants;
 using VpnHood.AppLogic.App.Services.Ads;
 using VpnHood.AppLogic.App.Services.Updaters;
@@ -14,7 +13,6 @@ using VpnHood.AppLogic.Stores.GalaxyStore.Billing;
 using VpnHood.AppLogic.Portal;
 using VpnHood.AppHosting.Avalonia.Android;
 using VpnHood.AppUi.Avalonia.Classic;
-using VpnHood.Core.Client.Devices.Android;
 using VpnHood.Core.Client.Devices.Android.Utils;
 using VpnHood.Net.Toolkit.Logging;
 
@@ -80,38 +78,6 @@ public class App(IntPtr javaReference, JniHandleOwnership transfer)
         // usage data and crash reports to Firebase, as on Play, while the person shares usage data
         options.TrackerFactories = [new FirebaseAnalyticsTrackerFactory()];
         return options;
-    }
-
-    public override void OnCreate()
-    {
-        // Firebase as the Play head starts it: as soon as possible, but not in the tile process, where it
-        // reports nothing and its start-up would fall inside the tile's executing-service window, nor in the
-        // VPN service's, where it comes below
-        if (!FirebaseAnalyticsTracker.IsInit &&
-            !QuickLaunchTileService.IsTileProcess && !AndroidDevice.IsVpnServiceProcess)
-            InitFirebase();
-
-        // the app, then the UI
-        base.OnCreate();
-
-        // What gives Crashlytics crash reporting in the VPN service's process too, on a background thread: on
-        // the main one the VPN service would come up only after it
-        if (AndroidDevice.IsVpnServiceProcess)
-            _ = Task.Run(InitFirebase);
-
-        // the native crashes since the last start, which Crashlytics cannot catch itself
-        if (AndroidDevice.IsMainProcess)
-            _ = Task.Run(NativeCrashReporter.Report);
-    }
-
-    private static void InitFirebase()
-    {
-        FirebaseAnalyticsTracker.Init();
-
-        // a Debug build runs Firebase as Release does but sends nothing (the manifest's flags cover a
-        // fresh install: VpnHood.AppLogic.Tracking.Firebase.Android)
-        if (AppConstants.IsDebugMode)
-            FirebaseAnalyticsTracker.Instance.IsEnabled = false;
     }
 
     // AdMob's units are settings; where they name none, the head loads Google's test units and warns,

@@ -914,20 +914,25 @@ public class PortalTest
         Assert.AreEqual("restored-token", session?.AccessToken);
     }
 
-    // each later connection would ask a portal that keeps failing
+    // Each later connection would ask a portal that keeps failing. A run with no ask before the connection has that one
+    // alone
     [TestMethod]
+    [DataRow(true, 2)]
+    [DataRow(false, 1)]
     [DoNotParallelize]
-    public async Task Zero_tap_restoration_has_one_more_try_a_run_over_the_vpn()
+    public async Task Zero_tap_restoration_has_one_try_a_run_over_the_vpn(bool isAskedBefore, int expectedTries)
     {
         AppUiContext.Context = new TestUiContext();
         using var authenticationProvider = CreateRestoringProvider(assertionResponseJson: """{"id":"key-1"}""");
 
         // nothing scripted: every ask gets 500
-        Assert.IsNull(await authenticationProvider.GetSession(TestCt));
+        if (isAskedBefore)
+            Assert.IsNull(await authenticationProvider.GetSession(TestCt));
+
         for (var i = 0; i < 3; i++)
             Assert.IsNull(await authenticationProvider.GetSessionAfterNetworkChange(TestCt));
 
-        Assert.AreEqual(2, _portal.Requests.Count(x => x.Route == RestoreOptionsRoute));
+        Assert.AreEqual(expectedTries, _portal.Requests.Count(x => x.Route == RestoreOptionsRoute));
     }
 
     // a blocked portal may hold the first try for long, and the person connects meanwhile

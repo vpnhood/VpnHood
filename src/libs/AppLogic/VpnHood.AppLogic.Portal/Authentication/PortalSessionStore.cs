@@ -19,7 +19,7 @@ internal sealed class PortalSessionStore(Storage storage)
     private readonly Lock _lock = new();
     private PortalSession? _session = storage.TryReadJson<PortalSession>(SessionFileName, logger: VhLogger.Instance);
     private int _revision;
-    private int _restoreTurnsLeft = 1; // this run's zero-tap restore: one turn, and one more by AddRestoreTurn
+    private bool _isRestoreTurnLeft = true; // this run's zero-tap restore: one turn, and again by RenewRestoreTurn
     private bool _isRestoreOver; // a sign-out ended it for this run
 
     public PortalSession? Session {
@@ -41,26 +41,26 @@ internal sealed class PortalSessionStore(Storage storage)
         return session;
     }
 
-    // The zero-tap restore's turn, while it has one left and only while nobody is signed in. revision: what the
-    // restored session must find unchanged
+    // The zero-tap restore's turn, where it is left and only while nobody is signed in. revision: what the restored
+    // session must find unchanged
     public bool TryTakeRestoreTurn(out int revision)
     {
         lock (_lock) {
             revision = _revision;
-            if (_session != null || _restoreTurnsLeft == 0)
+            if (_session != null || !_isRestoreTurnLeft)
                 return false;
 
-            _restoreTurnsLeft--;
+            _isRestoreTurnLeft = false;
             return true;
         }
     }
 
-    // one more turn, as the one before may have asked over a network that blocks the portal; none after a sign-out
-    public void AddRestoreTurn()
+    // a turn again, as the one before may have asked over a network that blocks the portal; none after a sign-out
+    public void RenewRestoreTurn()
     {
         lock (_lock) {
             if (!_isRestoreOver)
-                _restoreTurnsLeft++;
+                _isRestoreTurnLeft = true;
         }
     }
 
@@ -76,7 +76,7 @@ internal sealed class PortalSessionStore(Storage storage)
     {
         lock (_lock) {
             if (_revision == revision)
-                _restoreTurnsLeft++;
+                _isRestoreTurnLeft = true;
         }
     }
 
@@ -129,7 +129,7 @@ internal sealed class PortalSessionStore(Storage storage)
     public PortalSession? BeginSignOut()
     {
         lock (_lock) {
-            _restoreTurnsLeft = 0;
+            _isRestoreTurnLeft = false;
             _isRestoreOver = true;
             _revision++;
             return _session;

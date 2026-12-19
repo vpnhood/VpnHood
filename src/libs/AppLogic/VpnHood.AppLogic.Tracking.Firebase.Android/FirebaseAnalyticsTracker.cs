@@ -4,7 +4,6 @@ using Firebase.Crashlytics;
 using Ga4.Trackers;
 using Microsoft.Extensions.Logging;
 using VpnHood.Net.Toolkit.Logging;
-using VpnHood.Net.Toolkit.Utils;
 
 namespace VpnHood.AppLogic.Tracking.Firebase.Android;
 
@@ -12,37 +11,18 @@ namespace VpnHood.AppLogic.Tracking.Firebase.Android;
 /// Sends the app's usage events to Firebase Analytics, and owns its crash reports to Firebase Crashlytics.
 /// </summary>
 /// <remarks>
-/// This one instance owns everything the app sends to Firebase: analytics events and crash reports. Both follow the
-/// person's consent through <see cref="IsEnabled" />: the app has a single "Share anonymous usage data" switch, and
-/// nothing here may outlive it. The app brings its own google-services.json.
+/// It owns everything the app sends to Firebase: analytics events and crash reports. Both follow the person's consent
+/// through <see cref="IsEnabled" />: the app has a single "Share anonymous usage data" switch, and nothing here may
+/// outlive it. Firebase is one for the process, so each tracker of it sets and sends the same.
 /// </remarks>
-public class FirebaseAnalyticsTracker : Singleton<FirebaseAnalyticsTracker>, ITracker
+internal class FirebaseAnalyticsTracker : ITracker
 {
-    // One start at a time, to its end: the VPN service's process starts it on a background thread, and the service's
-    // tracker would otherwise find it registered but half made, and apply the person's switch to nothing
-    private static readonly Lock InitLock = new();
     private readonly FirebaseAnalytics? _analytics;
 
     /// <summary>
-    /// Starts Firebase for the process, as early as the app can: in its Application's OnCreate, before the app starts.
-    /// Once it has started, another call does nothing.
+    /// Starts Firebase where it has not started, and its analytics; a failure is logged, and the tracker then sends
+    /// nothing.
     /// </summary>
-    /// <remarks>
-    /// In the VPN service's own process, call it on a background thread: Android waits there for the service to come
-    /// up, and Firebase's start on the main thread would come first.
-    /// </remarks>
-    public static void Init()
-    {
-        GetOrInit();
-    }
-
-    internal static FirebaseAnalyticsTracker GetOrInit()
-    {
-        lock (InitLock)
-            return IsInit ? Instance : new FirebaseAnalyticsTracker();
-    }
-
-    /// <summary>Starts Firebase and its analytics; a failure is logged, and the tracker then sends nothing.</summary>
     public FirebaseAnalyticsTracker()
     {
         try {

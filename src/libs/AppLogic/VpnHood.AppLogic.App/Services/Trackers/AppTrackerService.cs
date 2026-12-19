@@ -51,18 +51,21 @@ internal class AppTrackerService
         _isOptInRequired = serviceParams.IsAnonymousTrackerOptInRequired;
         _clientId = serviceParams.ClientId;
 
-        // a Debug build reports nothing, whatever the head lists
-        IReadOnlyList<ITrackerFactory> factories = serviceParams.IsDebugMode ? [] : serviceParams.TrackerFactories;
-        TrackerFactoryInfos = factories.Select(TrackerFactorySerializer.Serialize).ToArray();
+        // A Debug build reports nothing, whatever the head lists. Its trackers are made all the same, switched off, and
+        // not used: an SDK that keeps the switch itself, as Firebase does, may hold a Release build's yes
+        var isReporting = !serviceParams.IsDebugMode;
         UserAgent = serviceParams.UserAgent;
-
         var createParams = new TrackerCreateParams {
             ClientId = serviceParams.ClientId,
             ClientVersion = serviceParams.AppVersion,
             UserAgent = UserAgent,
-            IsEnabled = IsAllowed
+            IsEnabled = isReporting && IsAllowed
         };
-        Tracker = factories.TryCreateTracker(createParams) ?? NullTrackerFactory.CreateNullTracker(createParams);
+
+        var factories = serviceParams.TrackerFactories;
+        var tracker = factories.TryCreateTracker(createParams);
+        Tracker = isReporting && tracker != null ? tracker : NullTrackerFactory.CreateNullTracker(createParams);
+        TrackerFactoryInfos = isReporting ? factories.Select(TrackerFactorySerializer.Serialize).ToArray() : [];
         IsSupported = Tracker is not NullTracker;
     }
 

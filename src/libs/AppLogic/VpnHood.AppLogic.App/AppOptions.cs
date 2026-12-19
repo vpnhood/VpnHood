@@ -238,7 +238,10 @@ public class AppOptions(AppOptionsContext context, bool isDebugMode)
     /// Gets or sets the factories of the trackers the app and its VPN service report through, one tracker from each.
     /// The default is none.
     /// </summary>
-    /// <remarks>The app decides when they report, and a Debug build makes none.</remarks>
+    /// <remarks>
+    /// A factory is all a tracker needs: the app makes the trackers at its start, and the VPN service its own at each
+    /// connect. The app decides when they report; a Debug build's never do, as it makes them switched off.
+    /// </remarks>
     public IReadOnlyList<ITrackerFactory> TrackerFactories { get; set; } = [];
 
     /// <summary>

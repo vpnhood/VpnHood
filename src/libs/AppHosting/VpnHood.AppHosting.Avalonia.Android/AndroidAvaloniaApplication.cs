@@ -13,9 +13,9 @@ namespace VpnHood.AppHosting.Avalonia.Android;
 /// <remarks>
 /// It starts the app before Avalonia: the platform, then the app's API handed to the UI, then Avalonia. Android makes it
 /// in every process of the package, the VPN service's and the Quick Settings tile's too, where neither the app nor
-/// Avalonia starts, as they would only lengthen those processes' start. A head that must do something before all this,
-/// as a crash reporter that starts in every process, overrides <see cref="OnCreate"/> and calls this one after; its
-/// trackers it lists in the app's options.
+/// Avalonia starts, as they would only lengthen those processes' start. A head that must do something before all this
+/// overrides <see cref="OnCreate"/> and calls this one after; a tracker needs nothing there, only its factory in the
+/// app's options.
 /// </remarks>
 /// <typeparam name="TUi">The UI's application.</typeparam>
 /// <param name="javaReference">The handle of the Java object.</param>

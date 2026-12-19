@@ -17,7 +17,7 @@ namespace VpnHood.AppLogic.Tracking.Firebase.Android;
 /// the process - reaches only the store's own crash report, which leaves out the abort message that says why. The
 /// runtime's aborts leave no such message either, but a line in the device's log, read while the log still has it.
 /// </remarks>
-public static class NativeCrashReporter
+internal static class NativeCrashReporter
 {
     private const string PreferencesName = "vh_native_crash_reporter";
     private const string LastReportedKey = "last_reported_time";
@@ -32,26 +32,31 @@ public static class NativeCrashReporter
     private const int MaxRuntimeErrorLines = 10;
 
     /// <summary>
-    /// Reports the native crashes since the last report, from Android 11 on; a failure is logged. Call it once per
-    /// start, in the app's main process, off the main thread.
+    /// Reports the native crashes since the last report, from Android 11 on, in the app's own process only; a failure
+    /// is logged. Call it off the main thread.
     /// </summary>
-    public static void Report()
+    /// <param name="tracker">The app's tracker, whose switch the report follows.</param>
+    public static void Report(FirebaseAnalyticsTracker tracker)
     {
         try {
-            ReportInternal();
+            ReportInternal(tracker);
         }
         catch (Exception ex) {
             VhLogger.Instance.LogError(ex, "Could not report the app's last native crashes.");
         }
     }
 
-    private static void ReportInternal()
+    private static void ReportInternal(FirebaseAnalyticsTracker tracker)
     {
         // Android records a process's end from 11 (API 30), and gives a native crash's tombstone from 12
         if (!OperatingSystem.IsAndroidVersionAtLeast(30))
             return;
 
+        // one process reports for all of the package's, or a crash would be reported by each
         var context = Application.Context;
+        if (Application.ProcessName != context.PackageName)
+            return;
+
         var activityManager = (ActivityManager?)context.GetSystemService(Context.ActivityService)
             ?? throw new InvalidOperationException("Android gave no activity manager.");
         var preferences = context.GetSharedPreferences(PreferencesName, FileCreationMode.Private)
@@ -67,13 +72,12 @@ public static class NativeCrashReporter
         if (crashes.Length == 0)
             return;
 
-        // the switch as the app has just applied it; a crash found while it is off is never sent, as
-        // Crashlytics' own
-        var isEnabled = FirebaseAnalyticsTracker.IsInit && FirebaseAnalyticsTracker.Instance.IsEnabled;
         foreach (var crash in crashes) {
             var message = BuildMessage(crash);
             VhLogger.Instance.LogWarning("A process of the app ended in a native crash. {Message}", message);
-            if (isEnabled)
+
+            // one found while the switch is off is never sent, as Crashlytics' own
+            if (tracker.IsEnabled)
                 FirebaseCrashlytics.Instance.RecordException(new Java.Lang.Exception(message));
         }
 

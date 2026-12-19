@@ -1,9 +1,13 @@
 using AndroidX.Credentials;
 using AndroidX.Credentials.Exceptions;
+using AndroidX.Credentials.Exceptions.RestoreCredential;
+using Microsoft.Extensions.Logging;
 using VpnHood.AppLogic.Abstractions.Accounts;
 using VpnHood.Core.Client.Devices.Android;
 using VpnHood.Core.Client.Devices.Abstractions.UiContexts;
 using VpnHood.Core.Common.Exceptions;
+using VpnHood.Net.Toolkit.ApiClients;
+using VpnHood.Net.Toolkit.Logging;
 
 namespace VpnHood.AppLogic.Accounts.Google.Android;
 
@@ -16,7 +20,12 @@ namespace VpnHood.AppLogic.Accounts.Google.Android;
 public class GoogleRestoreCredentialProvider : IRestoreCredentialProvider
 {
     /// <inheritdoc/>
-    /// <exception cref="VpnHood.Net.Toolkit.ApiClients.ApiException">The Credential Manager failed.</exception>
+    /// <remarks>
+    /// The key also goes into the device's encrypted cloud backup, which needs a Google account, a screen lock and
+    /// Android's backup turned on. A device without that backup still gets a key, which reaches a new device only in a
+    /// device-to-device transfer.
+    /// </remarks>
+    /// <exception cref="ApiException">The Credential Manager failed.</exception>
     /// <exception cref="InvalidOperationException">
     /// The activity has no main executor, or the platform gave no response, or one of another type.
     /// </exception>
@@ -24,7 +33,25 @@ public class GoogleRestoreCredentialProvider : IRestoreCredentialProvider
     {
         var appUiContext = (AndroidUiContext)(uiContext ?? throw new UiContextNotAvailableException());
         using var credentialManager = GoogleCredentialManager.Create(appUiContext.Activity);
-        using var request = new CreateRestoreCredentialRequest(requestJson);
+        try {
+            return await CreateCredential(appUiContext, credentialManager, requestJson, isCloudBackupEnabled: true,
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (ApiException ex) when (ex.Is<E2eeUnavailableException>()) {
+            // Android then refuses the key itself, not its backup alone: without a second try the device has none
+            VhLogger.Instance.LogInformation(
+                "The device has no encrypted backup. Its restore credential moves only device to device.");
+
+            return await CreateCredential(appUiContext, credentialManager, requestJson, isCloudBackupEnabled: false,
+                cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task<string> CreateCredential(AndroidUiContext appUiContext,
+        GoogleCredentialManager credentialManager, string requestJson, bool isCloudBackupEnabled,
+        CancellationToken cancellationToken)
+    {
+        using var request = new CreateRestoreCredentialRequest(requestJson, isCloudBackupEnabled);
         using var response = await credentialManager
             .CreateCredentialAsync(appUiContext.Activity, request, cancellationToken)
             .ConfigureAwait(false);
@@ -36,7 +63,7 @@ public class GoogleRestoreCredentialProvider : IRestoreCredentialProvider
     }
 
     /// <inheritdoc/>
-    /// <exception cref="VpnHood.Net.Toolkit.ApiClients.ApiException">The Credential Manager failed.</exception>
+    /// <exception cref="ApiException">The Credential Manager failed.</exception>
     /// <exception cref="System.Security.Authentication.AuthenticationException">Google's restore failed.</exception>
     /// <exception cref="InvalidOperationException">
     /// The activity has no main executor, or the platform gave no credential, or one of another type.

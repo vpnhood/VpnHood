@@ -1,3 +1,7 @@
+# Latest
+
+* Fix: When you copy your apps to a new phone, you stay signed in, even if the old phone has no screen lock or Google backup #android #connect #store
+
 # v9.1.900
 
 * Security: The QUIC protocol has Microsoft's latest security fixes #android #windows #linux #openwrt

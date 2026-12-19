@@ -1,4 +1,5 @@
-﻿using Android.Runtime;
+﻿using System.Runtime.ExceptionServices;
+using Android.Runtime;
 using Microsoft.Extensions.Logging;
 using VpnHood.Core.Client.Devices.Android;
 using VpnHood.Core.Client.Devices.Android.Utils;
@@ -85,6 +86,7 @@ public class VpnHoodAndroidApp : Singleton<VpnHoodAndroidApp>
     {
         // once a process: a start that failed, or one after a dispose, would add each again
         if (!Interlocked.Exchange(ref _isProcessSetUp, true)) {
+            WarmUpRunnables();
             AndroidEnvironment.UnhandledExceptionRaiser += OnUnhandledExceptionRaiser;
 
             // every process of the package logs to logcat, through its console, and to a debugger; the
@@ -92,6 +94,10 @@ public class VpnHoodAndroidApp : Singleton<VpnHoodAndroidApp>
             // time, which logcat stamps on each line
             VhLogger.AddProvider(new ConsoleLoggerProvider(includeTime: false));
             VhLogger.AddProvider(new TraceLoggerProvider(includeTime: false));
+
+            // it throws where the head has set one of its own, which then stays
+            VhInvoker.TryInvoke("take the background threads' unhandled exceptions", LogLevel.Warning,
+                () => ExceptionHandling.SetUnhandledExceptionHandler(ReportUnhandledException));
         }
 
         // do not init in any process but the app's own: the VPN service's, the tile's, or any other a library adds
@@ -132,6 +138,15 @@ public class VpnHoodAndroidApp : Singleton<VpnHoodAndroidApp>
         return new VpnHoodAndroidApp(app, isOverOutsideApp: false);
     }
 
+    // .NET for Android 11 registers a callback's delegate without a lock (dotnet/android#13894, mended in its servicing
+    // of January 2027): of two classes whose run() Java calls, first used on two threads at once, one keeps a delegate
+    // that nothing holds, and after the next GC its run() ends the process. One used here, before any other thread
+    // runs, sets the delegate all of them share
+    private static void WarmUpRunnables()
+    {
+        using var runnable = new Java.Lang.Runnable(() => { });
+    }
+
     // A Debug build's check that .NET still maps the app's local data to its files folder: a runtime
     // that moved it would start every updated install empty, as Xamarin's files/.local/share once
     // misled the backup rules.
@@ -142,6 +157,19 @@ public class VpnHoodAndroidApp : Singleton<VpnHoodAndroidApp>
         if (Path.GetDirectoryName(storagePath) != filesPath)
             throw new InvalidOperationException(
                 $"The app's storage is not in its files folder. StoragePath: {storagePath}, FilesDir: {filesPath}");
+    }
+
+    // An exception nobody catches on a thread of .NET's own, as the pool's, ends the process inside the runtime, by an
+    // abort that says nothing to Java: neither Crashlytics nor the store's report learns what it was. Java's handler
+    // reports it with its stack and ends the process, as it does for one on the main thread
+    private static bool ReportUnhandledException(Exception exception)
+    {
+        VhLogger.Instance.LogError(exception, "Unhandled exception on a background thread.");
+        if (Java.Lang.Thread.CurrentThread() is { } thread)
+            Java.Lang.Thread.DefaultUncaughtExceptionHandler?.UncaughtException(thread,
+                Java.Lang.Throwable.FromException(exception));
+
+        return false; // where Java's handler came back, the runtime ends the process
     }
 
     private static void OnUnhandledExceptionRaiser(object? sender, RaiseThrowableEventArgs args)

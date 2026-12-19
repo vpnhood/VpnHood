@@ -20,7 +20,8 @@ namespace VpnHood.AppLogic.Portal;
 public class PortalAuthenticationProvider : IAuthenticationProvider
 {
     private bool _disposed;
-    private bool _isEnrolTried; // once a run: the session from before the restore keys gets its one try
+    private bool _isEnrolTried; // once a run, and once more after a network change: the session with no restore key
+    private bool _isNetworkChangeTaken; // this run's asks again have had their one turn
     private readonly IRestoreCredentialProvider? _restoreCredentialProvider;
     private readonly IReadOnlyList<IAuthenticationExternalProvider> _authenticationExternalProviders;
     private readonly HttpClient _httpClient;
@@ -42,7 +43,8 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
     // sign-out waits for it
     internal TimeSpan EnrolTimeout { get; init; } = TimeSpan.FromSeconds(20);
 
-    // the zero-tap restore's limit for the platform's answer, which every signed-out reader waits for
+    // the zero-tap restore's limit for the portal's options and the platform's answer, which every signed-out reader
+    // waits for
     internal TimeSpan RestoreProbeTimeout { get; init; } = TimeSpan.FromSeconds(30);
 
     // the identity provider's sheets' limit, its prompts together, as the sign-in holds the device's credentials
@@ -138,11 +140,12 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
     /// <inheritdoc/>
     /// <remarks>
     /// It gives the portal's session. Where nobody is signed in, it first tries a zero-tap restore of the sign-in, at
-    /// most once per run, and only with a restore credential provider, a window, and no final answer recorded in an
-    /// earlier run or by a sign-out; a caller that comes during that restore waits for its answer, with or without a
-    /// window. It gives <see langword="null"/> where that fails, and throws for a caller's cancel, which leaves the try
-    /// to the next ask, or, once the restore has signed in, keeps its session for the next. Sign-in itself must not go
-    /// through here: its 401 means "wrong credentials", not "dead session".
+    /// most once per run, and once more by <see cref="GetSessionAfterNetworkChange"/>, and only with a restore
+    /// credential provider, a window, and no final answer recorded in an earlier run or by a sign-out; a caller that
+    /// comes during that restore waits for its answer, with or without a window. It gives <see langword="null"/> where
+    /// that fails, and throws for a caller's cancel, which leaves the try to the next ask, or, once the restore has
+    /// signed in, keeps its session for the next. Sign-in itself must not go through here: its 401 means "wrong
+    /// credentials", not "dead session".
     /// </remarks>
     public async Task<AuthenticationSession?> GetSession(CancellationToken cancellationToken)
     {
@@ -159,6 +162,21 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
         // (InvalidateAccessToken). A silent sign-in here would make a new account for a person who deleted theirs on
         // another device.
         return new AuthenticationSession { UserId = session.UserId, AccessToken = session.AccessToken };
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The zero-tap restore that got no answer has one more try, and so has the registration of a restore key this
+    /// device still lacks, at the first call of a run alone: a portal that keeps failing is asked no more.
+    /// </remarks>
+    public Task<AuthenticationSession?> GetSessionAfterNetworkChange(CancellationToken cancellationToken)
+    {
+        if (!Interlocked.Exchange(ref _isNetworkChangeTaken, true)) {
+            _sessionStore.AddRestoreTurn();
+            Volatile.Write(ref _isEnrolTried, false);
+        }
+
+        return GetSession(cancellationToken);
     }
 
     // The session signed in once the zero-tap restore has answered: the restored one where it won, or a sign-in's made
@@ -439,8 +457,8 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
     }
 
     // Opportunistic enrolment for a session from before zero-tap restoration: a device that is already signed in never
-    // signs in again, so this is its only chance to grow a restore key. Once per process, fire-and-forget - enrolment
-    // is silent and must never delay a caller
+    // signs in again, so this is its only chance to grow a restore key. Once per process, and once more after a network
+    // change, fire-and-forget - enrolment is silent and must never delay a caller
     private void TryStartEnrolment(PortalSession session, IUiContext? uiContext)
     {
         if (session.RestoreCredentialId != null || _restoreCredentialProvider == null || uiContext == null ||

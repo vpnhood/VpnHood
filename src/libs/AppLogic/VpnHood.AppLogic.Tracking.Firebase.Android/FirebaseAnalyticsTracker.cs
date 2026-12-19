@@ -18,14 +18,28 @@ namespace VpnHood.AppLogic.Tracking.Firebase.Android;
 /// </remarks>
 public class FirebaseAnalyticsTracker : Singleton<FirebaseAnalyticsTracker>, ITracker
 {
+    // One start at a time, to its end: the VPN service's process starts it on a background thread, and the service's
+    // tracker would otherwise find it registered but half made, and apply the person's switch to nothing
+    private static readonly Lock InitLock = new();
     private readonly FirebaseAnalytics? _analytics;
 
     /// <summary>
     /// Starts Firebase for the process, as early as the app can: in its Application's OnCreate, before the app starts.
+    /// Once it has started, another call does nothing.
     /// </summary>
+    /// <remarks>
+    /// In the VPN service's own process, call it on a background thread: Android waits there for the service to come
+    /// up, and Firebase's start on the main thread would come first.
+    /// </remarks>
     public static void Init()
     {
-        _ = new FirebaseAnalyticsTracker();
+        GetOrInit();
+    }
+
+    internal static FirebaseAnalyticsTracker GetOrInit()
+    {
+        lock (InitLock)
+            return IsInit ? Instance : new FirebaseAnalyticsTracker();
     }
 
     /// <summary>Starts Firebase and its analytics; a failure is logged, and the tracker then sends nothing.</summary>

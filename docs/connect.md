@@ -111,7 +111,7 @@ A failed connect throws from `Connect`, and the app keeps the error as its state
 | --- | --- | --- |
 | The local network | `LocalNetworkNotAllowedException` | The server, or every proxy, is on the local network, and Nearby devices is not allowed (Android 17): the person refused, or nobody could be asked, as for always-on. Where the key has other addresses, or there are other proxies, the connect goes on with them instead. |
 | The VPN permission | `UserCanceledException` | The person said no. The next connect asks again. |
-| The VPN service | `VpnServiceTimeoutException` | The service did not come up in 20 seconds. |
+| The VPN service | `VpnServiceTimeoutException` | The service did not come up in 20 seconds, or 40 on Android. |
 | Finding a server | `UnreachableServerException` | No server of the access key answered. |
 | After a redirect | `UnreachableServerLocationException` | No server for the chosen location answered. |
 | The hello | `SessionException`, with its `SessionErrorCode` | The server refused: the access has expired (`AccessExpired`), used its traffic (`AccessTrafficOverflow`) or its daily limit (`DailyLimitExceeded`), is locked (`AccessLocked`); the premium code was refused (`AccessCodeRejected`); the server is in maintenance (`Maintenance`); or the app is too old for it (`UnsupportedClient`). With `NoServerAvailable` or `PremiumLocation`, the app also sets the location back to auto. |

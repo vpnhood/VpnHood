@@ -189,15 +189,13 @@ internal class AppProxyEndPointService(
         return newProxyEndPoints;
     }
 
+    // The store's, and the next GetProxyOptions tells a live core to discard its in-memory statuses instead of flushing
+    // them back over the reset: the caller reconfigures the service with it
     internal async Task ResetStates(CancellationToken cancellationToken)
     {
         var store = await GetStore(cancellationToken).Vhc();
         await store.ResetStatuses(cancellationToken).Vhc();
-
-        // make the next GetProxyOptions tell a live core to discard its in-memory statuses
-        // instead of flushing them back over the reset
         _pendingResetStates = true;
-        settingsService.Save(); // fire changes
     }
 
     // ReSharper disable once UnusedMember.Local

@@ -7,6 +7,7 @@ using Android.Service.QuickSettings;
 using Java.Util.Functions;
 using Microsoft.Extensions.Logging;
 using VpnHood.Core.Client.Abstractions;
+using VpnHood.Core.Client.Abstractions.Exceptions;
 using VpnHood.Core.Client.Devices.Android;
 using VpnHood.Core.Client.Devices.Android.Utils;
 using VpnHood.Core.Client.VpnServices.Manager;
@@ -58,10 +59,21 @@ public class QuickLaunchTileService : TileService
     /// <summary>The name of the tile's process.</summary>
     internal const string ProcessName = ":vpnhood_tile";
     private const string IconResourceName = "notification"; // the app's white glyph, as its notifications show
+
+    // left open at the destroy, after which a tap's work may still post
     private readonly Handler _mainHandler = new(Looper.MainLooper!);
-    private readonly VpnServiceManager _vpnServiceManager = new(AndroidDevice.Create(), eventWatcherInterval: null);
+
+    // Made at the first need and off the main thread: it reads the VPN service's files, and on a weak phone that and
+    // the loading of its code took over 20 seconds in this service's constructor, which Android ends as an ANR
+    private readonly Lazy<Task<VpnServiceManager>> _vpnServiceManager = new(() =>
+        Task.Run(() => new VpnServiceManager(AndroidDevice.Create(), eventWatcherInterval: null)));
+
     private CancellationTokenSource? _listeningCts;
-    private ClientState? _overrideClientState; // for immediate visual feedback while the service is starting/stopping
+    private Task _taps = Task.CompletedTask; // the taps' work so far, which never fails
+    private bool _isTapWaiting; // for the manager, while it is being made
+
+    // what the tile shows while the service is starting or stopping, for immediate feedback; None shows the real state
+    private volatile ClientState _overrideClientState = ClientState.None;
 
     /// <summary>
     /// Gets a value indicating whether this process is the tile's, by its whole name: the package's and the tile's
@@ -102,9 +114,7 @@ public class QuickLaunchTileService : TileService
         _listeningCts?.TryCancel();
         _listeningCts?.Dispose();
         _listeningCts = null;
-        _vpnServiceManager.Dispose(); // does not stop the service
-        _mainHandler.RemoveCallbacksAndMessages(null);
-        _mainHandler.Dispose();
+        _ = Task.Run(DisposeVpnServiceManager);
         base.OnDestroy();
     }
 
@@ -130,7 +140,10 @@ public class QuickLaunchTileService : TileService
         _listeningCts?.TryCancel();
         _listeningCts?.Dispose();
         _listeningCts = new CancellationTokenSource();
-        _ = PollWhileListening(_listeningCts.Token);
+
+        // on the pool from its start: with the manager made, its wait would go on here, on the main thread
+        var cancellationToken = _listeningCts.Token;
+        _ = Task.Run(() => PollWhileListening(cancellationToken), cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -140,13 +153,28 @@ public class QuickLaunchTileService : TileService
         base.OnStopListening();
     }
 
+    // It does not stop the service. A tap first: the person may close the panel, at which Android destroys this
+    // service, while the manager the tap waits for is still being made
+    private async Task DisposeVpnServiceManager()
+    {
+        try {
+            await _taps.ConfigureAwait(false);
+            if (_vpnServiceManager.IsValueCreated)
+                (await _vpnServiceManager.Value.ConfigureAwait(false)).Dispose();
+        }
+        catch (Exception ex) {
+            VhLogger.Instance.LogDebug(ex, "Could not close the Quick Launch tile's VPN service manager.");
+        }
+    }
+
     // keep the tile live while the Quick Settings panel is open; the tile process is tiny and
     // stops polling the moment the panel closes
     private async Task PollWhileListening(CancellationToken cancellationToken)
     {
         try {
+            var vpnServiceManager = await _vpnServiceManager.Value.ConfigureAwait(false);
             while (!cancellationToken.IsCancellationRequested) {
-                RefreshTile();
+                RefreshTile(vpnServiceManager);
                 await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken).ConfigureAwait(false);
             }
         }
@@ -158,34 +186,26 @@ public class QuickLaunchTileService : TileService
         }
     }
 
-    private void RefreshTile()
+    // On any thread: it reads the state here, and leaves the main thread the tile alone
+    private void RefreshTile(VpnServiceManager vpnServiceManager)
     {
-        if (!ReferenceEquals(Looper.MyLooper(), Looper.MainLooper)) {
-            _mainHandler.Post(RefreshTileCore);
-            return;
-        }
-
-        RefreshTileCore();
-    }
-
-    private void RefreshTileCore()
-    {
-        var qsTile = QsTile;
-        if (qsTile == null)
-            return;
-
-        var connectionInfo = _vpnServiceManager.ConnectionInfo;
+        var connectionInfo = vpnServiceManager.ConnectionInfo;
 
         // override the client state while the service is stopping to effect immediate visual feedback;
         // otherwise report the real state so a dead or reconnecting session never reads as Connected
-        var clientState = _overrideClientState ?? connectionInfo.ClientState;
-        if (_vpnServiceManager.IsStopping)
+        var overrideClientState = _overrideClientState;
+        var clientState = overrideClientState != ClientState.None ? overrideClientState : connectionInfo.ClientState;
+        if (vpnServiceManager.IsStopping)
             clientState = ClientState.Disconnecting;
         var qsStateDescription = clientState.ToString();
         var qsLabel = connectionInfo.SessionName ?? AndroidUtils.GetAppName(Application.Context);
         var qsState = clientState is ClientState.None or ClientState.Disposed or ClientState.Disconnecting
             ? TileState.Inactive : TileState.Active;
-        UpdateTile(qsTile, qsState, qsLabel, qsStateDescription);
+
+        _mainHandler.Post(() => {
+            if (QsTile is { } qsTile)
+                UpdateTile(qsTile, qsState, qsLabel, qsStateDescription);
+        });
     }
 
     private static void UpdateTile(Tile tile, TileState state, string? label, string? stateDescription)
@@ -210,36 +230,55 @@ public class QuickLaunchTileService : TileService
     /// </remarks>
     public override void OnClick()
     {
-        _ = TryClick();
+        // one tap at a time while the manager is being made: nothing has shown yet, so a person taps again
+        if (Interlocked.Exchange(ref _isTapWaiting, true))
+            return;
+
+        // on the pool, as the poll
+        _taps = Task.WhenAll(_taps, Task.Run(TryClick));
+    }
+
+    private async Task<VpnServiceManager> GetManagerForTap()
+    {
+        try {
+            return await _vpnServiceManager.Value.ConfigureAwait(false);
+        }
+        finally {
+            Volatile.Write(ref _isTapWaiting, false);
+        }
     }
 
     private async Task TryClick()
     {
         try {
-            if (!_vpnServiceManager.IsConfigured) {
+            var vpnServiceManager = await GetManagerForTap().ConfigureAwait(false);
+            if (!vpnServiceManager.IsConfigured) {
                 // no configuration yet; only the main app can create one
-                LaunchMainApp();
+                _mainHandler.Post(LaunchMainApp);
                 return;
             }
 
-            if (_vpnServiceManager.IsStarted) {
+            if (vpnServiceManager.IsStarted) {
                 _overrideClientState = ClientState.Disconnecting;
-                RefreshTile();
-                await _vpnServiceManager.TryStop().ConfigureAwait(false);
+                RefreshTile(vpnServiceManager);
+                await vpnServiceManager.TryStop().ConfigureAwait(false);
                 return;
             }
 
             // start the VPN service with its last configuration — the same bootstrap always-on uses.
             // Starting a foreground service from a tile tap is within the FGS exemptions
             _overrideClientState = ClientState.Initializing;
-            RefreshTile();
-            await StartFromLastConfig().ConfigureAwait(false);
+            RefreshTile(vpnServiceManager);
+            await StartFromLastConfig(vpnServiceManager).ConfigureAwait(false);
+        }
+        catch (UserCanceledException ex) {
+            VhLogger.Instance.LogDebug(ex, "The person canceled the connect the Quick Launch tile asked for.");
         }
         catch (Exception ex) {
             AndroidUtils.ShowToast(ex.Message);
         }
         finally {
-            _overrideClientState = null;
+            _overrideClientState = ClientState.None;
         }
     }
 
@@ -247,26 +286,26 @@ public class QuickLaunchTileService : TileService
     // opens the app, which shows the ad, and stops waiting for the connection itself. No deadline of its
     // own: the wait ends when the session connects, fails or waits for an ad, and finding a server alone
     // may take longer than any patience a tap could have (the app allows a connect minutes).
-    private async Task StartFromLastConfig()
+    private async Task StartFromLastConfig(VpnServiceManager vpnServiceManager)
     {
         using var adWaitCts = new CancellationTokenSource();
         EventHandler stateChanged = (_, _) => {
-            if (_vpnServiceManager.ConnectionInfo.ClientState is ClientState.WaitingForAd)
+            if (vpnServiceManager.ConnectionInfo.ClientState is ClientState.WaitingForAd)
                 // a handler under way may outlive the using: the wait is over then, and TryCancel takes a disposed source
                 // ReSharper disable once AccessToDisposedClosure
                 adWaitCts.TryCancel();
         };
 
-        _vpnServiceManager.StateChanged += stateChanged;
+        vpnServiceManager.StateChanged += stateChanged;
         try {
             // the tap has no window of its own; the app's, when one is open, can still ask for the VPN permission
-            await _vpnServiceManager.StartFromLastConfig(AppUiContext.Context, adWaitCts.Token).ConfigureAwait(false);
+            await vpnServiceManager.StartFromLastConfig(AppUiContext.Context, adWaitCts.Token).ConfigureAwait(false);
         }
         catch (System.OperationCanceledException) when (adWaitCts.IsCancellationRequested) {
             _mainHandler.Post(LaunchMainApp);
         }
         finally {
-            _vpnServiceManager.StateChanged -= stateChanged;
+            vpnServiceManager.StateChanged -= stateChanged;
         }
     }
 

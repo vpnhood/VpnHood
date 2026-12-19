@@ -53,6 +53,7 @@ public class TestDevice(
     public bool IsAlwaysOnSupported { get; init; } // a desktop's, where a test plays one
     public DeviceMemInfo? MemInfo => null;
     public TimeSpan StartServiceDelay { get; set; } = TimeSpan.Zero;
+    public TimeSpan StartVpnServiceTimeout { get; init; } = TimeSpan.FromSeconds(20); // a test shortens it
 
     // the asks to start the service so far
     public int StartVpnServiceCount { get; private set; }

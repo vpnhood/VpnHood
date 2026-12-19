@@ -55,6 +55,18 @@ public interface IAuthenticationProvider : IDisposable
     Task<AuthenticationSession?> GetSession(CancellationToken cancellationToken);
 
     /// <summary>
+    /// Gets what <see cref="GetSession"/> gives, once the network has changed, and first asks again, where a provider
+    /// asks its backend by itself, what got no answer before: the backend may be in reach now where the network kept it
+    /// out. The default is <see cref="GetSession"/> alone.
+    /// </summary>
+    /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
+    /// <returns>As <see cref="GetSession"/>'s.</returns>
+    Task<AuthenticationSession?> GetSessionAfterNetworkChange(CancellationToken cancellationToken)
+    {
+        return GetSession(cancellationToken);
+    }
+
+    /// <summary>
     /// The backend refused this token: the session is over. The token is passed back so a stale
     /// in-flight refusal cannot end a session that has meanwhile been replaced by a newer sign-in.
     /// </summary>

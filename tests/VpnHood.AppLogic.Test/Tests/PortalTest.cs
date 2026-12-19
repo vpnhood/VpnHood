@@ -10,6 +10,7 @@ using VpnHood.Core.Client.Devices.Abstractions.UiContexts;
 using VpnHood.Core.Common.Exceptions;
 using VpnHood.Net.Toolkit.ApiClients;
 using VpnHood.Net.Toolkit.Storages;
+using VpnHood.Net.Toolkit.Utils;
 using VpnHood.Test;
 
 namespace VpnHood.AppLogic.Test.Tests;
@@ -872,6 +873,8 @@ public class PortalTest
         using var secondProcess = CreateRestoringProvider(assertionResponseJson: null);
         Assert.IsNull(await secondProcess.GetSession(TestCt));
 
+        // nor does it once connected, which has one more try for no answer alone
+        Assert.IsNull(await secondProcess.GetSessionAfterNetworkChange(TestCt));
         Assert.ContainsSingle(_portal.Requests.Where(x => x.Route == RestoreOptionsRoute));
     }
 
@@ -889,6 +892,112 @@ public class PortalTest
         Assert.IsNull(await secondProcess.GetSession(TestCt));
 
         Assert.AreEqual(2, _portal.Requests.Count(x => x.Route == RestoreOptionsRoute));
+    }
+
+    // On a network that blocks the portal, a new device asked before its connection, got no answer, and asked no more
+    // in that run: run after run, its key never signed anybody in
+    [TestMethod]
+    [DoNotParallelize]
+    public async Task Zero_tap_restoration_is_asked_once_more_over_the_vpn()
+    {
+        AppUiContext.Context = new TestUiContext();
+        using var authenticationProvider = CreateRestoringProvider(assertionResponseJson: """{"id":"key-1"}""");
+
+        // nothing scripted, so the portal answers 500; a later ask before the connection tries nothing
+        Assert.IsNull(await authenticationProvider.GetSession(TestCt));
+        Assert.IsNull(await authenticationProvider.GetSession(TestCt));
+        Assert.ContainsSingle(_portal.Requests.Where(x => x.Route == RestoreOptionsRoute));
+
+        _portal.Enqueue(RestoreOptionsRoute, new { requestJson = "{}" });
+        EnqueueSignInWithEnrolment("restored-token", ExternalUid, "key-2");
+        var session = await authenticationProvider.GetSessionAfterNetworkChange(TestCt);
+        Assert.AreEqual("restored-token", session?.AccessToken);
+    }
+
+    // each later connection would ask a portal that keeps failing
+    [TestMethod]
+    [DoNotParallelize]
+    public async Task Zero_tap_restoration_has_one_more_try_a_run_over_the_vpn()
+    {
+        AppUiContext.Context = new TestUiContext();
+        using var authenticationProvider = CreateRestoringProvider(assertionResponseJson: """{"id":"key-1"}""");
+
+        // nothing scripted: every ask gets 500
+        Assert.IsNull(await authenticationProvider.GetSession(TestCt));
+        for (var i = 0; i < 3; i++)
+            Assert.IsNull(await authenticationProvider.GetSessionAfterNetworkChange(TestCt));
+
+        Assert.AreEqual(2, _portal.Requests.Count(x => x.Route == RestoreOptionsRoute));
+    }
+
+    // a blocked portal may hold the first try for long, and the person connects meanwhile
+    [TestMethod]
+    [DoNotParallelize]
+    public async Task A_restore_under_way_at_the_connection_is_followed_by_one_more()
+    {
+        AppUiContext.Context = new TestUiContext();
+        var restoreCredentialProvider = new TestRestoreCredentialProvider("""{"id":"key-1"}""") {
+            TryGetGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)
+        };
+
+        _portal.Enqueue(RestoreOptionsRoute, new { requestJson = "{}" });
+        _portal.Enqueue(RestoreOptionsRoute, new { requestJson = "{}" });
+        EnqueueSignInWithEnrolment("restored-token", ExternalUid, "key-2");
+        using var authenticationProvider = CreateProviderWithLimits(restoreCredentialProvider,
+            limit: TimeSpan.FromSeconds(1));
+
+        // the first try ends at its limit, with no answer, and the connection's ask has waited for it
+        var firstRead = GetAccessToken(authenticationProvider, TestCt);
+        await restoreCredentialProvider.TryGetHeld.Task.WaitAsync(TestCt);
+        restoreCredentialProvider.TryGetGate = null;
+        var session = await authenticationProvider.GetSessionAfterNetworkChange(TestCt);
+        Assert.AreEqual("restored-token", session?.AccessToken);
+
+        await firstRead;
+        Assert.AreEqual(2, restoreCredentialProvider.TryGetCount);
+    }
+
+    // The key of somebody signed in had one try a run too, which a network that blocks the portal failed before the
+    // connection
+    [TestMethod]
+    [DoNotParallelize]
+    public async Task A_failed_registration_of_the_key_is_tried_once_more_over_the_vpn()
+    {
+        AppUiContext.Context = new TestUiContext();
+        _portal.Enqueue(SignInRoute, SignInData());
+        using var authenticationProvider = CreateRestoringProvider(assertionResponseJson: null);
+
+        // nothing scripted for the key, so the portal answers 500; a later ask before the connection tries nothing
+        await SignInWithGoogle(authenticationProvider);
+        Assert.IsNotNull(await authenticationProvider.GetSession(TestCt));
+        Assert.ContainsSingle(_portal.Requests.Where(x => x.Route == RegistrationOptionsRoute));
+
+        _portal.Enqueue(RegistrationOptionsRoute, new { requestJson = "{}" });
+        _portal.Enqueue(RegistrationRoute, new { credentialId = "key-1" });
+        Assert.IsNotNull(await authenticationProvider.GetSessionAfterNetworkChange(TestCt));
+        await VhTestUtil.AssertEqualsWait(1, () => _portal.Requests.Count(x => x.Route == RegistrationRoute),
+            "The key was not registered over the VPN.", cancellationToken: TestCt);
+    }
+
+    // The final answer was recorded before the session it brought was saved: an app that ended between the two asked
+    // for its key no more, and the device stayed signed out
+    [TestMethod]
+    [DoNotParallelize]
+    public async Task A_restore_whose_session_was_not_saved_is_asked_again()
+    {
+        AppUiContext.Context = new TestUiContext();
+        _portal.Enqueue(RestoreOptionsRoute, new { requestJson = "{}" });
+        _portal.Enqueue(SignInRoute, SignInData("lost-token"));
+        using (var firstProcess = new PortalAuthenticationProvider(
+                   new Storage(new FailingWriteStorageProvider("portalSession.json"), _storageFolder), _portal.BaseUrl,
+                   PackageName, [new TestAuthenticationExternalProvider("google-id-token")],
+                   new TestRestoreCredentialProvider("""{"id":"key-1"}""")))
+            await Assert.ThrowsExactlyAsync<IOException>(() => firstProcess.GetSession(TestCt));
+
+        _portal.Enqueue(RestoreOptionsRoute, new { requestJson = "{}" });
+        EnqueueSignInWithEnrolment("restored-token", ExternalUid, "key-2");
+        using var nextProcess = CreateRestoringProvider(assertionResponseJson: """{"id":"key-1"}""");
+        Assert.AreEqual("restored-token", await GetAccessToken(nextProcess, TestCt));
     }
 
     private static TestPortalServer.ErrorScript RestoreRefusal()

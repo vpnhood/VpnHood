@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using System.Text;
 using VpnHood.Core.Client.VpnServices.Abstractions.Exceptions;
 using VpnHood.Core.Client.VpnServices.Abstractions.Messaging;
@@ -150,6 +151,31 @@ public class TcpMessageTest
 
             listener.Dispose();
             await listenerTask.WaitAsync(TimeSpan.FromSeconds(5), TestCt);
+        }
+        finally {
+            Directory.Delete(configFolder, recursive: true);
+        }
+    }
+
+    // An ended service's port is free again, and the system may give a connect that very port to leave from: TCP joined
+    // the socket to itself, and the client took its own request for the service's answer. Nothing listens there
+    [TestMethod]
+    public async Task A_connect_joined_to_itself_is_refused()
+    {
+        var configFolder = CreateConfigFolder();
+        try {
+            // the file an ended service left
+            var apiFilePath = TcpMessageTransport.GetApiFilePath(configFolder);
+            var listener = new TcpMessageListener(configFolder);
+            var apiFile = await File.ReadAllTextAsync(apiFilePath, TestCt);
+            listener.Dispose();
+            await File.WriteAllTextAsync(apiFilePath, apiFile, TestCt);
+
+            using var client = new TcpMessageClient(configFolder) { LocalEndPoint = listener.ApiEndPoint };
+            var ex = await Assert.ThrowsExactlyAsync<VpnServiceUnreachableException>(() =>
+                client.SendAsync(new byte[] { 1 }, TestCt));
+
+            Assert.AreEqual(SocketError.ConnectionRefused, (ex.InnerException as SocketException)?.SocketErrorCode);
         }
         finally {
             Directory.Delete(configFolder, recursive: true);

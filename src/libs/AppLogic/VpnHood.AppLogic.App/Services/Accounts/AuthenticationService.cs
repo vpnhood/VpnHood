@@ -23,7 +23,8 @@ internal class AuthenticationService(
     /// Zero-tap sign-in restoration probe: when nobody is signed in, asking the provider for an
     /// access token is its cue to try re-establishing a session silently (a restored device may
     /// hold a credential that signs back in with no interaction). Cheap after the first call - the
-    /// provider attempts it once per process. True when a session exists afterwards.
+    /// provider attempts it once per process, and once more by <see cref="GetSessionAfterNetworkChange"/>.
+    /// True when a session exists afterwards.
     /// </summary>
     public async Task<bool> TryRestoreSession(CancellationToken cancellationToken)
     {
@@ -34,25 +35,14 @@ internal class AuthenticationService(
     }
 
     /// <summary>
-    /// The same cue for somebody signed in: asked for the session, the provider may register the restore credential,
-    /// which signs this person in on their next device, where this device has none yet. The account is read from its
-    /// file here while nothing it holds has expired, so the provider might never be asked otherwise. Best-effort.
+    /// The session, asked for once the VPN is connected, so a backend the network blocks is in reach: the provider
+    /// asks again what got no answer before, a new device's restore where nobody is signed in, and the registration of
+    /// the restore credential where somebody is. The account is read from its file here while nothing it holds has
+    /// expired, so the provider might never be asked otherwise.
     /// </summary>
-    public async Task TryRegisterRestoreCredential(CancellationToken cancellationToken)
+    public Task<AuthenticationSession?> GetSessionAfterNetworkChange(CancellationToken cancellationToken)
     {
-        if (UserId == null)
-            return;
-
-        try {
-            await accountProvider.GetSession(cancellationToken).Vhc();
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
-            throw;
-        }
-        catch (Exception ex) {
-            VhLogger.Instance.LogWarning(ex,
-                "Could not ask for the session, at which a missing restore credential is registered.");
-        }
+        return accountProvider.GetSessionAfterNetworkChange(cancellationToken);
     }
 
     // the signed-in account with its credential, read together, or null

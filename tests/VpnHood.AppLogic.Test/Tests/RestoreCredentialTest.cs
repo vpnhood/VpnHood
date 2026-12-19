@@ -77,14 +77,22 @@ public class RestoreCredentialTest : TestAppBase
             cancellationToken: TestCt);
     }
 
+    // A new device on a network that blocks the portal got no answer before its connection, and stayed signed out: the
+    // connection has one more try, and the account it signs in to is read at once, as it brings its premium
     [TestMethod]
-    public async Task A_connection_asks_nothing_for_nobody()
+    public async Task A_connection_restores_the_sign_in_and_reads_its_account()
     {
         await using var server = await TestHelper.CreateServer();
-        var accountProvider = new TestAccountProvider();
+        var accountProvider = new TestAccountProvider { Account = CreateFreeAccount() };
+        accountProvider.TestAuthenticationProvider.UserIdAfterNetworkChange = Guid.Empty.ToString();
         await using var app = await CreateApp(server, accountProvider);
+        Assert.IsNull(await app.Api.Account.Get(TestCt));
 
+        // what tells a page to read the account again
+        var accountTime = app.State.AccountTime;
         await app.Connect(app.VpnProfileService.List().First().VpnProfileId, TestCt);
-        Assert.AreEqual(0, accountProvider.TestAuthenticationProvider.GetSessionCalls);
+        await VhTestUtil.AssertEqualsWait(true, () => app.State.AccountTime > accountTime,
+            "The restored account was not read.", cancellationToken: TestCt);
+        Assert.AreEqual("buyer@example.com", (await app.Api.Account.Get(TestCt))?.Email);
     }
 }

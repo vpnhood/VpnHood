@@ -118,6 +118,12 @@ public class TestVpnService
         return _vpnServiceHost.TryDisconnect(exception);
     }
 
+    // the person's disconnect outside the app, as by the button of Android's notification
+    public Task DisconnectByUser()
+    {
+        return _vpnServiceHost.TryDisconnectByUser();
+    }
+
     // a connect, a forced one where a test plays the app's connect over a session under way
     public Task<bool> Connect(bool forceReconnect)
     {

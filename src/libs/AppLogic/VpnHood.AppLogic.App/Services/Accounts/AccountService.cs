@@ -133,6 +133,28 @@ internal class AccountService
         return GetAccount(useCache: true, isFreshRequired: false, cancellationToken);
     }
 
+    /// <summary>
+    /// The VPN is connected, so a portal the network blocks is in reach: a signed-in device registers the restore
+    /// credential it still lacks, which signs this person in on their next device, and a new device whose restore got
+    /// no answer before the connection tries once more, and reads the account it signed in to, with its premium.
+    /// Best-effort.
+    /// </summary>
+    internal async Task TryUseRestoreCredential(CancellationToken cancellationToken)
+    {
+        try {
+            var isSignedIn = AuthenticationService.UserId != null;
+            var session = await AuthenticationService.GetSessionAfterNetworkChange(cancellationToken).Vhc();
+            if (session != null && !isSignedIn)
+                await GetAccount(cancellationToken).Vhc();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+            throw;
+        }
+        catch (Exception ex) {
+            VhLogger.Instance.LogWarning(ex, "Could not use the restore credential once connected.");
+        }
+    }
+
     // isFreshRequired: a refresh that fails throws, where the account held here would otherwise stand
     private async Task<Account?> GetAccount(bool useCache, bool isFreshRequired, CancellationToken cancellationToken)
     {

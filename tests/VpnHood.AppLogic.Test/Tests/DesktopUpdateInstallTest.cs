@@ -237,6 +237,7 @@ public class DesktopUpdateInstallTest : TestAppBase
     {
         var appOptions = TestAppHelper.CreateAppOptions();
         appOptions.UpdaterOptions = new AppUpdaterOptions { UpdaterProvider = updater };
+        appOptions.ConnectTimeout = TimeSpan.FromSeconds(30); // what a loaded machine takes is not this test's
         return TestAppHelper.CreateClientApp(appOptions);
     }
 

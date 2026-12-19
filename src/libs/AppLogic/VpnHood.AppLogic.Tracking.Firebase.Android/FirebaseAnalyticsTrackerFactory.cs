@@ -13,9 +13,7 @@ public class FirebaseAnalyticsTrackerFactory : ITrackerFactory
     /// </remarks>
     public ITracker CreateTracker(TrackerCreateParams createParams)
     {
-        var tracker = FirebaseAnalyticsTracker.IsInit
-            ? FirebaseAnalyticsTracker.Instance
-            : new FirebaseAnalyticsTracker();
+        var tracker = FirebaseAnalyticsTracker.GetOrInit();
         tracker.IsEnabled = createParams.IsEnabled;
         return tracker;
     }

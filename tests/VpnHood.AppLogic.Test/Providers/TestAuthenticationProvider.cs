@@ -34,6 +34,20 @@ internal class TestAuthenticationProvider : IAuthenticationProvider
     public int GetSessionCalls => _getSessionCalls;
     private int _getSessionCalls;
 
+    /// <summary>
+    /// The user a zero-tap restore signs in once the network has changed, as from one that blocks the backend, or null
+    /// for none.
+    /// </summary>
+    public string? UserIdAfterNetworkChange { get; set; }
+
+    public Task<AuthenticationSession?> GetSessionAfterNetworkChange(CancellationToken cancellationToken)
+    {
+        if (UserIdAfterNetworkChange != null)
+            UserId ??= UserIdAfterNetworkChange;
+
+        return GetSession(cancellationToken);
+    }
+
     public Task<AuthenticationSession?> GetSession(CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref _getSessionCalls);

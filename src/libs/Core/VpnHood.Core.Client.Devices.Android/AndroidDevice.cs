@@ -226,20 +226,39 @@ public class AndroidDevice : IDevice
 
     /// <inheritdoc/>
     /// <remarks>
-    /// It starts the VPN service with the connect action, as a foreground service from Android 8. It asks no
-    /// permission: <see cref="RequestVpnService"/> does, which a null capture skips, as it would end another app's VPN.
+    /// It starts the VPN service with the connect action: plainly, as Android allows while the app is in use, or, where
+    /// Android refuses that from the background, as a foreground service. It asks no permission:
+    /// <see cref="RequestVpnService"/> does, which a null capture skips, as it would end another app's VPN.
     /// </remarks>
     public Task StartVpnService(CancellationToken cancellationToken)
     {
         var intent = CreateVpnServiceIntent(VpnServiceActionConnect);
         intent.PutExtra("manual", true);
-        var res = OperatingSystem.IsAndroidVersionAtLeast(26)
-            ? Application.Context.StartForegroundService(intent)
-            : Application.Context.StartService(intent);
-
-        return res != null 
-            ? Task.CompletedTask 
+        return StartService(intent) != null
+            ? Task.CompletedTask
             : throw new VpnServiceException("Could not start AndroidVpnService.");
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>It is 40 seconds, as a weak phone may take over 20 to bring up the service's process.</remarks>
+    public TimeSpan StartVpnServiceTimeout => TimeSpan.FromSeconds(40);
+
+    // The service puts itself in the foreground either way. StartForegroundService gives it 5 seconds for that on
+    // Android 8 and 10 on 9 to 12, its process's start included, which takes longer on a slow phone: Android then ended
+    // the service, and often crashed the app too, under the person's eyes. A plain start has no such limit
+    private static ComponentName? StartService(Intent intent)
+    {
+        if (!OperatingSystem.IsAndroidVersionAtLeast(26))
+            return Application.Context.StartService(intent);
+
+        try {
+            return Application.Context.StartService(intent);
+        }
+        catch (Java.Lang.IllegalStateException ex) {
+            VhLogger.Instance.LogDebug(ex,
+                "Android refuses a plain start of the VPN service from the background. Starting it in the foreground.");
+            return Application.Context.StartForegroundService(intent);
+        }
     }
 
     /// <inheritdoc/>

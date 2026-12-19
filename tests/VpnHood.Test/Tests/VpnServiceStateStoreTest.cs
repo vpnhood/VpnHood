@@ -154,13 +154,12 @@ public class VpnServiceStateStoreTest : TestBase
 
         using var device = new TestDevice(TestHelper, _ => new TestNullVpnAdapter()) {
             StartsService = false,
-            MessageClientFactory = () => messageClient
+            MessageClientFactory = () => messageClient,
+            StartVpnServiceTimeout = TimeSpan.FromMilliseconds(500)
         };
 
         statusFilePath = Path.Combine(device.VpnServiceConfigFolder, ClientOptions.VpnStatusFileName);
-        using var manager = new VpnServiceManager(device, eventWatcherInterval: null, IdleJobRunner) {
-            StartVpnServiceTimeout = TimeSpan.FromMilliseconds(500)
-        };
+        using var manager = new VpnServiceManager(device, eventWatcherInterval: null, IdleJobRunner);
 
         // what the app sees: the state at each change it hears of, and at each of its looks
         var seenStates = new ConcurrentQueue<ClientState>();
@@ -205,12 +204,12 @@ public class VpnServiceStateStoreTest : TestBase
 
         using var device = new TestDevice(TestHelper, _ => new TestNullVpnAdapter()) {
             StartsService = false,
-            MessageClientFactory = () => messageClient
+            MessageClientFactory = () => messageClient,
+            StartVpnServiceTimeout = TimeSpan.FromMilliseconds(500)
         };
 
         statusFilePath = Path.Combine(device.VpnServiceConfigFolder, ClientOptions.VpnStatusFileName);
         using var manager = new VpnServiceManager(device, eventWatcherInterval: null, IdleJobRunner) {
-            StartVpnServiceTimeout = TimeSpan.FromMilliseconds(500),
             AskedServiceTimeout = TimeSpan.FromMilliseconds(500)
         };
 
@@ -248,12 +247,12 @@ public class VpnServiceStateStoreTest : TestBase
 
         using var device = new TestDevice(TestHelper, _ => new TestNullVpnAdapter()) {
             StartsService = false,
-            MessageClientFactory = () => messageClient
+            MessageClientFactory = () => messageClient,
+            StartVpnServiceTimeout = TimeSpan.FromMilliseconds(500)
         };
 
         statusFilePath = Path.Combine(device.VpnServiceConfigFolder, ClientOptions.VpnStatusFileName);
         using var manager = new VpnServiceManager(device, eventWatcherInterval: null, IdleJobRunner) {
-            StartVpnServiceTimeout = TimeSpan.FromMilliseconds(500),
             AskedServiceTimeout = TimeSpan.FromMilliseconds(500),
             AskedServiceLateLimit = TimeSpan.FromSeconds(1)
         };
@@ -300,13 +299,13 @@ public class VpnServiceStateStoreTest : TestBase
 
         using var device = new TestDevice(TestHelper, _ => new TestNullVpnAdapter()) {
             StartsService = false,
-            MessageClientFactory = () => messageClient
+            MessageClientFactory = () => messageClient,
+            StartVpnServiceTimeout = TimeSpan.FromMilliseconds(500)
         };
 
         statusFilePath = Path.Combine(device.VpnServiceConfigFolder, ClientOptions.VpnStatusFileName);
         var lateLimit = TimeSpan.FromSeconds(4);
         using var manager = new VpnServiceManager(device, eventWatcherInterval: null, IdleJobRunner) {
-            StartVpnServiceTimeout = TimeSpan.FromMilliseconds(500),
             AskedServiceTimeout = TimeSpan.FromMilliseconds(500),
             AskedServiceLateLimit = lateLimit
         };
@@ -356,12 +355,12 @@ public class VpnServiceStateStoreTest : TestBase
 
         using var device = new TestDevice(TestHelper, _ => new TestNullVpnAdapter()) {
             StartsService = false,
-            MessageClientFactory = () => messageClient
+            MessageClientFactory = () => messageClient,
+            StartVpnServiceTimeout = TimeSpan.FromMilliseconds(500)
         };
 
         var statusFilePath = Path.Combine(device.VpnServiceConfigFolder, ClientOptions.VpnStatusFileName);
         using var manager = new VpnServiceManager(device, eventWatcherInterval: null, IdleJobRunner) {
-            StartVpnServiceTimeout = TimeSpan.FromMilliseconds(500),
             AskedServiceTimeout = TimeSpan.FromSeconds(10)
         };
 
@@ -481,12 +480,12 @@ public class VpnServiceStateStoreTest : TestBase
 
         using var device = new TestDevice(TestHelper, _ => new TestNullVpnAdapter()) {
             StartsService = false,
-            MessageClientFactory = () => messageClient
+            MessageClientFactory = () => messageClient,
+            StartVpnServiceTimeout = TimeSpan.FromMilliseconds(500)
         };
 
         var statusFilePath = Path.Combine(device.VpnServiceConfigFolder, ClientOptions.VpnStatusFileName);
         using var manager = new VpnServiceManager(device, eventWatcherInterval: null, IdleJobRunner) {
-            StartVpnServiceTimeout = TimeSpan.FromMilliseconds(500),
             AskedServiceTimeout = TimeSpan.FromMilliseconds(500)
         };
 
@@ -550,13 +549,13 @@ public class VpnServiceStateStoreTest : TestBase
 
         using var device = new TestDevice(TestHelper, _ => new TestNullVpnAdapter()) {
             StartsService = false,
-            MessageClientFactory = () => messageClient
+            MessageClientFactory = () => messageClient,
+            StartVpnServiceTimeout = TimeSpan.FromMilliseconds(500)
         };
 
         var statusFilePath = Path.Combine(device.VpnServiceConfigFolder, ClientOptions.VpnStatusFileName);
         var lateLimit = TimeSpan.FromSeconds(2.5);
         using var manager = new VpnServiceManager(device, eventWatcherInterval: null, IdleJobRunner) {
-            StartVpnServiceTimeout = TimeSpan.FromMilliseconds(500),
             AskedServiceTimeout = TimeSpan.FromMilliseconds(500),
             AskedServiceLateLimit = lateLimit
         };

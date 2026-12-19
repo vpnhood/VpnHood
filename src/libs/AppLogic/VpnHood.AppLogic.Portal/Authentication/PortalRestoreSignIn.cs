@@ -14,8 +14,9 @@ namespace VpnHood.AppLogic.Portal.Authentication;
 // The one automatic attempt at zero-tap sign-in restoration, made the first time anything asks for a session while
 // nobody is signed in. Once per install: a restore key reaches a device only through the device's own restore, before
 // the app's first start, so no later start can find one, and asking on each would cost a portal call per start of every
-// signed-out install. Only an attempt that got no answer is made again, by the next process. One at a time: a reader
-// that comes during it waits for its answer, with or without a window, where it read nobody signed in
+// signed-out install. Only an attempt that got no answer is made again: once more in this run, after a network change
+// (PortalAuthenticationProvider.GetSessionAfterNetworkChange), and by the next process. One at a time: a reader that
+// comes during it waits for its answer, with or without a window, where it read nobody signed in
 internal sealed class PortalRestoreSignIn(
     HttpClient httpClient,
     PortalSessionStore sessionStore,
@@ -35,7 +36,7 @@ internal sealed class PortalRestoreSignIn(
 
     // The session this call restored and signed in, or null: no window to start the attempt, no key, no answer, or a
     // sign-in or sign-out first, which win. A caller that gives up leaves the attempt to the next ask. probeTimeout:
-    // the platform's time to answer, past which the attempt counts as unanswered
+    // the time of the portal's options and the platform's answer together, past which the attempt counts as unanswered
     public async Task<PortalSession?> TryRestore(IUiContext? uiContext, TimeSpan probeTimeout,
         CancellationToken cancellationToken)
     {
@@ -65,11 +66,14 @@ internal sealed class PortalRestoreSignIn(
             return null;
         }
 
-        MarkChecked();
-        if (session == null)
+        if (session == null) {
+            MarkChecked();
             return null;
+        }
 
+        // the session first: an app that ended between the two would never ask for its key again
         var restoredSession = sessionStore.TryInstallRestored(session, revision);
+        MarkChecked();
         if (restoredSession == null) {
             VhLogger.Instance.LogInformation(
                 "The restored credential's session is not kept: a sign-in or sign-out came while it was asked.");
@@ -115,12 +119,20 @@ internal sealed class PortalRestoreSignIn(
     private async Task<PortalSession?> SignInWithRestoreCredential(IUiContext uiContext, int revision,
         TimeSpan probeTimeout, CancellationToken cancellationToken)
     {
+        // The portal's options and the platform's assertion on one limit, as every signed-out reader waits for them:
+        // past it, the attempt counts as unanswered. A network that blocks the portal may hold the request for long
+        using var timeoutCancellationTokenSource = new CancellationTokenSource(probeTimeout);
+        using var linkedCancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(
+            cancellationToken, timeoutCancellationTokenSource.Token);
+
         // The options take no session: their refusal is no answer about the key, so it counts as no answer, for the
         // next process to ask again, never as the key's refusal that ends the asking for good
+        var linkedToken = linkedCancellationTokenSource.Token;
         var apiClient = new PortalApiClient(httpClient);
-        var options = await CreateAssertionOptions(apiClient, cancellationToken).Vhc();
-        var assertionResponseJson = await TryGetAssertion(uiContext, options.RequestJson, probeTimeout,
-            cancellationToken).Vhc();
+        var options = await CreateAssertionOptions(apiClient, linkedToken).Vhc();
+        var assertionResponseJson = await VhInvoker.WaitAsync(
+            restoreCredentialProvider.TryGet(uiContext, options.RequestJson, linkedToken),
+            nameof(IRestoreCredentialProvider.TryGet), linkedToken).Vhc();
 
         if (assertionResponseJson == null || !sessionStore.HoldsRestoreTurn(revision))
             return null;
@@ -129,20 +141,6 @@ internal sealed class PortalRestoreSignIn(
             .CreateSessionWithRestoreCredential(assertionResponseJson, packageName, cancellationToken).Vhc();
 
         return PortalSessionStore.BuildRestoredSession(response);
-    }
-
-    // The platform's assertion, on a limit of its own, as every reader waits for it: past it, the attempt counts as
-    // unanswered, for the next process to ask again
-    private async Task<string?> TryGetAssertion(IUiContext uiContext, string requestJson, TimeSpan probeTimeout,
-        CancellationToken cancellationToken)
-    {
-        using var timeoutCancellationTokenSource = new CancellationTokenSource(probeTimeout);
-        using var linkedCancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(
-            cancellationToken, timeoutCancellationTokenSource.Token);
-
-        var linkedToken = linkedCancellationTokenSource.Token;
-        return await VhInvoker.WaitAsync(restoreCredentialProvider.TryGet(uiContext, requestJson, linkedToken),
-            nameof(IRestoreCredentialProvider.TryGet), linkedToken).Vhc();
     }
 
     private async Task<PortalRestoreCredentialOptions> CreateAssertionOptions(PortalApiClient apiClient,

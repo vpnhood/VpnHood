@@ -82,6 +82,150 @@ public class ZipAssetProviderTest : TestBase
         Assert.AreEqual("hello", await ReadEntry(assetProvider, "dir/a.txt"));
     }
 
+    // the device has gone down since the copy was made
+    private static DateTime RestartedSince => DateTime.UtcNow.AddMinutes(1);
+
+    // A phone that lost its power right after an update kept the copy's files with their length and zeros in them, and
+    // the app then failed at each start, for good: until the copy is known to be on the disk, the start after it checks
+    // them
+    [TestMethod]
+    public async Task A_copy_damaged_before_it_reached_the_disk_is_written_again()
+    {
+        var folderPath = Path.Combine(TestHelper.WorkingPath, Guid.NewGuid().ToString());
+        var extractPath = Path.Combine(folderPath, "extracted");
+        var zip = new FileAsset(await WriteZip(folderPath, stamped: true, new SortedList<string, string> {
+            ["cut.txt"] = "whole", ["dir/gone.txt"] = "there", ["sound.txt"] = "sound", ["zeros.txt"] = "hello"
+        }));
+
+        var copyPath = Path.Combine(extractPath, await ZipStamp.ReadAsync(zip, TestCt));
+        Assert.AreEqual("hello", await ReadEntry(new ZipAssetProvider(zip, extractPath), "zeros.txt"));
+
+        var soundPath = Path.Combine(copyPath, "sound.txt");
+        var soundTime = DateTime.UtcNow - TimeSpan.FromDays(1);
+        File.SetLastWriteTimeUtc(soundPath, soundTime);
+        await File.WriteAllBytesAsync(Path.Combine(copyPath, "zeros.txt"), new byte["hello".Length], TestCt);
+        await File.WriteAllTextAsync(Path.Combine(copyPath, "cut.txt"), "wh", TestCt);
+        File.Delete(Path.Combine(copyPath, "dir", "gone.txt"));
+
+        var assetProvider = new ZipAssetProvider(zip, extractPath) { SystemStartTime = RestartedSince };
+        Assert.AreEqual("hello", await ReadEntry(assetProvider, "zeros.txt"));
+        Assert.AreEqual("there", await ReadEntry(assetProvider, "dir/gone.txt"));
+        Assert.AreEqual("whole", await ReadEntry(assetProvider, "cut.txt"));
+        Assert.AreEqual(soundTime, File.GetLastWriteTimeUtc(soundPath), "A sound file was written again.");
+    }
+
+    // The app's window and its service may share a copy: one's flush, which on Windows needs a handle that may write,
+    // ended the other's check before the damaged files after it
+    [TestMethod]
+    public async Task A_copy_another_process_flushes_is_still_checked()
+    {
+        var folderPath = Path.Combine(TestHelper.WorkingPath, Guid.NewGuid().ToString());
+        var extractPath = Path.Combine(folderPath, "extracted");
+        var zip = new FileAsset(await WriteZip(folderPath, stamped: true,
+            new SortedList<string, string> { ["a.txt"] = "flushed", ["b.txt"] = "hello" }));
+        var copyPath = Path.Combine(extractPath, await ZipStamp.ReadAsync(zip, TestCt));
+        Assert.AreEqual("hello", await ReadEntry(new ZipAssetProvider(zip, extractPath), "b.txt"));
+
+        await File.WriteAllBytesAsync(Path.Combine(copyPath, "b.txt"), new byte["hello".Length], TestCt);
+        using var flush = File.OpenHandle(Path.Combine(copyPath, "a.txt"), FileMode.Open, FileAccess.ReadWrite,
+            FileShare.ReadWrite | FileShare.Delete);
+
+        var assetProvider = new ZipAssetProvider(zip, extractPath) { SystemStartTime = RestartedSince };
+        Assert.AreEqual("hello", await ReadEntry(assetProvider, "b.txt"));
+    }
+
+    // A check that failed was flushed and marked all the same, so its damaged files stayed for good
+    [TestMethod]
+    public async Task A_copy_whose_check_failed_is_checked_again()
+    {
+        var folderPath = Path.Combine(TestHelper.WorkingPath, Guid.NewGuid().ToString());
+        var extractPath = Path.Combine(folderPath, "extracted");
+        var zip = new FileAsset(await WriteZip(folderPath, stamped: true, "a.txt", "hello"));
+        var copyPath = Path.Combine(extractPath, await ZipStamp.ReadAsync(zip, TestCt));
+        Assert.AreEqual("hello", await ReadEntry(new ZipAssetProvider(zip, extractPath), "a.txt"));
+        await File.WriteAllBytesAsync(Path.Combine(copyPath, "a.txt"), new byte["hello".Length], TestCt);
+
+        // the zip gives its stamp, and fails for the check
+        var failingProvider = new ZipAssetProvider(new StampOnlyAsset(zip), extractPath) {
+            FlushDelay = TimeSpan.Zero, SystemStartTime = RestartedSince
+        };
+
+        Assert.AreEqual("\0\0\0\0\0", await ReadEntry(failingProvider, "a.txt"));
+        await failingProvider.FlushTask.WaitAsync(TestCt);
+
+        var assetProvider = new ZipAssetProvider(zip, extractPath) { SystemStartTime = RestartedSince };
+        Assert.AreEqual("hello", await ReadEntry(assetProvider, "a.txt"));
+    }
+
+    private class StampOnlyAsset(IAsset asset) : IAsset
+    {
+        private bool _isStampRead;
+
+        public Task<Stream> OpenReadAsync(CancellationToken cancellationToken)
+        {
+            return Interlocked.Exchange(ref _isStampRead, true)
+                ? Task.FromException<Stream>(new IOException("Test: the zip cannot be read."))
+                : asset.OpenReadAsync(cancellationToken);
+        }
+    }
+
+    // A check that passed was made again at each start until one lived through the minute before the flush, and the app
+    // waits for it at its start
+    [TestMethod]
+    public async Task A_copy_is_checked_once_after_a_restart()
+    {
+        var folderPath = Path.Combine(TestHelper.WorkingPath, Guid.NewGuid().ToString());
+        var extractPath = Path.Combine(folderPath, "extracted");
+        var zip = new FileAsset(await WriteZip(folderPath, stamped: true, "a.txt", "hello"));
+        var copyPath = Path.Combine(extractPath, await ZipStamp.ReadAsync(zip, TestCt));
+        Assert.AreEqual("hello", await ReadEntry(new ZipAssetProvider(zip, extractPath), "a.txt"));
+
+        // a copy of before the restart, damaged by it
+        var restartTime = DateTime.UtcNow.AddSeconds(-10);
+        File.SetLastWriteTimeUtc(Path.Combine(copyPath, ".version"), restartTime.AddMinutes(-1));
+        await File.WriteAllBytesAsync(Path.Combine(copyPath, "a.txt"), new byte["hello".Length], TestCt);
+        var checkingProvider = new ZipAssetProvider(zip, extractPath) { SystemStartTime = restartTime };
+        Assert.AreEqual("hello", await ReadEntry(checkingProvider, "a.txt"));
+
+        // the app's next start, before any flush
+        await File.WriteAllTextAsync(Path.Combine(copyPath, "a.txt"), "other", TestCt);
+        var nextProvider = new ZipAssetProvider(zip, extractPath) { SystemStartTime = restartTime };
+        Assert.AreEqual("other", await ReadEntry(nextProvider, "a.txt"));
+    }
+
+    // An app that ended has lost nothing it wrote, and a start pays for no check then
+    [TestMethod]
+    public async Task A_copy_is_not_checked_while_the_device_has_not_restarted()
+    {
+        var folderPath = Path.Combine(TestHelper.WorkingPath, Guid.NewGuid().ToString());
+        var extractPath = Path.Combine(folderPath, "extracted");
+        var zip = new FileAsset(await WriteZip(folderPath, stamped: true, "a.txt", "hello"));
+        var copyPath = Path.Combine(extractPath, await ZipStamp.ReadAsync(zip, TestCt));
+        Assert.AreEqual("hello", await ReadEntry(new ZipAssetProvider(zip, extractPath), "a.txt"));
+
+        await File.WriteAllTextAsync(Path.Combine(copyPath, "a.txt"), "other", TestCt);
+        Assert.AreEqual("other", await ReadEntry(new ZipAssetProvider(zip, extractPath), "a.txt"));
+    }
+
+    // Once the copy is on the disk, a start reads no more than the zip's stamp, also after a restart. A reader of the
+    // copy never stops the flush, nor the flush a reader
+    [TestMethod]
+    public async Task A_flushed_copy_is_taken_as_it_stands()
+    {
+        var folderPath = Path.Combine(TestHelper.WorkingPath, Guid.NewGuid().ToString());
+        var extractPath = Path.Combine(folderPath, "extracted");
+        var zip = new FileAsset(await WriteZip(folderPath, stamped: true, "a.txt", "hello"));
+        var assetProvider = new ZipAssetProvider(zip, extractPath) { FlushDelay = TimeSpan.Zero };
+        await using (await assetProvider.OpenReadAsync("a.txt", TestCt))
+            await assetProvider.FlushTask.WaitAsync(TestCt);
+
+        var copyPath = Path.Combine(extractPath, await ZipStamp.ReadAsync(zip, TestCt));
+        Assert.IsTrue(File.Exists(Path.Combine(copyPath, ".flushed")), "The copy was not flushed.");
+        await File.WriteAllTextAsync(Path.Combine(copyPath, "a.txt"), "other", TestCt);
+        var nextProvider = new ZipAssetProvider(zip, extractPath) { SystemStartTime = RestartedSince };
+        Assert.AreEqual("other", await ReadEntry(nextProvider, "a.txt"));
+    }
+
     // The stamp names the copy, and nothing else of the zip is read to tell it: the same stamp keeps
     // the copy whatever the bytes, and a new one extracts again, leaving no other copy behind.
     [TestMethod]
@@ -147,7 +291,13 @@ public class ZipAssetProviderTest : TestBase
         Assert.IsTrue(Directory.Exists(Path.Combine(extractPath, hash)));
     }
 
-    private async Task<string> WriteZip(string folderPath, bool stamped, string entryName, string text)
+    private Task<string> WriteZip(string folderPath, bool stamped, string entryName, string text)
+    {
+        return WriteZip(folderPath, stamped, new SortedList<string, string> { [entryName] = text });
+    }
+
+    // the entries' names with their text, in the zip's order
+    private async Task<string> WriteZip(string folderPath, bool stamped, SortedList<string, string> entries)
     {
         Directory.CreateDirectory(folderPath);
         var zipPath = Path.Combine(folderPath, "assets.zip");
@@ -155,9 +305,12 @@ public class ZipAssetProviderTest : TestBase
         await using var archive = stamped
             ? new StampedZipArchive(fileStream)
             : new ZipArchive(fileStream, ZipArchiveMode.Create, leaveOpen: true);
-        await using var entryStream = await archive.CreateEntry(entryName).OpenAsync(TestCt);
-        await using var writer = new StreamWriter(entryStream);
-        await writer.WriteAsync(text);
+        foreach (var (entryName, text) in entries) {
+            await using var entryStream = await archive.CreateEntry(entryName).OpenAsync(TestCt);
+            await using var writer = new StreamWriter(entryStream);
+            await writer.WriteAsync(text);
+        }
+
         return zipPath;
     }
 

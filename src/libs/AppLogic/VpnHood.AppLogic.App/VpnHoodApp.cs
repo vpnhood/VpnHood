@@ -756,16 +756,15 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             _ = AppServices.UpdaterService?.TryCheckForUpdate(uiContext, false, CancellationToken.None);
 
         // connected before there was a window, as by the tile or always-on
-        TryRegisterRestoreCredential();
+        TryUseRestoreCredential();
     }
 
     // While connected, as the portal may be out of reach without the VPN, and with a window, which a platform's
     // credentials need
-    private void TryRegisterRestoreCredential()
+    private void TryUseRestoreCredential()
     {
         if (ConnectionState is AppConnectionState.Connected && AppUiContext.Context != null)
-            _ = AppServices.AccountService?.AuthenticationService.TryRegisterRestoreCredential(
-                CancellationToken.None);
+            _ = AppServices.AccountService?.TryUseRestoreCredential(CancellationToken.None);
     }
 
     private void ActiveUiContext_OnResumed(object? sender, EventArgs e)
@@ -1626,8 +1625,8 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
         if (ConnectionState is AppConnectionState.Connected)
             _ = AppServices.AccountService?.TryUploadPendingAccessCode(CancellationToken.None);
 
-        // The same moment for the restore credential a signed-in device still lacks
-        TryRegisterRestoreCredential();
+        // The same moment for the restore credential: the one a signed-in device lacks, or a new device's own
+        TryUseRestoreCredential();
 
         // fire connection state changed
         FireConnectionStateChanged();

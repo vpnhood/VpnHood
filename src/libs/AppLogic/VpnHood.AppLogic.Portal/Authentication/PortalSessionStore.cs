@@ -19,7 +19,8 @@ internal sealed class PortalSessionStore(Storage storage)
     private readonly Lock _lock = new();
     private PortalSession? _session = storage.TryReadJson<PortalSession>(SessionFileName, logger: VhLogger.Instance);
     private int _revision;
-    private bool _isRestoreTurnTaken; // this run's zero-tap restore has had its turn, or a sign-out ended it
+    private int _restoreTurnsLeft = 1; // this run's zero-tap restore: one turn, and one more by AddRestoreTurn
+    private bool _isRestoreOver; // a sign-out ended it for this run
 
     public PortalSession? Session {
         get {
@@ -40,17 +41,26 @@ internal sealed class PortalSessionStore(Storage storage)
         return session;
     }
 
-    // The zero-tap restore's turn, once a run and only while nobody is signed in. revision: what the restored session
-    // must find unchanged
+    // The zero-tap restore's turn, while it has one left and only while nobody is signed in. revision: what the
+    // restored session must find unchanged
     public bool TryTakeRestoreTurn(out int revision)
     {
         lock (_lock) {
             revision = _revision;
-            if (_session != null || _isRestoreTurnTaken)
+            if (_session != null || _restoreTurnsLeft == 0)
                 return false;
 
-            _isRestoreTurnTaken = true;
+            _restoreTurnsLeft--;
             return true;
+        }
+    }
+
+    // one more turn, as the one before may have asked over a network that blocks the portal; none after a sign-out
+    public void AddRestoreTurn()
+    {
+        lock (_lock) {
+            if (!_isRestoreOver)
+                _restoreTurnsLeft++;
         }
     }
 
@@ -66,7 +76,7 @@ internal sealed class PortalSessionStore(Storage storage)
     {
         lock (_lock) {
             if (_revision == revision)
-                _isRestoreTurnTaken = false;
+                _restoreTurnsLeft++;
         }
     }
 
@@ -119,7 +129,8 @@ internal sealed class PortalSessionStore(Storage storage)
     public PortalSession? BeginSignOut()
     {
         lock (_lock) {
-            _isRestoreTurnTaken = true;
+            _restoreTurnsLeft = 0;
+            _isRestoreOver = true;
             _revision++;
             return _session;
         }

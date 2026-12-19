@@ -29,14 +29,11 @@ public class VpnServiceManager : IDisposable
     private readonly TimeSpan _requestVpnServiceTimeout = TimeSpan.FromSeconds(120).WhenNoDebugger();
     private readonly TimeSpan _startVpnServicePollInterval = TimeSpan.FromMilliseconds(200);
 
-    // how long a started service has to give its first word; a test shortens it
-    internal TimeSpan StartVpnServiceTimeout { get; init; } = TimeSpan.FromSeconds(20).WhenNoDebugger();
-
     // how long a stop waits for the start under way, which its caller canceled, to end; a test shortens it
     internal TimeSpan StartEndWaitTimeout { get; init; } = TimeSpan.FromSeconds(5);
 
-    // how long after the ask a stop waits for an asked service's first word: the start's own time for it, but no
-    // debugger's, as the stop's caller waits too; a test shortens it
+    // how long after the ask a stop waits for an asked service's first word, as the stop's caller waits too: one that
+    // comes up later is stopped as it comes (AskedServiceLateLimit); a test shortens it
     internal TimeSpan AskedServiceTimeout { get; init; } = TimeSpan.FromSeconds(20);
 
     // how late an asked service may still come up as the ask's: past it, one is another start's, as from the system's
@@ -159,11 +156,14 @@ public class VpnServiceManager : IDisposable
     /// <returns>A task that completes once the service is connected.</returns>
     /// <remarks>
     /// Stopping the old service may take 10 seconds, as in <see cref="TryStop"/>; the OS's permission may take 2 minutes;
-    /// once the device has started the service, the service has 20 seconds to say it is up; the connect itself has no
-    /// time limit here. Under a debugger, both limits become the debugger's timeout, a day by default. With
+    /// once the device has started the service, the service has the device's time
+    /// (<see cref="IDevice.StartVpnServiceTimeout"/>) to say it is up; the connect itself has no time limit here.
+    /// Under a debugger, both limits become the debugger's timeout, a day by default. With
     /// <see cref="ClientOptions.UseNullCapture"/>, no permission is asked.
     /// </remarks>
-    /// <exception cref="VpnServiceTimeoutException">The service did not say it is up in 20 seconds.</exception>
+    /// <exception cref="VpnServiceTimeoutException">
+    /// The service did not say it is up in the device's time (<see cref="IDevice.StartVpnServiceTimeout"/>).
+    /// </exception>
     /// <exception cref="VpnServiceException">The service ended without a connection, and without an error.</exception>
     /// <exception cref="IOException">
     /// The options could not be saved, as where the service still holds the file after 2 seconds.
@@ -257,7 +257,9 @@ public class VpnServiceManager : IDisposable
     /// <remarks>Check <see cref="IsConfigured"/> first; the rest is as <see cref="Start"/>.</remarks>
     /// <exception cref="InvalidOperationException">There are no saved options, or they cannot be read.</exception>
     /// <exception cref="ObjectDisposedException">The manager is disposed.</exception>
-    /// <exception cref="VpnServiceTimeoutException">The service did not say it is up in 20 seconds.</exception>
+    /// <exception cref="VpnServiceTimeoutException">
+    /// The service did not say it is up in the device's time (<see cref="IDevice.StartVpnServiceTimeout"/>).
+    /// </exception>
     /// <exception cref="VpnServiceException">The service ended without a connection, and without an error.</exception>
     /// <exception cref="IOException">
     /// The options could not be saved again, as where the service still holds the file after 2 seconds.
@@ -280,7 +282,8 @@ public class VpnServiceManager : IDisposable
     private async Task WaitForVpnService(CancellationToken cancellationToken)
     {
         VhLogger.Instance.LogInformation("Waiting for VpnService to start...");
-        using var timeoutCts = new CancellationTokenSource(StartVpnServiceTimeout);
+        var timeout = _device.StartVpnServiceTimeout.WhenNoDebugger();
+        using var timeoutCts = new CancellationTokenSource(timeout);
 
         try {
             using var localCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
@@ -301,8 +304,8 @@ public class VpnServiceManager : IDisposable
         }
         catch (Exception ex) when (timeoutCts.IsCancellationRequested) {
             var serviceTimeoutException = new VpnServiceTimeoutException(
-                $"Could not start the VpnService in {StartVpnServiceTimeout.TotalSeconds} seconds.", ex) {
-                TimeoutDuration = StartVpnServiceTimeout
+                $"Could not start the VpnService in {timeout.TotalSeconds} seconds.", ex) {
+                TimeoutDuration = timeout
             };
             throw serviceTimeoutException;
         }
@@ -640,8 +643,8 @@ public class VpnServiceManager : IDisposable
         }
 
         // A start that ended before the service's first word left its own Disposed, but the service may still come up:
-        // the stop waits for its word within the start's time, and stops it. With no word the ask stays, and a refresh
-        // that reads a later word stops that service
+        // the stop waits a while for its word, and stops it. With no word the ask stays, and a refresh that reads a
+        // later word stops that service
         if (_startGuard.ServiceAskedTime is { } serviceAskedTime &&
             await WaitForAskedService(serviceAskedTime).Vhc() is { } serviceInfo) {
             if (FindAskOfServiceUp(serviceInfo) is { } askOfServiceUp) {
@@ -735,7 +738,7 @@ public class VpnServiceManager : IDisposable
     }
 
     // The asked service's first word, never the manager's own (no time) or an earlier service's; null where none came
-    // within the start's time from the ask, or the manager closed
+    // within AskedServiceTimeout of the ask, or the manager closed
     private async Task<ConnectionInfo?> WaitForAskedService(DateTime serviceAskedTime)
     {
         VhLogger.Instance.LogDebug("Waiting for the VpnService a start asked for, to stop it.");

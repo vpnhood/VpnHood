@@ -154,7 +154,7 @@ public class AndroidVpnService : VpnService, IVpnServiceHandler
         Enqueue(() => {
             if (GetHost() is { } host) {
                 if (_stops.TryBeginOther(startId))
-                    _ = host.TryDisconnect();
+                    _ = host.TryDisconnectByUser();
             }
             else {
                 StopSelf(startId);

@@ -17,14 +17,14 @@ internal class CreateCredentialCallback : Java.Lang.Object, ICredentialManagerCa
 
     public void OnError(Java.Lang.Object e)
     {
-        if (e.Class.TypeName.Contains("CancellationException")) {
+        if (e.Class.Name.Contains("CancellationException")) {
             _taskCompletionSource.TrySetCanceled();
             return;
         }
 
         _taskCompletionSource.TrySetException(new ApiException(
             new ApiError {
-                TypeFullName = e.Class.TypeName,
+                TypeFullName = e.Class.Name,
                 TypeName = e.Class.SimpleName,
                 Message = e.ToString()
             }));

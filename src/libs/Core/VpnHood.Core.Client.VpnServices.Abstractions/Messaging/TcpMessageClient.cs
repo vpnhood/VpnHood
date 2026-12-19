@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -26,6 +27,9 @@ public sealed class TcpMessageClient(string configFolder) : IMessageClient
 
     // how long a connect may take; a test shortens it
     internal TimeSpan ConnectTimeout { get; init; } = TimeSpan.FromSeconds(5);
+
+    // what a connect leaves from, any free port by default; a test takes the service's own
+    internal IPEndPoint? LocalEndPoint { get; init; }
 
     /// <inheritdoc/>
     /// <remarks>
@@ -132,9 +136,15 @@ public sealed class TcpMessageClient(string configFolder) : IMessageClient
         VhLogger.Instance.LogDebug("Connecting to VpnService Host... EndPoint: {EndPoint}", bootstrap.ApiEndPoint);
         using var timeoutCts = new CancellationTokenSource(ConnectTimeout);
         using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
-        var tcpClient = new TcpClient { NoDelay = true };
+        var tcpClient = LocalEndPoint is null ? new TcpClient() : new TcpClient(LocalEndPoint);
+        tcpClient.NoDelay = true;
         try {
             await tcpClient.ConnectAsync(bootstrap.ApiEndPoint, linkedCts.Token).Vhc();
+
+            // Where an ended service's port is free, the system may give the connect that very port to leave from, and
+            // TCP then joins the socket to itself: no service listens there
+            if (tcpClient.TryGetLocalEndPoint()?.Port == bootstrap.ApiEndPoint.Port)
+                throw new SocketException((int)SocketError.ConnectionRefused);
 
             // authenticate with the API key frame
             await TcpMessageTransport.WriteFrameAsync(tcpClient.GetStream(), bootstrap.ApiKey, linkedCts.Token)

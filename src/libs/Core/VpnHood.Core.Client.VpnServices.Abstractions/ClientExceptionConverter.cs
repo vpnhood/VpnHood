@@ -37,6 +37,9 @@ public static class ClientExceptionConverter
         if (apiError.Is<UiContextNotAvailableException>())
             exception = new UiContextNotAvailableException();
 
+        if (apiError.Is<UserCanceledException>())
+            exception = new UserCanceledException(apiError.Message);
+
         // service
         if (apiError.Is<AlwaysOnNotAllowedException>())
             exception = new AlwaysOnNotAllowedException(apiError.Message);

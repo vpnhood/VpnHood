@@ -1,8 +1,11 @@
-﻿using VpnHood.AppLogic.Api.Proxies;
+﻿using Microsoft.Extensions.Logging;
+using VpnHood.AppLogic.Api.Proxies;
 using VpnHood.AppLogic.App.DtoConverters;
 using VpnHood.AppLogic.App.Services.Proxies;
 using VpnHood.Core.Proxies.Management.Abstractions;
+using VpnHood.Net.Toolkit.Extensions;
 using VpnHood.Net.Toolkit.Generics;
+using VpnHood.Net.Toolkit.Utils;
 using ProxyEndPoint = VpnHood.AppLogic.Api.Proxies.ProxyEndPoint;
 using ProxyEndPointDefaults = VpnHood.AppLogic.Api.Proxies.ProxyEndPointDefaults;
 using VpnHood.AppLogic.Api;
@@ -13,9 +16,13 @@ internal sealed class ProxyEndPointsApi(VpnHoodApp app) : IProxyEndPointsApi
 {
     private AppProxyEndPointService ProxyEndPointService => app.AppServices.ProxyEndPointService;
 
-    public Task ResetStates(CancellationToken cancellationToken)
+    // It ends once the running session has dropped the counts it holds: it saves them at each read of its state, so a
+    // list read before that would have them back. A session that cannot be reached leaves the reset as it is
+    public async Task ResetStates(CancellationToken cancellationToken)
     {
-        return ProxyEndPointService.ResetStates(cancellationToken);
+        await ProxyEndPointService.ResetStates(cancellationToken).Vhc();
+        await VhInvoker.TryInvokeAsync("reset the proxies' states in the running session", LogLevel.Warning,
+            () => app.ReconfigureVpnService(cancellationToken)).Vhc();
     }
 
     public Task<ListResult<AppProxyEndPointInfo>> List(

@@ -1,3 +1,12 @@
+# Latest
+
+* Fix: On slow phones, connecting no longer fails or closes the app while the VPN starts #android #store
+* Fix: The Quick Settings tile no longer freezes on slow phones #android #store
+* Fix: Sign in with Google works on Android 7 and 8 #android #connect #store
+* Fix: The app opens again after a phone that went off right after its installation or update left some of its files damaged #android
+* Fix: Disconnect in the notification no longer shows an error when you press it while the app is connecting #android
+* Fix: On a new phone, you stay signed in even when the network blocks our website until you connect #android #connect #store
+
 # v9.1.905
 
 * Fix: The app no longer closes by itself as it opens, as it did on some phones #android #connect #store

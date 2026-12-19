@@ -35,9 +35,11 @@ public class FolderAssetProvider : IAssetProvider
         if (!isInside || !File.Exists(path))
             throw new AssetNotFoundException(assetPath);
 
-        // the file may go between the look above, which also tells a folder from a file, and the open
+        // The file may go between the look above, which also tells a folder from a file, and the open. A writer is let
+        // in, as ZipAssetProvider's flush needs one on Windows
         try {
-            return Task.FromResult<Stream>(File.OpenRead(path));
+            return Task.FromResult<Stream>(new FileStream(path, FileMode.Open, FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete));
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) {
             throw new AssetNotFoundException(assetPath, ex);

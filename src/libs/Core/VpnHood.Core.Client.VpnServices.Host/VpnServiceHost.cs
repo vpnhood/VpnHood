@@ -326,7 +326,7 @@ public class VpnServiceHost : IVpnTunnelHolder, IDisposable
         if (_connectState.IsDisposed)
             return Task.CompletedTask;
 
-        if (exception != null)
+        if (exception is not (null or UserCanceledException))
             VhLogger.Instance.LogError(exception, "VpnServiceHost is disconnecting due to an error...");
         else
             VhLogger.Instance.LogDebug("VpnServiceHost is disconnecting...");
@@ -335,6 +335,26 @@ public class VpnServiceHost : IVpnTunnelHolder, IDisposable
         // in between and this stop cannot end a newer session. The reason is kept with the mark, so a state the app
         // reads before the end already carries it
         return TryDisconnect(_connectState.MarkDisconnectRequested(exception));
+    }
+
+    /// <summary>
+    /// Disconnects as <see cref="TryDisconnect(Exception)"/> does, on the person's word given outside the app, as by
+    /// the button of the service's notification.
+    /// </summary>
+    /// <returns>The task <see cref="TryDisconnect(Exception)"/> gives.</returns>
+    /// <remarks>
+    /// A connect still under way ends with a <see cref="UserCanceledException"/>, as one the person cancels in the app:
+    /// the app waits for it, and would take an end with no reason for a failure. A session that is up, or ending
+    /// already, keeps its own.
+    /// </remarks>
+    public Task TryDisconnectByUser()
+    {
+        var isConnecting = Client?.State is not (ClientState.Connected or ClientState.Unstable or ClientState.Waiting or
+            ClientState.Disconnecting or ClientState.Disposed);
+
+        return TryDisconnect(isConnecting
+            ? new UserCanceledException("The connect was canceled from outside the app.")
+            : null);
     }
 
     private async Task TryDisconnect(RequestedDisconnect disconnect)

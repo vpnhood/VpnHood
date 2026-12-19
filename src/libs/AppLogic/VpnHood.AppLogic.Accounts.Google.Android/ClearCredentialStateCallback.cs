@@ -15,7 +15,7 @@ internal class ClearCredentialStateCallback : Java.Lang.Object, ICredentialManag
     {
         _taskCompletionSource.TrySetException(new ApiException(
             new ApiError {
-                TypeFullName = e.Class.TypeName,
+                TypeFullName = e.Class.Name,
                 TypeName = e.Class.SimpleName,
                 Message = e.ToString()
             }));

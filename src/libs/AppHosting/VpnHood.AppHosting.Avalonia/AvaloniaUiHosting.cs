@@ -28,6 +28,7 @@ public static class AvaloniaUiHosting
 {
     private static string? _appName;
     private static string? _uiTheme;
+    private static IAssetProvider? _preparedAssets; // the store whose content is in place
 
     /// <summary>Starts the UI whole: hands it the app's API, then prepares its content.</summary>
     /// <typeparam name="TUi">The UI's application.</typeparam>
@@ -74,6 +75,7 @@ public static class AvaloniaUiHosting
         var info = await api.App.GetInfo(cancellationToken).ConfigureAwait(false);
         _uiTheme = info.Descriptor.UiTheme;
         _appName = info.Descriptor.AppName;
+        _preparedAssets = null; // a UI started anew, for another app, prepares its content anew
     }
 
     /// <summary>Gets the app's name, as the app's information gave it when the UI was started.</summary>
@@ -130,6 +132,9 @@ public static class AvaloniaUiHosting
     /// <param name="uiAssetProvider">The UI's content store, which the UI reads its pictures and its words from.</param>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>A task that represents the asynchronous operation.</returns>
+    /// <remarks>
+    /// It does so once for a store: Android asks before each activity's view, which a return to the app may make anew.
+    /// </remarks>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
     /// <exception cref="VpnHood.Net.Toolkit.ApiClients.ApiException">
     /// Over HTTP, the app failed with an exception of a type the transport does not rebuild, or answered with an error it
@@ -145,11 +150,14 @@ public static class AvaloniaUiHosting
         var assets = uiAssetProvider ?? throw new InvalidOperationException(
             "The head has named no AppOptions.UiZipAssets, and this UI reads its pictures and its words from them.");
         var uiTheme = _uiTheme ?? throw NotStartedException();
+        if (ReferenceEquals(_preparedAssets, assets))
+            return;
 
         await TUi.PrepareContentAsync(assets, cancellationToken).ConfigureAwait(false);
         ThemeColors = await ThemeColors.LoadAsync(assets, uiTheme, cancellationToken).ConfigureAwait(false);
         await TUi.ConfigureAsync(cancellationToken).ConfigureAwait(false);
         IsConfigured = true;
+        _preparedAssets = assets;
     }
 
     private static InvalidOperationException NotStartedException()

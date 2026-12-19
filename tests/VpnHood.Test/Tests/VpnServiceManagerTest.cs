@@ -518,14 +518,15 @@ public class VpnServiceManagerTest : TestBase
         await using var server = await TestHelper.CreateServer();
         var token = await TestHelper.CreateAccessToken(server);
         using var device = new TestDevice(TestHelper, _ => new TestNullVpnAdapter()) {
-            StartServiceDelay = TimeSpan.FromSeconds(2)
+            StartServiceDelay = TimeSpan.FromSeconds(2),
+            StartVpnServiceTimeout = TimeSpan.FromSeconds(1) // whole seconds, as the exception keeps them
         };
         using var manager = new VpnServiceManager(device, eventWatcherInterval: null, IdleJobRunner) {
-            StartVpnServiceTimeout = TimeSpan.FromMilliseconds(500),
             AskedServiceTimeout = TimeSpan.FromMilliseconds(500)
         };
-        await Assert.ThrowsAsync<VpnServiceTimeoutException>(() => manager.Start(uiContext: null,
+        var ex = await Assert.ThrowsAsync<VpnServiceTimeoutException>(() => manager.Start(uiContext: null,
             new VpnServiceOptions { ClientOptions = TestHelper.CreateClientOptions(token) }, TestCt));
+        Assert.AreEqual(device.StartVpnServiceTimeout, ex.TimeoutDuration, "The device's own time was not taken.");
         Assert.IsTrue(await manager.TryStop());
 
         // the service comes up; the app's looks at the state, as its page makes them, read its word, and it ends, by
@@ -547,10 +548,10 @@ public class VpnServiceManagerTest : TestBase
         await using var server = await TestHelper.CreateServer();
         var token = await TestHelper.CreateAccessToken(server);
         using var device = new TestDevice(TestHelper, _ => new TestNullVpnAdapter()) {
-            StartServiceDelay = TimeSpan.FromSeconds(2)
+            StartServiceDelay = TimeSpan.FromSeconds(2),
+            StartVpnServiceTimeout = TimeSpan.FromMilliseconds(500)
         };
         using var manager = new VpnServiceManager(device, eventWatcherInterval: null, IdleJobRunner) {
-            StartVpnServiceTimeout = TimeSpan.FromMilliseconds(500),
             AskedServiceTimeout = TimeSpan.FromMilliseconds(500)
         };
         var serviceOptions = new VpnServiceOptions { ClientOptions = TestHelper.CreateClientOptions(token) };
@@ -577,10 +578,10 @@ public class VpnServiceManagerTest : TestBase
         await using var server = await TestHelper.CreateServer();
         var token = await TestHelper.CreateAccessToken(server);
         using var device = new TestDevice(TestHelper, _ => new TestNullVpnAdapter()) {
-            StartServiceDelay = TimeSpan.FromSeconds(3)
+            StartServiceDelay = TimeSpan.FromSeconds(3),
+            StartVpnServiceTimeout = TimeSpan.FromMilliseconds(500)
         };
         using var manager = new VpnServiceManager(device, eventWatcherInterval: null, IdleJobRunner) {
-            StartVpnServiceTimeout = TimeSpan.FromMilliseconds(500),
             AskedServiceTimeout = TimeSpan.FromMilliseconds(500),
             AskedServiceLateLimit = TimeSpan.FromSeconds(1)
         };
@@ -1477,6 +1478,57 @@ public class VpnServiceManagerTest : TestBase
         await connect.WaitAsync(TimeSpan.FromSeconds(30), TestCt);
         Assert.AreEqual(ClientState.Disposed,
             ReadStatusState(Path.Combine(device.VpnServiceConfigFolder, ClientOptions.VpnStatusFileName)));
+    }
+
+    // The person pressed Disconnect in the VPN's notification while the app was still connecting, and the app took the
+    // end for a failure: it said that no connection could be established, and checked the network
+    [TestMethod]
+    public async Task A_connect_the_person_ends_outside_the_app_ends_as_canceled()
+    {
+        await using var server = await TestHelper.CreateServer();
+        var token = await TestHelper.CreateAccessToken(server);
+        var clientGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var clientWaiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var device = new TestDevice(TestHelper, _ => new TestNullVpnAdapter()) {
+            ClientCreated = _ => {
+                clientWaiting.TrySetResult();
+                clientGate.Task.Wait(CancellationToken.None);
+            }
+        };
+        using var manager = new VpnServiceManager(device, eventWatcherInterval: null, IdleJobRunner);
+        var start = manager.Start(uiContext: null,
+            new VpnServiceOptions { ClientOptions = TestHelper.CreateClientOptions(token) }, TestCt);
+        try {
+            await clientWaiting.Task.WaitAsync(TimeSpan.FromSeconds(30), TestCt);
+            var service = device.VpnService ?? throw new InvalidOperationException("The service has not started.");
+            var disconnect = service.DisconnectByUser();
+            clientGate.TrySetResult();
+            await Assert.ThrowsExactlyAsync<UserCanceledException>(() =>
+                start.WaitAsync(TimeSpan.FromSeconds(30), TestCt));
+
+            await disconnect.WaitAsync(TimeSpan.FromSeconds(30), TestCt);
+        }
+        finally {
+            clientGate.TrySetResult();
+        }
+    }
+
+    // where the session was up, the person's disconnect is its plain end
+    [TestMethod]
+    public async Task A_session_the_person_ends_outside_the_app_leaves_no_error()
+    {
+        await using var server = await TestHelper.CreateServer();
+        var token = await TestHelper.CreateAccessToken(server);
+        using var device = new TestDevice(TestHelper, _ => new TestNullVpnAdapter());
+        using var manager = new VpnServiceManager(device, eventWatcherInterval: null, IdleJobRunner);
+        await manager.Start(uiContext: null,
+            new VpnServiceOptions { ClientOptions = TestHelper.CreateClientOptions(token) }, TestCt);
+
+        var service = device.VpnService ?? throw new InvalidOperationException("The service has not started.");
+        await service.DisconnectByUser().WaitAsync(TimeSpan.FromSeconds(30), TestCt);
+        await manager.RefreshState(TestCt);
+        Assert.AreEqual(ClientState.Disposed, manager.ConnectionInfo.ClientState);
+        Assert.IsNull(manager.ConnectionInfo.Error);
     }
 
     // Android brought a revoke behind the starts' work before it, and the revoked adapter fails at once, so where that

@@ -1,8 +1,10 @@
+using System.Globalization;
 using System.Text;
 using Android.Content;
 using Firebase.Crashlytics;
 using Microsoft.Extensions.Logging;
 using VpnHood.Net.Toolkit.Logging;
+using VpnHood.Net.Toolkit.Utils;
 
 namespace VpnHood.AppLogic.Tracking.Firebase.Android;
 
@@ -12,7 +14,8 @@ namespace VpnHood.AppLogic.Tracking.Firebase.Android;
 /// </summary>
 /// <remarks>
 /// Crashlytics catches only Java and managed crashes; a native one - the .NET runtime's own fatal errors, which abort
-/// the process - reaches only the store's own crash report, which leaves out the abort message that says why.
+/// the process - reaches only the store's own crash report, which leaves out the abort message that says why. The
+/// runtime's aborts leave no such message either, but a line in the device's log, read while the log still has it.
 /// </remarks>
 public static class NativeCrashReporter
 {
@@ -21,6 +24,12 @@ public static class NativeCrashReporter
 
     // abort_message in Android's tombstone.proto: a string at the message's top level
     private const int AbortMessageField = 14;
+
+    // The runtime writes its error as it ends the process, a line or two and then the stack. Android's time of the end
+    // comes after its tombstone, which a slow phone may take seconds to write; an older line, or one of an earlier
+    // process of the same ID, would name a wrong cause
+    private static readonly TimeSpan RuntimeErrorWindow = TimeSpan.FromSeconds(30);
+    private const int MaxRuntimeErrorLines = 10;
 
     /// <summary>
     /// Reports the native crashes since the last report, from Android 11 on; a failure is logged. Call it once per
@@ -74,12 +83,36 @@ public static class NativeCrashReporter
     private static string BuildMessage(ApplicationExitInfo crash)
     {
         var abortMessage = OperatingSystem.IsAndroidVersionAtLeast(31) ? TryReadAbortMessage(crash) : null;
+        var runtimeError = VhInvoker.TryInvoke("read the .NET runtime's last error", LogLevel.Debug,
+            () => TryReadRuntimeError(crash));
         var time = DateTimeOffset.FromUnixTimeMilliseconds(crash.Timestamp);
 
         // the memory the process held, where Android recorded it (it may not for a crash)
         var memory = crash.Rss > 0 ? $", {crash.Rss / 1024} MB resident" : "";
         return $"Native crash of {crash.ProcessName} by signal {crash.Status} at {time:u}{memory}: " +
-               $"{abortMessage ?? "no abort message"}";
+               $"{abortMessage ?? "no abort message"}" + (runtimeError != null ? $", runtime: {runtimeError}" : "");
+    }
+
+    // What the runtime wrote as it ended that process, from the app's own part of the device's log, which an app may
+    // read with no permission; null where the log has moved on
+    private static string? TryReadRuntimeError(ApplicationExitInfo crash)
+    {
+        var startTime = DateTimeOffset.FromUnixTimeMilliseconds(crash.Timestamp) - RuntimeErrorWindow;
+        var startTimeText = string.Create(CultureInfo.InvariantCulture,
+            $"{startTime.ToUnixTimeSeconds()}.{startTime.Millisecond:D3}");
+
+        using var process = Java.Lang.Runtime.GetRuntime()?.Exec(
+            ["logcat", "-v", "raw", "-t", startTimeText, $"--pid={crash.Pid}", "-s", "DOTNET:E"]);
+        if (process?.InputStream == null)
+            return null;
+
+        using var reader = new StreamReader(process.InputStream);
+        var lines = new List<string>();
+        while (reader.ReadLine() is { } line && lines.Count < MaxRuntimeErrorLines)
+            if (!line.StartsWith("--------- ", StringComparison.Ordinal)) // the log's own line where a buffer begins
+                lines.Add(line.Trim());
+
+        return lines.Count > 0 ? string.Join(" | ", lines) : null;
     }
 
     private static string? TryReadAbortMessage(ApplicationExitInfo crash)

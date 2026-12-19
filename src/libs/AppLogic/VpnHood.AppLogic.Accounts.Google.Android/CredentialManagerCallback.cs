@@ -27,7 +27,7 @@ internal partial class CredentialManagerCallback : Java.Lang.Object, ICredential
     public void OnError(Java.Lang.Object e)
     {
         VhLogger.Instance.LogWarning("Google credential manager error: {Type}: {Message}",
-            e.Class.TypeName, e.ToString());
+            e.Class.Name, e.ToString());
 
         switch (e.Class.SimpleName)
         {
@@ -47,13 +47,13 @@ internal partial class CredentialManagerCallback : Java.Lang.Object, ICredential
             }
 
             default: {
-                if (e.Class.TypeName.Contains("CancellationException")) {
+                if (e.Class.Name.Contains("CancellationException")) {
                     _taskCompletionSource.TrySetCanceled();
                 }
                 else {
                     _taskCompletionSource.TrySetException(new ApiException(
                         new ApiError {
-                            TypeFullName = e.Class.TypeName,
+                            TypeFullName = e.Class.Name,
                             TypeName = e.Class.SimpleName,
                             Message = e.ToString()
                         }));

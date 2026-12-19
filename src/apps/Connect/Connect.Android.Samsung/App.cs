@@ -85,23 +85,33 @@ public class App(IntPtr javaReference, JniHandleOwnership transfer)
     public override void OnCreate()
     {
         // Firebase as the Play head starts it: as soon as possible, but not in the tile process, where it
-        // reports nothing and its start-up would fall inside the tile's executing-service window; the VPN
-        // service process keeps it, as this call is what gives Crashlytics crash reporting there.
-        if (!FirebaseAnalyticsTracker.IsInit && !QuickLaunchTileService.IsTileProcess) {
-            FirebaseAnalyticsTracker.Init();
-
-            // a Debug build runs Firebase as Release does but sends nothing (the manifest's flags cover a
-            // fresh install: VpnHood.AppLogic.Tracking.Firebase.Android)
-            if (AppConstants.IsDebugMode)
-                FirebaseAnalyticsTracker.Instance.IsEnabled = false;
-        }
+        // reports nothing and its start-up would fall inside the tile's executing-service window, nor in the
+        // VPN service's, where it comes below
+        if (!FirebaseAnalyticsTracker.IsInit &&
+            !QuickLaunchTileService.IsTileProcess && !AndroidDevice.IsVpnServiceProcess)
+            InitFirebase();
 
         // the app, then the UI
         base.OnCreate();
 
+        // What gives Crashlytics crash reporting in the VPN service's process too, on a background thread: on
+        // the main one the VPN service would come up only after it
+        if (AndroidDevice.IsVpnServiceProcess)
+            _ = Task.Run(InitFirebase);
+
         // the native crashes since the last start, which Crashlytics cannot catch itself
         if (AndroidDevice.IsMainProcess)
             _ = Task.Run(NativeCrashReporter.Report);
+    }
+
+    private static void InitFirebase()
+    {
+        FirebaseAnalyticsTracker.Init();
+
+        // a Debug build runs Firebase as Release does but sends nothing (the manifest's flags cover a
+        // fresh install: VpnHood.AppLogic.Tracking.Firebase.Android)
+        if (AppConstants.IsDebugMode)
+            FirebaseAnalyticsTracker.Instance.IsEnabled = false;
     }
 
     // AdMob's units are settings; where they name none, the head loads Google's test units and warns,

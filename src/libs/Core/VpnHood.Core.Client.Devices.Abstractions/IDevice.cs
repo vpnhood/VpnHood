@@ -125,6 +125,12 @@ public interface IDevice : IDisposable
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
     Task StartVpnService(CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Gets how long the VPN service may take to say it is up once <see cref="StartVpnService"/> has started it, past
+    /// which the app's service manager takes the start for failed. The default is 20 seconds.
+    /// </summary>
+    TimeSpan StartVpnServiceTimeout => TimeSpan.FromSeconds(20);
+
     /// <summary>Creates a client of the VPN service's messages, through which the app commands it.</summary>
     /// <returns>The client.</returns>
     IMessageClient CreateMessageClient();

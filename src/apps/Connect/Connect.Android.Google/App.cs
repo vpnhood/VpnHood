@@ -93,24 +93,34 @@ public class App(IntPtr javaReference, JniHandleOwnership transfer)
         // Init Firebase Analytics as a singleton as soon as possible, but not in the tile process: it
         // never reports anything, and FirebaseInitProvider runs only in the default process, so this
         // call would be the whole Firebase start-up cost inside the tile's executing-service window
-        // (Play ANR group "Executing service …QuickLaunchTileService"). The VPN service process keeps
-        // it on purpose: this same call is what gives Crashlytics crash reporting there.
-        if (!FirebaseAnalyticsTracker.IsInit && !QuickLaunchTileService.IsTileProcess) {
-            FirebaseAnalyticsTracker.Init();
-
-            // A Debug build runs Firebase as Release does, so what Firebase brings shows in Debug too,
-            // but makes no tracker to apply the switch: it is turned off here, and the manifest's flags
-            // cover a fresh install (Properties/AssemblyInfo.cs).
-            if (IsDebug)
-                FirebaseAnalyticsTracker.Instance.IsEnabled = false;
-        }
+        // (Play ANR group "Executing service …QuickLaunchTileService"), nor in the VPN service's, where
+        // it comes below.
+        if (!FirebaseAnalyticsTracker.IsInit &&
+            !QuickLaunchTileService.IsTileProcess && !AndroidDevice.IsVpnServiceProcess)
+            InitFirebase();
 
         // the app, then the UI
         base.OnCreate();
 
+        // What gives Crashlytics crash reporting in the VPN service's process too, on a background thread: on
+        // the main one the VPN service would come up only after it
+        if (AndroidDevice.IsVpnServiceProcess)
+            _ = Task.Run(InitFirebase);
+
         // the native crashes since the last start, which Crashlytics cannot catch itself
         if (AndroidDevice.IsMainProcess)
             _ = Task.Run(NativeCrashReporter.Report);
+    }
+
+    private static void InitFirebase()
+    {
+        FirebaseAnalyticsTracker.Init();
+
+        // A Debug build runs Firebase as Release does, so what Firebase brings shows in Debug too,
+        // but makes no tracker to apply the switch: it is turned off here, and the manifest's flags
+        // cover a fresh install (Properties/AssemblyInfo.cs).
+        if (IsDebug)
+            FirebaseAnalyticsTracker.Instance.IsEnabled = false;
     }
 
     // AdMob's units are settings; where they name none, the head loads Google's test units and warns,

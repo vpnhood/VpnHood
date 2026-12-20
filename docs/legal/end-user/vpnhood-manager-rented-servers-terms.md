@@ -1,15 +1,15 @@
-# VpnHood! MANAGER - Terms for Hosted Servers
+# VpnHood! CLOUD - Terms of Use
 
 *Effective: 2026-12-19.*
 
 ## Summary
 
-A project in VpnHood! MANAGER can add VPN servers that we host, paid by the month. These terms are for those servers alone. They
-add to the [VpnHood! MANAGER Terms of Use](https://www.vpnhood.com/legal/vpnhood-manager/terms-of-use/), which you accepted
-already, and where the two differ about a hosted server, these apply. You accept them when you add a hosted server. In short: we
-host and operate the server, and you manage it in VpnHood! MANAGER and run your VPN service with it; some of its settings are ours;
-you pay each month, and a server that isn't paid stops at once; a server may move or change its address; and you are responsible
-for what is done over it.
+VpnHood! CLOUD servers are VPN servers that we host for a project in VpnHood! MANAGER, paid by the month. These terms are for those
+servers alone. They add to the [VpnHood! MANAGER Terms of Use](https://www.vpnhood.com/legal/vpnhood-manager/terms-of-use/), which
+you accepted already, and where the two differ about a CLOUD server, these apply. You accept them when you add a CLOUD server. In
+short: we host and operate the server, and you manage it in VpnHood! MANAGER and run your VPN service with it; some of its settings
+are ours; you pay each month, and a server that isn't paid stops at once; a server may move or change its address; and you are
+responsible for what is done over it.
 
 ## What You Get
 
@@ -17,7 +17,7 @@ for what is done over it.
   the VPN server in VpnHood! MANAGER, like your other servers, and may sell VPN access over it to your users. You get no machine, no
   access to one, and no right in a machine, an IP address or a hosting company's service.
 - **Your contract is with us alone.** The hosting companies that keep the machines are our subcontractors.
-- **Locked settings.** We set some settings of every hosted server ourselves, as they protect the machine, other people and us:
+- **Locked settings.** We set some settings of every CLOUD server ourselves, as they protect the machine, other people and us:
   the settings of its system, such as its swap memory, its IP addresses and updates, its blocks of BitTorrent, outgoing mail on
   port 25, its local network and network scans, its limits for each user, and its connection log. VpnHood! MANAGER lists them as
   "Locked settings", before you add a server and on its page. You cannot change them, and you agree not to work around them. A
@@ -30,7 +30,7 @@ for what is done over it.
 - **Traffic.** A server's machine sends and receives a little more than the VPN traffic VpnHood! MANAGER counts: the machine's own
   traffic, such as its updates and our checks, and what its network adds to every packet. So a monthly traffic limit runs out a
   little sooner than the VPN usage VpnHood! MANAGER reports for the server. Where the network reports a server's traffic, the
-  Hosted Servers page shows the network's count.
+  VpnHood! CLOUD page shows the network's count.
 - **Its IP address is never yours.** You cannot keep it or take it with you, and once the server is deleted it may go to someone
   else.
 
@@ -38,7 +38,7 @@ for what is done over it.
 
 - **The first month** is a whole one, from the moment you pay for it. If the server takes more than an hour to get ready, the wait
   is added to its month. If it is not ready within 24 hours of your payment, you may cancel it, and we refund the payment in full.
-- **After it,** one invoice a month covers all the project's hosted servers. We email it to the project's owners 7 days before it
+- **After it,** one invoice a month covers all the project's CLOUD servers. We email it to the project's owners 7 days before it
   has to be paid. The first time, a server's line is an adjustment: it covers the days from the end of its first month to the 1st
   of the next month, so it is not the monthly price. An adjustment of $4 or less goes on the next month's invoice.
 - **Automatic payment.** If you pay with automatic renewal on, you agree that we charge your saved payment method for these servers
@@ -47,9 +47,9 @@ for what is done over it.
 - **Not paid, a server stops at once** when its paid time ends, and nobody can connect to it. If you pay within 7 days, it starts
   again, and the new month counts from when the old one ended. After 7 days we delete it, and you owe nothing for it. We email the
   owners before it stops, when it stops, and before we delete it.
-- **Canceling.** An owner can cancel a server at any time on the Hosted Servers page. It works until its paid time ends, and we then
+- **Canceling.** An owner can cancel a server at any time on the VpnHood! CLOUD page. It works until its paid time ends, and we then
   delete it. Deleting the project ends its servers at once. The time already paid is not refunded.
-- **Price changes.** We may change the price of a hosted server. We email the owners 30 days before the first month it applies
+- **Price changes.** We may change the price of a CLOUD server. We email the owners 30 days before the first month it applies
   to. If you do not agree, cancel the server before that month.
 - **Taxes.** Prices do not include taxes. If a tax applies to your purchase, you pay it.
 - **Disputed payments.** If you dispute a payment with your bank or card company, we may stop the servers it paid for until the
@@ -111,9 +111,9 @@ we make them no promise.
 
 ## The Connection Log
 
-- Each hosted server keeps a connection log, which lets us tell you which of your users a report is about. It holds which session
+- Each CLOUD server keeps a connection log, which lets us tell you which of your users a report is about. It holds which session
   made a connection, when, and the port it left from. It does not hold your users' IP addresses, or where they connected. It is
-  deleted after 30 days. You cannot turn it off or change it, so do not promise your users a service without logs on a hosted
+  deleted after 30 days. You cannot turn it off or change it, so do not promise your users a service without logs on a CLOUD
   server.
 - We keep the connection log and use it to answer reports, for our own protection; there we decide what it holds and who sees it.
   For the rest of your users' data you are the controller, and we process it for you, to run the servers. The hosting companies
@@ -125,11 +125,11 @@ we make them no promise.
 
 ## Who May Add a Server, and Our Liability
 
-- You may not add a hosted server if you are on a sanctions list of the United States, the European Union, the United Kingdom or the
+- You may not add a CLOUD server if you are on a sanctions list of the United States, the European Union, the United Kingdom or the
   United Nations, or act for someone who is. Tell us at once if that changes.
-- We may refuse an order, or limit how many hosted servers a project has.
+- We may refuse an order, or limit how many CLOUD servers a project has.
 - You will protect us from the claims of others, and their costs, that come from what you or your users do over your servers.
-- To the extent the law permits, our total liability for a hosted server is what you paid for it in the 12 months before the
+- To the extent the law permits, our total liability for a CLOUD server is what you paid for it in the 12 months before the
   claim. This limit does not cover harm we cause on purpose or by gross negligence.
 
 ## Notices

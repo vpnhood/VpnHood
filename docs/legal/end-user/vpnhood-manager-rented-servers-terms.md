@@ -1,6 +1,6 @@
 # VpnHood! MANAGER - Terms for Hosted Servers
 
-*Effective: 2026-12-18.*
+*Effective: 2026-12-19.*
 
 ## Summary
 
@@ -17,16 +17,20 @@ for what is done over it.
   the VPN server in VpnHood! MANAGER, like your other servers, and may sell VPN access over it to your users. You get no machine, no
   access to one, and no right in a machine, an IP address or a hosting company's service.
 - **Your contract is with us alone.** The hosting companies that keep the machines are our subcontractors.
-- **Managed by VpnHood.** We set some settings of every hosted server ourselves, as they protect the machine, other people and us:
-  its swap memory, IP addresses and updates, its blocks of BitTorrent, outgoing mail on port 25, its local network and network
-  scans, its limits for each user, and its connection log. VpnHood! MANAGER shows them as "Managed by VpnHood", with a lock, before
-  you add a server and on its page. You cannot change them, and you agree not to work around them. A block does not catch
-  everything, so you stay responsible for what passes.
+- **Locked settings.** We set some settings of every hosted server ourselves, as they protect the machine, other people and us:
+  the settings of its system, such as its swap memory, its IP addresses and updates, its blocks of BitTorrent, outgoing mail on
+  port 25, its local network and network scans, its limits for each user, and its connection log. VpnHood! MANAGER lists them as
+  "Locked settings", before you add a server and on its page. You cannot change them, and you agree not to work around them. A
+  block does not catch everything, so you stay responsible for what passes.
 - **Networks.** Our servers come from several hosting providers. We show each provider's network by a name we give it, not by the
   provider's own. A network is shared with the provider's other customers, and the speed and traffic we show for it are what the
   provider claims: we have no control over them. The network speed is the most a server can reach, not a promise. A server that
-  uses more traffic than we show, or so much that its hosting company limits it, may be slowed down until its next month, and an
-  attack on it can make it unreachable until the attack ends. Neither is a reason for a refund.
+  uses more traffic than we show, or so much that its hosting company limits it, may be slowed down or stopped until its next
+  month, and an attack on it can make it unreachable until the attack ends. Neither is a reason for a refund.
+- **Traffic.** A server's machine sends and receives a little more than the VPN traffic VpnHood! MANAGER counts: the machine's own
+  traffic, such as its updates and our checks, and what its network adds to every packet. So a monthly traffic limit runs out a
+  little sooner than the VPN usage VpnHood! MANAGER reports for the server. Where the network reports a server's traffic, the
+  Hosted Servers page shows the network's count.
 - **Its IP address is never yours.** You cannot keep it or take it with you, and once the server is deleted it may go to someone
   else.
 
@@ -75,7 +79,7 @@ The machines are run by hosting companies, and we do not control everything they
 - **If we stop hosting servers,** or stop a place or a network, we email the owners at least 30 days before. The servers work until
   then, and we refund the days paid for after it. Where a hosting company ends it sooner, we email the owners as soon as we know,
   and refund those days too.
-- **Changes to these terms.** We may change these terms, and the settings Managed by VpnHood. We email the owners 30 days before a
+- **Changes to these terms.** We may change these terms, and which settings are locked. We email the owners 30 days before a
   change applies to servers you already have, unless the law or a sudden risk needs it sooner. If you do not accept it, cancel the
   server before then.
 
@@ -107,9 +111,10 @@ we make them no promise.
 
 ## The Connection Log
 
-- Each hosted server keeps a connection log, which lets us tell you which of your users a report is about. It holds when a
-  connection was made and the port it left from, and is deleted after 30 days. Your server profile decides what else it holds.
-  You cannot turn it off, so do not promise your users a service without logs on a hosted server.
+- Each hosted server keeps a connection log, which lets us tell you which of your users a report is about. It holds which session
+  made a connection, when, and the port it left from. It does not hold your users' IP addresses, or where they connected. It is
+  deleted after 30 days. You cannot turn it off or change it, so do not promise your users a service without logs on a hosted
+  server.
 - We keep the connection log and use it to answer reports, for our own protection; there we decide what it holds and who sees it.
   For the rest of your users' data you are the controller, and we process it for you, to run the servers. The hosting companies
   that keep the machines work for us, and we answer for them as for ourselves. Where data-protection law gives you the right to

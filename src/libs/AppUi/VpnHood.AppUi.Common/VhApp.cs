@@ -73,8 +73,8 @@ public static class VhApp
     public static bool IsConfigured { get; private set; }
 
     /// <summary>
-    /// Gives the UI the app's API, and reads the app's information through it: the head's first step, before Avalonia
-    /// starts, as the features read decide the theme.
+    /// Gives the UI the app's API, and reads the app's information through it: the head's first step, before the UI's look
+    /// is loaded, as the app's options name it.
     /// </summary>
     /// <param name="api">The app's API.</param>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
@@ -104,6 +104,7 @@ public static class VhApp
         _accountTime = null;
         _accountRetryTime = 0;
         _accountReadFailed = false;
+        AccountReload = Task.CompletedTask;
 
         var info = await api.App.GetInfo(cancellationToken).ConfigureAwait(false);
 
@@ -275,16 +276,17 @@ public static class VhApp
     }
 
     /// <summary>
-    /// Reads the app's state again; where the configuration moved, the information too; and where the account changed, the
-    /// account.
+    /// Reads the app's state again, and where the configuration moved, the information too; where the account changed, it
+    /// has that read as well, and does not wait for it.
     /// </summary>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>A task that represents the asynchronous operation.</returns>
     /// <remarks>
     /// The information is read again as well where its last read, or a save of the settings, failed, so the pages show
     /// the app's settings again, not a change that may never have reached it; a failed read of it is logged and tried
-    /// again at the next state. A failed account read is logged and tried again after a pause, and so are the UI's words
-    /// where the app has not taken them. The state still shows either way.
+    /// again at the next state. The account comes when it comes, as the app may ask its portal for it: a failed read of it
+    /// is logged and tried again after a pause, and so are the UI's words where the app has not taken them. The state
+    /// still shows either way.
     /// </remarks>
     /// <exception cref="OperationCanceledException">
     /// <paramref name="cancellationToken"/> was canceled, or, over HTTP, a request timed out.
@@ -312,9 +314,10 @@ public static class VhApp
         if (configMoved || _isInfoStale)
             await TryReloadInfo(cancellationToken);
 
-        // a sign-in or sign-out from another UI: a paired browser's reaches the TV's own screen
-        if (state.AccountTime != _accountTime && Environment.TickCount64 >= _accountRetryTime)
-            await ReloadAccount(cancellationToken);
+        // a sign-in or sign-out from another UI: a paired browser's reaches the TV's own screen. One read at a time, and
+        // the state waits for none: a portal slow to answer held the page still for seconds
+        if (state.AccountTime != _accountTime && Environment.TickCount64 >= _accountRetryTime && AccountReload.IsCompleted)
+            AccountReload = TryReloadAccount(CancellationToken.None);
 
         // words the app has not taken yet, as a send that failed
         if (IsConfigured && Environment.TickCount64 >= _wordsRetryTime)
@@ -341,21 +344,21 @@ public static class VhApp
         }
     }
 
-    // The account read the state asks for. Its failure is not the state's: the page still shows the
-    // state, and the account is tried again after a pause, as the app asks the portal for an account it
-    // holds no copy of. A read cut short by the state's own timeout pauses too, or a slow portal would
-    // be asked again every second.
-    private static async Task ReloadAccount(CancellationToken cancellationToken)
+    // The account read the state asks for. One that fails is tried again after a pause, as the app asks the portal for
+    // an account it holds no copy of.
+    private static async Task TryReloadAccount(CancellationToken cancellationToken)
     {
+        var api = Api;
         try {
             await LoadAccount(false, cancellationToken);
             _accountReadFailed = false;
         }
         catch (Exception ex) {
-            _accountRetryTime = Environment.TickCount64 + (long)AccountRetryDelay.TotalMilliseconds;
-            if (ex is OperationCanceledException && cancellationToken.IsCancellationRequested)
-                throw;
+            // a failed read of an app given before sets no pause for the app given since
+            if (_api != api)
+                return;
 
+            _accountRetryTime = Environment.TickCount64 + (long)AccountRetryDelay.TotalMilliseconds;
             VhLogger.Instance.Log(_accountReadFailed ? LogLevel.Debug : LogLevel.Warning, ex,
                 "Could not read the account. It is read again in a while.");
             _accountReadFailed = true;
@@ -447,6 +450,14 @@ public static class VhApp
     internal static TimeSpan AccountRetryDelay { get; set; } = TimeSpan.FromSeconds(10);
     private static long _accountRetryTime;
     private static bool _accountReadFailed;
+    internal static Task AccountReload { get; private set; } = Task.CompletedTask; // the last read a state asked for
+
+    /// <summary>
+    /// Gets a value indicating whether the account is being read again, as a state that found it changed asked, which the
+    /// state does not wait for.
+    /// </summary>
+    /// <remarks>What depends on the account, as a failure's words, waits for it.</remarks>
+    public static bool IsAccountReloading => !AccountReload.IsCompleted;
 
     /// <summary>Reads the account, after a refresh from the account backend where asked.</summary>
     /// <param name="withRefresh">

@@ -36,4 +36,13 @@ public interface IActivityEvent
 
     /// <summary>Gets the activity.</summary>
     Activity Activity { get; }
+
+    /// <summary>
+    /// Gets a task that completes once the activity is fully drawn: its page is on the screen for the person to use.
+    /// </summary>
+    /// <remarks>
+    /// It is completed from the start where the activity does not tell, and canceled where the activity was destroyed
+    /// before it was drawn.
+    /// </remarks>
+    Task FullyDrawn => Task.CompletedTask;
 }

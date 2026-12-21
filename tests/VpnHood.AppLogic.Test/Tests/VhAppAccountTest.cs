@@ -46,6 +46,13 @@ public class VhAppAccountTest : TestAppBase
         return accountApi;
     }
 
+    // the state's next read, and the account read it starts, which it does not wait for
+    private async Task ReloadState()
+    {
+        await VhApp.ReloadState(TestCt);
+        await VhApp.AccountReload.WaitAsync(TestCt);
+    }
+
     private static AccountService GetAccountService(VpnHoodApp app)
     {
         return app.AppServices.AccountService
@@ -71,16 +78,16 @@ public class VhAppAccountTest : TestAppBase
         var accountApi = await StartUi(app);
 
         await SignIn(app);
-        await VhApp.ReloadState(TestCt);
+        await ReloadState();
         Assert.AreEqual(Email, VhApp.Account?.Email, "the state's next read brings the sign-in");
 
         var getCalls = accountApi.GetCalls;
         for (var i = 0; i < 3; i++)
-            await VhApp.ReloadState(TestCt);
+            await ReloadState();
         Assert.AreEqual(getCalls, accountApi.GetCalls, "a state with no change reads no account");
 
         await SignOut(app);
-        await VhApp.ReloadState(TestCt);
+        await ReloadState();
         Assert.IsNull(VhApp.Account, "the state's next read brings the sign-out");
     }
 
@@ -90,7 +97,7 @@ public class VhAppAccountTest : TestAppBase
         await using var app = CreateApp();
         var accountApi = await StartUi(app);
         await SignIn(app);
-        await VhApp.ReloadState(TestCt);
+        await ReloadState();
         Assert.IsNotNull(VhApp.Account);
 
         // a read that has the signed-in account and answers only after the sign-out was shown
@@ -100,12 +107,35 @@ public class VhAppAccountTest : TestAppBase
         await accountApi.HeldReadDone.Task.WaitAsync(TestCt);
 
         await SignOut(app);
-        await VhApp.ReloadState(TestCt);
+        await ReloadState();
         Assert.IsNull(VhApp.Account);
 
         hold.SetResult();
         await lateRead;
         Assert.IsNull(VhApp.Account, "the late answer must not put back the account signed out since");
+    }
+
+    // A portal slow to answer held the page still: the state waited for the account, for as long as its own limit
+    [TestMethod]
+    public async Task A_slow_read_does_not_hold_the_state()
+    {
+        await using var app = CreateApp();
+        var accountApi = await StartUi(app);
+        await SignIn(app);
+
+        var hold = new TaskCompletionSource();
+        accountApi.HoldNextGet = hold.Task;
+        await VhApp.ReloadState(TestCt).WaitAsync(TimeSpan.FromSeconds(5), TestCt);
+        Assert.AreEqual(app.State.AccountTime, VhApp.State.AccountTime, "the state is there while the account is read");
+        Assert.IsNull(VhApp.Account);
+
+        var getCalls = accountApi.GetCalls;
+        await VhApp.ReloadState(TestCt).WaitAsync(TimeSpan.FromSeconds(5), TestCt);
+        Assert.AreEqual(getCalls, accountApi.GetCalls, "one read at a time");
+
+        hold.SetResult();
+        await VhApp.AccountReload.WaitAsync(TestCt);
+        Assert.AreEqual(Email, VhApp.Account?.Email);
     }
 
     [TestMethod]
@@ -118,17 +148,17 @@ public class VhAppAccountTest : TestAppBase
         try {
             await SignIn(app);
             accountApi.FailingGets = 1;
-            await VhApp.ReloadState(TestCt);
+            await ReloadState();
             Assert.IsNull(VhApp.Account);
             Assert.AreEqual(app.State.AccountTime, VhApp.State.AccountTime,
                 "the state is read and kept though its account read failed");
 
             var getCalls = accountApi.GetCalls;
-            await VhApp.ReloadState(TestCt);
+            await ReloadState();
             Assert.AreEqual(getCalls, accountApi.GetCalls, "a failed read is not tried again at once");
 
             await Task.Delay(VhApp.AccountRetryDelay * 2, TestCt);
-            await VhApp.ReloadState(TestCt);
+            await ReloadState();
             Assert.AreEqual(Email, VhApp.Account?.Email, "the read is tried again after the pause");
         }
         finally {

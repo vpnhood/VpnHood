@@ -1,22 +1,24 @@
 # The Avalonia UI on Android
 
 The Application and the activity that host `VpnHood.AppHosting.Avalonia` on Android. The
-Application starts the app and hands the UI its API; the activity speaks the app's activity-event
-contract, so the app can ask for VPN permission and take access-key intents. A head's Application
-and launcher activity ARE these two: they derive from `AndroidAvaloniaApplication<TUi>` and
-`AndroidAvaloniaMainActivity<TUi>` and get these pages.
+activity shows its window at once and the UI's page as soon as the app has started, which the
+Application does once for the process, behind that window; the activity also speaks the app's
+activity-event contract, so the app can ask for VPN permission and take access-key intents. A
+head's Application and launcher activity ARE these two: they derive from
+`AndroidAvaloniaApplication<TUi>` and `AndroidAvaloniaMainActivity<TUi>` and get these pages.
 
 The theme comes with this package (`Resources/values/themes.xml`, `Theme.VpnHood.Avalonia`) and a
 head names it. Its parent is `Theme.AppCompat.NoActionBar` for one reason: Avalonia's own
 `AvaloniaActivity` derives from `AppCompatActivity`, which refuses to start under a theme from any
 other family. Nothing of AppCompat is asked for beyond that parent, and a head that wants a
-cold-start background sets it there, since the launcher wears this theme until the first frame.
+cold-start background sets it there: Android's launch screen wears this theme, and so does the
+activity's start view after it (`AndroidStartView`), which adds the app's icon as Android 12 draws
+it on its launch screen.
 
 A head declares two things:
 
 ```csharp
-// Avalonia 12 starts from the process's Application: the app first, then its API to the UI,
-// then Avalonia - all in the base class
+// one for the process: the activity has it start the app, all in the base class
 [Application(...)]
 public class App(IntPtr javaReference, JniHandleOwnership transfer)
     : AndroidAvaloniaApplication<ClassicAvaloniaApp>(javaReference, transfer)
@@ -36,14 +38,24 @@ public class MainActivity : AndroidAvaloniaMainActivity<ClassicAvaloniaApp>
 
 The UI never touches the app itself: it reads and acts through the app's API (`VhApp`, the six
 controller interfaces of the web server), which in process is the controllers called directly -
-no listener, no JSON - and in a paired browser is the same API over HTTP. That is why the
-Application hands the UI the API before Avalonia initializes: the features it reads decide the
-theme, which Avalonia applies as it initializes.
+no listener, no JSON - and in a paired browser is the same API over HTTP.
 
-Avalonia initializes only in the app's own process. The VPN service's and the quick tile's
-processes start from the same Application, but there it starts neither the app nor Avalonia,
-whose platform and styles would only lengthen a start Android times. A view is made when the
-activity asks: `VpnHoodAvaloniaAppBase` hands the activity a view factory, and the activity
-prepares the UI's content - the words, and the fonts it registers - and tells the app the UI's
-languages before it asks for the view. Both halves are the one start every Avalonia host runs
-(`AvaloniaUiHosting`), split at the two moments Android's lifecycle gives.
+## The start
+
+Android calls an app frozen whose window takes no touch or key for five seconds, and a slow phone
+needs longer than that for the whole start. So the order is the window, the app, the page:
+
+1. `Application.OnCreate` sets the process up and starts nothing. Android runs it in the VPN
+   service's and the quick tile's processes too, and in the app's own for a library's job with
+   nobody looking.
+2. The first activity starts Avalonia, without the UI's look, as the app's options name it, and
+   shows `AndroidStartView`: the launch screen's own look, in plain Android views. Behind it the
+   app and the UI's content - its words, its fonts - start on the pool.
+3. Back on the main thread, the UI's look is loaded (`VpnHoodAvaloniaAppBase.LoadLook`). Then each
+   activity whose window has drawn makes its page (`CreateMainView`), hands itself to the app as
+   its UI context, and puts the page under the start view.
+4. The start view goes once the page has drawn (`AvaloniaFrameWatcher`), and the activity is fully
+   drawn: what can wait, as an ad's preload, starts then (`IUiContext.WaitForFullyDrawn`).
+
+An activity made later in the same process, as on a return to the app, goes the same way and finds
+the app started.

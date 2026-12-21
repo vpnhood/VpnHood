@@ -878,6 +878,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             CanDisconnect = connectionState.CanDisconnect(),
             UserReviewRecommended = _userReviewRecommended,
             IsWaitingForInternalAd = AdManager.AdService.IsWaitingForInternalAd,
+            InternalAdVideo = AdManager.AdService.InternalAdVideo,
             IsAdPrivacyOptionsRequired = AdManager.IsAdPrivacyOptionsRequired,
             IsQuickLaunchRecommended = _quickLaunchRecommended && !Settings.UserSettings.IsQuickLaunchPrompted,
             IsAnonymousTrackerPromptRequired = AppServices.TrackerService.IsPromptRequired,
@@ -1593,6 +1594,14 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
 
         _ = AppServices.TrackerService.Tracker.TryTrack(
             AppTrackerBuilder.BuildUserReview(rating, reviewText), CancellationToken.None);
+    }
+
+    /// <summary>Reports how long the app took to open, in its usage data, as the person's switch allows.</summary>
+    /// <param name="startTimes">The times of the opening's steps.</param>
+    /// <remarks>A host that measures the app's opening calls it once for the process's first.</remarks>
+    public void TrackStart(AppStartTimes startTimes)
+    {
+        _ = AppServices.TrackerService.Tracker.TryTrack(AppTrackerBuilder.BuildStart(startTimes), CancellationToken.None);
     }
 
     private void VpnService_StateChanged(object? sender, EventArgs e)

@@ -44,6 +44,9 @@ internal class AppAdManager(
     // page: where a form is due, the first ad the person waits for asks.
     public async Task PreloadAd(IUiContext uiContext, CancellationToken cancellationToken)
     {
+        // the page first: on a slow phone the ad network's start took a second or more from its first frame
+        await uiContext.WaitForFullyDrawn(cancellationToken).Vhc();
+
         // The ad network's word on its consent, at each window, preload or not: the way back to the person's answer,
         // which the settings offer only where the network requires it, reads unknown until the run's first word, which
         // came only with the first ad
@@ -85,6 +88,10 @@ internal class AppAdManager(
     {
         if (sessionInfo.AdRequirement == AdRequirement.None)
             return null;
+
+        // the page first, where the person opens the app to watch the ad
+        if (uiContext != null)
+            await uiContext.WaitForFullyDrawn(cancellationToken).Vhc();
 
         if (await _showAdmission.AdmitAutomatic(sessionInfo, cancellationToken).Vhc() is not { } show)
             return null;

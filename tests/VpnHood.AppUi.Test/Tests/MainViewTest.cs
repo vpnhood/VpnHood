@@ -3,7 +3,9 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.VisualTree;
 using VpnHood.AppHosting.Avalonia;
+using VpnHood.AppLogic.Api;
 using VpnHood.AppLogic.Test;
+using VpnHood.AppLogic.Test.Providers;
 using VpnHood.AppUi.Avalonia.Classic;
 using VpnHood.AppUi.Avalonia.Classic.Views;
 using VpnHood.AppUi.Avalonia.Classic.Views.Dialogs;
@@ -153,6 +155,42 @@ public class MainViewTest : UiTestBase
             window.Content = view;
             await AssertEqualsWait(true, () => view.GetVisualDescendants().OfType<ErrorDialog>().Any(),
                 "The view in its window did not show the error.");
+        });
+    }
+
+    // A failure's words depend on the account, a subscription's or a code's, which the state no longer waits for: a
+    // failure shown at a start, before the account's read came back, was worded for no account
+    [TestMethod]
+    public Task A_failure_waits_for_the_accounts_read_under_way()
+    {
+        return RunUi(async () => {
+            var app = CreateApp(options => options.AccountProvider = new TestAccountProvider());
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var api = app.Api;
+            var view = await StartUi(new VpnHoodApi(api.App, api.VpnProfiles,
+                HeldReadAccountApi.Create(api.Account, release.Task), api.Billing, api.Intents, api.ProxyEndPoints,
+                api.Starlink));
+
+            // the app records an error, as a connect that failed does, while the account's read is under way
+            await Assert.ThrowsAsync<NotExistsException>(() =>
+                app.Connect(Guid.CreateVersion7(), cancellationToken: TestCt));
+
+            await VhApp.ReloadState(TestCt);
+            view.ViewModel.Refresh();
+            Settle();
+            Assert.IsTrue(VhApp.IsAccountReloading, "No read of the account is under way.");
+            Assert.IsFalse(view.GetVisualDescendants().OfType<ErrorDialog>().Any(),
+                "The failure was shown before the account came.");
+
+            release.SetResult();
+            await AssertEqualsWait(false, () => {
+                Settle();
+                return VhApp.IsAccountReloading;
+            });
+
+            view.ViewModel.Refresh();
+            await AssertEqualsWait(true, () => view.GetVisualDescendants().OfType<ErrorDialog>().Any(),
+                "The failure was not shown once the account came.");
         });
     }
 

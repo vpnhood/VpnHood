@@ -5,16 +5,16 @@ namespace VpnHood.AppHosting.Avalonia;
 
 /// <summary>Defines a UI a head can run: the head names it as a type argument.</summary>
 /// <remarks>
-/// The members are static, as the first of them runs before Avalonia starts, when there is no instance of the UI yet. A
-/// host runs them in this order, all before the UI's first view: <see cref="InitAsync"/>, <see cref="PrepareContentAsync"/>,
-/// then <see cref="ConfigureAsync"/>. A host with no app to give the UI, as a desktop's message window, runs
-/// <see cref="PrepareContentAsync"/> alone.
+/// The members are static, as a host may run them before Avalonia starts, when there is no instance of the UI yet, and on
+/// any thread. It runs them in this order, all before the UI's look is loaded and its first view is made:
+/// <see cref="InitAsync"/>, <see cref="PrepareContentAsync"/>, then <see cref="ConfigureAsync"/>. A host with no app to
+/// give the UI, as a desktop's message window, runs <see cref="PrepareContentAsync"/> alone, after the look.
 /// </remarks>
 public interface IAvaloniaUi
 {
     /// <summary>
-    /// Gives the UI the app's API, which the UI reads the app's information through: before Avalonia starts, as the
-    /// features decide the theme.
+    /// Gives the UI the app's API, which the UI reads the app's information through: before the UI's look is loaded, as
+    /// the app's options name it.
     /// </summary>
     /// <param name="api">The app's API: the app's own in process, or the same six interfaces over HTTP from a browser page.</param>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>

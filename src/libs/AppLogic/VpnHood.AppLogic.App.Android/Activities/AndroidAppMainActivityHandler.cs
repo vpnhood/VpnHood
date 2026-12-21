@@ -61,6 +61,22 @@ public class AndroidAppMainActivityHandler
     }
 
     /// <summary>
+    /// Configures the window of an activity that shows something before the app has started, and so before it has a
+    /// handler: edge to edge as the handler does, with no colour of the UI's yet.
+    /// </summary>
+    /// <param name="activity">The activity, whose window is made.</param>
+    public static void ConfigureStartWindow(Activity activity)
+    {
+        ConfigureWindow(activity, Task.FromResult<VhColor?>(null));
+    }
+
+    private static void ConfigureWindow(Activity activity, Task<VhColor?> chromeColor)
+    {
+        VhInvoker.TryInvoke("configure the window insets", LogLevel.Warning, () =>
+            WindowInsetUtils.Configure(activity.Window, false, false, false, chromeColor));
+    }
+
+    /// <summary>
     /// Called when the activity is created: it takes the app's UI context, configures the window's insets, and imports an
     /// access key the launch's intent carries; an activity Android makes again, from its saved state or from Recents,
     /// imports none.
@@ -69,10 +85,7 @@ public class AndroidAppMainActivityHandler
     protected virtual void OnCreate(Bundle? savedInstanceState)
     {
         TakeUiContext();
-
-        // initialize the window
-        VhInvoker.TryInvoke("configure the window insets", LogLevel.Warning, () =>
-            WindowInsetUtils.Configure(ActivityEvent.Activity.Window, false, false, false, _chromeColor));
+        ConfigureWindow(ActivityEvent.Activity, _chromeColor);
 
         // The launch's own key alone: Android hands the same intent again as it makes the activity again, from Recents
         // or after the process was ended, where its key's server would be chosen again over the person's later choice

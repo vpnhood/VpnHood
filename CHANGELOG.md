@@ -1,5 +1,8 @@
 # Latest
 
+* Update: The app opens faster, with no black screen between the logo and the home page #android #store
+* Fix: On slow phones, the app answers sooner as it opens, so Android says less often that it isn't responding #android
+* Fix: When you come back to the app, the home page no longer starts under the status bar and then moves down #android
 * Fix: On slow phones, connecting no longer fails or closes the app while the VPN starts #android #store
 * Fix: The Quick Settings tile no longer freezes on slow phones #android #store
 * Fix: Sign in with Google works on Android 7 and 8 #android #connect #store
@@ -7,6 +10,7 @@
 * Fix: On slow phones, the first start after an update goes on where it stopped if you closed the app before it was ready #android
 * Fix: Disconnect in the notification no longer shows an error when you press it while the app is connecting #android
 * Fix: On a new phone, you stay signed in even when the network blocks our website until you connect #android #connect #store
+* Fix: On Android TV, Go Premium at the end of the app's own ad opens the purchase page, where it did nothing #android #connect #store
 
 # v9.1.905
 

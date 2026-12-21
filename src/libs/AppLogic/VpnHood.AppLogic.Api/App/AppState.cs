@@ -1,4 +1,5 @@
-﻿using VpnHood.AppLogic.Api.Billing;
+﻿using VpnHood.AppLogic.Api.Ads;
+using VpnHood.AppLogic.Api.Billing;
 using VpnHood.AppLogic.Api.Device;
 using VpnHood.AppLogic.Api.VpnProfiles;
 using VpnHood.AppLogic.Api.Proxies;
@@ -114,6 +115,12 @@ public class AppState
 
     /// <summary>Gets or sets a value indicating whether the app waits for the UI's own ad to end.</summary>
     public required bool? IsWaitingForInternalAd { get; set; }
+
+    /// <summary>
+    /// Gets the video of the UI's own ad that the app waits for (<see cref="IsWaitingForInternalAd"/>), which a UI whose
+    /// host plays one shows full screen before the ad's page, or <see langword="null"/> where the ad is the page alone.
+    /// </summary>
+    public required InternalAdVideo? InternalAdVideo { get; init; }
 
     /// <summary>Gets a value indicating whether the privacy settings must offer the ad consent's form again, for the person to change their answer.</summary>
     public required bool IsAdPrivacyOptionsRequired { get; init; }

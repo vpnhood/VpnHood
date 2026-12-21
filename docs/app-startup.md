@@ -8,8 +8,10 @@ the app's API.
 
 ## What starts what
 
-On Android your head's `App` derives from the host, so Android's call that starts it runs the host, which
-calls back the two methods your head writes, then builds the app:
+On Android your head's `App` and `MainActivity` derive from the host. `MainActivity` shows its window at once,
+with the launch screen's own look, as Android calls an app frozen whose window takes no touch for five seconds.
+Behind it the host starts the app, off the main thread: it calls back the two methods your head writes, then
+builds the app and the UI's page:
 
 ```mermaid
 ---
@@ -32,7 +34,7 @@ sequenceDiagram
         participant App as The app
         participant UI as The UI
     end
-    Note over Head,Host: Android starts your App,<br/>which runs the host's OnCreate()
+    Note over Head,Host: Android opens your MainActivity,<br/>whose window shows at once
     Host->>Head: CreateInitParams()
     Head-->>Host: id, name, version,<br/>options factory
     Host->>Head: AppOptionsFactory(context)
@@ -40,7 +42,7 @@ sequenceDiagram
     Head-->>Host: AppOptions,<br/>with the providers
     Host->>Host: AndroidDevice.Create()
     Host->>App: VpnHoodApp.Init(device, options)
-    Host->>UI: InitAsync(app.Api)
+    Host->>UI: InitAsync(app.Api),<br/>then its page
     UI->>App: app.Api: state,<br/>settings, Connect()
 ```
 
@@ -55,9 +57,13 @@ sequenceDiagram
 - **The rest is the host's** (steps 5-8): `AndroidAvaloniaApplication`, which hands this part to
   `VpnHoodAndroidApp`. It fills what your head leaves out with the platform's own (the device's UI, the
   culture), makes the device, starts the app (`VpnHoodApp.Init`), then gives the UI (`ClassicAvaloniaApp`,
-  VpnHood's own, or yours) the app's API. Android starts the same `App` in the VPN service's process too,
-  and there the host builds nothing. The UI reads the app through its API alone, and the app reaches the
-  VPN service through the device ([VpnHood Client Architecture](client-architecture.md)).
+  VpnHood's own, or yours) the app's API, and the activity shows the UI's page once the page has drawn.
+  Android starts the same `App` in the VPN service's process too, and in the app's own for a library's job with
+  nobody looking; there the host builds nothing. The UI reads the app through its API alone, and the app
+  reaches the VPN service through the device ([VpnHood Client Architecture](client-architecture.md)).
+- **What can wait, waits.** The next ad's preload starts once the page is on the screen
+  (`IUiContext.WaitForFullyDrawn`). On a slow phone everything you start in a provider's constructor, or as the
+  app's window appears, takes time from the page.
 
 ## Giving the app its providers
 

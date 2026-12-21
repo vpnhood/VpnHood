@@ -1,5 +1,6 @@
 ﻿using VpnHood.AppLogic.Api.Premium;
 using VpnHood.AppLogic.Api.WebHost;
+using System.Drawing;
 using VpnHood.AppLogic.App;
 using VpnHood.Core.Client.Abstractions;
 using VpnHood.Core.Client.VpnServices.Abstractions.Tracking;
@@ -19,6 +20,12 @@ public static class ConnectAppOptions
     // One built-in key and no way to add another, so there is no profile to name. A constant, since
     // the desktop commands need it before any app exists (DesktopInitParams).
     public const bool IsAddAccessKeySupported = false;
+
+    // The video of CONNECT's own ad, where a head packs it from the Connect repo's promotions
+    // (InternalInAdProvider.VideoAssetPath). It is nearly square, so its own background fills the rest of a phone's
+    // screen and reads as the video's; a new video may need a new colour
+    public const string InternalAdVideoAssetPath = "ads/internal-ad.mp4";
+    public static readonly Color InternalAdVideoBackgroundColor = Color.FromArgb(0x1A, 0x16, 0x34);
 
     // The private DNS providers that do not count as an ad blocker in the heads that show ads (Play's and
     // Galaxy Store's): any other one a person turns on is treated as one (AppAdOptions.RejectAdBlocker).

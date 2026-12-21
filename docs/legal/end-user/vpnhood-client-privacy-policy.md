@@ -1,6 +1,6 @@
 # VpnHood! CLIENT - Privacy Policy
 
-*Effective: 2026-11-29.*
+*Effective: 2026-12-21.*
 
 **OmegaHood LLC** ("we", "us", or "our") is the controller of the data described in this policy.
 This policy applies only to the official **VpnHood! CLIENT** app.
@@ -18,7 +18,7 @@ is linked to a Client ID, not to your name or contact details. It may include:
 - the Client ID;
 - a country, from your device's region setting or your connection, never a precise location;
 - app version, language, operating system, device model, and browser engine;
-- app launches, screens used, session duration, and connection results;
+- app launches and how long the app takes to open, screens used, session duration, and connection results;
 - usage totals: the amount of VPN traffic and the number of connections, never what they carried;
 - a rating you give in the app, with any text you add; and
 - technical error messages shown by the app.

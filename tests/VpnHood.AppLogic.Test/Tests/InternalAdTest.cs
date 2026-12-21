@@ -1,3 +1,4 @@
+using System.Drawing;
 using VpnHood.AppLogic.Abstractions.Ads;
 using VpnHood.AppLogic.Abstractions.Ads.AdExceptions;
 using VpnHood.AppLogic.App.Services.Ads;
@@ -177,5 +178,37 @@ public class InternalAdTest : TestAppBase
 
         StringAssert.Contains(ex.Message, "network:");
         StringAssert.Contains(ex.Message, "internal:");
+    }
+
+    // The UI plays the waiting ad's video before its page, as the state gives it: the video was CONNECT's head's own
+    // code, which opened the purchase page in the UI itself and found no page on a TV
+    [TestMethod]
+    public async Task The_state_gives_the_UI_the_video_of_the_ad_that_waits()
+    {
+        var appOptions = TestAppHelper.CreateAppOptions();
+        appOptions.AdProviderItems = [
+            new AppAdProviderItem {
+                AdProvider = new InternalInAdProvider {
+                    VideoAssetPath = "ads/film.mp4",
+                    VideoBackgroundColor = Color.Navy
+                }
+            }
+        ];
+
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+        Assert.IsNull(app.State.InternalAdVideo, "A video without an ad waiting.");
+
+        var adService = app.AdManager.AdService;
+        var showAd = adService.ShowInterstitialOrInternal(AppUiContext.RequiredContext, sessionId: "test-session",
+            AdRoute.Passthrough, TestCt);
+
+        await AssertEqualsWait(true, () => adService.IsWaitingForInternalAd);
+        Assert.AreEqual("ads/film.mp4", app.State.InternalAdVideo?.AssetPath);
+        Assert.AreEqual(Color.Navy.ToArgb(), app.State.InternalAdVideo?.BackgroundColor);
+
+        adService.InternalAdDismiss(ShowAdResult.Clicked);
+        var result = await showAd.WaitAsync(TestCt);
+        Assert.IsTrue(result.IsClicked);
+        Assert.IsNull(app.State.InternalAdVideo, "The video outlived its ad.");
     }
 }

@@ -254,9 +254,9 @@ public static class AvaloniaDesktopHost
     internal static void RunMessage<TUi>(DesktopUiMessageParams messageParams, CancellationToken cancellationToken)
         where TUi : VpnHoodAvaloniaAppBase, IAvaloniaUi, new()
     {
-        // Avalonia before the content, as on Android: the UI then takes its fonts in as they load,
-        // inside TryLoadStrings, so a store whose fonts cannot be read leaves the default ones rather
-        // than failing the setup with no window at all.
+        // Avalonia, and the UI's look, before the content: the UI then takes its fonts in as they load, inside
+        // TryLoadStrings, so a store whose fonts cannot be read leaves the default ones rather than failing the
+        // setup with no window at all.
         var lifetime = new ClassicDesktopStyleApplicationLifetime {
             ShutdownMode = ShutdownMode.OnExplicitShutdown
         };

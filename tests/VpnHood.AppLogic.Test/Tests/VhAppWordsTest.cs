@@ -84,6 +84,9 @@ public class VhAppWordsTest : TestAppBase
     private async Task<ConfigureAppApi> StartUi(VpnHoodApp app)
     {
         await Strings.InitAsync(new WordsStore(), TestCt);
+
+        // by way of another language, as the one shown keeps its words, which may be another test's
+        await Strings.Current.SetCultureAsync(CultureInfo.GetCultureInfo("fa"), TestCt);
         await Strings.Current.SetCultureAsync(CultureInfo.GetCultureInfo("en"), TestCt);
         var api = app.Api;
         var appApi = ConfigureAppApi.Create(api.App);

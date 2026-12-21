@@ -41,7 +41,7 @@ graph LR
 
     UI -- "the switch · a rating<br/>over the app API" --> APP
     APP -- "the id and the switch<br/>at each connect" --> SVC
-    APP -- "start · first launch<br/>errors · ads · ratings" --> HEADID
+    APP -- "start and its times<br/>first launch · errors<br/>ads · ratings" --> HEADID
     SVC -- "start · connect attempts<br/>endpoints · usage" --> HEADID
     AM -- "an id with each session" --> SRV
     SRV -- "the id, in the hello reply" --> SVC
@@ -96,6 +96,7 @@ hides the switch (`AppDescriptor.IsAnonymousTrackerSupported`).
 | --- | --- | --- |
 | `session_start` | the tracker is made, with the switch on: every app start, but not the first run of a head that shows the first-run terms, nor before the person's answer where the law wants a yes first ([The switch](#the-switch)), where it is made switched off | — |
 | `vh_first_launch` | once per install | the client id, the country of the device's region |
+| `vh_app_start` | the first opening of the app's process, on Android: as the page is on the screen, or, where the opening ends before, as it does, once the app has started | milliseconds from the tap to the app's window (`window_ms`), to the app started behind it (`app_ms`), and to its page (`page_ms`) or to the opening's end before it (`left_ms`: the person left, or Android stopped it, as with the screen off), each to a tenth of a second and up to a minute, a step that did not come left out; whether the process began for this opening (`is_cold`) |
 | `vh_exception` | an error the app reports | where it happened, the message, the exception type, error or warning |
 | `vh_user_review` | the user rates the app | the rating and the text |
 | `vh_ad_show_ok`, `vh_ad_failed`, `vh_ad_load_failed`, `vh_ad_show_failed` | an ad shows or fails | the ad network, the country, whether it was preloaded, the result or the error |

@@ -596,6 +596,58 @@ public class AdTest : TestAppBase
         Assert.AreEqual(1, adProvider.LoadAdCount);
     }
 
+    // The ad network's start held up the page's first frame on a slow phone
+    [TestMethod]
+    [DoNotParallelize] // the process-global AppUiContext: a parallel test's window has this app preload too
+    public async Task A_preload_waits_until_the_window_is_fully_drawn()
+    {
+        using var accessManager = await TestHelper.CreateAccessManager();
+        var adProvider = new TestAdProvider(accessManager, AdType.InterstitialAd) {
+            AdLifeSpan = TimeSpan.Zero // each preload loads anew
+        };
+
+        var appOptions = TestAppHelper.CreateAppOptions();
+        appOptions.AdOptions.PreloadAd = true;
+        appOptions.AdProviderItems = [new AppAdProviderItem { AdProvider = adProvider }];
+
+        // the app's own preload, at the test app's window, first
+        await using var app = TestAppHelper.CreateClientApp(appOptions: appOptions);
+        await AssertEqualsWait(true, () => adProvider.AdLoadedTime != null);
+
+        var fullyDrawn = new TaskCompletionSource();
+        var uiContext = new TestWindowUiContext { FullyDrawn = fullyDrawn.Task };
+        var preload = app.AdManager.PreloadAd(uiContext, TestCt);
+        await Task.Delay(200, TestCt);
+        Assert.AreEqual(1, adProvider.LoadAdCount);
+
+        fullyDrawn.SetResult();
+        await preload;
+        Assert.AreEqual(2, adProvider.LoadAdCount);
+    }
+
+    // Where the person opens the app to watch the ad a session waits for, they see the app first
+    [TestMethod]
+    [DoNotParallelize] // sets the process-global AppUiContext
+    public async Task An_ad_a_session_waits_for_shows_once_the_window_is_fully_drawn()
+    {
+        await using var appDom = await AppClientServerDom.Create(TestAppHelper, adProviderAdType: AdType.InterstitialAd);
+        var app = appDom.App;
+        var fullyDrawn = new TaskCompletionSource();
+        AppUiContext.Context = new TestWindowUiContext { FullyDrawn = fullyDrawn.Task };
+
+        var token = await appDom.AccessManager.CreateToken(TestCt, adRequirement: AdRequirement.Flexible);
+        var vpnProfile = app.VpnProfileService.ImportAccessKey(token.ToAccessKey());
+        var connect = app.Connect(vpnProfile.VpnProfileId, cancellationToken: TestCt);
+        await app.WaitForState(AppConnectionState.WaitingForAd, TestCt);
+        await Task.Delay(300, TestCt);
+        Assert.AreEqual(0, appDom.TestAdProvider.ShowAdCount);
+
+        fullyDrawn.SetResult();
+        await connect;
+        await app.WaitForState(AppConnectionState.Connected, TestCt);
+        Assert.AreEqual(1, appDom.TestAdProvider.ShowAdCount);
+    }
+
     // The internal ad, listed before a paid network, took the last try before it
     [TestMethod]
     public async Task The_internal_ad_comes_after_the_paid_networks_wherever_the_head_lists_it()

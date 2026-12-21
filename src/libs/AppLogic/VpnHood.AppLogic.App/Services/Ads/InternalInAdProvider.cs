@@ -1,4 +1,5 @@
-﻿using VpnHood.AppLogic.Abstractions.Ads;
+﻿using System.Drawing;
+using VpnHood.AppLogic.Abstractions.Ads;
 using VpnHood.Core.Client.Devices.Abstractions.UiContexts;
 using VpnHood.Net.Toolkit.Extensions;
 using VpnHood.Net.Toolkit.Utils;
@@ -9,8 +10,30 @@ namespace VpnHood.AppLogic.App.Services.Ads;
 /// Provides the app's own interstitial, which the UI shows and ends: the ad waits until the UI dismisses it
 /// (<see cref="Dismiss"/>) or fails it (<see cref="SetException"/>).
 /// </summary>
+/// <remarks>
+/// The UI shows its page, or first, where the ad has a video (<see cref="VideoAssetPath"/>) and the UI's host plays one,
+/// the video full screen, whose Close and Go Premium then end the ad as the page's own do.
+/// </remarks>
 public class InternalInAdProvider : IAdProvider
 {
+    /// <summary>
+    /// Gets the path of a video among the app package's assets, as <c>ads/internal-ad.mp4</c>, which a UI whose host plays
+    /// one shows full screen before the ad's page, or <see langword="null"/> for the page alone. The default is
+    /// <see langword="null"/>.
+    /// </summary>
+    /// <remarks>
+    /// The page shows instead where the host plays no video, as a paired phone's browser, or the package does not hold it
+    /// as the host's player reads it, as Android's stored, not deflated, entry.
+    /// </remarks>
+    public string? VideoAssetPath { get; init; }
+
+    /// <summary>
+    /// Gets the colour of the screen around the video, where its shape is not the screen's: the video's own background, so
+    /// a video made for another shape still fills the screen; a dark one, as the buttons over it are white. The default is
+    /// black.
+    /// </summary>
+    public Color VideoBackgroundColor { get; init; } = Color.Black;
+
     /// <inheritdoc/>
     public DateTime? AdLoadedTime { get; private set; }
 

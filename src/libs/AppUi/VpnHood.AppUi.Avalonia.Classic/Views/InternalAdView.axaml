@@ -5,8 +5,9 @@
              x:Class="VpnHood.AppUi.Avalonia.Classic.Views.InternalAdView"
              Background="#0b0923">
   <!-- The app's own promotion, held for a moment before it can be
-       closed, with Learn more leading to the purchase page. This head has no video player,
-       so the countdown runs over the promotion's still. -->
+       closed, with Learn more leading to the purchase page. Its video, where the app gives one
+       and the host plays it, runs full screen over this first; else the countdown runs over the
+       promotion's still. -->
   <DockPanel Classes="page">
     <Grid DockPanel.Dock="Top" HorizontalAlignment="Right">
       <Button x:Name="CountButton" Classes="pill small tonal-white" Click="OnCloseClick" />

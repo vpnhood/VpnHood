@@ -2,10 +2,13 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Microsoft.Extensions.Logging;
 using VpnHood.AppUi.Common;
 using VpnHood.AppHosting.Avalonia;
 using VpnHood.AppUi.Avalonia.Classic.Helpers;
 using VpnHood.AppLogic.Api.Ads;
+using VpnHood.Net.Toolkit.Extensions;
+using VpnHood.Net.Toolkit.Logging;
 
 namespace VpnHood.AppUi.Avalonia.Classic.Views;
 
@@ -15,6 +18,7 @@ public partial class InternalAdView : UserControl, IPage, ILeaveGuard, IDisposab
 
     private readonly MainView _host;
     private readonly DispatcherTimer _timer;
+    private readonly CancellationTokenSource _lifetimeCancellationTokenSource = new();
     private int _remaining = AdSeconds;
     private bool _isDismissed;
 
@@ -25,6 +29,10 @@ public partial class InternalAdView : UserControl, IPage, ILeaveGuard, IDisposab
         _timer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) => Tick());
         _timer.Start();
         ShowRemaining();
+
+        // once the page is in place, as the video's end replaces it; the token taken now, as the page may go first
+        var cancellationToken = _lifetimeCancellationTokenSource.Token;
+        Dispatcher.UIThread.Post(() => _ = PlayVideo(cancellationToken));
     }
 
     // the page follows the ad: one the app has ended, as a disconnect does, takes its page home
@@ -96,6 +104,42 @@ public partial class InternalAdView : UserControl, IPage, ILeaveGuard, IDisposab
             _timer.Stop();
     }
 
+    // The ad's video first, where the app gave one and the host plays it, full screen as a network shows its
+    // interstitial: its Close and Go Premium end the ad as this page's own buttons do. A video that did not run to its
+    // end leaves this page as the ad, as on a paired phone's browser, whose host plays none
+    private async Task PlayVideo(CancellationToken cancellationToken)
+    {
+        if (VhApp.State.InternalAdVideo is not { } video || AvaloniaUiHosting.VideoPlayer is not { } player ||
+            !player.CanPlay(video.AssetPath))
+            return;
+
+        try {
+            var result = await player.Play(new AssetVideoPlayerParams {
+                AssetPath = video.AssetPath,
+                BackgroundColor = System.Drawing.Color.FromArgb(video.BackgroundColor),
+                CloseText = Strings.Current.Close,
+                ActionText = Strings.Current.GoPremium,
+                CanCloseEarly = VhApp.Descriptor.IsDebugMode
+            }, cancellationToken);
+
+            // a page gone as the video ended navigates no more
+            cancellationToken.ThrowIfCancellationRequested();
+            if (result == AssetVideoPlayerResult.Left)
+                return;
+
+            // the video has run, and the page's wait with it
+            _remaining = 0;
+            ShowRemaining();
+            await Dismiss(learnMore: result == AssetVideoPlayerResult.Action, cancellationToken);
+        }
+        catch (OperationCanceledException) {
+            // the page went, and its video with it
+        }
+        catch (Exception ex) {
+            VhLogger.Instance.LogWarning(ex, "The ad's video failed, so its page shows.");
+        }
+    }
+
     private async void OnCloseClick(object? sender, RoutedEventArgs e)
     {
         try {
@@ -132,9 +176,11 @@ public partial class InternalAdView : UserControl, IPage, ILeaveGuard, IDisposab
             _host.GoHome();
     }
 
-    // Nothing is closed here: a page replaced by the next ad's would close that ad, which is the one waiting then
+    // The ad is not closed here: a page replaced by the next ad's would close that ad, which is the one waiting then
     public void Dispose()
     {
         _timer.Stop();
+        _lifetimeCancellationTokenSource.TryCancel();
+        _lifetimeCancellationTokenSource.Dispose();
     }
 }

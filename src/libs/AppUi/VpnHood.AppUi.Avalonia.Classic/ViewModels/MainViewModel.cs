@@ -501,8 +501,10 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 
         // Cleared from the app as it is shown: however its dialog closes - a button, Back, the app closing -
         // it does not come back at the next start. Only by a view in its window, as one out of it, which a late
-        // refresh may still reach, would show it nowhere, and the next view in a window would never have it
-        if (state.LastError != null && state.LastError.Message != _shownErrorMessage && IsPolling) {
+        // refresh may still reach, would show it nowhere, and the next view in a window would never have it. After the
+        // account's read under way, as at a start: its words depend on it, a subscription's or a code's
+        if (state.LastError != null && state.LastError.Message != _shownErrorMessage && IsPolling &&
+            !VhApp.IsAccountReloading) {
             _shownErrorMessage = state.LastError.Message;
             var message = ErrorMessages.For(state.LastError, AppErrors.Context);
             VhApp.Api.App.ClearLastError(CancellationToken.None).Forget("Could not clear the error shown.");

@@ -47,4 +47,11 @@ public class AndroidUiContext(IActivityEvent activityEvent) : IUiContext
             return false;
         }
     }
+
+    /// <inheritdoc/>
+    /// <remarks>It is the activity's own word (<see cref="IActivityEvent.FullyDrawn"/>).</remarks>
+    public Task WaitForFullyDrawn(CancellationToken cancellationToken)
+    {
+        return activityEvent.FullyDrawn.WaitAsync(cancellationToken);
+    }
 }

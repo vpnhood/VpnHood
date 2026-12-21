@@ -105,12 +105,14 @@ public class App(IntPtr javaReference, JniHandleOwnership transfer)
             });
         }
 
-        // the internal ad: CONNECT's film where the build packed it, else the still page the UI shows
+        // the internal ad: the still page the UI shows, with CONNECT's video first where the build packed it
         items.Add(new AppAdProviderItem {
-            AdProvider = InternalVideoAdProvider.IsPacked() ? new InternalVideoAdProvider() : new InternalInAdProvider(),
+            AdProvider = new InternalInAdProvider {
+                VideoAssetPath = ConnectAppOptions.InternalAdVideoAssetPath,
+                VideoBackgroundColor = ConnectAppOptions.InternalAdVideoBackgroundColor
+            },
             ProviderName = "InternalAd"
         });
-
 
         /*var initializeTimeout = TimeSpan.FromSeconds(5);
         if (InMobiAdProvider.IsAndroidVersionSupported)

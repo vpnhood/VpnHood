@@ -24,7 +24,7 @@ internal static class WindowInsetUtils
     /// <see langword="null"/> result, no background of the UI's is painted.
     /// </param>
     /// <remarks>
-    /// On Android 11 and later the window draws edge to edge and the bars' icons follow the light flags; on Android 10 and
+    /// The bars' icons follow the light flags, and on Android 11 and later the window draws edge to edge; on Android 10 and
     /// later the navigation bar's contrast follows its flag. Until the colour has arrived, nothing of the UI's is painted.
     /// </remarks>
     public static void Configure(Window? window,
@@ -89,8 +89,15 @@ internal static class WindowInsetUtils
 
     private static void SetBarIconAppearance(Window window, bool lightStatusBars, bool lightNavBars)
     {
-        if (!OperatingSystem.IsAndroidVersionAtLeast(30))
+        // by the view's flags before Android 11, whose icons a UI library may have made dark for a day mode it assumed
+        if (!OperatingSystem.IsAndroidVersionAtLeast(30)) {
+            var flags = window.DecorView.SystemUiFlags;
+            flags &= ~(SystemUiFlags.LightStatusBar | SystemUiFlags.LightNavigationBar);
+            if (lightStatusBars) flags |= SystemUiFlags.LightStatusBar;
+            if (lightNavBars) flags |= SystemUiFlags.LightNavigationBar;
+            window.DecorView.SystemUiFlags = flags;
             return;
+        }
 
         var insetsController = window.DecorView.WindowInsetsController;
         if (insetsController == null)

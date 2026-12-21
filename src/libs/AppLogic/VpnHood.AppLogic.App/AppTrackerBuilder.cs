@@ -70,6 +70,31 @@ internal static class AppTrackerBuilder
         };
     }
 
+    // A step that did not come is left out
+    public static TrackEvent BuildStart(AppStartTimes startTimes)
+    {
+        var parameters = new Dictionary<string, object?> {
+            { "app_ms", ToStartValue(startTimes.App) },
+            { "is_cold", startTimes.IsCold }
+        };
+
+        if (startTimes.Window is { } window)
+            parameters.Add("window_ms", ToStartValue(window));
+        if (startTimes.Page is { } page)
+            parameters.Add("page_ms", ToStartValue(page));
+        if (startTimes.Left is { } left)
+            parameters.Add("left_ms", ToStartValue(left));
+
+        return new TrackEvent { EventName = "vh_app_start", Parameters = parameters };
+    }
+
+    // In milliseconds, to a tenth of a second and up to a minute, as a process Android froze in the background comes back
+    // hours later: few enough values for Google Analytics to keep each apart, and to read a percentile from
+    private static int ToStartValue(TimeSpan time)
+    {
+        return (int)Math.Round(Math.Min(time.TotalSeconds, 60) * 10, MidpointRounding.AwayFromZero) * 100;
+    }
+
     public static TrackEvent BuildUserReview(int rating, string reviewText)
     {
         return new TrackEvent {

@@ -32,21 +32,37 @@ public class UpdateReadyReceiver : BroadcastReceiver
     private const int NotificationId = 3501;
 
     /// <inheritdoc/>
-    /// <remarks>A tap on the notification opens the app, whose notice shows Install; a failure is logged.</remarks>
+    /// <remarks>
+    /// A tap on the notification opens the app, whose notice shows Install; a failure is logged. It starts the app where
+    /// Android started the process for this broadcast alone, off the main thread.
+    /// </remarks>
     public override void OnReceive(Context? context, Intent? intent)
     {
-        try {
-            if (context is null || !VpnHoodApp.IsInit || IsAppInFront())
-                return;
+        if (context is null || IsAppInFront())
+            return;
 
-            if (VpnHoodApp.Instance.Services.UpdaterService?.Status.UpdateState?.Stage != AppUpdateStage.Downloaded)
-                return;
+        // Android keeps the process until Finish
+        var pendingResult = GoAsync();
+        _ = Task.Run(async () => {
+            try {
+                await ShowIfReady(context, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex) {
+                VhLogger.Instance.LogError(ex, "Could not tell the person that the update is ready.");
+            }
+            finally {
+                pendingResult?.Finish();
+            }
+        });
+    }
 
+    private static async Task ShowIfReady(Context context, CancellationToken cancellationToken)
+    {
+        await VpnHoodAndroidApp.StartAsync(cancellationToken).ConfigureAwait(false);
+
+        // the person may have opened the app meanwhile
+        if (!IsAppInFront() && VpnHoodApp.Instance.Services.UpdaterService?.Status.UpdateState?.Stage == AppUpdateStage.Downloaded)
             Show(context, VpnHoodApp.Instance.Resources.Strings.UpdateReadyToInstall);
-        }
-        catch (Exception ex) {
-            VhLogger.Instance.LogError(ex, "Could not tell the person that the update is ready.");
-        }
     }
 
     private static bool IsAppInFront()

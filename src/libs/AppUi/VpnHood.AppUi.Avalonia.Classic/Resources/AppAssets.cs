@@ -1,5 +1,4 @@
 ﻿using System.Collections.Concurrent;
-using Avalonia;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using VpnHood.AppUi.Avalonia.Classic.Helpers;
@@ -19,19 +18,17 @@ public static class AppAssets
     private static IAssetProvider? _assets;
     private static IReadOnlyList<byte[]>? _fontFiles;
     private static bool _fontsRegistered;
+    private static bool _isRegisterPending; // the look was loaded before the fonts were read
     private static readonly ConcurrentDictionary<string, Task<Bitmap?>> Bitmaps = new();
     private static readonly Lock BitmapRetryLock = new();
 
     private static IAssetProvider Assets => _assets ?? throw new InvalidOperationException(
         $"The assets have not been prepared: {nameof(AppAssets)}.{nameof(PrepareAsync)} runs before the first view.");
 
-    public static bool IsPrepared => _fontFiles != null;
-
-    // The provider, and the fonts out of it - every face fonts/index.json names, and in a browser
-    // those of browser-fonts/ too, which an app leaves unread - which every page's text needs before
-    // it is drawn. Registered at once where Avalonia is already up (Android, whose Application starts
-    // before its activity prepares the content); otherwise Initialize registers them as the styles
-    // that name them are read.
+    // The provider, and the files of the fonts out of it - every face fonts/index.json names, and in a
+    // browser those of browser-fonts/ too, which an app leaves unread - which every page's text needs
+    // before it is drawn. On any thread: the look registers them as it loads, on the UI's, or, where it loaded first,
+    // this does, on the thread that read them, as the desktop's message window always had them.
     public static async Task PrepareAsync(IAssetProvider assets, CancellationToken cancellationToken)
     {
         _assets = assets;
@@ -41,7 +38,7 @@ public static class AppAssets
             await ReadFonts(assets, AppFonts.BrowserIndexPath, AppFonts.BrowserFolderName, files, cancellationToken).ConfigureAwait(false);
 
         _fontFiles = files;
-        if (Application.Current != null)
+        if (_isRegisterPending)
             RegisterFonts();
     }
 
@@ -55,13 +52,18 @@ public static class AppAssets
         }
     }
 
+    // The fonts to Avalonia, at once or, where the look loads before they are read, as they are: a desktop's message
+    // starts Avalonia first, so that fonts that cannot be read leave it Avalonia's own
     public static void RegisterFonts()
     {
         if (_fontsRegistered)
             return;
 
-        AppFontCollection.Register(_fontFiles ?? throw new InvalidOperationException(
-            $"The fonts have not been read: {nameof(AppAssets)}.{nameof(PrepareAsync)} runs before the first view."));
+        _isRegisterPending = _fontFiles == null;
+        if (_fontFiles == null)
+            return;
+
+        AppFontCollection.Register(_fontFiles);
         _fontsRegistered = true;
     }
 

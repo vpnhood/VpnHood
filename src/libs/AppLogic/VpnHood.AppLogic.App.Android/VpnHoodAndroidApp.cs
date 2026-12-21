@@ -17,12 +17,20 @@ namespace VpnHood.AppLogic.App.Android;
 /// <remarks>
 /// Android starts the head's application in every process of the package, the VPN service's and the Quick Settings
 /// tile's too; only the app's own process builds anything, so the init params come as a factory, called only there.
+/// Android may also start the app's own process with nobody looking, as for a library's job, so a host sets the process
+/// up as its application is created (<see cref="SetUp"/>), and starts the app where something needs it
+/// (<see cref="StartAsync"/>). One whose UI needs the app at once does both by <see cref="Init"/>.
 /// </remarks>
 public class VpnHoodAndroidApp : Singleton<VpnHoodAndroidApp>
 {
     // One start or dispose at a time, from the look for the registered host through its registration: two starts at
     // once make one host, which owns the app it made, and a dispose never lands between the look and the start
     private static readonly Lock LifecycleLock = new();
+
+    // the shared start's, which the main thread asks for: never the one above, which the pool holds as the app starts
+    private static readonly Lock StartLock = new();
+    private static Task<VpnHoodAndroidApp>? _startTask;
+    private static Func<AppInitParams>? _initParamsFactory;
     private static bool _isProcessSetUp; // the process's handler and log sinks, which outlive every start
     private readonly VpnHoodApp? _app;
     private readonly bool _isOverOutsideApp;
@@ -35,6 +43,44 @@ public class VpnHoodAndroidApp : Singleton<VpnHoodAndroidApp>
         _app = app;
         _isOverOutsideApp = isOverOutsideApp;
         Register();
+    }
+
+    /// <summary>
+    /// Sets up the process for the app, its log and the report of an error nobody catches, and starts nothing: the app
+    /// starts as <see cref="StartAsync"/> is first called.
+    /// </summary>
+    /// <param name="initParamsFactory">Makes the head's init params, called only where the app starts.</param>
+    /// <remarks>Call it on the main thread as the process's application is created, before any other thread runs.</remarks>
+    public static void SetUp(Func<AppInitParams> initParamsFactory)
+    {
+        _initParamsFactory = initParamsFactory;
+
+        // once a process: a start that failed, or one after a dispose, would add each again
+        if (!Interlocked.Exchange(ref _isProcessSetUp, true))
+            SetUpProcess();
+    }
+
+    /// <summary>
+    /// Starts the app as <see cref="Init"/> does, off the calling thread and once for every caller, with the init params
+    /// of <see cref="SetUp"/>.
+    /// </summary>
+    /// <param name="cancellationToken">Ends this caller's wait; the start goes on for the others.</param>
+    /// <returns>A task whose result is the app's Android host. It throws what <see cref="Init"/> does.</returns>
+    /// <remarks>A start that failed is tried again by the next call.</remarks>
+    /// <exception cref="InvalidOperationException">The process has not been set up.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    public static Task<VpnHoodAndroidApp> StartAsync(CancellationToken cancellationToken)
+    {
+        var initParamsFactory = _initParamsFactory ?? throw new InvalidOperationException(
+            $"The process has not been set up. Its application must call {nameof(SetUp)} as it is created.");
+
+        // one that has ended gives its host again by a look, or starts the app anew where it failed or its app has gone
+        lock (StartLock) {
+            if (_startTask is null or { IsCompleted: true })
+                _startTask = Task.Run(() => Init(initParamsFactory), CancellationToken.None);
+
+            return _startTask.WaitAsync(cancellationToken);
+        }
     }
 
     /// <summary>
@@ -62,6 +108,7 @@ public class VpnHoodAndroidApp : Singleton<VpnHoodAndroidApp>
     /// </exception>
     public static VpnHoodAndroidApp Init(Func<AppInitParams> initParamsFactory)
     {
+        SetUp(initParamsFactory);
         lock (LifecycleLock)
             return TakeRegistered() ?? Start(initParamsFactory);
     }
@@ -84,22 +131,6 @@ public class VpnHoodAndroidApp : Singleton<VpnHoodAndroidApp>
     // under the lock
     private static VpnHoodAndroidApp Start(Func<AppInitParams> initParamsFactory)
     {
-        // once a process: a start that failed, or one after a dispose, would add each again
-        if (!Interlocked.Exchange(ref _isProcessSetUp, true)) {
-            WarmUpRunnables();
-            AndroidEnvironment.UnhandledExceptionRaiser += OnUnhandledExceptionRaiser;
-
-            // every process of the package logs to logcat, through its console, and to a debugger; the
-            // VPN service's own process gets its log file from its host (VpnServiceHost). Without the
-            // time, which logcat stamps on each line
-            VhLogger.AddProvider(new ConsoleLoggerProvider(includeTime: false));
-            VhLogger.AddProvider(new TraceLoggerProvider(includeTime: false));
-
-            // it throws where the head has set one of its own, which then stays
-            VhInvoker.TryInvoke("take the background threads' unhandled exceptions", LogLevel.Warning,
-                () => ExceptionHandling.SetUnhandledExceptionHandler(ReportUnhandledException));
-        }
-
         // do not init in any process but the app's own: the VPN service's, the tile's, or any other a library adds
         if (!AndroidDevice.IsMainProcess)
             return new VpnHoodAndroidApp(app: null, isOverOutsideApp: false);
@@ -136,6 +167,22 @@ public class VpnHoodAndroidApp : Singleton<VpnHoodAndroidApp>
 
         var app = VpnHoodApp.Init(AndroidDevice.Create(), options);
         return new VpnHoodAndroidApp(app, isOverOutsideApp: false);
+    }
+
+    private static void SetUpProcess()
+    {
+        WarmUpRunnables();
+        AndroidEnvironment.UnhandledExceptionRaiser += OnUnhandledExceptionRaiser;
+
+        // every process of the package logs to logcat, through its console, and to a debugger; the
+        // VPN service's own process gets its log file from its host (VpnServiceHost). Without the
+        // time, which logcat stamps on each line
+        VhLogger.AddProvider(new ConsoleLoggerProvider(includeTime: false));
+        VhLogger.AddProvider(new TraceLoggerProvider(includeTime: false));
+
+        // it throws where the head has set one of its own, which then stays
+        VhInvoker.TryInvoke("take the background threads' unhandled exceptions", LogLevel.Warning,
+            () => ExceptionHandling.SetUnhandledExceptionHandler(ReportUnhandledException));
     }
 
     // .NET for Android 11 registers a callback's delegate without a lock (dotnet/android#13894, mended in its servicing

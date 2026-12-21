@@ -7,6 +7,7 @@ using VpnHood.Core.Client.Devices.Abstractions.UiContexts;
 using VpnHood.Net.Toolkit.Extensions;
 using VpnHood.Net.Toolkit.Monitoring;
 using VpnHood.AppLogic.Abstractions.Ads.AdExceptions;
+using InternalAdVideo = VpnHood.AppLogic.Api.Ads.InternalAdVideo;
 
 namespace VpnHood.AppLogic.App.Services.Ads;
 
@@ -63,6 +64,11 @@ internal class AppAdService
     public bool IsWaitingForInternalAd => ActiveInternalAdProvider != null;
     public void InternalAdDismiss(ShowAdResult showAdResult) => ActiveInternalAdProvider?.Dismiss(showAdResult);
     public void InternalAdError(Exception exception) => ActiveInternalAdProvider?.SetException(exception);
+
+    // the waiting ad's video, which a UI whose host plays one shows before the ad's page
+    public InternalAdVideo? InternalAdVideo => ActiveInternalAdProvider is { VideoAssetPath: { } assetPath } provider
+        ? new InternalAdVideo { AssetPath = assetPath, BackgroundColor = provider.VideoBackgroundColor.ToArgb() }
+        : null;
 
     public bool CanShowInterstitial => _adProviderItems.Any(x => x.AdProvider.AdType == AdType.InterstitialAd);
     public bool CanShowRewarded => _adProviderItems.Any(x => x.AdProvider.AdType == AdType.RewardedAd);

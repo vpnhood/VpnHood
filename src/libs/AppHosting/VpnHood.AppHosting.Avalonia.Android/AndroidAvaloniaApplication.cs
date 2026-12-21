@@ -1,8 +1,11 @@
-﻿using Android.Runtime;
+﻿using System.Runtime.ExceptionServices;
+using Android.OS;
+using Android.Runtime;
 using Avalonia.Android;
+// this file sits in a namespace called Avalonia, so the framework type needs an explicit name
+using AvaloniaApplication = Avalonia.Application;
 using VpnHood.AppLogic.App;
 using VpnHood.AppLogic.App.Android;
-using VpnHood.Net.Toolkit.Extensions;
 
 namespace VpnHood.AppHosting.Avalonia.Android;
 
@@ -11,9 +14,9 @@ namespace VpnHood.AppHosting.Avalonia.Android;
 /// (<see cref="CreateInitParams"/>), and carries only what the system reads, its <c>[Application]</c> attribute.
 /// </summary>
 /// <remarks>
-/// It starts the app before Avalonia: the platform, then the app's API handed to the UI, then Avalonia. Android makes it
-/// in every process of the package, the VPN service's and the Quick Settings tile's too, where neither the app nor
-/// Avalonia starts, as they would only lengthen those processes' start. A head that must do something before all this
+/// Android makes it in every process of the package, the VPN service's and the Quick Settings tile's too, and in the app's
+/// own also for a library's job, with nobody looking: so it starts neither the app nor Avalonia, which start with the
+/// first activity (<see cref="AndroidAvaloniaMainActivity{TUi}"/>). A head that must do something before all this
 /// overrides <see cref="OnCreate"/> and calls this one after; a tracker needs nothing there, only its factory in the
 /// app's options.
 /// </remarks>
@@ -21,35 +24,91 @@ namespace VpnHood.AppHosting.Avalonia.Android;
 /// <param name="javaReference">The handle of the Java object.</param>
 /// <param name="transfer">How the handle is owned.</param>
 public abstract class AndroidAvaloniaApplication<TUi>(IntPtr javaReference, JniHandleOwnership transfer)
-    : AvaloniaAndroidApplication<TUi>(javaReference, transfer)
+    : AvaloniaAndroidApplication<TUi>(javaReference, transfer), IAndroidAvaloniaApplication
     where TUi : VpnHoodAvaloniaAppBase, IAvaloniaUi, new()
 {
+    private readonly Handler _mainHandler =
+        new(Looper.MainLooper ?? throw new InvalidOperationException("Android gave no main looper."));
+
+    private AndroidStartReporter? _startReporter; // once Avalonia has been started
+    private bool _isUiStarted;
+    private bool _isUiReady;
+    private readonly List<Action> _uiReadyActions = []; // until the UI is ready
+
     /// <summary>Creates the head's init params, asked for only in the app's own process.</summary>
     /// <returns>The init params.</returns>
     protected abstract AppInitParams CreateInitParams();
 
     /// <inheritdoc/>
-    /// <remarks>
-    /// In the app's own process it starts the app and hands the UI the app's API before Avalonia starts; in the package's
-    /// other processes it starts neither.
-    /// </remarks>
-    /// <exception cref="InvalidOperationException">
-    /// The process's or the package's identity cannot be read; or, in the app's own process, Android names no cache folder,
-    /// the init params name no storage folder, the platform has no local app data folder, Android names no folder kept out
-    /// of backups, or a debug build's storage check fails.
-    /// </exception>
+    /// <remarks>It sets the process up, its log and the report of an error nobody catches, and starts nothing.</remarks>
+    /// <exception cref="InvalidOperationException">The process's identity cannot be read.</exception>
     public override void OnCreate()
     {
-        // Avalonia's first class check opens the user's culture's ICU collator on the main thread
-        // (AvaloniaUI/Avalonia#22582). Opening it ahead, on a background thread, was tried and
-        // dropped: on budget phones the collator takes 0.1-0.15 s of a 9.5 s first start. Moving the
-        // app's own start work to a worker beside Avalonia's setup slowed that setup by more than it saved.
-        VpnHoodAndroidApp.Init(CreateInitParams);
-        if (!VpnHoodApp.IsInit)
-            return; // Avalonia's OnCreate starts it; Android's own does nothing
+        VpnHoodAndroidApp.SetUp(CreateInitParams);
+    }
 
-        AvaloniaUiHosting.InitAsync<TUi>(VpnHoodApp.Instance.Api, CancellationToken.None).VhWaitSync();
+    void IAndroidAvaloniaApplication.StartAvalonia()
+    {
+        if (_startReporter != null)
+            return;
+
+        // Avalonia's own OnCreate is its start; Android's, under it, does nothing
+        _startReporter = new AndroidStartReporter();
         base.OnCreate();
+    }
+
+    private AndroidStartReporter StartReporter => _startReporter ??
+                                                  throw new InvalidOperationException("Avalonia has not been started.");
+
+    AndroidStartReporter IAndroidAvaloniaApplication.StartReporter => StartReporter;
+
+    void IAndroidAvaloniaApplication.StartUi()
+    {
+        if (_isUiStarted)
+            return;
+
+        _isUiStarted = true;
+        _ = Task.Run(() => StartApp(CancellationToken.None));
+    }
+
+    void IAndroidAvaloniaApplication.WhenUiReady(Action action)
+    {
+        if (_isUiReady)
+            _mainHandler.Post(action);
+        else
+            _uiReadyActions.Add(action);
+    }
+
+    // On the pool, the part that takes a slow phone seconds. A failure is thrown on the main thread, where it ends the
+    // process and is reported
+    private async Task StartApp(CancellationToken cancellationToken)
+    {
+        try {
+            await VpnHoodAndroidApp.StartAsync(cancellationToken).ConfigureAwait(false);
+            AvaloniaUiHosting.VideoPlayer = new AndroidAssetVideoPlayer();
+            await AvaloniaUiHosting.StartAsync<TUi>(VpnHoodApp.Instance.Api, VpnHoodApp.Instance.UiAssetProvider,
+                cancellationToken).ConfigureAwait(false);
+
+            _mainHandler.Post(LoadLook);
+        }
+        catch (Exception ex) {
+            _mainHandler.Post(() => ExceptionDispatchInfo.Throw(ex));
+        }
+    }
+
+    private void LoadLook()
+    {
+        var ui = AvaloniaApplication.Current as VpnHoodAvaloniaAppBase ??
+                 throw new InvalidOperationException("Avalonia has not been started for the app's UI.");
+
+        ui.LoadLook();
+        _isUiReady = true;
+        StartReporter.AppStarted();
+
+        foreach (var action in _uiReadyActions)
+            _mainHandler.Post(action);
+
+        _uiReadyActions.Clear();
     }
 
     /// <inheritdoc/>

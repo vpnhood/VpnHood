@@ -291,6 +291,49 @@ public class AllowAnonymousTrackerTest : TestAppBase
         Assert.IsFalse(tracker.IsEnabled);
     }
 
+    // The opening's times, to a tenth of a second and up to a minute, a step that did not come left out
+    [TestMethod]
+    public async Task The_start_is_reported_with_its_steps()
+    {
+        RecordingTrackerFactory.Made.Clear();
+        await using var app = TestAppHelper.CreateClientApp(CreateAppOptions());
+        AcceptTerms(app);
+        var tracker = MadeTrackers().First();
+
+        app.TrackStart(new AppStartTimes {
+            Window = TimeSpan.FromMilliseconds(849),
+            App = TimeSpan.FromMilliseconds(1250),
+            Page = TimeSpan.FromMilliseconds(12_340),
+            Left = null,
+            IsCold = true
+        });
+
+        app.TrackStart(new AppStartTimes {
+            Window = null,
+            App = TimeSpan.FromHours(3), // a process Android froze in the background, come back
+            Page = null,
+            Left = TimeSpan.FromMilliseconds(610),
+            IsCold = false
+        });
+
+        var starts = tracker.TrackEvents.ToArray().Where(x => x.EventName == "vh_app_start").ToArray();
+        Assert.HasCount(2, starts);
+        Assert.AreEqual(800, starts[0].Parameters["window_ms"]);
+        Assert.AreEqual(1300, starts[0].Parameters["app_ms"]);
+        Assert.AreEqual(12_300, starts[0].Parameters["page_ms"]);
+        Assert.IsFalse(starts[0].Parameters.ContainsKey("left_ms"));
+        Assert.AreEqual(true, starts[0].Parameters["is_cold"]);
+        Assert.IsFalse(starts[1].Parameters.ContainsKey("window_ms"));
+        Assert.IsFalse(starts[1].Parameters.ContainsKey("page_ms"));
+        Assert.AreEqual(60_000, starts[1].Parameters["app_ms"]);
+        Assert.AreEqual(600, starts[1].Parameters["left_ms"]);
+
+        app.UserSettings.AllowAnonymousTracker = false;
+        app.SettingsService.Save();
+        app.TrackStart(new AppStartTimes { Window = null, App = TimeSpan.Zero, Page = null, Left = null, IsCold = true });
+        Assert.HasCount(2, tracker.TrackEvents.ToArray().Where(x => x.EventName == "vh_app_start").ToArray());
+    }
+
     // A Release build with two factories, so the app and the VPN service each make a composite of two.
     private AppOptions CreateAppOptions(string? storagePath = null)
     {

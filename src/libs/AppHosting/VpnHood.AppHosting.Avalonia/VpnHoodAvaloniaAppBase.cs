@@ -11,8 +11,10 @@ namespace VpnHood.AppHosting.Avalonia;
 /// <summary>Represents the Avalonia application a VpnHood UI derives from: one view, whatever hosts it.</summary>
 /// <remarks>
 /// A single-view host, as Android, tvOS or a browser, gets it as the main view; a desktop host gets it in a window that
-/// cannot be resized or maximized, in the shape the UI states (<see cref="WindowFit"/>), fitted to its screen. The head
-/// gives the UI the app's API before this runs, and configures it before the view is made; the views read nothing else.
+/// cannot be resized or maximized, in the shape the UI states (<see cref="WindowFit"/>), fitted to its screen. The host
+/// gives the UI the app's API, and configures it, before its look is loaded and its view is made; the views read nothing
+/// else. That is before Avalonia starts, but on Android, whose host starts Avalonia first, then loads the look and makes
+/// a view for each activity by itself.
 /// </remarks>
 public abstract class VpnHoodAvaloniaAppBase : Application
 {
@@ -74,10 +76,31 @@ public abstract class VpnHoodAvaloniaAppBase : Application
     /// <remarks>It is called on the UI thread, once the view is made.</remarks>
     public abstract Task QuickLaunch(CancellationToken cancellationToken);
 
+    /// <summary>Loads the UI's look: its palettes, its fonts and its styles. The default loads none.</summary>
+    /// <remarks>
+    /// It is called once, on the UI thread, before the UI's first view, with the app's API given to the UI; a window with
+    /// no app to show, and Avalonia's designer, have it called with none.
+    /// </remarks>
+    protected internal virtual void LoadLook()
+    {
+    }
+
+    // Android's: its host starts Avalonia before the app, whose options name the look and whose API the views read, so it
+    // does the rest itself once the app has started (LoadLook, CreateConfiguredMainView)
+    private bool IsHostedByActivities => ApplicationLifetime is IActivityApplicationLifetime;
+
+    /// <inheritdoc/>
+    /// <remarks>It loads the UI's look, but on Android, where the app has not started yet.</remarks>
+    public sealed override void Initialize()
+    {
+        if (!IsHostedByActivities)
+            LoadLook();
+    }
+
     /// <inheritdoc/>
     /// <remarks>
-    /// It gives the host's lifetime the UI's view, as that lifetime takes one; Avalonia's designer, which makes the UI with
-    /// no app, gets none.
+    /// It gives the host's lifetime the UI's view, as that lifetime takes one; Android's, and Avalonia's designer, which
+    /// makes the UI with no app, get none.
     /// </remarks>
     /// <exception cref="InvalidOperationException">
     /// The UI has the app's API but has not been configured, and the host's lifetime takes its view at once, as a desktop's
@@ -85,8 +108,8 @@ public abstract class VpnHoodAvaloniaAppBase : Application
     /// </exception>
     public override void OnFrameworkInitializationCompleted()
     {
-        // Avalonia's designer makes the UI with no app and gives it no API: it gets no view.
-        if (AvaloniaUiHosting.IsInit)
+        // Avalonia's designer makes the UI with no app and gives it no API: it gets no view
+        if (AvaloniaUiHosting.IsInit && !IsHostedByActivities)
             ShowMainView();
         base.OnFrameworkInitializationCompleted();
     }
@@ -102,13 +125,6 @@ public abstract class VpnHoodAvaloniaAppBase : Application
                     Background = ThemeBrush("BackgroundBrush"),
                     Content = CreateConfiguredMainView()
                 };
-                break;
-
-            // Android, whose lifetime is both of these: the activity makes the view as it is
-            // made, which is after it has named the assets folder the view draws from - this
-            // runs earlier, from the process's Application - so it gets the factory, not a view
-            case IActivityApplicationLifetime activity:
-                activity.MainViewFactory = CreateConfiguredMainView;
                 break;
 
             case ISingleViewApplicationLifetime singleView:
@@ -129,12 +145,12 @@ public abstract class VpnHoodAvaloniaAppBase : Application
     }
 
     // The view, once the head has prepared the UI: the folder it draws from, and the app configured
-    // for it (AvaloniaUiHosting.PrepareAsync).
-    private Control CreateConfiguredMainView()
+    // for it (AvaloniaUiHosting.StartAsync).
+    internal Control CreateConfiguredMainView()
     {
         if (!AvaloniaUiHosting.IsConfigured)
             throw new InvalidOperationException(
-                $"The UI has not been configured. A head must call {nameof(AvaloniaUiHosting)}.{nameof(AvaloniaUiHosting.PrepareAsync)} before the view is made.");
+                $"The UI has not been configured. A head must call {nameof(AvaloniaUiHosting)}.{nameof(AvaloniaUiHosting.StartAsync)} before the view is made.");
 
         var view = CreateMainView();
         return IsTvUi ? new TvScreenFit { Child = view } : view;

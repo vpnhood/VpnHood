@@ -49,7 +49,7 @@ On builds with analytics, when analytics is on, the following is collected:
 - OS name and version
 - Device model (if applicable)
 - Device architecture and browser engine
-- Session start time and duration, and the app screens you visit
+- Session start time and duration, how long the app takes to open, and the app screens you visit
 - Connection results — the server location you chose, whether the connection succeeded, and the server address used
 - Usage totals: the amount of VPN traffic and the number of connections, never what they carried; our VPN servers report them too, with the server used and the access key's identifier and name
 - Ad results, on the Google Play and Galaxy Store builds: which ad network served an ad, and whether it was shown, clicked, closed, or failed

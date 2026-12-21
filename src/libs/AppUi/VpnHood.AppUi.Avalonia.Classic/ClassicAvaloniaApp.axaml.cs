@@ -48,16 +48,15 @@ public class ClassicAvaloniaApp : VpnHoodAvaloniaAppBase, IAvaloniaUi
     // the words the desktop host shows around this UI: the tray's, the taskbar button's, its message's
     public override IDesktopStrings DesktopStrings { get; } = new ClassicDesktopStrings();
 
-    // The app the pages read: before Avalonia starts, as its features decide the theme.
+    // The app the pages read: before the look is loaded, as the app's options name it.
     public static Task InitAsync(VpnHoodApi api, CancellationToken cancellationToken)
     {
         return VhApp.Init(api, cancellationToken);
     }
 
-    // What this UI needs before its first view, out of the store the head hands in: the words, and
-    // the fonts. The head calls it, so the moment is the head's - on Android before the activity's
-    // view, from a browser page once the API is up - and the fonts are registered as soon as
-    // Avalonia can take them (AppAssets.PrepareAsync).
+    // What this UI needs before its first view, out of the store the head hands in: the words, and the
+    // fonts' files, which are registered as the look is loaded. The head calls it, so the moment is the
+    // head's, and the thread: on Android the pool's, from a browser page once the API is up.
     public static async Task PrepareContentAsync(IAssetProvider assets, CancellationToken cancellationToken)
     {
         await Strings.InitAsync(assets, cancellationToken).ConfigureAwait(false);
@@ -71,15 +70,10 @@ public class ClassicAvaloniaApp : VpnHoodAvaloniaAppBase, IAvaloniaUi
         return VhApp.Configure(AvailableCultures, cancellationToken);
     }
 
-    public override void Initialize()
+    protected override void LoadLook()
     {
-        // The fonts of the store, before the styles that name them are read with the XAML below -
-        // where the head has prepared the content by now (a desktop host, iOS, a browser).
-        // Android's Application starts Avalonia before its activity prepares the content - and in
-        // processes that never get one - so there the preparing registers them itself, before the
-        // activity's view.
-        if (AppAssets.IsPrepared)
-            AppAssets.RegisterFonts();
+        // the fonts of the store, before the styles that name them are read with the XAML below
+        AppAssets.RegisterFonts();
 
         // The palettes first, both of them, and only then the XAML: the styles it loads name their
         // keys with StaticResource, which is read as they load and never again - so a palette that

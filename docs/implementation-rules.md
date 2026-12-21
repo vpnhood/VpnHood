@@ -24,7 +24,9 @@ them before implementing. A rule that no longer holds is deleted here, not kept 
    Compatibility code, what stays only so older callers keep working - an old option, an old name, an
    old protocol - carries a dated remark, never a `todo:`, which would list it among the todos:
    `Compatibility (YYYY-MM): <who still calls it>; drop <when>`, so it can be found and removed.
-6. What only one head needs stays in that head, as a tiny helper, not as wiring across AppLogic.
+6. What only one head needs is configuration that head gives, never logic: a provider, a value or a flag, passed in
+   from the platform's own code where the OS decides it (as the Android library fills the device's providers) or from
+   the app's head where the product decides it. What uses it lives in the libraries (rule 27).
 7. Native and OS helpers take names as parameters, never brand constants; a default is brand-neutral,
    and our products override it (`VhAppCommandName`).
 8. A library never enforces the app id's format; it derives from it what the OS needs.
@@ -125,3 +127,14 @@ them before implementing. A rule that no longer holds is deleted here, not kept 
 26. VpnHood.Net.Toolkit is the base every other project builds on, so it references no other project
     of ours. A reference it seems to need is a design question for the owner before it is added; a
     type it would need lives in the project that needs it, or behind an interface of its own there.
+27. A head (`src/apps/<Product>/<Product>.<Platform>.<Channel>`) gives the app its options and its content, and holds
+    no business and no wiring. It gives data (ids, keys, settings, colours, a feature on or off), content (its icon, its
+    store's files, a film or a settings file it packs) and instances a library's package makes for it. It holds no
+    class with behaviour (a provider, a tracker, a service), no choice between implementations, no reach into the UI's
+    pages or another layer's inside, and no start, subscription or call order of a library's. A feature that seems to
+    need code in a head belongs in a library, behind an option the head sets: a second head, a fork or the template
+    then gets it by the same option, copying no code. The product's own project (`<Product>/<Product>`) holds what its
+    heads share the same way, options and never behaviour. Met before it was a rule: the trackers' start, 40 lines in
+    each of CONNECT's Android heads (2026-12-19), and CONNECT's own video ad, whose provider lived in the Play head,
+    reached into the UI for its home, opened nothing on a TV, and could reach the Galaxy Store head only as a copy
+    (2026-12-20).

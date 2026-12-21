@@ -1,6 +1,6 @@
 # VpnHood! CONNECT - Privacy Policy
 
-*Effective: 2026-12-17.*
+*Effective: 2026-12-21.*
 
 **OmegaHood LLC** ("we", "us", or "our") is the controller of the data described in this policy. This policy applies to the official **VpnHood! CONNECT** app and to the VPN servers we operate. Unlike VpnHood! CLIENT, CONNECT comes with its own built-in access and does not let you add another provider's server, so the servers you use are ours and this policy covers them.
 
@@ -64,9 +64,9 @@ Crash reports follow the same switch as analytics, though turning it off takes e
 
 ### Advertisements (Google Play and Galaxy Store builds)
 
-The Google Play and Galaxy Store builds show advertisements, including rewarded ads you may choose to watch to extend a session. Ads are delivered by **Google AdMob**, which collects its own data under Google's policies to select and measure ads. AdMob's own data collection is not controlled by the analytics switch; the ad results our analytics record (above) are. Ads are not shown in every country. You can limit ad personalisation in your Google account settings and in your device's ads settings.
+The Google Play and Galaxy Store builds show advertisements, including rewarded ads you may choose to watch to extend a session. Ads are delivered by **Google AdMob**, which collects its own data under Google's policies to select and measure ads. Through AdMob, other advertising companies may bid to show an ad: to bid, they receive data about the ad request, such as the device's model, an approximate location and, where you allow it, its advertising ID, and they use it under their own policies. Neither AdMob's data collection nor theirs is controlled by the analytics switch; the ad results our analytics record (above) are. Ads are not shown in every country. You can limit ad personalisation in your Google account settings and in your device's ads settings.
 
-In the European Economic Area, the United Kingdom and Switzerland, the app first asks you, in Google's own form, whether AdMob may use your data for ads, such as to personalise them. If you say no, you still see ads, but they are not personalised. You can change your answer at any time in **Settings → Privacy → Ad privacy choices**.
+In the European Economic Area, the United Kingdom and Switzerland, the app first asks you, in Google's own form, whether AdMob and the companies bidding through it, which the form names, may use your data for ads, such as to personalise them. If you say no, you still see ads, but they are not personalised. You can change your answer at any time in **Settings → Privacy → Ad privacy choices**.
 
 On the Galaxy Store build, ads are personalised only if you say yes in that form; everywhere else, it shows only ads that are not personalised.
 
@@ -175,6 +175,7 @@ These companies process data on our behalf or in their own right, and only for t
 - **Google LLC** — Google Analytics, through Firebase on the Google Play and Galaxy Store builds (pseudonymous analytics and ratings, builds other than the App Store's, and the advertising ID, Google Play build), Firebase Crashlytics (crash reports, Google Play and Galaxy Store builds), Google Forms (feedback you choose to send), AdMob (advertising, Google Play and Galaxy Store builds), Google Sign-In (optional accounts, Google Play and Galaxy Store builds), and Google Play billing (purchases, Google Play build)
 - **Apple Inc.** — Sign in with Apple and App Store billing (optional accounts and purchases, App Store build)
 - **Samsung Electronics Co., Ltd.** — Galaxy Store billing (purchases, Galaxy Store build)
+- **Advertising companies bidding through AdMob** — data about each ad request, to bid for and measure ads (Google Play and Galaxy Store builds); Google's consent form names them
 - **Hosting and payment providers** — infrastructure needed to run the VPN and account services, and payment processing for website purchases
 
 They are obliged not to use the data for any purpose other than the one we assign them, except where they act as independent controllers under their own published policies (advertising and payments).
@@ -184,7 +185,7 @@ They are obliged not to use the data for any purpose other than the one we assig
 Where data-protection law requires a legal basis, we rely on:
 
 - **performance of a contract** to provide VPN sessions, accounts, subscriptions, support, and purchases you request;
-- **consent**, where the law requires it, for analytics and crash reports, and for AdMob's use of your data for ads; you may withdraw it at any time by turning analytics off, or under Ad privacy choices. Where the law permits opt-out analytics instead, we rely on the legitimate interests below;
+- **consent**, where the law requires it, for analytics and crash reports, and for the use of your data for ads by AdMob and the companies bidding through it; you may withdraw it at any time by turning analytics off, or under Ad privacy choices. Where the law permits opt-out analytics instead, we rely on the legitimate interests below;
 - **legitimate interests** in securing the Service, enforcing quotas, preventing fraud and abuse, diagnosing faults, improving reliability, and counting from our servers' own records how the Service is used; and
 - **legal obligations and legal claims** for tax and accounting records, lawful requests, preservation duties, and establishing, exercising, or defending claims.
 

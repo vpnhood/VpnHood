@@ -1,6 +1,6 @@
 # VpnHood! CLOUD - Terms of Use
 
-*Effective: 2026-12-19.*
+*Effective: 2026-12-21.*
 
 ## Summary
 
@@ -41,9 +41,9 @@ responsible for what is done over it.
 - **After it,** one invoice a month covers all the project's CLOUD servers. We email it to the project's owners 7 days before it
   has to be paid. The first time, a server's line is an adjustment: it covers the days from the end of its first month to the 1st
   of the next month, so it is not the monthly price. An adjustment of $4 or less goes on the next month's invoice.
-- **Automatic payment.** If you pay with automatic renewal on, you agree that we charge your saved payment method for these servers
-  each month, 3 days before their paid time ends, until you cancel them or turn it off. The invoice's email tells you the amount
-  and the day first.
+- **Automatic payment.** If you choose Recurring Payment on the payment page, you agree that we charge the payment method you pay
+  with for these servers each month, 3 days before their paid time ends, until you cancel them or turn it off. The invoice's email
+  tells you the amount and the day first. If you choose One-Time Payment, each month's invoice is yours to pay.
 - **Not paid, a server stops at once** when its paid time ends, and nobody can connect to it. If you pay within 7 days, it starts
   again, and the new month counts from when the old one ended. After 7 days we delete it, and you owe nothing for it. We email the
   owners before it stops, when it stops, and before we delete it.

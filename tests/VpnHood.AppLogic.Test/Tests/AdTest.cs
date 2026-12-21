@@ -1942,6 +1942,43 @@ public class AdTest : TestAppBase
         Assert.AreEqual(1, adProvider.LoadAdCount);
     }
 
+    // A provider or a consent form that cannot work on the device, as AdMob's on a TV, is left out at the start: the
+    // app offers no ad it could not show and has no form to ask. The TV's heads used to leave AdMob out themselves
+    [TestMethod]
+    public async Task What_the_device_cannot_show_is_left_out()
+    {
+        using var accessManager = await TestHelper.CreateAccessManager();
+        var appOptions = TestAppHelper.CreateAppOptions();
+        appOptions.AdOptions.ConsentProvider = new TestAdConsentProvider { IsSupported = false };
+        appOptions.AdProviderItems = [
+            new AppAdProviderItem {
+                AdProvider = new TestAdProvider(accessManager, AdType.InterstitialAd) { IsSupported = false }
+            },
+            new AppAdProviderItem {
+                AdProvider = new TestAdProvider(accessManager, AdType.RewardedAd) { IsSupported = false }
+            }
+        ];
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+
+        Assert.IsFalse(app.Descriptor.IsAdSupported);
+        Assert.IsFalse(app.Descriptor.IsRewardedAdSupported);
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            app.AdManager.ShowAdPrivacyOptions(AppUiContext.RequiredContext, TestCt));
+    }
+
+    // A preload with no network to fill it, as on a TV whose only ad is the app's own, loads nothing, where it threw
+    // that its route had no provider at each window
+    [TestMethod]
+    public async Task A_preload_with_no_network_loads_nothing()
+    {
+        var appOptions = TestAppHelper.CreateAppOptions();
+        appOptions.AdOptions.PreloadAd = true;
+        appOptions.AdProviderItems = [new AppAdProviderItem { AdProvider = new InternalInAdProvider() }];
+        await using var app = TestAppHelper.CreateClientApp(appOptions);
+
+        await app.AdManager.PreloadAd(AppUiContext.RequiredContext, TestCt);
+    }
+
     [TestMethod]
     public async Task Rewarded_ad_load_has_no_app_time_limit()
     {

@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using VpnHood.AppLogic.Abstractions.Ads;
 using VpnHood.Core.Client.Devices.Abstractions.UiContexts;
 using VpnHood.Core.Client.Devices.Android;
+using VpnHood.Core.Client.Devices.Android.Utils;
 using VpnHood.Net.Toolkit.Extensions;
 using VpnHood.Net.Toolkit.Logging;
 
@@ -50,6 +51,13 @@ public class AdMobConsentProvider : IAdConsentProvider
     /// <inheritdoc/>
     /// <remarks>It is <see langword="true"/> where Google's consent status requires a way back to its form.</remarks>
     public bool IsPrivacyOptionsRequired => AdMobConsent.IsPrivacyOptionsRequired;
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// It is <see langword="false"/> on a TV, which gets no AdMob ad to ask for, and whose remote the form is not made
+    /// for.
+    /// </remarks>
+    public bool IsSupported => !AndroidUtils.IsTv();
 
     /// <inheritdoc/>
     public Task ShowPrivacyOptions(IUiContext uiContext, CancellationToken cancellationToken)

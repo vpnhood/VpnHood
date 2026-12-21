@@ -19,6 +19,12 @@ public interface IAdProvider : IDisposable
     /// </summary>
     bool IsInternal => false;
 
+    /// <summary>
+    /// Gets a value indicating whether the provider can show ads on this device: the app leaves out one that cannot, at
+    /// its start, so it never offers what it could not show, as AdMob's on a TV. The default is <see langword="true"/>.
+    /// </summary>
+    bool IsSupported => true;
+
     /// <summary>Loads an ad, to show it later.</summary>
     /// <param name="uiContext">The app's UI context.</param>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>

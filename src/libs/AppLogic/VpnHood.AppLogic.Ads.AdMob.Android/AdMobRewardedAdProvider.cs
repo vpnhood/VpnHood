@@ -24,6 +24,13 @@ public class AdMobRewardedAdProvider(string adUnitId, bool personalizationRequir
     public string NetworkName => "AdMob";
     /// <inheritdoc/>
     public AdType AdType => AdType.RewardedAd;
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// It is <see langword="false"/> on a TV: AdMob has no ads for a TV, where even Google's own test units answer No
+    /// fill, and its rewarded ad is not made for a remote.
+    /// </remarks>
+    public bool IsSupported => !AndroidUtils.IsTv();
     /// <inheritdoc/>
     public DateTime? AdLoadedTime { get; private set; }
     /// <inheritdoc/>

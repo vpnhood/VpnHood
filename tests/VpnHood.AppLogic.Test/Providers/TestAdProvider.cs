@@ -17,6 +17,7 @@ public class TestAdProvider(TestAccessManager accessManager, AdType adType = AdT
     public string NetworkName => "UnitTestNetwork";
     public AdType AdType => adType;
     public bool IsInternal { get; init; }
+    public bool IsSupported { get; init; } = true;
     public DateTime? AdLoadedTime { get; private set; }
     public TimeSpan AdLifeSpan { get; init; } = TimeSpan.FromMinutes(60);
     public TaskCompletionSource<ShowAdResult>? ShowAdCompletionSource { get; set; }

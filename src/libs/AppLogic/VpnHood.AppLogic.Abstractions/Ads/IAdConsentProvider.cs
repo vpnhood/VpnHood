@@ -11,6 +11,12 @@ namespace VpnHood.AppLogic.Abstractions.Ads;
 /// </remarks>
 public interface IAdConsentProvider
 {
+    /// <summary>
+    /// Gets a value indicating whether the network's form can be shown on this device: the app leaves out one that cannot,
+    /// at its start, as AdMob's on a TV. The default is <see langword="true"/>.
+    /// </summary>
+    bool IsSupported => true;
+
     /// <summary>Shows the network's form, where one is due and not answered yet.</summary>
     /// <param name="uiContext">The app's UI context.</param>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>

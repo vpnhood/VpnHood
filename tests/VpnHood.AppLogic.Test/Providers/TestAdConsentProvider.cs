@@ -9,6 +9,7 @@ public class TestAdConsentProvider : IAdConsentProvider
     public TimeSpan ReadingTime { get; set; }
     public bool IsGathered { get; private set; }
     public Action? GatherCallback { get; set; }
+    public bool IsSupported { get; init; } = true;
 
     public async Task GatherConsent(IUiContext uiContext, CancellationToken cancellationToken)
     {

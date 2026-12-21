@@ -13,7 +13,6 @@ using VpnHood.AppLogic.Stores.GalaxyStore.Billing;
 using VpnHood.AppLogic.Portal;
 using VpnHood.AppHosting.Avalonia.Android;
 using VpnHood.AppUi.Avalonia.Classic;
-using VpnHood.Core.Client.Devices.Android.Utils;
 using VpnHood.Net.Toolkit.Logging;
 
 namespace VpnHood.App.Connect.Android.Samsung;
@@ -57,8 +56,6 @@ public class App(IntPtr javaReference, JniHandleOwnership transfer)
     private static AppOptions CreateAppOptions(AppOptionsContext context, ConnectAppConfigs appConfigs)
     {
         var options = ConnectAppOptions.Create(context, appConfigs);
-        // AdMob has no ads for a TV, as on Play: a TV shows the internal ad alone.
-        var useAdMob = !AndroidUtils.IsTv();
         options.Premium = ConnectAppOptions.CreatePremium(allowImportAccessCode: true, isPurchaseUrlSupported: false);
         options.AccountProvider = CreateAppAccountProvider(appConfigs, context);
         options.UserReviewProvider = new GalaxyStoreInAppUserReviewProvider();
@@ -68,12 +65,12 @@ public class App(IntPtr javaReference, JniHandleOwnership transfer)
             // the app has seen the update for 3 days, as Play's screen comes
             PromptDelay = TimeSpan.FromDays(3)
         };
-        options.AdProviderItems = CreateAppAdProviderItems(appConfigs, useAdMob);
+        options.AdProviderItems = CreateAppAdProviderItems(appConfigs);
         options.AdOptions = new AppAdOptions {
-            PreloadAd = useAdMob,
+            PreloadAd = true,
             RejectAdBlocker = true,
             AllowedPrivateDnsProviders = AppAdOptions.NonAdBlockingDnsProviders,
-            ConsentProvider = useAdMob ? new AdMobConsentProvider() : null
+            ConsentProvider = new AdMobConsentProvider()
         };
         // usage data and crash reports to Firebase, as on Play, while the person shares usage data
         options.TrackerFactories = [new FirebaseAnalyticsTrackerFactory()];
@@ -84,26 +81,24 @@ public class App(IntPtr javaReference, JniHandleOwnership transfer)
     // so a build without the private settings still has ads to test with. Galaxy Store allows no ads based
     // on user data without the person's yes (distribution guide 3.1.7), so they are non-personalized unless
     // the person has answered Google's consent form, which asks only where the law wants it.
-    private static AppAdProviderItem[] CreateAppAdProviderItems(ConnectAppConfigs appConfigs, bool useAdMob)
+    private static IReadOnlyList<AppAdProviderItem> CreateAppAdProviderItems(ConnectAppConfigs appConfigs)
     {
         var items = new List<AppAdProviderItem>();
-        if (useAdMob) {
-            items.Add(new AppAdProviderItem {
-                AdProvider = AdMobInterstitialAdProvider.Create(appConfigs.AdMobSamsungInterstitialAdUnitId ??
-                    UseAdMobTestAdUnit(nameof(appConfigs.AdMobSamsungInterstitialAdUnitId), AdMobTestAdUnitIds.Interstitial),
-                    personalizationRequiresConsent: true),
-                ExcludeCountryCodes = ["CN", "RU"],
-                ProviderName = "AdMob"
-            });
+        items.Add(new AppAdProviderItem {
+            AdProvider = AdMobInterstitialAdProvider.Create(appConfigs.AdMobSamsungInterstitialAdUnitId ??
+                UseAdMobTestAdUnit(nameof(appConfigs.AdMobSamsungInterstitialAdUnitId), AdMobTestAdUnitIds.Interstitial),
+                personalizationRequiresConsent: true),
+            ExcludeCountryCodes = ["CN", "RU"],
+            ProviderName = "AdMob"
+        });
 
-            items.Add(new AppAdProviderItem {
-                AdProvider = AdMobRewardedAdProvider.Create(appConfigs.AdMobSamsungRewardedAdUnitId ??
-                    UseAdMobTestAdUnit(nameof(appConfigs.AdMobSamsungRewardedAdUnitId), AdMobTestAdUnitIds.Rewarded),
-                    personalizationRequiresConsent: true),
-                ExcludeCountryCodes = ["CN", "RU"],
-                ProviderName = "AdMob-Rewarded"
-            });
-        }
+        items.Add(new AppAdProviderItem {
+            AdProvider = AdMobRewardedAdProvider.Create(appConfigs.AdMobSamsungRewardedAdUnitId ??
+                UseAdMobTestAdUnit(nameof(appConfigs.AdMobSamsungRewardedAdUnitId), AdMobTestAdUnitIds.Rewarded),
+                personalizationRequiresConsent: true),
+            ExcludeCountryCodes = ["CN", "RU"],
+            ProviderName = "AdMob-Rewarded"
+        });
 
         // the internal ad: the still page the UI shows (the film is the Play head's alone)
         items.Add(new AppAdProviderItem {

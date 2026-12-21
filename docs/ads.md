@@ -197,6 +197,10 @@ options.AdProviderItems = [
 ];
 ```
 
+A head lists the same networks on every device. A provider that cannot show ads on this one, as AdMob's on a TV, says
+so (`IAdProvider.IsSupported`), and the app leaves it out at its start, so it never offers an ad it could not show; a
+consent form does the same (`IAdConsentProvider.IsSupported`).
+
 A network loads its ads through the VPN only where its item sets `CanShowOverVpn`, or the app's remote settings name
 it, and only where its policy accepts that ([Ads through the VPN](#ads-through-the-vpn)). For a network VpnHood has no
 package for, the app takes any `IAdProvider` over that network's SDK: AdMob's

@@ -89,9 +89,13 @@ internal class AppAdService
 
     private static string CountryCode => AppRegionInfo.CurrentRegion.Name;
 
-    // the next connect's ad, ahead of its first try, which comes before the VPN
+    // the next connect's ad, ahead of its first try, which comes before the VPN; none where no network fills that try,
+    // as on a TV, whose networks are left out
     public async Task LoadInterstitialAd(IUiContext uiContext, CancellationToken cancellationToken)
     {
+        if (!_networkInterstitialAdService.CanFill(AdRoute.BeforeVpn, CountryCode))
+            return;
+
         _currentCompositeAdService = _networkInterstitialAdService;
         await _networkInterstitialAdService.PreloadAd(uiContext, CountryCode, AdRoute.BeforeVpn, cancellationToken)
             .Vhc();

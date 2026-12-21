@@ -23,6 +23,10 @@ public class AdMobInterstitialAdProvider(string adUnitId, bool personalizationRe
     public string NetworkName => "AdMob";
     /// <inheritdoc/>
     public AdType AdType => AdType.InterstitialAd;
+
+    /// <inheritdoc/>
+    /// <remarks>It is <see langword="false"/> on a TV: AdMob has no ads for a TV, where even Google's own test units answer No fill.</remarks>
+    public bool IsSupported => !AndroidUtils.IsTv();
     /// <inheritdoc/>
     public DateTime? AdLoadedTime { get; private set; }
     /// <inheritdoc/>

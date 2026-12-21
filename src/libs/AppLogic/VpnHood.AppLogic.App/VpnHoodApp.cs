@@ -307,9 +307,12 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
         var killSwitch = vpnEngineInfo.Features.KillSwitch ? device.KillSwitch : null;
         var isSplitAppsSupported = vpnEngineInfo.Features.SplitApps;
 
-        // one copy of the head's list, which every reader of the ads goes by, as a head may change its own list later;
-        // Init has checked its items
-        AppAdProviderItem[] adProviderItems = vpnEngineInfo.Features.Ads ? [.. options.AdProviderItems] : [];
+        // One copy of the head's list, which every reader of the ads goes by, as a head may change its own list later;
+        // Init has checked its items. A provider that cannot show ads on this device is left out, so the app never
+        // offers what it could not show, as AdMob's rewarded ad on a TV
+        AppAdProviderItem[] adProviderItems = vpnEngineInfo.Features.Ads
+            ? options.AdProviderItems.Where(x => x.AdProvider.IsSupported).ToArray()
+            : [];
 
         var protocols = new List<ChannelProtocol> { ChannelProtocol.Tcp, ChannelProtocol.Udp };
         if (isQuicSupported)
@@ -502,7 +505,9 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
                 isPreloadAdEnabled: options.AdOptions.PreloadAd,
                 rejectAdBlocker: options.AdOptions.RejectAdBlocker,
                 allowedPrivateDnsProviders: options.AdOptions.AllowedPrivateDnsProviders,
-                consentProvider: options.AdOptions.ConsentProvider,
+                consentProvider: options.AdOptions.ConsentProvider is { IsSupported: true } consentProvider
+                    ? consentProvider
+                    : null,
                 uiProvider: deviceUiProvider);
 
             // The app's own ad, off only where the remote settings say so: with no copy of them read yet, as on a first

@@ -45,8 +45,9 @@ public class AppAdOptions
 
     /// <summary>
     /// Gets or sets a value indicating whether an ad that fails while the device's private DNS names a provider not in
-    /// <see cref="AllowedPrivateDnsProviders"/> fails as an ad blocker's, even where the ad was not required. The
-    /// default is <see langword="false"/>.
+    /// <see cref="AllowedPrivateDnsProviders"/> fails as an ad blocker's, even where the ad was not required. Only an ad a
+    /// network could have shown counts: not where no network serves the route, as on a TV or in a country the networks
+    /// leave out, nor a rewarded ad the person closed before its reward. The default is <see langword="false"/>.
     /// </summary>
     public bool RejectAdBlocker { get; set; }
 
@@ -64,12 +65,17 @@ public class AppAdOptions
     /// </summary>
     public static IReadOnlyList<string> NonAdBlockingDnsProviders { get; } = [
         "one.one.one.one",
+        "1dot1dot1dot1.cloudflare-dns.com",
+        "security.cloudflare-dns.com",
         "family.cloudflare-dns.com",
         "adult-filter-dns.cleanbrowsing.org",
         "family-filter-dns.cleanbrowsing.org",
         "family.dot.dns.yandex.net",
         "dns.google",
         "dns.quad9.net",
+        "dns9.quad9.net",
+        "dns10.quad9.net",
+        "dns11.quad9.net",
         "common.dot.dns.yandex.net",
         "unfiltered.adguard-dns.com",
         "dot.sb",

@@ -2,6 +2,7 @@
 using VpnHood.Core.Client.Devices.Abstractions.UiContexts;
 using VpnHood.Net.Toolkit.Extensions;
 using VpnHood.AppLogic.Abstractions.Ads.AdExceptions;
+using VpnHood.AppLogic.Abstractions.UiContexts;
 
 namespace VpnHood.AppLogic.App.Services.Ads;
 
@@ -36,5 +37,13 @@ internal static class AppAdUtils
     {
         if (!await IsActiveUi(uiContext, immediately, cancellationToken).Vhc())
             throw new ShowAdNoUiException();
+    }
+
+    // Waits, with no limit of its own, until the app's window is in front: the one of the moment, as Android may make
+    // another while the person is away
+    public static async Task WaitForActiveUi(CancellationToken cancellationToken)
+    {
+        while (AppUiContext.Context is not { } uiContext || !await uiContext.IsActive().Vhc())
+            await Task.Delay(200, cancellationToken).Vhc();
     }
 }

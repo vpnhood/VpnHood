@@ -457,16 +457,23 @@ public class AssetVideoActivity : Activity, ISurfaceHolderCallback, View.IOnAppl
 
         try {
             var assets = Assets ?? throw new InvalidOperationException("The activity has no asset manager.");
-            using var descriptor = assets.OpenFd(_assetPath ?? throw new InvalidOperationException("No asset path."));
-
             var mediaPlayer = new MediaPlayer();
             _mediaPlayer = mediaPlayer;
             mediaPlayer.SetDisplay(holder);
             mediaPlayer.SetScreenOnWhilePlaying(true); // a screen timeout shorter than the video waits
-            mediaPlayer.SetDataSource(descriptor.FileDescriptor!, descriptor.StartOffset, descriptor.Length);
 
-            // the player holds its own copy from here; the wrapper's Dispose lets go of the Java object, not of its file
-            descriptor.Close();
+            // opened last, as only the finally below closes its file
+            using var descriptor = assets.OpenFd(_assetPath ?? throw new InvalidOperationException("No asset path."));
+            try {
+                mediaPlayer.SetDataSource(
+                    descriptor.FileDescriptor ?? throw new InvalidOperationException("The video's asset has no descriptor."),
+                    descriptor.StartOffset, descriptor.Length);
+            }
+            finally {
+                // the player holds its own copy from here; the wrapper's Dispose lets go of the Java object, not of its file
+                descriptor.Close();
+            }
+
             mediaPlayer.Completion += (_, _) => ShowEnded();
             mediaPlayer.SeekComplete += (_, _) => {
                 if (_videoCover != null)

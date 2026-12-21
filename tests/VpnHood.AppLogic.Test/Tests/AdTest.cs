@@ -1801,7 +1801,7 @@ public class AdTest : TestAppBase
         await using var app = TestAppHelper.CreateClientApp(appOptions: appOptions);
 
         adProviderItems.Remove(markedItem);
-        Assert.IsTrue(app.AdManager.AdService.CanShowInterstitialOverVpn);
+        Assert.IsTrue(app.AdManager.AdService.CanNetworkShowInterstitial(AdRoute.OverVpn));
     }
 
     // the internal ad, though it may show over the VPN, is no paid ad to try the tunnel for: its provider says so, with
@@ -1822,7 +1822,7 @@ public class AdTest : TestAppBase
         ];
 
         await using var app = TestAppHelper.CreateClientApp(appOptions: appOptions);
-        Assert.IsFalse(app.AdManager.AdService.CanShowInterstitialOverVpn);
+        Assert.IsFalse(app.AdManager.AdService.CanNetworkShowInterstitial(AdRoute.OverVpn));
     }
 
     // A white-label app's owner names the networks that show over the VPN in the app's remote settings, in place of the
@@ -1849,7 +1849,7 @@ public class AdTest : TestAppBase
         appOptions.RemoteSettingsUrl = new Uri("http://127.0.0.1:9/remote_settings.json");
         appOptions.AdProviderItems = [item];
         await using var app = TestAppHelper.CreateClientApp(appOptions: appOptions);
-        Assert.AreEqual(isNamed, app.AdManager.AdService.CanShowInterstitialOverVpn);
+        Assert.AreEqual(isNamed, app.AdManager.AdService.CanNetworkShowInterstitial(AdRoute.OverVpn));
         Assert.AreEqual(isNamed, item.CanShowOverVpn, "The loaders read the mark on the route through the tunnel.");
     }
 
@@ -1914,6 +1914,44 @@ public class AdTest : TestAppBase
 
         await appDom.App.Connect(vpnProfile.VpnProfileId, cancellationToken: TestCt);
         await appDom.App.WaitForState(AppConnectionState.Connected, TestCt);
+    }
+
+    // A route before the last that no network fills, as on a TV, whose only ad is the app's own, fails at once: no load
+    // fails there, so no private DNS is blamed as an ad blocker, and the app's own ad shows on the last route. The load
+    // failed, and a private DNS outside the allowed list stopped the free connect. Where the app's own ad is left out
+    // too, the last route shows nothing, which no blocker kept away either: the flexible connect goes on. No route asks
+    // for the networks' consent, which no ad there needs, and which waited out its timeout where Google is out of reach
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task A_route_no_network_fills_blames_no_ad_blocker(bool isOwnAdHere)
+    {
+        // the provider's own access manager, which a flexible ad's show never asks
+        using var adAccessManager = await TestHelper.CreateAccessManager();
+        var ownAd = new TestAdProvider(adAccessManager, AdType.InterstitialAd) { IsInternal = true };
+        var appOptions = TestAppHelper.CreateAppOptions();
+        appOptions.AdOptions.PreloadAd = false;
+        appOptions.AdProviderItems = [
+            new AppAdProviderItem {
+                AdProvider = ownAd,
+                ExcludeCountryCodes = isOwnAdHere ? [] : [AppRegionInfo.CurrentRegion.Name]
+            }
+        ];
+        var consentProvider = new TestAdConsentProvider();
+        appOptions.AdOptions.ConsentProvider = consentProvider;
+        appOptions.DeviceUiProvider = new TestDeviceUiProvider {
+            SystemPrivateDns = new PrivateDns { Provider = "adblocker.test", IsActive = true }
+        };
+
+        await using var appDom = await AppClientServerDom.Create(TestAppHelper,
+            adProviderAdType: AdType.InterstitialAd, appOptions: appOptions);
+
+        var token = await appDom.AccessManager.CreateToken(TestCt, adRequirement: AdRequirement.Flexible);
+        var vpnProfile = appDom.App.VpnProfileService.ImportAccessKey(token.ToAccessKey());
+        await appDom.App.Connect(vpnProfile.VpnProfileId, cancellationToken: TestCt);
+        await appDom.App.WaitForState(AppConnectionState.Connected, TestCt);
+        Assert.AreEqual(isOwnAdHere ? 1 : 0, ownAd.ShowAdCount);
+        Assert.IsFalse(consentProvider.IsGathered, "A route no network fills asked for the networks' consent.");
     }
 
     [TestMethod]
@@ -2051,6 +2089,89 @@ public class AdTest : TestAppBase
 
         app.AdManager.AdService.InternalAdDismiss(ShowAdResult.Clicked);
         await app.WaitForState(AppConnectionState.Connected, TestCt);
+    }
+
+    // The app's own ad starts with the person in front of the app: for one who left while it connected, its page counted
+    // its time down behind another app, and its video was skipped. They may come back to a window Android made again
+    [TestMethod]
+    [DoNotParallelize] // sets the process-global AppUiContext
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task The_internal_ad_waits_for_the_person_to_come_back(bool isWindowMadeAgain)
+    {
+        var window = new TestWindowUiContext { IsInFront = false };
+        await RunInternalAdConnect(window, async (app, connect) => {
+            await Task.Delay(500, TestCt);
+            Assert.IsFalse(app.State.IsWaitingForInternalAd, "The ad started with the person away.");
+
+            if (isWindowMadeAgain) {
+                window.IsGone = true;
+                AppUiContext.Context = new TestWindowUiContext();
+            }
+            else
+                window.IsInFront = true;
+
+            await AssertEqualsWait(true, () => app.State.IsWaitingForInternalAd);
+            app.AdManager.AdService.InternalAdDismiss(ShowAdResult.Closed);
+            await connect;
+            await app.WaitForState(AppConnectionState.Connected, TestCt);
+        });
+    }
+
+    // A person who left right after the app's own ad, as by Home at its video's end, had watched it and lost the
+    // connection
+    [TestMethod]
+    [DoNotParallelize] // sets the process-global AppUiContext
+    public async Task A_person_who_leaves_after_the_internal_ad_still_connects()
+    {
+        var window = new TestWindowUiContext();
+        await RunInternalAdConnect(window, async (app, connect) => {
+            await AssertEqualsWait(true, () => app.State.IsWaitingForInternalAd);
+            window.IsInFront = false;
+            app.AdManager.AdService.InternalAdDismiss(ShowAdResult.Closed);
+            await connect;
+            await app.WaitForState(AppConnectionState.Connected, TestCt);
+        });
+    }
+
+    // a disconnect meanwhile, as from the notification, leaves no ad to meet the person as they come back
+    [TestMethod]
+    [DoNotParallelize] // sets the process-global AppUiContext
+    public async Task A_disconnect_ends_the_internal_ads_wait_for_the_person()
+    {
+        var window = new TestWindowUiContext { IsInFront = false };
+        await RunInternalAdConnect(window, async (app, connect) => {
+            await app.Disconnect();
+            await Assert.ThrowsExactlyAsync<UserCanceledException>(() => connect);
+
+            window.IsInFront = true;
+            await Task.Delay(500, TestCt);
+            Assert.IsFalse(app.State.IsWaitingForInternalAd, "The ad of the ended connect started.");
+        });
+    }
+
+    // A free connect whose only ad is the app's own, as on a TV, in a window the test moves; act runs once the session
+    // waits for that ad
+    private async Task RunInternalAdConnect(TestWindowUiContext window, Func<VpnHoodApp, Task, Task> act)
+    {
+        using var accessManager = await TestHelper.CreateAccessManager();
+        await using var server = await TestHelper.CreateServer(accessManager);
+        VpnHoodClient? client = null;
+        var device = new TestDevice(TestAppHelper, _ => new TestVpnAdapter(TestAppHelper.CreateTestVpnAdapterOptions())) {
+            ClientCreated = x => client = x
+        };
+
+        var appOptions = TestAppHelper.CreateAppOptions();
+        appOptions.AdOptions.PreloadAd = false;
+        appOptions.AdProviderItems = [new AppAdProviderItem { AdProvider = new InternalInAdProvider() }];
+        await using var app = TestAppHelper.CreateClientApp(appOptions: appOptions, device: device);
+        AppUiContext.Context = window;
+
+        var token = await accessManager.CreateToken(TestCt, adRequirement: AdRequirement.Flexible);
+        var vpnProfile = app.VpnProfileService.ImportAccessKey(token.ToAccessKey());
+        var connect = app.Connect(vpnProfile.VpnProfileId, cancellationToken: TestCt);
+        await AssertEqualsWait(AdRoute.Passthrough, () => client?.Session?.Status.AdRoute);
+        await act(app, connect);
     }
 
     // a network that records the route of each of its loads, which fail where it may not show

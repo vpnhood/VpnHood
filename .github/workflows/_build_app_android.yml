@@ -78,8 +78,10 @@ jobs:
       # imports; fastlane/, the other submodule, stays out.
       - name: Check out the asset submodule
         run: git -C code submodule update --init --depth 1 src/libs/AppUi/VpnHood.AppUi.Assets.Classic
-      # Connect's Google head packs its internal ad's film from the brand repo (the caller), beside
-      # code/ as $(VhDir)/Vpnhood.App.Connect/promotions; without it the head shows the still page.
+      # Connect's store heads pack their internal ad's film from the brand repo (the caller), beside
+      # code/ as $(VhDir)/Vpnhood.App.Connect/promotions: Google Play's, and Galaxy Store's, which this
+      # leg builds too (below). A release without it fails (Assert-InternalAdVideo); a test build shows
+      # the still page.
       - name: Check out the promotions (connect)
         if: inputs.app == 'connect' && matrix.id == 'google-aab'
         uses: actions/checkout@v7

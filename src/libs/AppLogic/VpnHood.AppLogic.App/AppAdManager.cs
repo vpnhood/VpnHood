@@ -236,14 +236,22 @@ internal class AppAdManager(
     // ad has its turn there
     private bool IsLastRoute(AdRoute route, bool isLastAdRoute, AdRequirement adRequirement)
     {
-        return isLastAdRoute || route == AdRoute.Passthrough && !CanFillOverVpn(adRequirement);
+        return isLastAdRoute || route == AdRoute.Passthrough && !CanNetworkFill(adRequirement, AdRoute.OverVpn);
     }
 
-    private bool CanFillOverVpn(AdRequirement adRequirement)
+    private bool CanNetworkFill(AdRequirement adRequirement, AdRoute route)
     {
         return adRequirement == AdRequirement.Rewarded
-            ? adService.CanShowRewardedOverVpn
-            : adService.CanShowInterstitialOverVpn;
+            ? adService.CanNetworkShowRewarded(route)
+            : adService.CanNetworkShowInterstitial(route);
+    }
+
+    // a route the app does not fill, which the session takes as any route that showed nothing
+    private async Task<Exception> FailUnfilledRoute(AppAdShow show, Exception failure, CancellationToken cancellationToken)
+    {
+        VerifyShowSession(show);
+        await vpnServiceManager.SetAdFailed(show.LocalSessionId, failure, tryNextRoute: true, cancellationToken).Vhc();
+        return failure;
     }
 
     // One try: null where the ad showed and the session took it; else the ad's failure, which the session has been
@@ -253,19 +261,21 @@ internal class AppAdManager(
         AdRequirement adRequirement, AdRoute route, bool isLastRoute, Exception? priorFailure,
         CancellationToken cancellationToken)
     {
-        // A route through the tunnel the app does not fill fails at once, before a consent form or a load: the session
-        // takes it as any route that showed nothing, so a flexible connect goes on and a rewarded one fails. With the
-        // failure of the route tried before it, which is the ad's own, as a network's that does not load
-        if (route == AdRoute.OverVpn && !CanFillOverVpn(adRequirement)) {
-            var unfilledException = priorFailure ??
-                                    new AdException("This app has no ad network that shows this ad through the VPN.");
-
-            VerifyShowSession(show);
-            await vpnServiceManager.SetAdFailed(show.LocalSessionId, unfilledException, tryNextRoute: true,
+        // A route the app does not fill fails at once, before a consent form or a load: the session takes it as any route
+        // that showed nothing, so a flexible connect goes on and a rewarded one fails. With the failure of the route tried
+        // before it, which is the ad's own, as a network's that does not load. One through the tunnel no network shows
+        // over; and one before the last that no network fills where the person is, as on a TV or in a country the
+        // networks leave out, whose load would fail with no ad to block, so a private DNS was blamed for it as an ad
+        // blocker's; the app's own ad waits for the last route
+        if (route == AdRoute.OverVpn && !CanNetworkFill(adRequirement, route))
+            return await FailUnfilledRoute(show,
+                priorFailure ?? new AdException("This app has no ad network that shows this ad through the VPN."),
                 cancellationToken).Vhc();
 
-            return unfilledException;
-        }
+        if (!isLastRoute && !CanNetworkFill(adRequirement, route))
+            return await FailUnfilledRoute(show,
+                priorFailure ?? new AdException("This app has no ad network that shows this ad where the person is."),
+                cancellationToken).Vhc();
 
         try {
             var adResult = await ShowOnRoute(uiContext, show, adRequirement, route, isLastRoute, cancellationToken)
@@ -283,8 +293,11 @@ internal class AppAdManager(
         }
         catch (Exception ex) {
             // An ad blocker the app refuses fails every route: a stop, which ends a connect too. Not for an ad the
-            // person watched and closed before its reward, which no blocker kept away
-            var adBlockerException = ex is RewardNotEarnedException ? null : GetAdBlockerException();
+            // person watched and closed before its reward, nor on a route no network fills, whose only ad is the app's
+            // own: no blocker kept either away
+            var adBlockerException = ex is RewardNotEarnedException || !CanNetworkFill(adRequirement, route)
+                ? null
+                : GetAdBlockerException();
             VerifyShowSession(show);
             if (adBlockerException != null) {
                 await vpnServiceManager.SetAdFailed(show.LocalSessionId, adBlockerException, tryNextRoute: false,
@@ -310,8 +323,9 @@ internal class AppAdManager(
     {
         var sessionId = show.SessionId;
         // the ad network's consent form first, where one is due: the person reads it for as long as
-        // they need, as the ad's timed load starts only after it
-        if (consentProvider != null)
+        // they need, as the ad's timed load starts only after it. Not on a route no network fills, whose only ad is the
+        // app's own: no ad needs it there, and where the network is out of reach the form waits out its own timeout
+        if (consentProvider != null && CanNetworkFill(adRequirement, route))
             await consentProvider.GatherConsent(uiContext, cancellationToken).Vhc();
 
         var adResult = adRequirement switch {

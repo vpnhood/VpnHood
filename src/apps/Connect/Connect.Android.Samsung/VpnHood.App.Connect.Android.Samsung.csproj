@@ -87,4 +87,7 @@
 	     targets a package reference of VpnHood.AppUi.Avalonia.Classic imports; the head
 	     reads it at "assets/web-root.zip". -->
 	<Import Project="..\..\..\libs\AppUi\VpnHood.AppUi.Avalonia.Classic\buildTransitive\VpnHood.AppUi.Avalonia.Classic.targets" />
+
+	<!-- CONNECT's own ad's film, which this head's internal ad names -->
+	<Import Project="..\InternalAdVideo.targets" />
 </Project>

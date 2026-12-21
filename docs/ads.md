@@ -69,8 +69,9 @@ purchase page. It may also have a video, a file in the app's package that the he
 stored entry such as `ads/internal-ad.mp4`, and `VideoBackgroundColor` for the screen around it). Where the UI's host
 plays one, as on Android, the video comes first, full screen, the way a network shows its interstitial; once it has
 run, its Close ends the ad and its Go Premium opens the purchase page. A build without the video, or a host that plays
-none, as a paired phone's browser, shows the page. It is an ordinary ad's last try, after every network has had its
-turn, and it always shows. That does two things for you:
+none, as a paired phone's browser, shows the page. Where the person has left the app by its turn, the ad starts when
+they come back, and once it has run they can leave at once and still connect. It is an ordinary ad's last try, after
+every network has had its turn, and it always shows. That does two things for you:
 
 - **Blocking ads gains the person nothing.** Someone who blocks the networks' ads, with an ad blocker or a private DNS
   that drops them, still watches an ad before connecting: the app's own. So there is nothing to win by blocking ads,
@@ -141,7 +142,8 @@ the ad of a session's extension, the session keeps the time it had.
 - **An ad blocker.** An app can refuse to go on when an ad fails while the device's private DNS, a common way to block
   ads, names a provider the app has not allowed (`AppAdOptions.RejectAdBlocker` and `AllowedPrivateDnsProviders`, where
   `AppAdOptions.NonAdBlockingDnsProviders` lists the public providers known not to block ads; with no list, none is
-  allowed). The person sees why. This is off unless the app turns it on.
+  allowed). Only an ad a network could have shown counts: where no network serves the person, as on a TV or in a
+  country the networks leave out, the DNS is not blamed. The person sees why. This is off unless the app turns it on.
 - **An app with no ad networks.** It does not connect to a server that needs an ad.
 
 ## Adding an ad network

@@ -53,7 +53,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     private AppUpdateStage? _lastUpdateStage;
     private bool _isReviewShown;
     private bool _isQuickLaunchPrompted;
-    private bool _isAnonymousTrackerPromptShown;
+    private bool _isConsentPageShown;
     private bool _isRemoteAccessPasswordPrompted;
     private bool _isInternalAdShown;
     private readonly List<string> _consentPendingAccessKeys = [];
@@ -517,6 +517,12 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         if (state.IsWaitingForInternalAd == true) {
             if (!_isInternalAdShown) {
                 _isInternalAdShown = true;
+
+                // the consent page the ad's page takes the place of, its terms or usage-data question, comes back once
+                // the ad has ended
+                if (host.CurrentPage is PrivacyPolicyView)
+                    _isConsentPageShown = false;
+
                 host.Replace(new InternalAdView(host));
             }
         }
@@ -569,10 +575,14 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             _ = host.ShowDialog(new RemoteAccessPasswordDialog(isSet: false), CancellationToken.None);
         }
 
-        // the usage-data question falling due while the app runs, once a server tells a country where
-        // the law wants a yes first; at start the main view has shown the page already
-        if (state.IsAnonymousTrackerPromptRequired && !_isAnonymousTrackerPromptShown) {
-            _isAnonymousTrackerPromptShown = true;
+        // The consent page falling due while the app runs, as the usage-data question once a server tells a country where
+        // the law wants a yes first, or back after the app's own ad, which took its place; at start the main view has
+        // shown it already. Not while that ad waits, whose page would take its place, or whose end would take the person
+        // home past it. Once answered, one that falls due later is shown again
+        if (!isConsentPending)
+            _isConsentPageShown = false;
+        else if (!_isConsentPageShown && state.IsWaitingForInternalAd != true) {
+            _isConsentPageShown = true;
             if (host.CurrentPage is not PrivacyPolicyView)
                 host.Navigate(new PrivacyPolicyView(host));
         }

@@ -1,6 +1,7 @@
 using VpnHood.AppLogic.Abstractions.UiContexts;
 using VpnHood.AppLogic.App.Android.Activities;
 using VpnHood.Core.Client.Devices.Android;
+using VpnHood.Core.Common.Exceptions;
 
 namespace VpnHood.AppHosting.Avalonia.Android;
 
@@ -25,7 +26,16 @@ internal sealed class AndroidAssetVideoPlayer : IAssetVideoPlayer
     public async Task<AssetVideoPlayerResult> Play(AssetVideoPlayerParams videoParams,
         CancellationToken cancellationToken)
     {
+        // a window that is gone plays nothing: the page shows, as where the video fails
         var uiContext = (AndroidUiContext)AppUiContext.RequiredContext;
+        if (uiContext.Activity.IsDestroyed)
+            throw new UiContextNotAvailableException();
+
+        // nor one in the background: Android 10 and later refuse to start the video's screen from there, and 9 and
+        // before open it over whatever the person is using; the page is the ad then, with its own wait
+        if (!await uiContext.IsActive().ConfigureAwait(false))
+            return AssetVideoPlayerResult.Left;
+
         var result = await AssetVideoActivity.PlayAsync(uiContext.ActivityEvent, new AssetVideoParams {
             AssetPath = videoParams.AssetPath,
             BackgroundColor = videoParams.BackgroundColor,

@@ -145,6 +145,41 @@ function Assert-AdMobAdUnits {
     }
 }
 
+# CONNECT's own ad's film, which its ad-supported store builds pack from the brand repo beside the code
+# (src/apps/Connect/InternalAdVideo.targets), optionally, so a test build made without it carries none. A
+# release must carry it, stored, as the app plays it where it lies: it is a TV's only ad, and a package
+# without it quietly shows the still page alone. Checked in the built package, which a missing file, a lost
+# import or a deflated entry each leave without it.
+function Assert-InternalAdVideo {
+    param(
+        [Parameter(Mandatory = $true)][string]$appFolder,
+        [Parameter(Mandatory = $true)][string]$distribution,
+        [Parameter(Mandatory = $true)][string]$packageFile,
+        # Only Connect has the film; the switch keeps the call sites uniform, as Assert-AdMobAdUnits'.
+        [switch]$connect)
+
+    if (-not $connect) { return; }
+    if (-not (Get-AppPublishConfig $appFolder).exists) { return; }   # no publish.json -> defaults only, no lookups
+    if ($distribution -notin @("google", "samsung")) { return; }
+
+    # A bundle keeps its base module's files under base/, and its entry may be deflated: Play's bundletool stores
+    # an .mp4 in the APKs it makes (NO_COMPRESSION_EXTENSIONS)
+    $isBundle = $packageFile.EndsWith(".aab");
+    $entryName = if ($isBundle) { "base/assets/ads/internal-ad.mp4" } else { "assets/ads/internal-ad.mp4" };
+    Add-Type -AssemblyName System.IO.Compression.FileSystem;
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($packageFile);
+    try {
+        $entry = $zip.GetEntry($entryName);
+        if (-not $entry) {
+            Throw "publish.json is present (strict mode) but '$packageFile' lacks CONNECT's own ad's film ($entryName): the '$distribution' build would show the still page alone, a TV's only ad. Check out the brand repo's promotions beside the code (Vpnhood.App.Connect/promotions/internal-ad.mp4).";
+        }
+        if (-not $isBundle -and $entry.CompressedLength -ne $entry.Length) {
+            Throw "'$packageFile' carries CONNECT's own ad's film deflated ($entryName), which the app cannot play where it lies.";
+        }
+    }
+    finally { $zip.Dispose(); }
+}
+
 # The app asks for its update feeds by its build's package title (VhAppPackageTitle, from the app's
 # identity, src/apps/<Product>/Directory.Build.props), while the publish names every file after the
 # app's folder. Two names for one thing: should they part, nothing fails, and the app hears of no

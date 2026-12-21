@@ -1,3 +1,5 @@
+using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using VpnHood.AppHosting.Avalonia;
 using VpnHood.AppLogic.Abstractions.UiContexts;
@@ -183,6 +185,43 @@ public class InternalAdViewTest : UiTestBase
         });
     }
 
+    // A video left before its end gives the page its whole wait back: the page's countdown ran under the video, so a
+    // person who left it early, by Home and back, could close the ad at once
+    [TestMethod]
+    public Task A_video_left_before_its_end_gives_the_page_its_whole_wait()
+    {
+        return RunUi(async () => {
+            var videoEnd = new TaskCompletionSource<AssetVideoPlayerResult>();
+            var player = new TestAssetVideoPlayer(videoEnd.Task);
+            AvaloniaUiHosting.VideoPlayer = player;
+            try {
+                var app = CreateAppWithInternalAd(isDebugMode: false, videoAssetPath: "ads/film.mp4");
+                var showAd = await ShowAd(app, TestCt);
+                var host = await StartUi();
+                var page = await WaitForAdPage(host);
+                await AssertEqualsWait(true, () => player.LastParams != null, "The video did not play.");
+
+                // the page's countdown runs out under the video, then the person leaves the video
+                for (var i = 0; i < 10; i++)
+                    page.Tick();
+
+                videoEnd.SetResult(AssetVideoPlayerResult.Left);
+                Settle();
+                Assert.IsFalse(await page.CanLeave(TestCt), "The page let the ad go with no wait of its own.");
+
+                // its own wait run, the page lets the ad go
+                for (var i = 0; i < 10; i++)
+                    page.Tick();
+
+                Assert.IsTrue(await page.CanLeave(TestCt));
+                await showAd.WaitAsync(TestCt);
+            }
+            finally {
+                AvaloniaUiHosting.VideoPlayer = null;
+            }
+        });
+    }
+
     // with no player, as on a paired phone's browser, or with one the package holds no such video for, as a build made
     // without it, the ad is the page
     [TestMethod]
@@ -217,6 +256,72 @@ public class InternalAdViewTest : UiTestBase
         });
     }
 
+    // The consent page, the usage-data question falling due as the app runs or the terms, was lost where the ad's page
+    // took its place, and one due while the ad waited would take the ad's place, or go home past it as the ad ended; its
+    // Accept went home, past the purchase page the ad had opened. It comes once the ad has ended, closed or turned to the
+    // purchase page, and its Accept leaves the page under it
+    [TestMethod]
+    [DataRow(false, true, false)]
+    [DataRow(false, false, true)]
+    [DataRow(true, true, true)]
+    public Task The_consent_page_comes_after_the_ad(bool isTerms, bool isConsentFirst, bool isLearnMore)
+    {
+        return RunUi(async () => {
+            // a release, as a Debug build reports nothing and so asks no usage-data question
+            var app = CreateAppWithInternalAd(isDebugMode: false, configure: appOptions => {
+                if (isTerms)
+                    appOptions.IsLicenseAgreementRequired = true;
+                else
+                    appOptions.IsAnonymousTrackerOptInRequired = true;
+            });
+
+            var host = await StartUi();
+            if (isConsentFirst) {
+                await MakeConsentDue(app, host, isTerms);
+                Assert.IsInstanceOfType<PrivacyPolicyView>(host.CurrentPage, "The consent page did not show.");
+            }
+
+            var showAd = await ShowAd(app, TestCt);
+            var page = await WaitForAdPage(host);
+            if (!isConsentFirst) {
+                await MakeConsentDue(app, host, isTerms);
+                Assert.AreSame(page, host.CurrentPage, "The consent page took the ad's place.");
+            }
+
+            // the ad ends once its wait has run
+            for (var i = 0; i < 10; i++)
+                page.Tick();
+
+            (isLearnMore ? page.LearnMoreButton : page.CloseButton).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await showAd.WaitAsync(TestCt);
+            await host.ViewModel.Reload(TestCt);
+            Settle();
+            Assert.IsInstanceOfType<PrivacyPolicyView>(host.CurrentPage, "The consent page did not come after the ad.");
+
+            // its Accept leaves the page the ad ended on
+            ((PrivacyPolicyView)host.CurrentPage).AcceptButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await AssertEqualsWait(false, () => host.CurrentPage is PrivacyPolicyView, "Accept kept the consent page.");
+            if (isLearnMore)
+                Assert.IsInstanceOfType<PurchaseSubscriptionView>(host.CurrentPage, "Accept closed the purchase page.");
+            else
+                Assert.IsInstanceOfType<HomeView>(host.CurrentPage);
+        });
+    }
+
+    // the consent page due, the terms or the usage-data question, as where a server tells a country whose law wants a yes
+    // first; then the view's read
+    private async Task MakeConsentDue(VpnHoodApp app, MainView host, bool isTerms)
+    {
+        if (isTerms)
+            app.UserSettings.IsLicenseAccepted = false;
+        else
+            app.UserSettings.IsAnonymousTrackerPrompted = false;
+
+        app.SettingsService.Save();
+        await host.ViewModel.Reload(TestCt);
+        Settle();
+    }
+
     // the ad's page, which the view shows itself, as it reads the app's state on entering its window
     private async Task<InternalAdView> WaitForAdPage(MainView host)
     {
@@ -225,16 +330,20 @@ public class InternalAdViewTest : UiTestBase
     }
 
     // the page's ad, with a video where the test names one
-    private VpnHoodApp CreateAppWithInternalAd(bool isDebugMode = true, string? videoAssetPath = null)
+    private VpnHoodApp CreateAppWithInternalAd(bool isDebugMode = true, string? videoAssetPath = null,
+        Action<AppOptions>? configure = null)
     {
         var adProvider = new InternalInAdProvider {
             VideoAssetPath = videoAssetPath,
             VideoBackgroundColor = VideoBackgroundColor
         };
 
-        return CreateApp(appOptions => appOptions.AdProviderItems = [
-            new AppAdProviderItem { AdProvider = adProvider, ProviderName = "TestInternalAdProvider" }
-        ], isDebugMode);
+        return CreateApp(appOptions => {
+            appOptions.AdProviderItems = [
+                new AppAdProviderItem { AdProvider = adProvider, ProviderName = "TestInternalAdProvider" }
+            ];
+            configure?.Invoke(appOptions);
+        }, isDebugMode);
     }
 
     // the ad the app shows, as a connect's is shown, once it waits for the UI's page

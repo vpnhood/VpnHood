@@ -100,9 +100,12 @@ public class App(IntPtr javaReference, JniHandleOwnership transfer)
             ProviderName = "AdMob-Rewarded"
         });
 
-        // the internal ad: the still page the UI shows (the film is the Play head's alone)
+        // the internal ad: the still page the UI shows, with CONNECT's video first where the build packed it
         items.Add(new AppAdProviderItem {
-            AdProvider = new InternalInAdProvider(),
+            AdProvider = new InternalInAdProvider {
+                VideoAssetPath = ConnectAppOptions.InternalAdVideoAssetPath,
+                VideoBackgroundColor = ConnectAppOptions.InternalAdVideoBackgroundColor
+            },
             ProviderName = "InternalAd"
         });
 

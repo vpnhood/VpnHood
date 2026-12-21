@@ -66,7 +66,7 @@ public partial class PrivacyPolicyView : UserControl, IPage, IRootPage
             }
 
             await VhApp.SaveUserSettings(settings, CancellationToken.None);
-            _host.GoHome();
+            _host.ClosePage(this);
         }
         catch (Exception ex) {
             await this.ReportError(ex, CancellationToken.None);

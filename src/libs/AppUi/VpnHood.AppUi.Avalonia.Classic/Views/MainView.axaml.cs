@@ -155,6 +155,14 @@ public partial class MainView : UserControl
         Show(page, back: false);
     }
 
+    // A page that ends itself, as the consent page's Accept, which Back leaves alone (IRootPage): the page under it shows
+    // again, as the purchase page the consent page came over after the app's own ad. Only while it is still on top
+    public void ClosePage(IPage page)
+    {
+        if (_pages.Count > 1 && ReferenceEquals(_pages.Peek(), page))
+            PopPage();
+    }
+
     // back to the home view, popping everything above it
     public void GoHome()
     {

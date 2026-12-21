@@ -1,0 +1,25 @@
+<Project>
+
+	<!-- CONNECT's own ad's film, for an Android head that shows it: the head imports this file and names the film on its
+	     internal ad (InternalInAdProvider.VideoAssetPath, ConnectAppOptions.InternalAdVideoAssetPath), and the UI's ad
+	     page plays it full screen before the page itself, through the Android host's player (AssetVideoActivity).
+	     1.8 MB, so it is not carried by the shared assets package that the other heads also build, nor by a head that
+	     shows no ads.
+
+	     It comes from the CONNECT product's own repo, where the rest of the promotion material lives (promotions/),
+	     through $(VhDir). A film changes on the product's schedule, not the code's, and this repo keeps code.
+
+	     Its own asset root, deliberately NOT under assets\: that is the UI's store, a zip extracted to storage, and a
+	     film inside it would be a second 1.8 MB on disk for no reason. AssetVideoActivity reads it where it lies,
+	     through the descriptor AssetManager gives for a stored entry. The leading assets\ in the link is the package's
+	     asset root and is dropped by the Android SDK, so the asset path is "ads/internal-ad.mp4".
+
+	     Optional on purpose: a build without that repo beside this one - a CI run that checks out only the code, a
+	     fork, a clone - simply carries no film, and the UI shows the still page alone. It is a promotion, not a
+	     feature. Without the condition this is error XA2001 and no package at all. -->
+	<ItemGroup Condition="Exists('$(VhDir)\Vpnhood.App.Connect\promotions\internal-ad.mp4')">
+		<AndroidAsset Include="$(VhDir)\Vpnhood.App.Connect\promotions\internal-ad.mp4"
+		              Link="assets\ads\internal-ad.mp4" Visible="false" />
+	</ItemGroup>
+
+</Project>

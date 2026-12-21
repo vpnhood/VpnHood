@@ -56,6 +56,7 @@ public class InternalInAdProvider : IAdProvider
     /// <summary>Gets a value indicating whether an ad is showing and waits for the UI to end it.</summary>
     public bool IsWaitingForAd => _showAdTask?.Task.IsCompleted is false;
 
+    private readonly CancellationTokenSource _disposeCts = new();
     private TaskCompletionSource<ShowAdResult>? _showAdTask;
 
     /// <inheritdoc/>
@@ -68,9 +69,10 @@ public class InternalInAdProvider : IAdProvider
 
     /// <inheritdoc/>
     /// <remarks>
-    /// The task ends with the UI's answer (<see cref="Dismiss"/>), with the exception the UI gives
-    /// (<see cref="SetException"/>), or canceled, when <paramref name="cancellationToken"/> is canceled or the provider
-    /// is disposed.
+    /// The ad starts once the app's window is in front (<see cref="IUiContext.IsActive"/>): where the person has left, it
+    /// waits for them to come back. The task ends with the UI's answer (<see cref="Dismiss"/>), with the exception the UI
+    /// gives (<see cref="SetException"/>), or canceled, when <paramref name="cancellationToken"/> is canceled or the
+    /// provider is disposed.
     /// </remarks>
     /// <exception cref="OperationCanceledException">
     /// <paramref name="cancellationToken"/> was canceled, or the provider was disposed.
@@ -79,13 +81,17 @@ public class InternalInAdProvider : IAdProvider
     public async Task<ShowAdResult> ShowAd(IUiContext uiContext, string? customData,
         CancellationToken cancellationToken)
     {
+        using var showCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _disposeCts.Token);
+
+        // begun while the person is away, its page would count its time down behind another app, and its video would not
+        // play
+        await AppAdUtils.WaitForActiveUi(showCts.Token).Vhc();
+
         // a cancel ends the ad itself, not only the wait for it: the page goes, as the ad no longer waits; a newer ad
         // ends one still waiting, which no page could end any more
         var showAdTask = new TaskCompletionSource<ShowAdResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         Interlocked.Exchange(ref _showAdTask, showAdTask)?.TrySetCanceled();
-        await using var cancelRegistration =
-            cancellationToken.Register(() => showAdTask.TrySetCanceled(cancellationToken));
-
+        await using var cancelRegistration = showCts.Token.Register(() => showAdTask.TrySetCanceled(showCts.Token));
         return await showAdTask.Task.Vhc();
     }
 
@@ -104,9 +110,10 @@ public class InternalInAdProvider : IAdProvider
     }
 
     /// <inheritdoc/>
-    /// <remarks>An ad showing is canceled.</remarks>
+    /// <remarks>An ad showing, or waiting for the app's window, is canceled.</remarks>
     public void Dispose()
     {
-        _showAdTask?.TrySetCanceled();
+        _disposeCts.TryCancel();
+        _disposeCts.Dispose();
     }
 }

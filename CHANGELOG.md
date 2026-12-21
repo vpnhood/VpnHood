@@ -9,8 +9,13 @@
 * Fix: The app opens again after a phone that went off right after its installation or update left some of its files damaged #android
 * Fix: On slow phones, the first start after an update goes on where it stopped if you closed the app before it was ready #android
 * Fix: Disconnect in the notification no longer shows an error when you press it while the app is connecting #android
-* Fix: On a new phone, you stay signed in even when the network blocks our website until you connect #android #connect #store
-* Fix: On Android TV, Go Premium at the end of the app's own ad opens the purchase page, where it did nothing #android #connect #store
+* Fix: On a new phone, you stay signed in even when the network blocks our website until you connect #android #connect
+* Fix: On Android TV, Go Premium at the end of the app's own ad opens the purchase page, where it did nothing #android #connect
+* Update: On Galaxy Store, the app's own ad is a short film, as on Google Play #android #connect
+* Fix: On Android TV, and in countries our ad networks don't reach, a private DNS no longer stops the free servers, as there is no ad there for it to block #android #connect
+* Fix: Cloudflare's and Quad9's other private DNS names no longer count as ad blockers #android #connect
+* Fix: If you leave the app while it connects, its own ad waits until you come back, and no longer opens over another app #android #connect
+* Fix: You can leave the app as soon as its own ad has ended, and it still connects #android #connect
 
 # v9.1.905
 

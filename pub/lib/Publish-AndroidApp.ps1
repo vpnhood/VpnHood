@@ -176,6 +176,9 @@ try {
 		# other APKs, so it must never reach a release
 		if ($noUpdate) { Assert-ApkLacksPermission $signedPacakgeFile "android.permission.REQUEST_INSTALL_PACKAGES"; }
 
+		# Strict: Connect's ad-supported builds must carry its own ad's film, a TV's only ad, or they show the still page alone.
+		Assert-InternalAdVideo $appFolder $distribution $signedPacakgeFile -Connect:$connect;
+
 		# publish info
 		$json = @{
 			Version = $versionParam;
@@ -222,6 +225,7 @@ try {
 			;
 
 		if ($LASTEXITCODE -gt 0) { Throw "The build exited with error code: " + $lastexitcode; }
+		Assert-InternalAdVideo $appFolder $distribution $signedPacakgeFile -Connect:$connect;
 
 		# rollout fraction 0.00 - 1.00 with two decimals
 		$rolloutRatio = "{0:F2}" -f ([double]$rollout / 100);

@@ -73,18 +73,19 @@ internal class AppAdService
     public bool CanShowInterstitial => _adProviderItems.Any(x => x.AdProvider.AdType == AdType.InterstitialAd);
     public bool CanShowRewarded => _adProviderItems.Any(x => x.AdProvider.AdType == AdType.RewardedAd);
 
-    // Over the VPN where a network, not the internal ad, can show that kind of ad where the person is: the session's
-    // last try then goes through the tunnel, and only such networks load there (AdRoute.OverVpn). Asked of the loaders,
-    // with their own copies of the list, so the session is told what they load
-    public bool CanShowInterstitialOverVpn =>
-        _networkInterstitialAdService.CanFill(AdRoute.OverVpn, CountryCode);
+    // Whether a network, not the internal ad, can show that kind of ad on the route where the person is. A route before
+    // the last tries the networks alone; and where one can show it over the VPN (AdRoute.OverVpn), the session's last try
+    // goes through the tunnel, where only such networks load. Asked of the loaders, with their own copies of the list, so
+    // the session is told what they load
+    public bool CanNetworkShowInterstitial(AdRoute route) =>
+        _networkInterstitialAdService.CanFill(route, CountryCode);
 
-    public bool CanShowRewardedOverVpn =>
-        _networkRewardedAdService.CanFill(AdRoute.OverVpn, CountryCode);
+    public bool CanNetworkShowRewarded(AdRoute route) =>
+        _networkRewardedAdService.CanFill(route, CountryCode);
 
     // a rewarded ad where the person is: a network that serves their country, the internal ad too
     public bool CanShowRewardedInRegion =>
-        _networkRewardedAdService.CanFill(AdRoute.Passthrough, CountryCode) ||
+        CanNetworkShowRewarded(AdRoute.Passthrough) ||
         _internalRewardedAdService.CanFill(AdRoute.Passthrough, CountryCode);
 
     private static string CountryCode => AppRegionInfo.CurrentRegion.Name;
@@ -93,7 +94,7 @@ internal class AppAdService
     // as on a TV, whose networks are left out
     public async Task LoadInterstitialAd(IUiContext uiContext, CancellationToken cancellationToken)
     {
-        if (!_networkInterstitialAdService.CanFill(AdRoute.BeforeVpn, CountryCode))
+        if (!CanNetworkShowInterstitial(AdRoute.BeforeVpn))
             return;
 
         _currentCompositeAdService = _networkInterstitialAdService;
@@ -155,9 +156,6 @@ internal class AppAdService
             var result = await LoadAndShowAd(networkAdService, internalAdService, uiContext, sessionId,
                 countryCode, route, cancellationToken).Vhc();
 
-            // enforce active UI context
-            await AppAdUtils.VerifyActiveUi(uiContext, immediately: false, cancellationToken).Vhc();
-
             // track ad show success
             await _tracker.TryTrack(
                 AppTrackerBuilder.BuildShowAdOk(adNetwork: result.NetworkName,
@@ -202,8 +200,13 @@ internal class AppAdService
         _currentCompositeAdService = networkAdService;
         var adData = $"sid:{sessionId};ad:{Guid.NewGuid()}";
         try {
-            return ToAdResult(adData, await networkAdService.LoadAndShowAd(uiContext, adData, countryCode, route,
-                _loadAdPostDelay, cancellationToken).Vhc());
+            var result = await networkAdService.LoadAndShowAd(uiContext, adData, countryCode, route,
+                _loadAdPostDelay, cancellationToken).Vhc();
+
+            // A network's ad counts only with the app still in front after it. Not asked of the app's own, which the
+            // person ends in the app once it has run: one who left right after has watched it
+            await AppAdUtils.VerifyActiveUi(uiContext, immediately: false, cancellationToken).Vhc();
+            return ToAdResult(adData, result);
         }
         catch (LoadAdException ex) when (internalAdService?.CanFill(route, countryCode) == true) {
             return ToAdResult(adData, await LoadAndShowInternalAd(internalAdService, uiContext, adData, countryCode,

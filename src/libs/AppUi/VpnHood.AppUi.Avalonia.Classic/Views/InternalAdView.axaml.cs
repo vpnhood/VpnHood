@@ -32,7 +32,7 @@ public partial class InternalAdView : UserControl, IPage, ILeaveGuard, IDisposab
 
         // once the page is in place, as the video's end replaces it; the token taken now, as the page may go first
         var cancellationToken = _lifetimeCancellationTokenSource.Token;
-        Dispatcher.UIThread.Post(() => _ = PlayVideo(cancellationToken));
+        Dispatcher.UIThread.Post(() => _ = RunVideo(cancellationToken));
     }
 
     // the page follows the ad: one the app has ended, as a disconnect does, takes its page home
@@ -106,38 +106,66 @@ public partial class InternalAdView : UserControl, IPage, ILeaveGuard, IDisposab
 
     // The ad's video first, where the app gave one and the host plays it, full screen as a network shows its
     // interstitial: its Close and Go Premium end the ad as this page's own buttons do. A video that did not run to its
-    // end leaves this page as the ad, as on a paired phone's browser, whose host plays none
-    private async Task PlayVideo(CancellationToken cancellationToken)
+    // end leaves this page as the ad, with its own whole wait, as on a paired phone's browser, whose host plays none:
+    // the wait that ran under the video would let a person who left it early close the ad at once
+    private async Task RunVideo(CancellationToken cancellationToken)
     {
-        if (VhApp.State.InternalAdVideo is not { } video || AvaloniaUiHosting.VideoPlayer is not { } player ||
-            !player.CanPlay(video.AssetPath))
+        // a page gone as the video ended acts no more
+        if (await PlayVideo(cancellationToken) is not { } result || cancellationToken.IsCancellationRequested)
             return;
 
+        if (result == AssetVideoPlayerResult.Left) {
+            RestartWait();
+            return;
+        }
+
+        // the video has run, and the page's wait with it; ending the ad fails as the page's own buttons do
+        _remaining = 0;
+        ShowRemaining();
         try {
-            var result = await player.Play(new AssetVideoPlayerParams {
+            await Dismiss(learnMore: result == AssetVideoPlayerResult.Action, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+            // the page went as it ended the ad
+        }
+        catch (Exception ex) {
+            await this.ReportError(ex, CancellationToken.None);
+        }
+    }
+
+    // How the video ended, or null where there is none to play or the page went. One that failed did not run to its end
+    // either
+    private async Task<AssetVideoPlayerResult?> PlayVideo(CancellationToken cancellationToken)
+    {
+        try {
+            if (VhApp.State.InternalAdVideo is not { } video || AvaloniaUiHosting.VideoPlayer is not { } player ||
+                !player.CanPlay(video.AssetPath))
+                return null;
+
+            return await player.Play(new AssetVideoPlayerParams {
                 AssetPath = video.AssetPath,
                 BackgroundColor = System.Drawing.Color.FromArgb(video.BackgroundColor),
                 CloseText = Strings.Current.Close,
                 ActionText = Strings.Current.GoPremium,
                 CanCloseEarly = VhApp.Descriptor.IsDebugMode
             }, cancellationToken);
-
-            // a page gone as the video ended navigates no more
-            cancellationToken.ThrowIfCancellationRequested();
-            if (result == AssetVideoPlayerResult.Left)
-                return;
-
-            // the video has run, and the page's wait with it
-            _remaining = 0;
-            ShowRemaining();
-            await Dismiss(learnMore: result == AssetVideoPlayerResult.Action, cancellationToken);
-        }
-        catch (OperationCanceledException) {
-            // the page went, and its video with it
         }
         catch (Exception ex) {
+            if (cancellationToken.IsCancellationRequested)
+                return null; // the page went, and its video with it
+
             VhLogger.Instance.LogWarning(ex, "The ad's video failed, so its page shows.");
+            return AssetVideoPlayerResult.Left;
         }
+    }
+
+    // a whole wait from now: the timer may still run from the page's start, and its Start keeps the tick it has due
+    private void RestartWait()
+    {
+        _remaining = AdSeconds;
+        ShowRemaining();
+        _timer.Stop();
+        _timer.Start();
     }
 
     private async void OnCloseClick(object? sender, RoutedEventArgs e)

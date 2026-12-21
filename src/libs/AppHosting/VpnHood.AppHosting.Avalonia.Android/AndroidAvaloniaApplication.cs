@@ -1,9 +1,5 @@
-﻿using System.Runtime.ExceptionServices;
-using Android.OS;
-using Android.Runtime;
+﻿using Android.Runtime;
 using Avalonia.Android;
-// this file sits in a namespace called Avalonia, so the framework type needs an explicit name
-using AvaloniaApplication = Avalonia.Application;
 using VpnHood.AppLogic.App;
 using VpnHood.AppLogic.App.Android;
 
@@ -27,13 +23,7 @@ public abstract class AndroidAvaloniaApplication<TUi>(IntPtr javaReference, JniH
     : AvaloniaAndroidApplication<TUi>(javaReference, transfer), IAndroidAvaloniaApplication
     where TUi : VpnHoodAvaloniaAppBase, IAvaloniaUi, new()
 {
-    private readonly Handler _mainHandler =
-        new(Looper.MainLooper ?? throw new InvalidOperationException("Android gave no main looper."));
-
-    private AndroidStartReporter? _startReporter; // once Avalonia has been started
-    private bool _isUiStarted;
-    private bool _isUiReady;
-    private readonly List<Action> _uiReadyActions = []; // until the UI is ready
+    private AndroidAppStartup<TUi>? _startup; // once Avalonia has been started
 
     /// <summary>Creates the head's init params, asked for only in the app's own process.</summary>
     /// <returns>The init params.</returns>
@@ -49,67 +39,22 @@ public abstract class AndroidAvaloniaApplication<TUi>(IntPtr javaReference, JniH
 
     void IAndroidAvaloniaApplication.StartAvalonia()
     {
-        if (_startReporter != null)
+        if (_startup != null)
             return;
 
-        // Avalonia's own OnCreate is its start; Android's, under it, does nothing
-        _startReporter = new AndroidStartReporter();
+        // the start's clock runs from Avalonia's start, which Avalonia's own OnCreate is; Android's, under it, does nothing
+        _startup = new AndroidAppStartup<TUi>();
         base.OnCreate();
     }
 
-    private AndroidStartReporter StartReporter => _startReporter ??
-                                                  throw new InvalidOperationException("Avalonia has not been started.");
+    private AndroidAppStartup<TUi> Startup =>
+        _startup ?? throw new InvalidOperationException("Avalonia has not been started.");
 
-    AndroidStartReporter IAndroidAvaloniaApplication.StartReporter => StartReporter;
+    AndroidStartReporter IAndroidAvaloniaApplication.StartReporter => Startup.Reporter;
 
-    void IAndroidAvaloniaApplication.StartUi()
-    {
-        if (_isUiStarted)
-            return;
+    void IAndroidAvaloniaApplication.StartUi() => Startup.Start();
 
-        _isUiStarted = true;
-        _ = Task.Run(() => StartApp(CancellationToken.None));
-    }
-
-    void IAndroidAvaloniaApplication.WhenUiReady(Action action)
-    {
-        if (_isUiReady)
-            _mainHandler.Post(action);
-        else
-            _uiReadyActions.Add(action);
-    }
-
-    // On the pool, the part that takes a slow phone seconds. A failure is thrown on the main thread, where it ends the
-    // process and is reported
-    private async Task StartApp(CancellationToken cancellationToken)
-    {
-        try {
-            await VpnHoodAndroidApp.StartAsync(cancellationToken).ConfigureAwait(false);
-            AvaloniaUiHosting.VideoPlayer = new AndroidAssetVideoPlayer();
-            await AvaloniaUiHosting.StartAsync<TUi>(VpnHoodApp.Instance.Api, VpnHoodApp.Instance.UiAssetProvider,
-                cancellationToken).ConfigureAwait(false);
-
-            _mainHandler.Post(LoadLook);
-        }
-        catch (Exception ex) {
-            _mainHandler.Post(() => ExceptionDispatchInfo.Throw(ex));
-        }
-    }
-
-    private void LoadLook()
-    {
-        var ui = AvaloniaApplication.Current as VpnHoodAvaloniaAppBase ??
-                 throw new InvalidOperationException("Avalonia has not been started for the app's UI.");
-
-        ui.LoadLook();
-        _isUiReady = true;
-        StartReporter.AppStarted();
-
-        foreach (var action in _uiReadyActions)
-            _mainHandler.Post(action);
-
-        _uiReadyActions.Clear();
-    }
+    void IAndroidAvaloniaApplication.WhenUiReady(Action action) => Startup.WhenReady(action);
 
     /// <inheritdoc/>
     /// <remarks>It disposes the app first. Android calls it only on an emulator; a device ends the process without it.</remarks>

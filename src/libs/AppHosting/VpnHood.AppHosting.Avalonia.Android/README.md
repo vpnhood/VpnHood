@@ -49,13 +49,18 @@ needs longer than that for the whole start. So the order is the window, the app,
    service's and the quick tile's processes too, and in the app's own for a library's job with
    nobody looking.
 2. The first activity starts Avalonia, without the UI's look, as the app's options name it, and
-   shows `AndroidStartView`: the launch screen's own look, in plain Android views. Behind it the
-   app and the UI's content - its words, its fonts - start on the pool.
+   lays its start overlay over its window (`AndroidStartOverlay`, showing `AndroidStartView`): the
+   launch screen's own look, in plain Android views. Behind it the app and the UI's content - its
+   words, its fonts - start on the pool (`AndroidAppStartup`), once per process.
 3. Back on the main thread, the UI's look is loaded (`VpnHoodAvaloniaAppBase.LoadLook`). Then each
    activity whose window has drawn makes its page (`CreateMainView`), hands itself to the app as
-   its UI context, and puts the page under the start view.
-4. The start view goes once the page has drawn (`AvaloniaFrameWatcher`), and the activity is fully
+   its UI context, and puts the page under the overlay.
+4. The overlay goes once the page has drawn (`AvaloniaFrameWatcher`), and the activity is fully
    drawn: what can wait, as an ad's preload, starts then (`IUiContext.WaitForFullyDrawn`).
 
 An activity made later in the same process, as on a return to the app, goes the same way and finds
-the app started.
+the app started. The start's work is `AndroidAppStartup`'s, once per process, and the cover's is
+`AndroidStartOverlay`'s, one activity's. The application keeps what Android calls it for; the
+activity keeps the order of the steps above, the keys it holds while the cover is up, and what
+reaches it before the app has it: the intents, a link's key kept across Android ending the
+process, and a resume.

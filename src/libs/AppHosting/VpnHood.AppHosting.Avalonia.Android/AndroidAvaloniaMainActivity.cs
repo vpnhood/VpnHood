@@ -36,7 +36,7 @@ public class AndroidAvaloniaMainActivity<TUi> : AvaloniaMainActivity, IActivityE
     private const string LaunchTakenKey = "VpnHood.LaunchTaken";
 
     private AndroidAppMainActivityHandler? MainActivityHandler { get; set; } // comes with the page
-    private AndroidStartView? _startView; // over the page until the page has drawn
+    private AndroidStartOverlay? _startOverlay; // from OnCreate
     private Bundle? _savedInstanceState; // for the handler
     private readonly List<Intent?> _newIntents = []; // those that came before there was a handler to take them
     private bool _isResumed;
@@ -80,8 +80,9 @@ public class AndroidAvaloniaMainActivity<TUi> : AvaloniaMainActivity, IActivityE
 
     /// <inheritdoc/>
     /// <remarks>
-    /// It requests portrait on a phone, and shows its start view. Once its window has drawn and the app has started, it
-    /// makes the UI's page and raises <see cref="CreateEvent"/>, at which the app takes the activity as its UI context.
+    /// It requests portrait on a phone, and lays its start overlay over its window. Once its window has drawn and the app
+    /// has started, it makes the UI's page and raises <see cref="CreateEvent"/>, at which the app takes the activity as its
+    /// UI context.
     /// </remarks>
     /// <exception cref="InvalidOperationException">
     /// The app's application does not derive from <see cref="AndroidAvaloniaApplication{TUi}"/>.
@@ -95,18 +96,10 @@ public class AndroidAvaloniaMainActivity<TUi> : AvaloniaMainActivity, IActivityE
 
         // before the window's first layout: Avalonia keeps the insets it read then
         AndroidAppMainActivityHandler.ConfigureStartWindow(this);
-
-        // on the window itself, over the content, which Avalonia sets anew as the page comes
-        var decorView = Window?.DecorView as ViewGroup ?? throw new InvalidOperationException("The activity has no window.");
-        _startView = new AndroidStartView(this);
-        decorView.AddView(_startView, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MatchParent,
-            ViewGroup.LayoutParams.MatchParent));
-
-        // Android 12's launch screen goes at once, as the start view looks the same: by itself it fades the icon away first
-        if (OperatingSystem.IsAndroidVersionAtLeast(31))
-            SplashScreen.SetOnExitAnimationListener(new LaunchScreenRemover());
+        _startOverlay = new AndroidStartOverlay(this, App.StartReporter, _fullyDrawn);
 
         // the rest once the window has drawn, and so takes touches and keys: a post to a view waits for that
+        var decorView = Window?.DecorView ?? throw new InvalidOperationException("The activity has no window.");
         decorView.Post(() => {
             App.StartReporter.WindowShown();
             App.StartUi();
@@ -114,7 +107,7 @@ public class AndroidAvaloniaMainActivity<TUi> : AvaloniaMainActivity, IActivityE
         });
     }
 
-    // The page, under the start view until it has drawn. It is made first, as it takes the access key of the launch, and
+    // The page, under the start overlay until it has drawn. It is made first, as it takes the access key of the launch, and
     // shown last, as from then on it asks the app for this window: its bars' height, and the account's sign-in
     private void ShowPage()
     {
@@ -127,27 +120,7 @@ public class AndroidAvaloniaMainActivity<TUi> : AvaloniaMainActivity, IActivityE
         var page = ui.CreateConfiguredMainView();
         HandToApp(ui.ChromeColor);
         Content = page;
-
-        // the view Avalonia has just set
-        var avaloniaView = FindViewById<ViewGroup>(global::Android.Resource.Id.Content)?.GetChildAt(0) as AvaloniaView ??
-                           throw new InvalidOperationException("The activity does not show Avalonia's view.");
-
-        AvaloniaFrameWatcher.Watch(avaloniaView, page, RemoveStartView);
-    }
-
-    private void RemoveStartView()
-    {
-        (_startView?.Parent as ViewGroup)?.RemoveView(_startView);
-        _startView = null;
-
-        // once the window has drawn without it, which a post waits for as it did for the first frame
-        Window?.DecorView.Post(() => {
-            if (!_fullyDrawn.TrySetResult())
-                return; // the activity went before
-
-            App.StartReporter.PageShown();
-            ReportFullyDrawn(); // Android's own measure of the start
-        });
+        (_startOverlay ?? throw new InvalidOperationException("The activity has not been created.")).WatchPage(page);
     }
 
     // The app gets this activity here, never before its window is built. Whoever has it may read its window on a thread
@@ -226,12 +199,12 @@ public class AndroidAvaloniaMainActivity<TUi> : AvaloniaMainActivity, IActivityE
 
     /// <inheritdoc/>
     /// <remarks>
-    /// While the start view is up, only the system's own keys pass, as Back and the volume: the page that is made under it
+    /// While the start overlay is up, only the system's own keys pass, as Back and the volume: the page that is made under it
     /// has the focus already, and is not the person's to press yet.
     /// </remarks>
     public override bool DispatchKeyEvent(KeyEvent? e)
     {
-        return _startView != null && e is { IsSystem: false } || base.DispatchKeyEvent(e);
+        return _startOverlay is { IsShowing: true } && e is { IsSystem: false } || base.DispatchKeyEvent(e);
     }
 
     /// <inheritdoc/>

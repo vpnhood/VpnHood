@@ -26,7 +26,7 @@ internal class AppAdManager(
     TimeSpan showAdPostDelay,
     bool isPreloadAdEnabled,
     bool rejectAdBlocker,
-    string[]? allowedPrivateDnsProviders,
+    IReadOnlyList<string>? allowedPrivateDnsProviders,
     IAdConsentProvider? consentProvider)
 {
     private readonly AppAdShowAdmission _showAdmission = new(vpnServiceManager); // which show may run, and its end
@@ -435,13 +435,12 @@ internal class AppAdManager(
 
     private bool IsUnallowedPrivateDns()
     {
-        // check if private DNS is active and is in allowed list.
         // A null provider means the opportunistic mode, which is the platform default and just upgrades the
-        // network's own resolver to DoT; it can not be an ad blocker, so only a chosen provider is checked.
+        // network's own resolver to DoT; it can not be an ad blocker, so only a chosen provider is checked. With no
+        // list, none is allowed (AppAdOptions.AllowedPrivateDnsProviders)
         var privateDns = uiProvider.GetPrivateDns();
-        return privateDns is { IsActive: true, Provider: not null } &&
-               allowedPrivateDnsProviders != null &&
-               !allowedPrivateDnsProviders.Contains(privateDns.Provider, StringComparer.OrdinalIgnoreCase);
+        return privateDns is { IsActive: true, Provider: { } provider } &&
+               allowedPrivateDnsProviders?.Contains(provider, StringComparer.OrdinalIgnoreCase) != true;
     }
 
     // ReSharper disable once UnusedMember.Local

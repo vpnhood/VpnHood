@@ -464,6 +464,9 @@ public class AssetVideoActivity : Activity, ISurfaceHolderCallback, View.IOnAppl
             mediaPlayer.SetDisplay(holder);
             mediaPlayer.SetScreenOnWhilePlaying(true); // a screen timeout shorter than the video waits
             mediaPlayer.SetDataSource(descriptor.FileDescriptor!, descriptor.StartOffset, descriptor.Length);
+
+            // the player holds its own copy from here; the wrapper's Dispose lets go of the Java object, not of its file
+            descriptor.Close();
             mediaPlayer.Completion += (_, _) => ShowEnded();
             mediaPlayer.SeekComplete += (_, _) => {
                 if (_videoCover != null)

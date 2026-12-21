@@ -1885,6 +1885,37 @@ public class AdTest : TestAppBase
         Assert.AreEqual(nameof(AdBlockerException), appDom.App.State.LastError?.TypeName);
     }
 
+    // With no list of allowed providers, none is allowed: a private DNS that does not block ads still fails the ad as
+    // an ad blocker's; the known list lets it through, and the flexible ad's failure leaves the connect to go on. A
+    // null list once let every provider through, so refusing ad blockers took a list to do anything
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task With_no_allowed_list_every_private_DNS_is_an_ad_blocker(bool isKnownListGiven)
+    {
+        var appOptions = TestAppHelper.CreateAppOptions();
+        appOptions.AdOptions.PreloadAd = false;
+        appOptions.AdOptions.AllowedPrivateDnsProviders = isKnownListGiven ? AppAdOptions.NonAdBlockingDnsProviders : null;
+        appOptions.DeviceUiProvider = new TestDeviceUiProvider {
+            SystemPrivateDns = new PrivateDns { Provider = "dns.google", IsActive = true }
+        };
+
+        await using var appDom = await AppClientServerDom.Create(TestAppHelper,
+            adProviderAdType: AdType.InterstitialAd, appOptions: appOptions);
+
+        appDom.TestAdProvider.FailLoad = true;
+        var token = await appDom.AccessManager.CreateToken(TestCt, adRequirement: AdRequirement.Flexible);
+        var vpnProfile = appDom.App.VpnProfileService.ImportAccessKey(token.ToAccessKey());
+        if (!isKnownListGiven) {
+            await Assert.ThrowsExactlyAsync<AdBlockerException>(() =>
+                appDom.App.Connect(vpnProfile.VpnProfileId, cancellationToken: TestCt));
+            return;
+        }
+
+        await appDom.App.Connect(vpnProfile.VpnProfileId, cancellationToken: TestCt);
+        await appDom.App.WaitForState(AppConnectionState.Connected, TestCt);
+    }
+
     [TestMethod]
     public async Task Consent_form_does_not_count_toward_the_ad_load_limit()
     {

@@ -27,25 +27,6 @@ public static class ConnectAppOptions
     public const string InternalAdVideoAssetPath = "ads/internal-ad.mp4";
     public static readonly Color InternalAdVideoBackgroundColor = Color.FromArgb(0x1A, 0x16, 0x34);
 
-    // The private DNS providers that do not count as an ad blocker in the heads that show ads (Play's and
-    // Galaxy Store's): any other one a person turns on is treated as one (AppAdOptions.RejectAdBlocker).
-    public static string[] AllowedPrivateDnsProviders { get; } = [
-        "one.one.one.one",
-        "family.cloudflare-dns.com",
-        "adult-filter-dns.cleanbrowsing.org",
-        "family-filter-dns.cleanbrowsing.org",
-        "family.dot.dns.yandex.net",
-        "dns.google",
-        "dns.quad9.net",
-        "common.dot.dns.yandex.net",
-        "unfiltered.adguard-dns.com",
-        "dot.sb",
-        "dns.sb",
-        "anycast.uncensoreddns.org",
-        "unicast.uncensoreddns.org",
-        "dot.libredns.gr"
-    ];
-
     public static AppOptions Create(AppOptionsContext context, ConnectAppConfigs appConfigs)
     {
         var packagedAssetProvider = context.PackagedAssetProvider;

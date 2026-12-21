@@ -68,7 +68,7 @@ public class App(IntPtr javaReference, JniHandleOwnership transfer)
         options.AdOptions = new AppAdOptions {
             PreloadAd = useAdMob,
             RejectAdBlocker = true,
-            AllowedPrivateDnsProviders = ConnectAppOptions.AllowedPrivateDnsProviders,
+            AllowedPrivateDnsProviders = AppAdOptions.NonAdBlockingDnsProviders,
             ConsentProvider = useAdMob ? new AdMobConsentProvider() : null
         };
         options.UpdaterOptions = new AppUpdaterOptions {

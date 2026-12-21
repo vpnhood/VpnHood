@@ -51,10 +51,33 @@ public class AppAdOptions
     public bool RejectAdBlocker { get; set; }
 
     /// <summary>
-    /// Gets or sets the private DNS providers that do not count as an ad blocker (<see cref="RejectAdBlocker"/>), or
-    /// <see langword="null"/>, and then none counts as one.
+    /// Gets or sets the private DNS providers that do not count as an ad blocker (<see cref="RejectAdBlocker"/>), by the
+    /// host names Android's private DNS setting takes, as <see cref="NonAdBlockingDnsProviders"/> lists the public ones
+    /// known not to block ads; or <see langword="null"/>, and then none is allowed: every provider a person chooses
+    /// counts as one. The default is <see langword="null"/>.
     /// </summary>
-    public string[]? AllowedPrivateDnsProviders { get; set; }
+    public IReadOnlyList<string>? AllowedPrivateDnsProviders { get; set; }
+
+    /// <summary>
+    /// Gets the public private DNS providers known not to block ads, for <see cref="AllowedPrivateDnsProviders"/>: some
+    /// filter malware or adult sites, none filters ads.
+    /// </summary>
+    public static IReadOnlyList<string> NonAdBlockingDnsProviders { get; } = [
+        "one.one.one.one",
+        "family.cloudflare-dns.com",
+        "adult-filter-dns.cleanbrowsing.org",
+        "family-filter-dns.cleanbrowsing.org",
+        "family.dot.dns.yandex.net",
+        "dns.google",
+        "dns.quad9.net",
+        "common.dot.dns.yandex.net",
+        "unfiltered.adguard-dns.com",
+        "dot.sb",
+        "dns.sb",
+        "anycast.uncensoreddns.org",
+        "unicast.uncensoreddns.org",
+        "dot.libredns.gr"
+    ];
 
     /// <summary>
     /// Gets or sets the ad network's consent, or <see langword="null"/> where no network asks for one: its form comes

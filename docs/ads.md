@@ -139,7 +139,9 @@ the ad of a session's extension, the session keeps the time it had.
 - **No network has an ad, or none serves the person's country.** An ordinary ad is skipped, or the app's own ad shows,
   and the person connects. A rewarded ad fails, and so does the connect, as the person did not earn what it gives.
 - **An ad blocker.** An app can refuse to go on when an ad fails while the device's private DNS, a common way to block
-  ads, names a provider the app has not allowed. The person sees why. This is off unless the app turns it on.
+  ads, names a provider the app has not allowed (`AppAdOptions.RejectAdBlocker` and `AllowedPrivateDnsProviders`, where
+  `AppAdOptions.NonAdBlockingDnsProviders` lists the public providers known not to block ads; with no list, none is
+  allowed). The person sees why. This is off unless the app turns it on.
 - **An app with no ad networks.** It does not connect to a server that needs an ad.
 
 ## Adding an ad network

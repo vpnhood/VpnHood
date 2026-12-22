@@ -43,8 +43,8 @@
           <StackPanel Spacing="2" HorizontalAlignment="Center">
             <TextBlock Classes="body-small highlight" TextAlignment="Center" Text="{Binding PoweredBy, Source={x:Static res:Strings.Current}}" />
             <StackPanel Orientation="Horizontal" Spacing="4" HorizontalAlignment="Center">
-              <TextBlock Classes="body-small active" Text="{Binding VpnhoodEngine, Source={x:Static res:Strings.Current}}" />
-              <TextBlock Classes="mdi active" FontSize="13" Text="{x:Static res:Mdi.OpenInNew}" />
+              <TextBlock x:Name="PoweredByName" Classes="body-small active" />
+              <TextBlock x:Name="PoweredByLinkMark" Classes="mdi active" FontSize="13" Text="{x:Static res:Mdi.OpenInNew}" />
             </StackPanel>
           </StackPanel>
         </Button>

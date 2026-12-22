@@ -35,6 +35,7 @@ public static class ClientAppOptions
             PrivacyConsentAssetName = "privacy-consent-client",
             Links = appConfigs.Links,
             ShowPoweredBy = appConfigs.ShowPoweredBy,
+            PoweredByText = appConfigs.PoweredByText,
             CustomData = appConfigs.CustomData,
             UiTheme = appConfigs.UiTheme,
             // an empty key would not parse

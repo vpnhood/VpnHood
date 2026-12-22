@@ -54,13 +54,15 @@ public class ClassicAvaloniaApp : VpnHoodAvaloniaAppBase, IAvaloniaUi
         return VhApp.Init(api, cancellationToken);
     }
 
-    // What this UI needs before its first view, out of the store the head hands in: the words, and the
-    // fonts' files, which are registered as the look is loaded. The head calls it, so the moment is the
+    // What this UI needs before its first view, out of the store the head hands in: the words, the
+    // fonts' files, which are registered as the look is loaded, and a look the product brings. The head calls it, so the moment is the
     // head's, and the thread: on Android the pool's, from a browser page once the API is up.
     public static async Task PrepareContentAsync(IAssetProvider assets, CancellationToken cancellationToken)
     {
         await Strings.InitAsync(assets, cancellationToken).ConfigureAwait(false);
         await AppAssets.PrepareAsync(assets, cancellationToken).ConfigureAwait(false);
+        await AppTheme.PrepareAsync(assets, VhApp.IsInit ? VhApp.Descriptor.UiTheme : null, cancellationToken)
+            .ConfigureAwait(false);
     }
 
     // The app told which languages this UI has words for, and given its words for the app's own text,
@@ -78,10 +80,10 @@ public class ClassicAvaloniaApp : VpnHoodAvaloniaAppBase, IAvaloniaUi
         // The palettes first, both of them, and only then the XAML: the styles it loads name their
         // keys with StaticResource, which is read as they load and never again - so a palette that
         // arrives afterwards paints nothing. Blue is the default; the look's own palette is merged
-        // over it, where the head hands the UI the app's API first (Avalonia's designer, given none,
-        // keeps the default), and a dictionary merged later wins.
+        // over it, where the UI's content was prepared for the app's look (Avalonia's designer, given
+        // no app, keeps the default), and a dictionary merged later wins.
         Resources.MergedDictionaries.Add(new BlueTheme());
-        var themeOverride = AppTheme.OverrideFor(VhApp.IsInit ? VhApp.Descriptor.UiTheme : null);
+        var themeOverride = AppTheme.CreateOverride();
         if (themeOverride != null)
             Resources.MergedDictionaries.Add(themeOverride);
 

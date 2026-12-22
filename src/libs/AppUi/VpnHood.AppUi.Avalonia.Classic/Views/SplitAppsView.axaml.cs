@@ -4,6 +4,7 @@ using VpnHood.AppUi.Common;
 using VpnHood.AppHosting.Avalonia;
 using VpnHood.AppUi.Avalonia.Classic.Helpers;
 using VpnHood.AppUi.Avalonia.Classic.Resources;
+using VpnHood.AppUi.Avalonia.Classic.Styles;
 using VpnHood.AppUi.Avalonia.Classic.ViewModels;
 using VpnHood.AppLogic.Api.Settings;
 
@@ -87,8 +88,7 @@ public partial class SplitAppsView : UserControl, IPage, ILeaveGuard
     // one per theme
     private static Task<Bitmap?> FutureAppsIcon(CancellationToken cancellationToken)
     {
-        return AppAssets.LoadBitmapAsync(AppAssets.ImagePath($"future-apps-{VhApp.Descriptor.UiTheme}.png"),
-            cancellationToken);
+        return AppAssets.LoadBitmapAsync(AppAssets.ImagePath($"future-apps-{AppTheme.BaseName}.png"), cancellationToken);
     }
 
     // Include with nothing in it is the one state that cannot be saved: the app would tunnel

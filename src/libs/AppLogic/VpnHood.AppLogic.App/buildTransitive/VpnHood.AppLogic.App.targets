@@ -355,13 +355,17 @@ Files = files.ToArray();
 	     as VhAppSettingsFile beside its name, the appsettings.json its product embeds; "blue" where it
 	     names none, as the app reads it - from that theme's manifest in the UI's store
 	     (themes/<theme>/manifest.json in VhAssetsZip, VpnHood.AppUi.Assets.Classic): the colour the UI's
-	     host paints the chrome around it with (ThemeColors). Without the file or the store (a code-only
-	     checkout) both screens keep their defaults: white on iOS, the library's on Android. -->
+	     host paints the chrome around it with (ThemeColors). A look of the app's own is in none of ours: an
+	     app that brings one (AppOptions.UiTheme) names the folder of its own files for the UI as
+	     VhAppBrandingDir, and a manifest there stands before the store's, as the file does in the app.
+	     Without the settings or the store (a code-only checkout) both screens keep their defaults: white on
+	     iOS, the library's on Android. -->
 	<UsingTask TaskName="VhReadLaunchColor" TaskFactory="RoslynCodeTaskFactory"
 	           AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
 		<ParameterGroup>
 			<SettingsFile ParameterType="System.String" Required="true" />
 			<StoreZip ParameterType="System.String" Required="true" />
+			<BrandingDir ParameterType="System.String" />
 			<Color ParameterType="System.String" Output="true" />
 			<Red ParameterType="System.String" Output="true" />
 			<Green ParameterType="System.String" Output="true" />
@@ -378,22 +382,29 @@ if (setting.Success)
     theme = setting.Groups[1].Value;
 
 var entryName = "themes/" + theme + "/manifest.json";
+var source = StoreZip;
 string manifest = null;
-using (var zip = ZipFile.OpenRead(StoreZip.Replace('\\', '/'))) {
-    var entry = zip.GetEntry(entryName);
-    if (entry != null)
-        using (var reader = new StreamReader(entry.Open()))
-            manifest = reader.ReadToEnd();
+if (!string.IsNullOrEmpty(BrandingDir) && File.Exists(Path.Combine(BrandingDir.Replace('\\', '/'), entryName))) {
+    source = BrandingDir;
+    manifest = File.ReadAllText(Path.Combine(BrandingDir.Replace('\\', '/'), entryName));
+}
+else {
+    using (var zip = ZipFile.OpenRead(StoreZip.Replace('\\', '/'))) {
+        var entry = zip.GetEntry(entryName);
+        if (entry != null)
+            using (var reader = new StreamReader(entry.Open()))
+                manifest = reader.ReadToEnd();
+    }
 }
 
 if (manifest == null) {
-    Log.LogError("The UI's store has no '" + theme + "' theme, which the app's settings name: no " + entryName + " in " + StoreZip + ".");
+    Log.LogError("The UI's store has no '" + theme + "' theme, which the app's settings name: no " + entryName + " in " + StoreZip + ". An app with a look of its own names its folder as VhAppBrandingDir.");
     return false;
 }
 
 var match = Regex.Match(manifest, "\"windowBackground\"\\s*:\\s*\"#([0-9A-Fa-f]{6})\"");
 if (!match.Success) {
-    Log.LogError("The '" + theme + "' theme's manifest names no window background as #rrggbb: " + entryName + " in " + StoreZip + ".");
+    Log.LogError("The '" + theme + "' theme's manifest names no window background as #rrggbb: " + entryName + " in " + source + ".");
     return false;
 }
 
@@ -413,7 +424,7 @@ Blue = component(4);
 		<Warning Condition="'$(VhAppSettingsFile)' == ''"
 		         Text="The app states no settings file, so its launch screen is not in its theme's colour: state VhAppSettingsFile beside VhAppName, the appsettings.json its product embeds." />
 		<VhReadLaunchColor Condition="'$(VhAppSettingsFile)' != '' And Exists('$(VhAppSettingsFile)') And '$(VhAssetsZip)' != '' And Exists('$(VhAssetsZip)')"
-		                   SettingsFile="$(VhAppSettingsFile)" StoreZip="$(VhAssetsZip)">
+		                   SettingsFile="$(VhAppSettingsFile)" StoreZip="$(VhAssetsZip)" BrandingDir="$(VhAppBrandingDir)">
 			<Output TaskParameter="Color" PropertyName="_VhLaunchColor" />
 			<Output TaskParameter="Red" PropertyName="_VhLaunchRed" />
 			<Output TaskParameter="Green" PropertyName="_VhLaunchGreen" />

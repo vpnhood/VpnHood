@@ -18,6 +18,12 @@ public class AppConfigs
     /// </summary>
     public bool ShowPoweredBy { get; set; } = true;
 
+    /// <summary>
+    /// Gets or sets the words the menu shows under Powered by, or <see langword="null"/> for the engine's name
+    /// (<see cref="AppOptions.PoweredByText"/>).
+    /// </summary>
+    public string? PoweredByText { get; set; }
+
     /// <summary>Gets or sets the look's name (<see cref="AppOptions.UiTheme"/>). The default is <c>blue</c>.</summary>
     public string UiTheme { get; set; } = "blue";
 

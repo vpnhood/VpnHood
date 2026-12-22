@@ -51,6 +51,12 @@ public partial class DrawerView : UserControl
         XItem.IsVisible = links.X != null;
         SocialsRow.IsVisible = LinkedInItem.IsVisible || FacebookItem.IsVisible || InstagramItem.IsVisible || XItem.IsVisible;
         PoweredByItem.IsVisible = features.ShowPoweredBy;
+        // the engine's name opens its page; a product's own words lead nowhere
+        var isEngine = features.PoweredByText == null;
+        PoweredByName.Text = features.PoweredByText ?? Strings.Current.VpnhoodEngine;
+        PoweredByLinkMark.IsVisible = isEngine;
+        PoweredByItem.IsHitTestVisible = isEngine;
+        PoweredByItem.Focusable = isEngine;
         Foot.IsVisible = SocialsRow.IsVisible || PoweredByItem.IsVisible;
     }
 

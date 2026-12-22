@@ -148,6 +148,11 @@ public class AppOptions(AppOptionsContext context, bool isDebugMode)
     /// Gets or sets the look's name in the UI's store, such as <c>blue</c> or <c>violet</c>, which picks the palette
     /// the UI draws with and the store's <c>themes/</c> folder of the same name. The default is <c>blue</c>.
     /// </summary>
+    /// <remarks>
+    /// A product brings a look of its own as a file of its own in <see cref="UiZipAssets"/>,
+    /// <c>themes/</c><i>name</i><c>/manifest.json</c>: <c>basedOn</c>, one of the UI's looks, <c>tones</c>, the colours it
+    /// draws with in place of that look's, by their names, and <c>colors</c>, those of the system's chrome around it.
+    /// </remarks>
     public string UiTheme { get; set; } = "blue";
 
     /// <summary>
@@ -366,6 +371,13 @@ public class AppOptions(AppOptionsContext context, bool isDebugMode)
     /// the notice the engine's license (LGPL 2.1) asks for elsewhere, such as in its documentation.
     /// </summary>
     public bool ShowPoweredBy { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets the words the menu shows under Powered by, such as a company's name, or <see langword="null"/>, the
+    /// default, for the engine's name, VpnHood! ENGINE, which opens its page. The Credits page keeps the engine's card
+    /// either way (<see cref="ShowPoweredBy"/>).
+    /// </summary>
+    public string? PoweredByText { get; set; }
 
     /// <summary>
     /// Gets the path of the product's logo in the UI's store, such as <c>images/logo-connect.png</c>.

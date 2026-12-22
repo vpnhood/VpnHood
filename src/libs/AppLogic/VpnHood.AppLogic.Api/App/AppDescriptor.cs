@@ -30,7 +30,10 @@ public class AppDescriptor
     /// <summary>Gets a value indicating whether the split tunneling by app can include apps on this device.</summary>
     public required bool IsIncludeAppsSupported { get; init; }
 
-    /// <summary>Gets the theme's name, as <c>blue</c> or <c>violet</c>, which picks the UI's palette and its theme folder in the UI's store.</summary>
+    /// <summary>
+    /// Gets the theme's name, as <c>blue</c> or <c>violet</c>, or a product's own, which picks the UI's palette and its theme
+    /// folder in the UI's store.
+    /// </summary>
     public required string UiTheme { get; init; }
 
     /// <summary>Gets a value indicating whether the person may add an access key.</summary>
@@ -72,8 +75,13 @@ public class AppDescriptor
     /// <summary>Gets the app's links; a <see langword="null"/> link is one the UI hides.</summary>
     public required AppLinks Links { get; init; }
 
-    /// <summary>Gets a value indicating whether the UI shows that the app is powered by VpnHood.</summary>
+    /// <summary>Gets a value indicating whether the UI shows what the app is powered by.</summary>
     public required bool ShowPoweredBy { get; init; }
+
+    /// <summary>
+    /// Gets the words the UI's menu shows under Powered by, or <see langword="null"/> for the engine's name with its link.
+    /// </summary>
+    public required string? PoweredByText { get; init; }
 
     /// <summary>Gets the path of the logo in the UI's store.</summary>
     public required string LogoAssetPath { get; init; }

@@ -2,7 +2,7 @@ namespace VpnHood.AppHosting.Avalonia;
 
 /// <summary>
 /// Defines a player of a video that ships in the app's package, full screen over the UI, as an ad network shows its
-/// interstitial: the video runs to its end, then the person chooses Close or the action beside it.
+/// interstitial: from the video's skip offset, or its end, the person chooses Close or the action beside it.
 /// </summary>
 /// <remarks>A host gives one where its platform plays such a video (<see cref="AvaloniaUiHosting.VideoPlayer"/>).</remarks>
 public interface IAssetVideoPlayer
@@ -13,8 +13,8 @@ public interface IAssetVideoPlayer
     bool CanPlay(string assetPath);
 
     /// <summary>
-    /// Plays a video full screen to its end, then waits for the person's choice. An app that is not in front plays none:
-    /// its screen would open over another app, or not at all.
+    /// Plays a video full screen until the person's choice, which it takes from the video's skip offset, or its end. An app
+    /// that is not in front plays none: its screen would open over another app, or not at all.
     /// </summary>
     /// <remarks>
     /// It needs the app's window, and fails without it, as the app's <c>UiContextNotAvailableException</c>.

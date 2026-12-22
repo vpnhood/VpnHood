@@ -7,11 +7,11 @@ public enum AssetVideoResult
     Left,
 
     /// <summary>
-    /// The person closed it by the close mark, Close or Back, once the video had run or earlier where allowed; or the screen
-    /// closed itself when the person left it after the end.
+    /// The person closed it by the close mark, Close or Back, once it could be closed; or the screen closed itself when the
+    /// person left it after that.
     /// </summary>
     Closed,
 
-    /// <summary>The person chose the action button, once the video had run.</summary>
+    /// <summary>The person chose the action button, once the video could be closed.</summary>
     Action
 }

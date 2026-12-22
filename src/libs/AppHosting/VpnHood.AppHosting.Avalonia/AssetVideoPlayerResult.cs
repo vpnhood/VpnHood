@@ -9,9 +9,9 @@ public enum AssetVideoPlayerResult
     /// </summary>
     Left,
 
-    /// <summary>The person closed it, once the video had run or earlier where allowed.</summary>
+    /// <summary>The person closed it, or left it, once it could be closed (<see cref="AssetVideoPlayerParams.SkipOffset"/>).</summary>
     Closed,
 
-    /// <summary>The person chose the action, once the video had run.</summary>
+    /// <summary>The person chose the action, once the video could be closed.</summary>
     Action
 }

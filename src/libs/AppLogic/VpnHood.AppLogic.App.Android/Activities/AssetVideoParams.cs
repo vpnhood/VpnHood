@@ -15,6 +15,9 @@ public sealed class AssetVideoParams
     /// <summary>Gets the words of the button beside Close, whose action is the caller's.</summary>
     public required string ActionText { get; init; }
 
-    /// <summary>Gets a value indicating whether the close mark and Back work from the start, as a debug build's way past the wait.</summary>
-    public bool CanCloseEarly { get; init; }
+    /// <summary>
+    /// Gets the time the video plays before the person can close it or choose the action, as VAST's <c>skipoffset</c>, or
+    /// <see langword="null"/>, the default, for its whole length.
+    /// </summary>
+    public TimeSpan? SkipOffset { get; init; }
 }

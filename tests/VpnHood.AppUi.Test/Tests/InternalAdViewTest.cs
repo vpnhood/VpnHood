@@ -129,12 +129,12 @@ public class InternalAdViewTest : UiTestBase
         });
     }
 
-    // Go Premium at the end of the ad's video, which the host played over the page: the ad ends as clicked and the
-    // purchase page opens, as the page's own Learn more does, in the UI's words. The video was CONNECT's head's own code,
+    // Go Premium over the ad's video, which the host played over the page: the ad ends as clicked and the purchase page
+    // opens, as the page's own Learn more does, in the UI's words. The video was CONNECT's head's own code,
     // which looked for the home as the window's content, and on a TV, whose content is the home inside its screen fit,
     // opened nothing
     [TestMethod]
-    public Task Go_Premium_at_the_end_of_the_ads_video_opens_the_purchase_page()
+    public Task Go_Premium_over_the_ads_video_opens_the_purchase_page()
     {
         return RunUi(async () => {
             var player = new TestAssetVideoPlayer(AssetVideoPlayerResult.Action);
@@ -161,9 +161,9 @@ public class InternalAdViewTest : UiTestBase
         });
     }
 
-    // Close at the end of the ad's video ends the ad as closed and goes home, as the page's own Close does
+    // Close over the ad's video ends the ad as closed and goes home, as the page's own Close does
     [TestMethod]
-    public Task Close_at_the_end_of_the_ads_video_goes_home()
+    public Task Close_over_the_ads_video_goes_home()
     {
         return RunUi(async () => {
             AvaloniaUiHosting.VideoPlayer = new TestAssetVideoPlayer(AssetVideoPlayerResult.Closed);
@@ -185,10 +185,32 @@ public class InternalAdViewTest : UiTestBase
         });
     }
 
-    // A video left before its end gives the page its whole wait back: the page's countdown ran under the video, so a
-    // person who left it early, by Home and back, could close the ad at once
+    // Google Play lets no full-screen ad go on for 15 seconds with no way to close it; a debug build's closes at once
     [TestMethod]
-    public Task A_video_left_before_its_end_gives_the_page_its_whole_wait()
+    [DataRow(false, 14)]
+    [DataRow(true, 0)]
+    public Task The_ads_video_can_be_closed_within_15_seconds(bool isDebugMode, int skipSeconds)
+    {
+        return RunUi(async () => {
+            var player = new TestAssetVideoPlayer(AssetVideoPlayerResult.Closed);
+            AvaloniaUiHosting.VideoPlayer = player;
+            try {
+                var app = CreateAppWithInternalAd(isDebugMode, videoAssetPath: "ads/film.mp4");
+                var showAd = await ShowAd(app, TestCt);
+                await StartUi();
+                await showAd.WaitAsync(TestCt);
+                Assert.AreEqual(TimeSpan.FromSeconds(skipSeconds), player.LastParams?.SkipOffset);
+            }
+            finally {
+                AvaloniaUiHosting.VideoPlayer = null;
+            }
+        });
+    }
+
+    // A video gone before it could be closed gives the page its whole wait back: the page's countdown ran under the video,
+    // so the person could close the ad at once
+    [TestMethod]
+    public Task A_video_gone_before_it_could_be_closed_gives_the_page_its_whole_wait()
     {
         return RunUi(async () => {
             var videoEnd = new TaskCompletionSource<AssetVideoPlayerResult>();
@@ -201,7 +223,7 @@ public class InternalAdViewTest : UiTestBase
                 var page = await WaitForAdPage(host);
                 await AssertEqualsWait(true, () => player.LastParams != null, "The video did not play.");
 
-                // the page's countdown runs out under the video, then the person leaves the video
+                // the page's countdown runs out under the video, then the system ends the video's screen
                 for (var i = 0; i < 10; i++)
                     page.Tick();
 

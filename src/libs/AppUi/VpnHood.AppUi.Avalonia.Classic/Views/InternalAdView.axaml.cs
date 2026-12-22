@@ -16,6 +16,10 @@ public partial class InternalAdView : UserControl, IPage, ILeaveGuard, IDisposab
 {
     private const int AdSeconds = 10;
 
+    // Google Play lets no full-screen ad go on for 15 seconds with no way to close it (its Ads policy, "Better Ads
+    // Experiences"): a second less, as the video takes a moment to start
+    private static readonly TimeSpan VideoSkipOffset = TimeSpan.FromSeconds(14);
+
     private readonly MainView _host;
     private readonly DispatcherTimer _timer;
     private readonly CancellationTokenSource _lifetimeCancellationTokenSource = new();
@@ -105,9 +109,9 @@ public partial class InternalAdView : UserControl, IPage, ILeaveGuard, IDisposab
     }
 
     // The ad's video first, where the app gave one and the host plays it, full screen as a network shows its
-    // interstitial: its Close and Go Premium end the ad as this page's own buttons do. A video that did not run to its
-    // end leaves this page as the ad, with its own whole wait, as on a paired phone's browser, whose host plays none:
-    // the wait that ran under the video would let a person who left it early close the ad at once
+    // interstitial: its Close and Go Premium end the ad as this page's own buttons do. A video gone before it could be
+    // closed leaves this page as the ad, with its own whole wait, as on a paired phone's browser, whose host plays none:
+    // the wait that ran under the video would let the person close the ad at once
     private async Task RunVideo(CancellationToken cancellationToken)
     {
         // a page gone as the video ended acts no more
@@ -119,7 +123,7 @@ public partial class InternalAdView : UserControl, IPage, ILeaveGuard, IDisposab
             return;
         }
 
-        // the video has run, and the page's wait with it; ending the ad fails as the page's own buttons do
+        // the video has had its time, and the page's wait with it; ending the ad fails as the page's own buttons do
         _remaining = 0;
         ShowRemaining();
         try {
@@ -133,8 +137,7 @@ public partial class InternalAdView : UserControl, IPage, ILeaveGuard, IDisposab
         }
     }
 
-    // How the video ended, or null where there is none to play or the page went. One that failed did not run to its end
-    // either
+    // How the video ended, or null where there is none to play or the page went. One that failed counts as gone too
     private async Task<AssetVideoPlayerResult?> PlayVideo(CancellationToken cancellationToken)
     {
         try {
@@ -147,7 +150,7 @@ public partial class InternalAdView : UserControl, IPage, ILeaveGuard, IDisposab
                 BackgroundColor = System.Drawing.Color.FromArgb(video.BackgroundColor),
                 CloseText = Strings.Current.Close,
                 ActionText = Strings.Current.GoPremium,
-                CanCloseEarly = VhApp.Descriptor.IsDebugMode
+                SkipOffset = VhApp.Descriptor.IsDebugMode ? TimeSpan.Zero : VideoSkipOffset
             }, cancellationToken);
         }
         catch (Exception ex) {

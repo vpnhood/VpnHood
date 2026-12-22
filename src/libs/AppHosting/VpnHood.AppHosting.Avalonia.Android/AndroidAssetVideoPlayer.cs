@@ -41,7 +41,7 @@ internal sealed class AndroidAssetVideoPlayer : IAssetVideoPlayer
             BackgroundColor = videoParams.BackgroundColor,
             CloseText = videoParams.CloseText,
             ActionText = videoParams.ActionText,
-            CanCloseEarly = videoParams.CanCloseEarly
+            SkipOffset = videoParams.SkipOffset
         }, cancellationToken).ConfigureAwait(false);
 
         return result switch {

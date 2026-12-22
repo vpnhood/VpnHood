@@ -30,11 +30,12 @@ namespace VpnHood.AppLogic.App.Android.Activities;
 // and the rest takes the colour the caller names - a film's own background, so a film shot for
 // another shape still fills the screen.
 //
-// It runs to its end before it can be closed, as an ad network's does: the seconds left count down
-// in the corner and become a close mark, Close and the caller's action below wake at the end, and
-// Back waits as well. The video then stays on its last frame until the person chooses. Away before
-// the end - Home, another app - it pauses and plays on when the person is back, as the main
-// activity's launch mode lets the app's icon bring it back; away after the end closes it.
+// It cannot be closed before the time the caller gives, or its end, as an ad network's cannot: the
+// seconds left count down in the corner and become a close mark, Close and the caller's action
+// below wake with it, and Back waits as well. The video plays on to its end and stays on its last
+// frame until the person chooses. Away before it can be closed - Home, another app - it pauses and
+// plays on when the person is back, as the main activity's launch mode lets the app's icon bring it
+// back; away after that closes it.
 //
 // Deliberately knows nothing about ads: the caller names the words and the colour, decides what
 // the action does, and is told how it ended.
@@ -44,10 +45,10 @@ namespace VpnHood.AppLogic.App.Android.Activities;
 /// interstitial does.
 /// </summary>
 /// <remarks>
-/// The video is read where it lies in the package, so its entry must be stored, not deflated. It runs to its end before
-/// it can be closed, unless the parameters let it close early: the seconds left count down in the corner and become a
-/// close mark, and Close, the caller's action and Back wake at the end. It knows nothing about ads: the caller names the
-/// words and the colour, decides what the action does, and is told how it ended.
+/// The video is read where it lies in the package, so its entry must be stored, not deflated. It can be closed from the
+/// parameters' skip offset (<see cref="AssetVideoParams.SkipOffset"/>), or its end: the seconds left count down in the
+/// corner and become a close mark, and Close, the caller's action and Back wake with it. It knows nothing about ads: the
+/// caller names the words and the colour, decides what the action does, and is told how it ended.
 /// </remarks>
 [Activity(
     // Material: an older theme leaves the system bars' backgrounds to the system, black
@@ -63,7 +64,7 @@ public class AssetVideoActivity : Activity, ISurfaceHolderCallback, View.IOnAppl
     private const string BackgroundColorExtra = "backgroundColor";
     private const string CloseTextExtra = "closeText";
     private const string ActionTextExtra = "actionText";
-    private const string CanCloseEarlyExtra = "canCloseEarly";
+    private const string SkipOffsetExtra = "skipOffset";
     private const long TickMilliseconds = 250;
     private const string CloseMark = "✕";
     private const float PillRadius = 10000; // more than half of any height: the ends are round
@@ -83,11 +84,12 @@ public class AssetVideoActivity : Activity, ISurfaceHolderCallback, View.IOnAppl
     private Button? _actionButton;
     private AndroidBackInvokedCallback? _backCallback;
     private string? _assetPath;
-    private bool _canCloseEarly;
+    private TimeSpan? _skipOffset;
     private bool _isPrepared;
     private bool _hasSurface;
     private bool _isAway;
     private int? _resumeAt;
+    private bool _canClose;
     private bool _isEnded;
     private int _videoWidth;
     private int _videoHeight;
@@ -128,7 +130,8 @@ public class AssetVideoActivity : Activity, ISurfaceHolderCallback, View.IOnAppl
             intent.PutExtra(BackgroundColorExtra, videoParams.BackgroundColor.ToArgb());
             intent.PutExtra(CloseTextExtra, videoParams.CloseText);
             intent.PutExtra(ActionTextExtra, videoParams.ActionText);
-            intent.PutExtra(CanCloseEarlyExtra, videoParams.CanCloseEarly);
+            if (videoParams.SkipOffset is { } skipOffset)
+                intent.PutExtra(SkipOffsetExtra, (long)skipOffset.TotalMilliseconds);
 
             // On the UI thread, as AdMob shows its ads: a caller may be on any thread. No result to wait for: its code
             // would meet a head's own, and go to the activity that started the screen, which Android may have made
@@ -179,7 +182,9 @@ public class AssetVideoActivity : Activity, ISurfaceHolderCallback, View.IOnAppl
             return;
         }
 
-        _canCloseEarly = intent.GetBooleanExtra(CanCloseEarlyExtra, false);
+        if (intent.HasExtra(SkipOffsetExtra))
+            _skipOffset = TimeSpan.FromMilliseconds(intent.GetLongExtra(SkipOffsetExtra, 0));
+
         var background = new Color(intent.GetIntExtra(BackgroundColorExtra, Color.Black.ToArgb()));
         Window?.SetBackgroundDrawable(new ColorDrawable(background));
 
@@ -199,11 +204,11 @@ public class AssetVideoActivity : Activity, ISurfaceHolderCallback, View.IOnAppl
         videoFrame.AddView(_videoCover, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
 
-        // the corner: the seconds left once the video's length is known, then the close mark
+        // the corner: the seconds left once the video plays, then the close mark
         _countButton = CreateButton("", WhiteTonal, Color.White, isBold: false);
         _countButton.SetPadding(0, 0, 0, 0);
         _countButton.Visibility = ViewStates.Invisible;
-        _countButton.Enabled = _canCloseEarly;
+        _countButton.Enabled = false;
         _countButton.Click += (_, _) => TryClose();
 
         _closeButton = CreateButton(intent.GetStringExtra(CloseTextExtra) ?? "", WhiteTonal, Color.White, isBold: false);
@@ -331,28 +336,42 @@ public class AssetVideoActivity : Activity, ISurfaceHolderCallback, View.IOnAppl
         Tick();
     }
 
-    // the seconds left, counted down in the corner while the video plays
+    // the seconds left until it can be closed, counted down in the corner while the video plays
     private void Tick()
     {
         var mediaPlayer = _mediaPlayer;
         var countButton = _countButton;
-        if (_isEnded || IsFinishing || mediaPlayer == null || countButton == null || !mediaPlayer.IsPlaying)
+        if (_canClose || IsFinishing || mediaPlayer == null || countButton == null || !mediaPlayer.IsPlaying)
             return;
 
-        var remaining = (mediaPlayer.Duration - mediaPlayer.CurrentPosition) / 1000.0;
-        countButton.Text = Math.Max(1, (int)Math.Ceiling(remaining)).ToString();
+        var position = TimeSpan.FromMilliseconds(mediaPlayer.CurrentPosition);
+        if (position >= _skipOffset) {
+            LetClose();
+            return;
+        }
+
+        var duration = TimeSpan.FromMilliseconds(mediaPlayer.Duration);
+        var remaining = (_skipOffset < duration ? _skipOffset.Value : duration) - position;
+        countButton.Text = Math.Max(1, (int)Math.Ceiling(remaining.TotalSeconds)).ToString();
         countButton.Visibility = ViewStates.Visible;
         countButton.PostDelayed(Tick, TickMilliseconds);
     }
 
-    // The end: the count becomes the close mark, the buttons wake, and a remote's focus lands on
-    // Close, so a stray OK never takes the action. The video stays on its last frame.
+    // the video stays on its last frame
     private void ShowEnded()
     {
-        if (_isEnded || IsFinishing)
+        _isEnded = true;
+        LetClose();
+    }
+
+    // From the skip offset, or the end: the count becomes the close mark, the buttons wake, and a
+    // remote's focus lands on Close, so a stray OK never takes the action.
+    private void LetClose()
+    {
+        if (_canClose || IsFinishing)
             return;
 
-        _isEnded = true;
+        _canClose = true;
         if (_countButton != null) {
             _countButton.Text = CloseMark;
             _countButton.ContentDescription = _closeButton?.Text;
@@ -364,7 +383,7 @@ public class AssetVideoActivity : Activity, ISurfaceHolderCallback, View.IOnAppl
         _closeButton?.RequestFocus();
     }
 
-    // asleep while the video runs: dimmed, and deaf to a touch or a remote
+    // asleep until it can be closed: dimmed, and deaf to a touch or a remote
     private void SetButtonsAwake(bool isAwake)
     {
         if (_buttonRow == null || _closeButton == null || _actionButton == null)
@@ -375,15 +394,15 @@ public class AssetVideoActivity : Activity, ISurfaceHolderCallback, View.IOnAppl
         _actionButton.Enabled = isAwake;
     }
 
-    // the close mark and Back: nothing until the end, unless the caller lets it close early
+    // the close mark and Back: nothing until it can be closed
     private void TryClose()
     {
-        if (_isEnded || _canCloseEarly)
+        if (_canClose)
             Finish(AssetVideoResult.Closed);
     }
 
     /// <inheritdoc/>
-    /// <remarks>Back waits for the video's end, as the close mark does, unless the parameters let it close early.</remarks>
+    /// <remarks>Back waits until the video can be closed, as the close mark does.</remarks>
     public override bool OnKeyDown([GeneratedEnum] Keycode keyCode, KeyEvent? e)
     {
         if (keyCode != Keycode.Back)
@@ -510,7 +529,10 @@ public class AssetVideoActivity : Activity, ISurfaceHolderCallback, View.IOnAppl
     }
 
     /// <inheritdoc/>
-    /// <remarks>Away before the end, the video pauses and plays on when the person is back; away after it, the screen closes.</remarks>
+    /// <remarks>
+    /// Away before the video can be closed, it pauses and plays on when the person is back; away after that, the screen
+    /// closes.
+    /// </remarks>
     protected override void OnPause()
     {
         base.OnPause();
@@ -519,7 +541,7 @@ public class AssetVideoActivity : Activity, ISurfaceHolderCallback, View.IOnAppl
         if (IsFinishing || IsChangingConfigurations)
             return;
 
-        if (_isEnded) {
+        if (_canClose) {
             Finish(AssetVideoResult.Closed);
             return;
         }

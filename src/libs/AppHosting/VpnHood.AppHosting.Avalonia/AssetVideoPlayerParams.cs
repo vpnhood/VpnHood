@@ -24,8 +24,8 @@ public sealed class AssetVideoPlayerParams
     public required string ActionText { get; init; }
 
     /// <summary>
-    /// Gets a value indicating whether the person may close the video before its end, as a debug build's way past the
-    /// wait. The default is <see langword="false"/>.
+    /// Gets the time the video plays before the person can close it or choose the action, as VAST's <c>skipoffset</c>, or
+    /// <see langword="null"/>, the default, for its whole length.
     /// </summary>
-    public bool CanCloseEarly { get; init; }
+    public TimeSpan? SkipOffset { get; init; }
 }

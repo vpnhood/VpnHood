@@ -67,11 +67,12 @@ plan. The head lists it as it lists a network, `InternalInAdProvider` ([In your 
 VpnHood's UI shows it full screen with a short countdown, then a Close button and a Learn more button that leads to the
 purchase page. It may also have a video, a file in the app's package that the head names on it (`VideoAssetPath`, a
 stored entry such as `ads/internal-ad.mp4`, and `VideoBackgroundColor` for the screen around it). Where the UI's host
-plays one, as on Android, the video comes first, full screen, the way a network shows its interstitial; once it has
-run, its Close ends the ad and its Go Premium opens the purchase page. A build without the video, or a host that plays
-none, as a paired phone's browser, shows the page. Where the person has left the app by its turn, the ad starts when
-they come back, and once it has run they can leave at once and still connect. It is an ordinary ad's last try, after
-every network has had its turn, and it always shows. That does two things for you:
+plays one, as on Android, the video comes first, full screen, the way a network shows its interstitial. After 14
+seconds, or at its end where that comes first, its Close ends the ad and its Go Premium opens the purchase page: Google
+Play allows no full-screen ad that can't be closed after 15. A build without the video, or a host that plays none, as a
+paired phone's browser, shows the page. Where the person has left the app by its turn, the ad starts when they come
+back, and once it can be closed they can leave at once and still connect. It is an ordinary ad's last try, after every
+network has had its turn, and it always shows. That does two things for you:
 
 - **Blocking ads gains the person nothing.** Someone who blocks the networks' ads, with an ad blocker or a private DNS
   that drops them, still watches an ad before connecting: the app's own. So there is nothing to win by blocking ads,

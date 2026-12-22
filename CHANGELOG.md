@@ -11,11 +11,12 @@
 * Fix: Disconnect in the notification no longer shows an error when you press it while the app is connecting #android
 * Fix: On a new phone, you stay signed in even when the network blocks our website until you connect #android #connect
 * Fix: On Android TV, Go Premium at the end of the app's own ad opens the purchase page, where it did nothing #android #connect
+* Update: You can close the app's own ad film after 14 seconds, without waiting for its end #android #connect
 * Update: On Galaxy Store, the app's own ad is a short film, as on Google Play #android #connect
 * Fix: On Android TV, and in countries our ad networks don't reach, a private DNS no longer stops the free servers, as there is no ad there for it to block #android #connect
 * Fix: Cloudflare's and Quad9's other private DNS names no longer count as ad blockers #android #connect
 * Fix: If you leave the app while it connects, its own ad waits until you come back, and no longer opens over another app #android #connect
-* Fix: You can leave the app as soon as its own ad has ended, and it still connects #android #connect
+* Fix: You can leave the app as soon as its own ad can be closed, and it still connects #android #connect
 
 # v9.1.905
 

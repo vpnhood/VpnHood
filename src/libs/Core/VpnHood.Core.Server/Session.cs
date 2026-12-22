@@ -33,6 +33,11 @@ namespace VpnHood.Core.Server;
 internal class Session : IDisposable
 {
     private const double ReceiveSpeedGrace = 1.2;
+
+    // What the network adds to a session's traffic: the encryption, the packet headers and the acknowledgements, which a
+    // hosting company and a mobile carrier count too. Our servers' real rates were 1.05 to 1.13 (2026-12)
+    private const double TrafficOverheadFactor = 1.12;
+
     private readonly IAccessManager _accessManager;
     private readonly IVpnAdapter? _vpnAdapter;
     private readonly ISocketFactory _socketFactory;
@@ -152,6 +157,7 @@ internal class Session : IDisposable
         _virtualIpV4 = virtualIps.IpV4.ToValue();
         _virtualIpV6 = virtualIps.IpV6.ToValue();
         Response = sessionResponseEx;
+        Response.AccessUsage?.TrafficOverheadFactor = TrafficOverheadFactor;
         ProtocolVersion = sessionResponseEx.ProtocolVersion;
         SessionId = sessionResponseEx.SessionId;
         SessionKey = sessionResponseEx.SessionKey ?? throw new InvalidOperationException(
@@ -166,7 +172,8 @@ internal class Session : IDisposable
                 received: (long)(maxSpeedMbps.Sent * 1_000_000d / 8 * ReceiveSpeedGrace)),
             MaxSpeedBurst = new Traffic(
                 sent: TransportDefaults.MaxSpeedBurst,
-                received: (long)(TransportDefaults.MaxSpeedBurst * ReceiveSpeedGrace))
+                received: (long)(TransportDefaults.MaxSpeedBurst * ReceiveSpeedGrace)),
+            OverheadFactor = TrafficOverheadFactor
         };
 
         // Compatibility (2026-10): a session below protocol 14 gets the legacy UDP, and one below the legacy UDP's
@@ -198,7 +205,7 @@ internal class Session : IDisposable
         get {
             // Intentionally Reversed: sending to tunnel means receiving form client,
             // Intentionally Reversed: receiving from tunnel means sending for client
-            var traffic = TrafficMeter.Traffic - _prevTraffic;
+            var traffic = TrafficMeter.NetworkTraffic - _prevTraffic;
             return new Traffic {
                 Sent = traffic.Received,
                 Received = traffic.Sent
@@ -210,7 +217,7 @@ internal class Session : IDisposable
     {
         lock (_stateLock) {
             // one read of the meter for both: bytes counted between two reads would never be reported
-            var meterTraffic = TrafficMeter.Traffic;
+            var meterTraffic = TrafficMeter.NetworkTraffic;
             var traffic = meterTraffic - _prevTraffic;
             _prevTraffic = meterTraffic;
             LastReportTime = FastDateTime.UtcNow;

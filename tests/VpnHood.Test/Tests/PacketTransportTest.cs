@@ -295,9 +295,14 @@ public class PacketTransportTest : TestBase
             }
         }, TestCt)).ToArray();
 
-        // disposed while every sender is under way
-        await AssertEqualsWait(true, () => memories.Count >= 2000);
-        transport.Dispose();
+        // disposed while every sender is under way; after a failed wait too, or they would send, and take memory, forever
+        try {
+            await AssertEqualsWait(true, () => memories.Count >= 2000);
+        }
+        finally {
+            transport.Dispose();
+        }
+
         await Task.WhenAll(senders).WaitAsync(TimeSpan.FromSeconds(10), TestCt);
 
         // sent, dropped, refused or left in the queue, every packet ends disposed

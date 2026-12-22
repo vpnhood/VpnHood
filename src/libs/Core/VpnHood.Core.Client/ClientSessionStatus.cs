@@ -25,15 +25,15 @@ internal class ClientSessionStatus(
 
     public ConnectorStat ConnectorStatus => requestSender.ConnectorService.Stat;
     public Traffic Speed => trafficMeter.Speed;
-    public Traffic SessionTraffic => trafficMeter.Traffic;
+    public Traffic SessionTraffic => trafficMeter.NetworkTraffic;
     public Traffic SessionSplitTraffic => forwardingManager.Traffic;
 
     public Traffic CycleTraffic {
-        get => field + trafficMeter.Traffic;
+        get => field + trafficMeter.NetworkTraffic;
     } = accessUsage.CycleTraffic;
 
     public Traffic TotalTraffic {
-        get => field + trafficMeter.Traffic;
+        get => field + trafficMeter.NetworkTraffic;
     } = accessUsage.TotalTraffic;
 
     public int SessionPacketChannelCount => session.CreatedPacketChannelCount;

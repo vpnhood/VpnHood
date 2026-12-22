@@ -10,6 +10,7 @@ using VpnHood.Core.Server.Access.Managers.FileAccessManagers;
 using VpnHood.Core.Server.Access.Messaging;
 using VpnHood.Test.AccessManagers;
 using VpnHood.Test.Device;
+using VpnHood.Test.Dom;
 using VpnHood.Test.Extensions;
 using VpnHood.Test.Providers;
 
@@ -36,7 +37,8 @@ public class SessionUsageTest : TestBase
         AddTraffic(session, sent: 3000, received: 4000);
         await server.SessionManager.Sync(true, TestCt);
 
-        await AssertBilled(server, token, session, unbilled: new Traffic(sent: 1000, received: 2000));
+        // the dropped usage, with the network's overhead
+        await AssertBilled(server, token, session, unbilled: new Traffic(sent: 1120, received: 2240));
     }
 
     [TestMethod]
@@ -84,6 +86,23 @@ public class SessionUsageTest : TestBase
         await server.SessionManager.Sync(true, TestCt);
 
         await AssertBilled(server, token, session);
+    }
+
+    // a hosting company counts what the network adds too, so the server bills it, and the client shows the same
+    [TestMethod]
+    public async Task Usage_has_the_networks_overhead()
+    {
+        await using var dom = await ClientServerDom.Create(TestHelper);
+        var oldUsage = dom.Client.RequiredSession.Status.TotalTraffic;
+        await TestHelper.Test_TcpDownload(2_000_000);
+
+        var serverMeter = dom.ServerSession.TrafficMeter;
+        Assert.AreEqual(serverMeter.Traffic.Sent * 1.12, serverMeter.NetworkTraffic.Sent, delta: 1);
+
+        // the download, and what its headers and other requests add
+        var traffic = dom.Client.RequiredSession.Status.SessionTraffic;
+        Assert.AreEqual(serverMeter.NetworkTraffic.Sent, traffic.Received, delta: 60_000);
+        Assert.AreEqual(traffic, dom.Client.RequiredSession.Status.TotalTraffic - oldUsage);
     }
 
     [TestMethod]
@@ -511,7 +530,7 @@ public class SessionUsageTest : TestBase
         Assert.IsNotNull(accessTokenData);
 
         // the session counts the client's way: what the server received, the client has sent
-        var traffic = session.TrafficMeter.Traffic - (unbilled ?? new Traffic());
+        var traffic = session.TrafficMeter.NetworkTraffic - (unbilled ?? new Traffic());
         Assert.AreEqual(traffic.Received, accessTokenData.Usage.Sent);
         Assert.AreEqual(traffic.Sent, accessTokenData.Usage.Received);
     }

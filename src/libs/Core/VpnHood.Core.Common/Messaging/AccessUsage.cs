@@ -45,6 +45,14 @@ public class AccessUsage
     public Traffic TotalTraffic { get; set; } = new();
 
     /// <summary>
+    /// Gets or sets the bytes the server counts for each byte the session transfers, the network's overhead with it, for
+    /// the client to count its own traffic the same. The server tells it as the session starts; it is
+    /// <see langword="null"/> from an older server and from an access manager, whose traffic has the overhead already.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? TrafficOverheadFactor { get; set; }
+
+    /// <summary>
     /// Gets or sets the access's traffic quota, kept for older clients: MANAGER reports its cycle's quota where one is
     /// set, else its total's, else 0.
     /// </summary>

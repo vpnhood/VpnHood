@@ -131,7 +131,8 @@ internal class ClientSession : IClientSession, IDisposable, IAsyncDisposable
         // download already, and a second limit here would only drop what the server let through
         _trafficMeter = new TrafficMeter {
             MaxSpeed = new Traffic(sent: (config.MaxSpeedMbps?.Sent ?? 0) * 1_000_000 / 8, received: 0),
-            MaxSpeedBurst = new Traffic(sent: TransportDefaults.MaxSpeedBurst, received: TransportDefaults.MaxSpeedBurst)
+            MaxSpeedBurst = new Traffic(sent: TransportDefaults.MaxSpeedBurst, received: TransportDefaults.MaxSpeedBurst),
+            OverheadFactor = options.AccessUsage.TrafficOverheadFactor ?? 1 // none from an older server
         };
 
         // its UDP: the count starts at random, below 2⁶³, so it never wraps under the server's freshness mark

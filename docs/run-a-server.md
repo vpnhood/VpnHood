@@ -54,6 +54,9 @@ await Task.Delay(Timeout.Infinite, cancellationToken);
    packets through its NAT, as [How the VPN Engine Works](vpn-engine.md#how-a-packet-travels) shows.
 5. **Your own rules for who connects,** such as your accounts or billing, take an access manager of your own:
    implement `IAccessManager` and hand it to the server instead of the file access manager.
+6. **Traffic is counted with the network's overhead.** A user's download and upload each count once, plus a fixed 12%
+   for the encryption, the packet headers and the acknowledgements, which hosting companies and mobile carriers count
+   too. An access key's limit and your access manager's `SessionUsage` have it already.
 
 ## The sample
 

@@ -16,7 +16,9 @@ public interface ISessionStatus
     /// <summary>Gets the tunnel's speed now, sent and received, in bytes per second.</summary>
     Traffic Speed { get; }
 
-    /// <summary>Gets the traffic the tunnel carried in this session.</summary>
+    /// <summary>
+    /// Gets the session's traffic as the server counts it: what its tunnel carried, with the network's overhead.
+    /// </summary>
     Traffic SessionTraffic { get; }
 
     /// <summary>

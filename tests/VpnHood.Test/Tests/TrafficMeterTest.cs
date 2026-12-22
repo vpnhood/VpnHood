@@ -35,6 +35,16 @@ public class TrafficMeterTest : TestBase
 
 
     [TestMethod]
+    public void Network_traffic_has_the_overhead()
+    {
+        using var trafficMeter = new TrafficMeter { OverheadFactor = 1.12 };
+        trafficMeter.OnSent(1000);
+        trafficMeter.OnReceived(2000);
+        Assert.AreEqual(new Traffic(1000, 2000), trafficMeter.Traffic);
+        Assert.AreEqual(new Traffic(1120, 2240), trafficMeter.NetworkTraffic);
+    }
+
+    [TestMethod]
     public async Task Throttles_max_speed()
     {
         using var trafficMeter = new TrafficMeter {

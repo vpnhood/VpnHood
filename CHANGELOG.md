@@ -18,6 +18,7 @@
 * Fix: Cloudflare's and Quad9's other private DNS names no longer count as ad blockers #android #connect
 * Fix: If you leave the app while it connects, its own ad waits until you come back, and no longer opens over another app #android #connect
 * Fix: You can leave the app as soon as its own ad can be closed, and it still connects #android #connect
+* Update: The traffic in Statistics includes what the network adds to carry it, close to what your mobile carrier counts, where the server has its new version
 
 # v9.1.905
 

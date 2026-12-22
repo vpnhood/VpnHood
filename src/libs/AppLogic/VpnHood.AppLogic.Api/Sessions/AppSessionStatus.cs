@@ -14,7 +14,9 @@ public class AppSessionStatus
     /// <summary>Gets the tunnel's speed now, sent and received, in bytes per second.</summary>
     public required Traffic Speed { get; init; }
 
-    /// <summary>Gets the traffic the tunnel carried in this session.</summary>
+    /// <summary>
+    /// Gets the session's traffic as the server counts it: what its tunnel carried, with the network's overhead.
+    /// </summary>
     public required Traffic SessionTraffic { get; init; }
 
     /// <summary>

@@ -30,6 +30,23 @@ public class TrafficMeter : IDisposable
     public Traffic Traffic => new(_sent.Traffic, _received.Traffic);
 
     /// <summary>
+    /// Gets or sets the bytes the network carries for each byte of <see cref="Traffic"/>. The default is 1.
+    /// </summary>
+    public double OverheadFactor { get; init; } = 1;
+
+    /// <summary>
+    /// Gets the traffic as the network carries it: <see cref="Traffic"/> times the <see cref="OverheadFactor"/>.
+    /// </summary>
+    public Traffic NetworkTraffic {
+        get {
+            var traffic = Traffic;
+            return new Traffic(
+                sent: (long)(traffic.Sent * OverheadFactor),
+                received: (long)(traffic.Received * OverheadFactor));
+        }
+    }
+
+    /// <summary>
     /// Gets the last activity time.
     /// </summary>
     public DateTime LastActivityTime { get; private set; } = FastDateTime.UtcNow;

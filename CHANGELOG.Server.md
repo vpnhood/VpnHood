@@ -1,3 +1,7 @@
+# Latest
+
+* Update: The server counts its users' traffic with what the network adds to carry it: the encryption, the packet headers and the machine's own small traffic, as hosting companies and mobile carriers count it. It adds a fixed 12%, so your reports come close to your hosting company's own count, and an access key's traffic limit is used up that much sooner. Until all servers of a farm have this version, the others count without it
+
 # v9.1.902
 
 * Security: On Linux, QUIC has Microsoft's latest fixes, among them one that let anyone who reached the QUIC port run code on the server (CVE-2026-135352) #linux

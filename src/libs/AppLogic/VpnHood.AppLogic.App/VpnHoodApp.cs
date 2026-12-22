@@ -1134,7 +1134,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
     {
         if (options.VpnEngineInfo.Features.Ads &&
             options.AdProviderItems.FirstOrDefault(x =>
-                x.IncludeCountryCodes.Length > 0 && x.ExcludeCountryCodes.Length > 0) is { } bothListsItem)
+                x.IncludeCountryCodes.Count > 0 && x.ExcludeCountryCodes.Count > 0) is { } bothListsItem)
             throw new ArgumentException(
                 "An ad network item cannot have both include and exclude country codes. " +
                 $"ItemName: {bothListsItem.Name}", nameof(options));

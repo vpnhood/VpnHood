@@ -94,7 +94,7 @@ A build for another store swaps the classes and keeps the rest:
 
 | `AppOptions` · its interface | What each build gives it |
 | --- | --- |
-| `AccountProvider` · `IAccountProvider` | Google Play: `PortalAccountProvider`, with `GoogleAuthenticationProvider` and `GooglePlayBillingProvider`. Galaxy Store: `PortalAccountProvider`, with `GoogleAuthenticationProvider` and `GalaxyStoreBillingProvider`. App Store: `PortalAccountProvider`, with `AppleAuthenticationProvider` and `AppStoreBillingProvider`. Windows, Linux: `PortalAccountProvider`, with the portal's own sign-in and `PortalWebBillingProvider`. |
+| `AccountProvider` · `IAccountProvider` | `PortalAccountProvider.Create`, with your portal's address and the build's own: Google Play: `GoogleAuthenticationProvider` and `GooglePlayBillingProvider`. Galaxy Store: `GoogleAuthenticationProvider` and `GalaxyStoreBillingProvider`. App Store: `AppleAuthenticationProvider` and `AppStoreBillingProvider`. Windows, Linux: the portal's own sign-in and its web checkout (`UseWebBilling`). |
 | `UpdaterOptions.UpdaterProvider` · `IAppUpdaterProvider` | Google Play: `GooglePlayAppUpdaterProvider`. Galaxy Store: `GalaxyStoreAppUpdaterProvider`. App Store: `AppStoreAppUpdaterProvider`. Windows, Linux and OpenWrt, installed from your website: `WindowsAppUpdaterProvider`, `LinuxAppUpdaterFactory.TryCreate`. |
 | `UserReviewProvider` · `IAppUserReviewProvider` | Google Play: `GooglePlayInAppUserReviewProvider`. Galaxy Store: `GalaxyStoreInAppUserReviewProvider`. App Store: `AppStoreInAppUserReviewProvider`. |
 | `AdProviderItems` · `IAdProvider` | Google Play, Galaxy Store: AdMob's, from `VpnHood.AppLogic.Ads.AdMob.Android`. |
@@ -103,7 +103,8 @@ A build for another store swaps the classes and keeps the rest:
 
 A provider your head leaves out is a feature the app goes without: no account means no sign-in and no
 purchase, no updater means no update notice. The portal's account provider takes the store's sign-in and
-billing, and your portal maps each store product to the plan it redeems.
+billing, and your portal maps each store product to the plan it redeems. Without the portal's address it makes
+no account, and a Google sign-in without its client ID is not offered.
 
 The app owns the account provider and the ad providers its options carry once `VpnHoodApp.Init` has made it: it
 disposes each once, where it is disposable, at its close, and an app made again after a close gets providers of its

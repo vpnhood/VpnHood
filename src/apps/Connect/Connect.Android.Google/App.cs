@@ -1,10 +1,7 @@
 ﻿using Android.Runtime;
-using Microsoft.Extensions.Logging;
 using VpnHood.AppLogic.Tracking.Firebase.Android;
 using VpnHood.AppUi.Avalonia.Classic;
 using VpnHood.AppLogic.App;
-using VpnHood.AppLogic.Abstractions.Accounts;
-using VpnHood.AppLogic.Abstractions.Billing;
 using VpnHood.AppHosting.Avalonia.Android;
 using VpnHood.AppLogic.Accounts.Google.Android;
 using VpnHood.AppLogic.Ads.AdMob.Android;
@@ -12,9 +9,7 @@ using VpnHood.AppLogic.App.Android.Constants;
 using VpnHood.AppLogic.Stores.GooglePlay;
 using VpnHood.AppLogic.Stores.GooglePlay.Billing;
 using VpnHood.AppLogic.Portal;
-using VpnHood.AppLogic.App.Services.Ads;
 using VpnHood.AppLogic.App.Services.Updaters;
-using VpnHood.Net.Toolkit.Logging;
 
 namespace VpnHood.App.Connect.Android.Google;
 
@@ -54,19 +49,25 @@ public class App(IntPtr javaReference, JniHandleOwnership transfer)
         // The store already took this acceptance at install - see AppOptions.
         options.IsLicenseAgreementRequired = false;
         options.UserReviewProvider = new GooglePlayInAppUserReviewProvider();
-        options.AccountProvider = CreateAppAccountProvider(appConfigs, context);
-        options.AdProviderItems = CreateAppAdProviderItems(appConfigs);
+        // Sign-in with Google and Play's billing, the portal behind both
+        options.AccountProvider = PortalAccountProvider.Create(new PortalAccountOptions {
+            PortalBaseUrl = appConfigs.PortalBaseUri,
+            PackageName = context.AppId,
+            Storage = context.NoBackupStorage,
+            AuthenticationExternalProviders = [new GoogleAuthenticationProvider(appConfigs.GoogleSignInClientId)],
+            RestoreCredentialProvider = new GoogleRestoreCredentialProvider(),
+            BillingProvider = new GooglePlayBillingProvider(),
+            IgnoreSslVerification = AppConstants.IsDebugMode // a development portal's certificate
+        });
         options.TrackerFactories = [new FirebaseAnalyticsTrackerFactory()];
         // Nothing forbids a typed code on this channel (App Review 3.1.1 binds the App Store head
         // only). The outside shop stays off: Play forbids steering a buyer to one, so no operator
         // token may raise a web-purchase link in this build.
         options.Premium = ConnectAppOptions.CreatePremium(allowImportAccessCode: true, isPurchaseUrlSupported: false);
-        options.AdOptions = new AppAdOptions {
-            PreloadAd = true,
-            RejectAdBlocker = true,
-            AllowedPrivateDnsProviders = AppAdOptions.NonAdBlockingDnsProviders,
-            ConsentProvider = new AdMobConsentProvider()
-        };
+        options.AdOptions = ConnectAppOptions.CreateAdOptions(new AdMobConsentProvider());
+        options.AdProviderItems = ConnectAppOptions.CreateAdProviderItems(
+            AdMobInterstitialAdProvider.Create(appConfigs.AdMobGoogleInterstitialAdUnitId),
+            AdMobRewardedAdProvider.Create(appConfigs.AdMobGoogleRewardedAdUnitId));
         options.UpdaterOptions = new AppUpdaterOptions {
             UpdateInfoUrl = appConfigs.GetUpdateInfoUrl(AppConstants.PackageTitle, "android"),
             UpdaterProvider = new GooglePlayAppUpdaterProvider(),
@@ -75,106 +76,5 @@ public class App(IntPtr javaReference, JniHandleOwnership transfer)
             PromptDelay = TimeSpan.FromDays(3)
         };
         return options;
-    }
-
-    // AdMob's units are settings; where they name none, the head loads Google's test units and warns,
-    // so a build without the private settings still has ads to test with.
-    private static IReadOnlyList<AppAdProviderItem> CreateAppAdProviderItems(ConnectAppConfigs appConfigs)
-    {
-        var items = new List<AppAdProviderItem>();
-
-        // interstitial
-        items.Add(new AppAdProviderItem {
-            AdProvider = AdMobInterstitialAdProvider.Create(appConfigs.AdMobGoogleInterstitialAdUnitId ??
-                UseAdMobTestAdUnit(nameof(appConfigs.AdMobGoogleInterstitialAdUnitId), AdMobTestAdUnitIds.Interstitial)),
-            ExcludeCountryCodes = ["CN", "RU"],
-            ProviderName = "AdMob"
-        });
-
-        // rewarded ad
-        items.Add(new AppAdProviderItem {
-            AdProvider = AdMobRewardedAdProvider.Create(appConfigs.AdMobGoogleRewardedAdUnitId ??
-                UseAdMobTestAdUnit(nameof(appConfigs.AdMobGoogleRewardedAdUnitId), AdMobTestAdUnitIds.Rewarded)),
-            ExcludeCountryCodes = ["CN", "RU"],
-            ProviderName = "AdMob-Rewarded"
-        });
-
-        // the internal ad: the still page the UI shows, with CONNECT's video first where the build packed it
-        items.Add(new AppAdProviderItem {
-            AdProvider = new InternalInAdProvider {
-                VideoAssetPath = ConnectAppOptions.InternalAdVideoAssetPath,
-                VideoBackgroundColor = ConnectAppOptions.InternalAdVideoBackgroundColor
-            },
-            ProviderName = "InternalAd"
-        });
-
-        /*var initializeTimeout = TimeSpan.FromSeconds(5);
-        if (InMobiAdProvider.IsAndroidVersionSupported)
-            items.Add(new AppAdProviderItem {
-                AdProvider = InMobiAdProvider.Create(
-                    appConfigs.InmobiAccountId, appConfigs.InmobiPlacementId, initializeTimeout, AppConstants.IsDebugMode),
-                ExcludeCountryCodes = ["CN", "RU"],
-                ProviderName = "InMobi"
-            });*/
-
-        //if (ChartboostAdProvider.IsAndroidVersionSupported)
-        //    items.Add(new AppAdProviderItem {
-        //        AdProvider = ChartboostAdProvider.Create(appConfigs.ChartboostAppId, appConfigs.ChartboostAppSignature,
-        //            appConfigs.ChartboostAdLocation, initializeTimeout),
-        //        ExcludeCountryCodes = ["IR", "CN"],
-        //        ProviderName = "Chartboost"
-        //    });
-
-        return [.. items];
-    }
-
-    // a unit the settings do not name: its test one, with a warning that names the setting
-    private static string UseAdMobTestAdUnit(string settingName, string testAdUnitId)
-    {
-        VhLogger.Instance.LogWarning("{SettingName} is not set; AdMob shows Google's test ads.", settingName);
-        return testAdUnitId;
-    }
-
-    private static IAccountProvider? CreateAppAccountProvider(ConnectAppConfigs appConfigs, AppOptionsContext context)
-    {
-        try {
-            // no Portal configured — ship without account features rather than half-wired ones
-            if (appConfigs.PortalBaseUri == null) {
-                VhLogger.Instance.LogWarning("PortalBaseUri is not configured. Account features are disabled.");
-                return null;
-            }
-
-            var googleSignInClientId = appConfigs.GoogleSignInClientId ??
-                                       throw new InvalidOperationException("GoogleSignInClientId is not configured.");
-            var authenticationExternalProvider = new GoogleAuthenticationProvider(googleSignInClientId);
-            var googlePlayBillingProvider = TryCreateBillingClient();
-
-            // a Debug build may reach a development portal's certificate
-            var portalAuthenticationProvider = new PortalAuthenticationProvider(context.NoBackupStorage,
-                appConfigs.PortalBaseUri, context.AppId, [authenticationExternalProvider],
-                restoreCredentialProvider: new GoogleRestoreCredentialProvider(),
-                ignoreSslVerification: AppConstants.IsDebugMode);
-
-            // The portal owns the catalog: it maps each store product to the plan that redeems it, so a
-            // product it does not map cannot become an entitlement — and cannot be sold here either.
-            return new PortalAccountProvider(portalAuthenticationProvider, googlePlayBillingProvider,
-                portalBaseUrl: appConfigs.PortalBaseUri, packageName: context.AppId,
-                ignoreSslVerification: AppConstants.IsDebugMode);
-        }
-        catch (Exception ex) {
-            VhLogger.Instance.LogError(ex, "Could not create AccountService.");
-            return null;
-        }
-    }
-
-    private static IBillingProvider? TryCreateBillingClient()
-    {
-        try {
-            return new GooglePlayBillingProvider();
-        }
-        catch (Exception ex) {
-            VhLogger.Instance.LogError(ex, "Could not create GooglePlayBillingProvider.");
-            return null;
-        }
     }
 }

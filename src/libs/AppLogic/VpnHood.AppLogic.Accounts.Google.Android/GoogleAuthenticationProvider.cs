@@ -11,12 +11,19 @@ using VpnHood.AppLogic.Abstractions.UiContexts;
 namespace VpnHood.AppLogic.Accounts.Google.Android;
 
 /// <summary>Provides the sign-in with Google, through Android's Credential Manager, which gives Google's ID token.</summary>
-/// <param name="googleSignInClientId">The server's OAuth client ID, which Google issues the ID token for.</param>
-public class GoogleAuthenticationProvider(string googleSignInClientId) : IAuthenticationExternalProvider
+/// <param name="googleSignInClientId">
+/// The server's OAuth client ID, which Google issues the ID token for, or <see langword="null"/> where the build has none,
+/// so the sign-in is not offered.
+/// </param>
+public class GoogleAuthenticationProvider(string? googleSignInClientId) : IAuthenticationExternalProvider
 {
     /// <inheritdoc/>
     /// <remarks>It is <see cref="AuthProviders.Google"/>.</remarks>
     public string ProviderId => AuthProviders.Google;
+
+    /// <inheritdoc/>
+    /// <remarks>It is <see langword="false"/> in a build without a client ID.</remarks>
+    public bool IsSupported => googleSignInClientId != null;
 
     /// <inheritdoc/>
     /// <remarks>
@@ -32,11 +39,14 @@ public class GoogleAuthenticationProvider(string googleSignInClientId) : IAuthen
     /// </exception>
     /// <exception cref="VpnHood.Net.Toolkit.ApiClients.ApiException">The Credential Manager failed.</exception>
     /// <exception cref="InvalidOperationException">
-    /// The activity has no main executor, or the Credential Manager gave no response, or one of another type.
+    /// The build has no client ID, the activity has no main executor, or the Credential Manager gave no response, or one
+    /// of another type.
     /// </exception>
     public async Task<string> SignIn(IUiContext? uiContext, bool isSilentLogin,
         CancellationToken cancellationToken)
     {
+        var serverClientId = googleSignInClientId ??
+                             throw new InvalidOperationException("The build has no Google sign-in client ID.");
         var appUiContext = (AndroidUiContext)(uiContext ?? throw new UiContextNotAvailableException());
         using var partialActivityScope = AppUiContext.CreatePartialIntentScope();
         using var credentialManager = GoogleCredentialManager.Create(appUiContext.Activity);
@@ -46,7 +56,7 @@ public class GoogleAuthenticationProvider(string googleSignInClientId) : IAuthen
         try {
             using var googleIdOption = new GetGoogleIdOption.Builder()
                 .SetFilterByAuthorizedAccounts(false)
-                .SetServerClientId(googleSignInClientId)
+                .SetServerClientId(serverClientId)
                 .SetAutoSelectEnabled(isSilentLogin)
                 .SetNonce(nonce)
                 .Build();
@@ -59,15 +69,17 @@ public class GoogleAuthenticationProvider(string googleSignInClientId) : IAuthen
         }
         catch (NoCredentialException) when (!isSilentLogin) {
             // Use GetSignInWithGoogleOption as fallback to show the interactive sign-in UI
-            return await SignInWithGoogle(appUiContext, credentialManager, nonce, cancellationToken).ConfigureAwait(false);
+            return await SignInWithGoogle(appUiContext, credentialManager, serverClientId, nonce, cancellationToken)
+                .ConfigureAwait(false);
         }
     }
 
     private async Task<string> SignInWithGoogle(AndroidUiContext appUiContext,
-        GoogleCredentialManager credentialManager, string nonce, CancellationToken cancellationToken)
+        GoogleCredentialManager credentialManager, string serverClientId, string nonce,
+        CancellationToken cancellationToken)
     {
         try {
-            using var signInOption = new GetSignInWithGoogleOption.Builder(googleSignInClientId)
+            using var signInOption = new GetSignInWithGoogleOption.Builder(serverClientId)
                 .SetNonce(nonce)
                 .Build();
             using var fallbackRequest =

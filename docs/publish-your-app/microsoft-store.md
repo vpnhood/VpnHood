@@ -150,7 +150,7 @@ Skip if your app sells nothing.
 The Store edition sells in one of two ways, its head's billing provider:
 
 - **Your portal's checkout**, as the website edition: the app opens your billing portal's checkout
-  in the browser (`PortalWebBillingProvider`, with `isPurchaseUrlSupported: true`). Microsoft lets a
+  in the browser (`UseWebBilling`, with `isPurchaseUrlSupported: true`). Microsoft lets a
   non-game app on PCs sell through its own payment system, with no Store Fee (Store Policies 10.8.1 and
   10.8.6, App Developer Agreement 5(e)). It needs no add-ons and no payout and tax setup in Partner
   Center. VpnHood! CONNECT's Store edition sells this way.

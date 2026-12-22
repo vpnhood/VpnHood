@@ -32,12 +32,12 @@ public class AppAdProviderItem
     /// Gets the only countries the network's ads are loaded in, by their codes, or empty for every country. An item may
     /// not have both this and <see cref="ExcludeCountryCodes"/>; the app's start fails on one that does.
     /// </summary>
-    public string[] IncludeCountryCodes { get; init; } = [];
+    public IReadOnlyList<string> IncludeCountryCodes { get; init; } = [];
 
     /// <summary>
     /// Gets the countries the network's ads are not loaded in, by their codes, or empty for none.
     /// </summary>
-    public string[] ExcludeCountryCodes { get; init; } = [];
+    public IReadOnlyList<string> ExcludeCountryCodes { get; init; } = [];
 
     /// <summary>
     /// Gets or sets a value indicating whether the app loads ads from the network. The default is

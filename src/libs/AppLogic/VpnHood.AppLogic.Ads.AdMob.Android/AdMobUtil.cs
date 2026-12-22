@@ -2,7 +2,10 @@
 using Google.Android.Gms.Ads.Initialization;
 using Google.Ads.Mediation.Admob;
 using VpnHood.Net.Toolkit.Extensions;
+using Microsoft.Extensions.Logging;
+using VpnHood.AppLogic.Abstractions.Ads;
 using VpnHood.AppLogic.Abstractions.Ads.AdExceptions;
+using VpnHood.Net.Toolkit.Logging;
 
 namespace VpnHood.AppLogic.Ads.AdMob.Android;
 
@@ -13,6 +16,14 @@ internal static class AdMobUtil
     private static readonly Lock InitLock = new();
     private static Task? _initTask;
     public static TimeSpan DefaultAdTimeSpan { get; } = TimeSpan.FromMinutes(20);
+
+    // the test unit of an ad the build has no unit for
+    public static string UseTestAdUnit(string testAdUnitId, AdType adType)
+    {
+        VhLogger.Instance.LogWarning("The build has no AdMob ad unit for this ad; AdMob shows Google's test ads. " +
+                                     "AdType: {AdType}", adType);
+        return testAdUnitId;
+    }
 
     // An ad's request. Where ads may be personalized only with the person's yes (Galaxy Store's distribution
     // guide 3.1.7), it asks for a non-personalized ad (AdMob's npa) unless the person has answered Google's

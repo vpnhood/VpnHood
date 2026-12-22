@@ -1,19 +1,15 @@
 ﻿using Android.Runtime;
-using Microsoft.Extensions.Logging;
 using VpnHood.AppLogic.Tracking.Firebase.Android;
-using VpnHood.AppLogic.Abstractions.Accounts;
 using VpnHood.AppLogic.Accounts.Google.Android;
 using VpnHood.AppLogic.Ads.AdMob.Android;
 using VpnHood.AppLogic.App;
 using VpnHood.AppLogic.App.Android.Constants;
-using VpnHood.AppLogic.App.Services.Ads;
 using VpnHood.AppLogic.App.Services.Updaters;
 using VpnHood.AppLogic.Stores.GalaxyStore;
 using VpnHood.AppLogic.Stores.GalaxyStore.Billing;
 using VpnHood.AppLogic.Portal;
 using VpnHood.AppHosting.Avalonia.Android;
 using VpnHood.AppUi.Avalonia.Classic;
-using VpnHood.Net.Toolkit.Logging;
 
 namespace VpnHood.App.Connect.Android.Samsung;
 
@@ -57,7 +53,19 @@ public class App(IntPtr javaReference, JniHandleOwnership transfer)
     {
         var options = ConnectAppOptions.Create(context, appConfigs);
         options.Premium = ConnectAppOptions.CreatePremium(allowImportAccessCode: true, isPurchaseUrlSupported: false);
-        options.AccountProvider = CreateAppAccountProvider(appConfigs, context);
+        // Sign-in with Google, as on Play: Google knows this package by an Android OAuth client of its own, for
+        // its package and signing key, beside Play's, so the token is for the same web client the portal checks.
+        // Samsung IAP's test payments are a Debug build's alone, which Samsung allows only while the app is
+        // Registering or Updating in Seller Portal
+        options.AccountProvider = PortalAccountProvider.Create(new PortalAccountOptions {
+            PortalBaseUrl = appConfigs.PortalBaseUri,
+            PackageName = context.AppId,
+            Storage = context.NoBackupStorage,
+            AuthenticationExternalProviders = [new GoogleAuthenticationProvider(appConfigs.GoogleSignInClientId)],
+            RestoreCredentialProvider = new GoogleRestoreCredentialProvider(),
+            BillingProvider = new GalaxyStoreBillingProvider(isTestMode: AppConstants.IsDebugMode),
+            IgnoreSslVerification = AppConstants.IsDebugMode // a development portal's certificate
+        });
         options.UserReviewProvider = new GalaxyStoreInAppUserReviewProvider();
         options.UpdaterOptions = new AppUpdaterOptions {
             UpdaterProvider = new GalaxyStoreAppUpdaterProvider(options.AppVersion, context.AppId),
@@ -65,93 +73,17 @@ public class App(IntPtr javaReference, JniHandleOwnership transfer)
             // the app has seen the update for 3 days, as Play's screen comes
             PromptDelay = TimeSpan.FromDays(3)
         };
-        options.AdProviderItems = CreateAppAdProviderItems(appConfigs);
-        options.AdOptions = new AppAdOptions {
-            PreloadAd = true,
-            RejectAdBlocker = true,
-            AllowedPrivateDnsProviders = AppAdOptions.NonAdBlockingDnsProviders,
-            ConsentProvider = new AdMobConsentProvider()
-        };
+        options.AdOptions = ConnectAppOptions.CreateAdOptions(new AdMobConsentProvider());
+        // Galaxy Store allows no ads based on user data without the person's yes (distribution guide 3.1.7), so
+        // they are non-personalized unless the person has answered Google's consent form, which asks only where
+        // the law wants it
+        options.AdProviderItems = ConnectAppOptions.CreateAdProviderItems(
+            AdMobInterstitialAdProvider.Create(appConfigs.AdMobSamsungInterstitialAdUnitId,
+                personalizationRequiresConsent: true),
+            AdMobRewardedAdProvider.Create(appConfigs.AdMobSamsungRewardedAdUnitId,
+                personalizationRequiresConsent: true));
         // usage data and crash reports to Firebase, as on Play, while the person shares usage data
         options.TrackerFactories = [new FirebaseAnalyticsTrackerFactory()];
         return options;
-    }
-
-    // AdMob's units are settings; where they name none, the head loads Google's test units and warns,
-    // so a build without the private settings still has ads to test with. Galaxy Store allows no ads based
-    // on user data without the person's yes (distribution guide 3.1.7), so they are non-personalized unless
-    // the person has answered Google's consent form, which asks only where the law wants it.
-    private static IReadOnlyList<AppAdProviderItem> CreateAppAdProviderItems(ConnectAppConfigs appConfigs)
-    {
-        var items = new List<AppAdProviderItem>();
-        items.Add(new AppAdProviderItem {
-            AdProvider = AdMobInterstitialAdProvider.Create(appConfigs.AdMobSamsungInterstitialAdUnitId ??
-                UseAdMobTestAdUnit(nameof(appConfigs.AdMobSamsungInterstitialAdUnitId), AdMobTestAdUnitIds.Interstitial),
-                personalizationRequiresConsent: true),
-            ExcludeCountryCodes = ["CN", "RU"],
-            ProviderName = "AdMob"
-        });
-
-        items.Add(new AppAdProviderItem {
-            AdProvider = AdMobRewardedAdProvider.Create(appConfigs.AdMobSamsungRewardedAdUnitId ??
-                UseAdMobTestAdUnit(nameof(appConfigs.AdMobSamsungRewardedAdUnitId), AdMobTestAdUnitIds.Rewarded),
-                personalizationRequiresConsent: true),
-            ExcludeCountryCodes = ["CN", "RU"],
-            ProviderName = "AdMob-Rewarded"
-        });
-
-        // the internal ad: the still page the UI shows, with CONNECT's video first where the build packed it
-        items.Add(new AppAdProviderItem {
-            AdProvider = new InternalInAdProvider {
-                VideoAssetPath = ConnectAppOptions.InternalAdVideoAssetPath,
-                VideoBackgroundColor = ConnectAppOptions.InternalAdVideoBackgroundColor
-            },
-            ProviderName = "InternalAd"
-        });
-
-        return [.. items];
-    }
-
-    // a unit the settings do not name: its test one, with a warning that names the setting
-    private static string UseAdMobTestAdUnit(string settingName, string testAdUnitId)
-    {
-        VhLogger.Instance.LogWarning("{SettingName} is not set; AdMob shows Google's test ads.", settingName);
-        return testAdUnitId;
-    }
-
-    private static IAccountProvider? CreateAppAccountProvider(ConnectAppConfigs appConfigs, AppOptionsContext context)
-    {
-        try {
-            // no Portal configured — ship without account features rather than half-wired ones
-            if (appConfigs.PortalBaseUri == null) {
-                VhLogger.Instance.LogWarning("PortalBaseUri is not configured. Account features are disabled.");
-                return null;
-            }
-
-            // Sign-in with Google, as on Play: Google knows this package by an Android OAuth client of its own, for
-            // its package and signing key, beside Play's, so the token is for the same web client the portal checks
-            var googleSignInClientId = appConfigs.GoogleSignInClientId ??
-                                       throw new InvalidOperationException("GoogleSignInClientId is not configured.");
-
-            // a Debug build may reach a development portal's certificate
-            var portalAuthenticationProvider = new PortalAuthenticationProvider(context.NoBackupStorage,
-                appConfigs.PortalBaseUri, context.AppId, [new GoogleAuthenticationProvider(googleSignInClientId)],
-                restoreCredentialProvider: new GoogleRestoreCredentialProvider(),
-                ignoreSslVerification: AppConstants.IsDebugMode);
-
-            // Galaxy Store's own checkout, Samsung IAP: its test payments in a Debug build alone, which Samsung
-            // allows only while the app is Registering or Updating in Seller Portal
-            var billingProvider = new GalaxyStoreBillingProvider(isTestMode: AppConstants.IsDebugMode);
-
-            // The portal owns the catalog: it maps each store product to the plan that redeems it, so a
-            // product it does not map cannot become an entitlement — and cannot be sold here either.
-            return new PortalAccountProvider(portalAuthenticationProvider, billingProvider,
-                portalBaseUrl: appConfigs.PortalBaseUri, packageName: context.AppId,
-                ignoreSslVerification: AppConstants.IsDebugMode);
-        }
-        catch (Exception ex) {
-            VhLogger.Instance.LogError(ex, "Could not create AccountService.");
-            return null;
-        }
     }
 }

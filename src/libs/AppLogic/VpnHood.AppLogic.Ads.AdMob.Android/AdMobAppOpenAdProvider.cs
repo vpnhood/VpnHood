@@ -35,13 +35,16 @@ public class AdMobAppOpenAdProvider(string adUnitId, bool personalizationRequire
     public TimeSpan AdLifeSpan => AdMobUtil.DefaultAdTimeSpan;
 
     /// <summary>Creates a provider of AdMob's app-open ads.</summary>
-    /// <param name="adUnitId">The AdMob ad unit's ID.</param>
+    /// <param name="adUnitId">
+    /// The AdMob ad unit's ID, or <see langword="null"/> where the build has none, for Google's test unit
+    /// (<see cref="AdMobTestAdUnitIds"/>), with a warning in the log.
+    /// </param>
     /// <param name="personalizationRequiresConsent">Whether an ad may be personalized only with the person's yes.</param>
     /// <returns>The provider.</returns>
-    public static AdMobAppOpenAdProvider Create(string adUnitId, bool personalizationRequiresConsent = false)
+    public static AdMobAppOpenAdProvider Create(string? adUnitId, bool personalizationRequiresConsent = false)
     {
-        var ret = new AdMobAppOpenAdProvider(adUnitId, personalizationRequiresConsent);
-        return ret;
+        adUnitId ??= AdMobUtil.UseTestAdUnit(AdMobTestAdUnitIds.AppOpen, AdType.AppOpenAd);
+        return new AdMobAppOpenAdProvider(adUnitId, personalizationRequiresConsent);
     }
 
     /// <inheritdoc/>

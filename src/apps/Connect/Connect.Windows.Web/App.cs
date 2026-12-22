@@ -1,6 +1,4 @@
-﻿using Microsoft.Extensions.Logging;
-using VpnHood.AppLogic.Abstractions.Accounts;
-using VpnHood.AppLogic.App;
+﻿using VpnHood.AppLogic.App;
 using VpnHood.AppLogic.App.Services.Updaters;
 using VpnHood.AppLogic.App.WindowsTun;
 using VpnHood.AppLogic.Portal;
@@ -8,7 +6,6 @@ using VpnHood.AppHosting.Avalonia.Desktop;
 using VpnHood.AppHosting.Desktop;
 using VpnHood.AppHosting.Desktop.WindowsTun;
 using VpnHood.AppUi.Avalonia.Classic;
-using VpnHood.Net.Toolkit.Logging;
 
 namespace VpnHood.App.Connect.Windows.Web;
 
@@ -45,37 +42,18 @@ internal static class App
         // only), and it is not shipped through a store, so an operator may point its buyers at its
         // own shop.
         options.Premium = ConnectAppOptions.CreatePremium(allowImportAccessCode: true, isPurchaseUrlSupported: true);
-        options.AccountProvider = CreateAppAccountProvider(appConfigs, context);
+        // the portal's own sign-in, and its checkout in the browser of the person at the window
+        options.AccountProvider = PortalAccountProvider.Create(new PortalAccountOptions {
+            PortalBaseUrl = appConfigs.PortalBaseUri,
+            PackageName = context.AppId,
+            Storage = context.NoBackupStorage,
+            UseWebBilling = true
+        });
         if (WindowsAppUpdaterProvider.TryCreate(context) is { } updater)
             options.UpdaterOptions = new AppUpdaterOptions {
                 UpdateInfoUrl = updater.UpdateInfoUrl,
                 UpdaterProvider = updater
             };
         return options;
-    }
-
-    private static IAccountProvider? CreateAppAccountProvider(ConnectAppConfigs appConfigs, AppOptionsContext context)
-    {
-        try {
-            // no Portal configured — ship without account features rather than half-wired ones
-            if (appConfigs.PortalBaseUri == null)
-                return null;
-
-            // no external identity provider on this head: the portal's own password sign-in serves
-            var portalAuthenticationProvider = new PortalAuthenticationProvider(context.NoBackupStorage,
-                appConfigs.PortalBaseUri, context.AppId, []);
-
-            // the web-distribution store: plans priced by the portal, checkout in the browser the
-            // window opens as the person at it
-            var webBillingProvider = new PortalWebBillingProvider(appConfigs.PortalBaseUri, context.AppId,
-                authenticationProvider: portalAuthenticationProvider);
-
-            return new PortalAccountProvider(portalAuthenticationProvider, billingProvider: webBillingProvider,
-                portalBaseUrl: appConfigs.PortalBaseUri, packageName: context.AppId);
-        }
-        catch (Exception ex) {
-            VhLogger.Instance.LogError(ex, "Could not create AccountService.");
-            return null;
-        }
     }
 }

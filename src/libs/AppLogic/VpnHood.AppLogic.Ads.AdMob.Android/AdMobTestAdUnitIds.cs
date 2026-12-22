@@ -2,8 +2,8 @@ namespace VpnHood.AppLogic.Ads.AdMob.Android;
 
 /// <summary>Provides Google's test ad units, from AdMob's documentation.</summary>
 /// <remarks>
-/// Any app may load them: they show ads marked "Test Ad", earn nothing and touch no one's account. The providers never
-/// fall back to them: a head that wants test ads passes one.
+/// Any app may load them: they show ads marked "Test Ad", earn nothing and touch no one's account. A provider created
+/// without an ad unit shows them, with a warning in the log, so a build without its own units has ads to test with.
 /// </remarks>
 public static class AdMobTestAdUnitIds
 {

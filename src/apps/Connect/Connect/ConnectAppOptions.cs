@@ -1,7 +1,9 @@
 ﻿using VpnHood.AppLogic.Api.Premium;
 using VpnHood.AppLogic.Api.WebHost;
 using System.Drawing;
+using VpnHood.AppLogic.Abstractions.Ads;
 using VpnHood.AppLogic.App;
+using VpnHood.AppLogic.App.Services.Ads;
 using VpnHood.Core.Client.Abstractions;
 using VpnHood.Core.Client.VpnServices.Abstractions.Tracking;
 using VpnHood.Net.Toolkit.Assets;
@@ -60,6 +62,43 @@ public static class ConnectAppOptions
             // the page a paired phone opens: this same UI, as its browser build
             WebRootZipAsset = new Asset(packagedAssetProvider, "assets/web-root.zip"),
             WebHostFactory = new VpnHoodAppWebHostFactory()
+        };
+    }
+
+    // The ads of the store builds that have any, in the order they take turns: AdMob's, by the units of that store's own
+    // AdMob app, where AdMob serves, and CONNECT's own ad, with its video where the build packed it
+    public static IReadOnlyList<AppAdProviderItem> CreateAdProviderItems(IAdProvider adMobInterstitialAdProvider,
+        IAdProvider adMobRewardedAdProvider)
+    {
+        return [
+            new AppAdProviderItem {
+                AdProvider = adMobInterstitialAdProvider,
+                ExcludeCountryCodes = ["CN", "RU"],
+                ProviderName = "AdMob"
+            },
+            new AppAdProviderItem {
+                AdProvider = adMobRewardedAdProvider,
+                ExcludeCountryCodes = ["CN", "RU"],
+                ProviderName = "AdMob-Rewarded"
+            },
+            new AppAdProviderItem {
+                AdProvider = new InternalInAdProvider {
+                    VideoAssetPath = InternalAdVideoAssetPath,
+                    VideoBackgroundColor = InternalAdVideoBackgroundColor
+                },
+                ProviderName = "InternalAd"
+            }
+        ];
+    }
+
+    // Those builds' terms for them: no free connect past an ad blocker, and the network's own consent form
+    public static AppAdOptions CreateAdOptions(IAdConsentProvider consentProvider)
+    {
+        return new AppAdOptions {
+            PreloadAd = true,
+            RejectAdBlocker = true,
+            AllowedPrivateDnsProviders = AppAdOptions.NonAdBlockingDnsProviders,
+            ConsentProvider = consentProvider
         };
     }
 

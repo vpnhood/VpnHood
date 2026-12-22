@@ -53,8 +53,10 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
 
     /// <inheritdoc/>
     /// <remarks>
-    /// They are the external providers' own IDs, in their order, then <see cref="AuthProviders.Password"/>, the
-    /// portal's own email and password sign-in; an identity provider's ID reaches the portal as it is.
+    /// They are the IDs of the external providers that can sign in here
+    /// (<see cref="IAuthenticationExternalProvider.IsSupported"/>), in their order, then
+    /// <see cref="AuthProviders.Password"/>, the portal's own email and password sign-in; an identity provider's ID
+    /// reaches the portal as it is.
     /// </remarks>
     public IReadOnlyList<string> ProviderIds { get; }
 
@@ -98,12 +100,18 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
         // a copy: the caller's list, changed later, changes neither the methods offered nor what is disposed
         _authenticationExternalProviders = authenticationExternalProviders.ToArray();
         _restoreCredentialProvider = restoreCredentialProvider;
-        ProviderIds = _authenticationExternalProviders.Select(x => x.ProviderId)
+        ProviderIds = _authenticationExternalProviders
+            .Where(x => x.IsSupported)
+            .Select(x => x.ProviderId)
             .Append(AuthProviders.Password)
             .ToArray();
         if (ProviderIds.Distinct().Count() != ProviderIds.Count)
             throw new ArgumentException("Multiple external providers declare the same sign-in method id.",
                 nameof(authenticationExternalProviders));
+
+        foreach (var externalProvider in _authenticationExternalProviders.Where(x => !x.IsSupported))
+            VhLogger.Instance.LogWarning("The identity provider's sign-in is not offered: it cannot sign in here. " +
+                                         "ProviderId: {ProviderId}", externalProvider.ProviderId);
 
         // Its own client, for its own calls (sign in, revoke, the password-reset page) — never handed out.
         var handler = new HttpClientHandler();
@@ -536,7 +544,7 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
 
     private IAuthenticationExternalProvider? FindExternalProvider(string providerId)
     {
-        return _authenticationExternalProviders.FirstOrDefault(x => x.ProviderId == providerId);
+        return _authenticationExternalProviders.FirstOrDefault(x => x.IsSupported && x.ProviderId == providerId);
     }
 
     /// <inheritdoc/>

@@ -18,6 +18,12 @@ public interface IAuthenticationExternalProvider : IDisposable
     /// </summary>
     public string ProviderId { get; }
 
+    /// <summary>
+    /// Gets a value indicating whether the provider can sign a person in here: the portal's sign-in does not offer one
+    /// that cannot, as Google's in a build without its client ID. The default is <see langword="true"/>.
+    /// </summary>
+    public bool IsSupported => true;
+
     /// <summary>Signs the person in with the identity provider.</summary>
     /// <param name="uiContext">The window, or <see langword="null"/> where none is open.</param>
     /// <param name="isSilentLogin">

@@ -16,11 +16,6 @@ public class ConnectAppConfigs : AppConfigs
     public string? AdMobGoogleRewardedAdUnitId { get; set; }
     public string? AdMobSamsungInterstitialAdUnitId { get; set; }
     public string? AdMobSamsungRewardedAdUnitId { get; set; }
-    public string? ChartboostAppId { get; set; }
-    public string? ChartboostAppSignature { get; set; }
-    public string? ChartboostAdLocation { get; set; }
-    public string? InmobiAccountId { get; set; }
-    public string? InmobiPlacementId { get; set; }
 
     // Connect's settings, with the built-in key a head embeds as access_key_default.txt in place of
     // the one the appsettings name. The key is the head's own file, from a secret: only the

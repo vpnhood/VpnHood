@@ -1105,6 +1105,101 @@ public class PortalTest
         Assert.AreEqual("EUR", plans.Single().CurrencyCode);
     }
 
+    // what a head gives for the app's account, each named as the option it is
+    private PortalAccountOptions CreateAccountOptions(IBillingProvider? billingProvider = null,
+        bool useWebBilling = false, bool isExternalSignInSupported = true)
+    {
+        return new PortalAccountOptions {
+            PortalBaseUrl = _portal.BaseUrl,
+            PackageName = PackageName,
+            Storage = new Storage(new FileSystemStorageProvider(), _storageFolder),
+            AuthenticationExternalProviders = [
+                new TestAuthenticationExternalProvider("google-id-token") { IsSupported = isExternalSignInSupported }
+            ],
+            BillingProvider = billingProvider,
+            UseWebBilling = useWebBilling
+        };
+    }
+
+    [TestMethod]
+    public void A_build_without_a_portal_has_no_account()
+    {
+        var accountProvider = PortalAccountProvider.Create(new PortalAccountOptions {
+            PortalBaseUrl = null,
+            PackageName = PackageName,
+            Storage = new Storage(new FileSystemStorageProvider(), _storageFolder),
+            BillingProvider = new TestBillingProvider()
+        });
+
+        Assert.IsNull(accountProvider);
+    }
+
+    [TestMethod]
+    public async Task An_account_sells_through_the_builds_store()
+    {
+        _portal.Enqueue(SignInRoute, SignInData());
+        var billingProvider = new TestBillingProvider();
+        using var accountProvider = PortalAccountProvider.Create(CreateAccountOptions(billingProvider));
+
+        Assert.IsNotNull(accountProvider);
+        Assert.AreSame(billingProvider, accountProvider.Billing?.Provider);
+        CollectionAssert.AreEqual(new[] { AuthProviders.Google, AuthProviders.Password },
+            accountProvider.AuthenticationProvider.ProviderIds.ToArray());
+
+        await accountProvider.AuthenticationProvider.SignIn(new TestUiContext(),
+            new SignInOptions { ProviderId = AuthProviders.Google }, TestCt);
+        Assert.AreEqual(PackageName,
+            _portal.Requests.Single(x => x.Route == SignInRoute).Body.GetProperty("packageName").GetString());
+    }
+
+    // The portal's web checkout prices its plans for the person signed in to the same account
+    [TestMethod]
+    public async Task An_account_sells_on_the_portals_web_checkout()
+    {
+        _portal.Enqueue(SignInRoute, SignInData());
+        _portal.Enqueue("GET /billing/plans", Array.Empty<object>());
+        using var accountProvider = PortalAccountProvider.Create(CreateAccountOptions(useWebBilling: true));
+
+        Assert.IsNotNull(accountProvider?.Billing);
+        Assert.AreEqual(StoreIds.Web, accountProvider.Billing.Provider.ProviderId);
+
+        await accountProvider.AuthenticationProvider.SignIn(new TestUiContext(),
+            new SignInOptions { ProviderId = AuthProviders.Google }, TestCt);
+        await accountProvider.Billing.Provider.GetSubscriptionPlans(["premium_1m"], TestCt);
+        Assert.AreEqual("Bearer session-token-1",
+            _portal.Requests.Single(x => x.Route == "GET /billing/plans").Authorization);
+    }
+
+    [TestMethod]
+    public void An_account_with_no_store_sells_nothing()
+    {
+        using var accountProvider = PortalAccountProvider.Create(CreateAccountOptions());
+        Assert.IsNotNull(accountProvider);
+        Assert.IsNull(accountProvider.Billing);
+    }
+
+    [TestMethod]
+    public void An_account_with_a_store_and_the_web_checkout_is_rejected()
+    {
+        Assert.ThrowsExactly<ArgumentException>(() =>
+            PortalAccountProvider.Create(CreateAccountOptions(new TestBillingProvider(), useWebBilling: true)));
+    }
+
+    // An identity provider that cannot sign in here, as Google's in a build without its client ID, is not offered; the
+    // portal's own sign-in still is
+    [TestMethod]
+    public async Task A_sign_in_that_is_not_supported_is_not_offered()
+    {
+        using var accountProvider = PortalAccountProvider.Create(CreateAccountOptions(isExternalSignInSupported: false));
+
+        Assert.IsNotNull(accountProvider);
+        CollectionAssert.AreEqual(new[] { AuthProviders.Password },
+            accountProvider.AuthenticationProvider.ProviderIds.ToArray());
+        await Assert.ThrowsAsync<Exception>(() => accountProvider.AuthenticationProvider.SignIn(new TestUiContext(),
+            new SignInOptions { ProviderId = AuthProviders.Google }, TestCt));
+        Assert.IsEmpty(_portal.Requests);
+    }
+
     [TestMethod]
     public void Providers_with_duplicate_method_ids_are_rejected()
     {

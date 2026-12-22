@@ -66,6 +66,40 @@ public class PortalAccountProvider : IAccountProvider, IDisposable
             : null;
     }
 
+    /// <summary>Creates an app's account at the portal, with the portal's sign-in and the build's store.</summary>
+    /// <param name="options">What the app gives for it; the provider created disposes the providers in it.</param>
+    /// <returns>
+    /// The provider, or <see langword="null"/> where the build has no portal
+    /// (<see cref="PortalAccountOptions.PortalBaseUrl"/>), so its app has no account.
+    /// </returns>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="options"/> names both a store and the portal's web checkout, or two identity providers of the same
+    /// ID.
+    /// </exception>
+    public static PortalAccountProvider? Create(PortalAccountOptions options)
+    {
+        if (options is { UseWebBilling: true, BillingProvider: not null })
+            throw new ArgumentException("A build sells through its store or on the portal's web checkout, not both.",
+                nameof(options));
+
+        if (options.PortalBaseUrl is not { } portalBaseUrl) {
+            VhLogger.Instance.LogWarning("The build has no portal, so the app has no account.");
+            return null;
+        }
+
+        var authenticationProvider = new PortalAuthenticationProvider(options.Storage, portalBaseUrl,
+            options.PackageName, options.AuthenticationExternalProviders, options.RestoreCredentialProvider,
+            options.IgnoreSslVerification);
+
+        var billingProvider = options.UseWebBilling
+            ? new PortalWebBillingProvider(portalBaseUrl, options.PackageName, options.IgnoreSslVerification,
+                authenticationProvider)
+            : options.BillingProvider;
+
+        return new PortalAccountProvider(authenticationProvider, billingProvider, portalBaseUrl, options.PackageName,
+            options.IgnoreSslVerification);
+    }
+
     /// <inheritdoc/>
     public IAuthenticationProvider AuthenticationProvider => _authenticationProvider;
 

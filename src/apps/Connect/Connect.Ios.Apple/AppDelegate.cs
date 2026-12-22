@@ -6,7 +6,6 @@ using Microsoft.Extensions.Logging;
 using VpnHood.AppLogic.Api.Accounts;
 using VpnHood.AppLogic.Api.Device;
 using VpnHood.AppLogic.App;
-using VpnHood.AppLogic.Abstractions.Accounts;
 using VpnHood.AppLogic.Accounts.Apple.Ios;
 using VpnHood.AppLogic.Stores.AppStore;
 using VpnHood.AppLogic.Stores.AppStore.Billing;
@@ -14,7 +13,6 @@ using VpnHood.AppLogic.App.Ios;
 using VpnHood.AppLogic.Portal;
 using VpnHood.AppLogic.App.Services.Updaters;
 using VpnHood.Core.Client.Abstractions;
-using VpnHood.Net.Toolkit.Logging;
 
 namespace VpnHood.App.Connect.Ios.Apple;
 
@@ -68,10 +66,16 @@ public class AppDelegate : IosAvaloniaAppDelegate<ClassicAvaloniaApp>
         // Apple's reading — and 3.1.3 forbids steering a buyer to an outside shop, whatever an
         // operator's token offers (lifecycle §9). Website purchases arrive via sign-in and the
         // server-chosen code instead.
-        // Sign in with Apple + StoreKit billing on the Portal backend. Null when PortalBaseUri is
-        // absent from the embedded appsettings: the app then runs sign-in-less (fail-soft, the
-        // same contract as Connect.Android.Google).
-        options.AccountProvider = CreateAppAccountProvider(appConfigs, context);
+        // Sign in with Apple (email scope only - the no-name policy in APP_STORE_PRIVACY.md) and StoreKit 2, the
+        // portal behind both
+        options.AccountProvider = PortalAccountProvider.Create(new PortalAccountOptions {
+            PortalBaseUrl = appConfigs.PortalBaseUri,
+            PackageName = context.AppId,
+            Storage = context.NoBackupStorage,
+            AuthenticationExternalProviders = [new AppleAuthenticationProvider()],
+            BillingProvider = new AppStoreBillingProvider(),
+            IgnoreSslVerification = AppConstants.IsDebugMode // a development portal's certificate
+        });
 #if TVOS
         // StoreKit has no in-app rating prompt on tvOS, and a TV is never a Mac.
         options.Transport = ClientTransportOptions.ForCurrentPlatform();
@@ -103,37 +107,5 @@ public class AppDelegate : IosAvaloniaAppDelegate<ClassicAvaloniaApp>
             UpdaterProvider = new AppStoreAppUpdaterProvider(options.AppVersion)
         };
         return options;
-    }
-
-    // Mirrors Connect.Android.Google's CreateAppAccountProvider, with the Apple pieces swapped in:
-    // Sign in with Apple (email scope only — the no-name policy in APP_STORE_PRIVACY.md) as the
-    // external identity, StoreKit 2 as the billing provider, the Portal as the account backend.
-    private static IAccountProvider? CreateAppAccountProvider(ConnectAppConfigs appConfigs, AppOptionsContext context)
-    {
-        try {
-            // no Portal configured — ship without account features rather than half-wired ones
-            if (appConfigs.PortalBaseUri == null) {
-                VhLogger.Instance.LogWarning("PortalBaseUri is not configured. Account features are disabled.");
-                return null;
-            }
-
-            var appleAuthenticationProvider = new AppleAuthenticationProvider();
-            var appStoreBillingProvider = new AppStoreBillingProvider();
-
-            // a Debug build may reach a development portal's certificate
-            var portalAuthenticationProvider = new PortalAuthenticationProvider(context.NoBackupStorage,
-                appConfigs.PortalBaseUri, context.AppId, [appleAuthenticationProvider],
-                ignoreSslVerification: AppConstants.IsDebugMode);
-
-            // The portal owns the catalog: it maps each store product to the plan that redeems it, so a
-            // product it does not map cannot become an entitlement — and cannot be sold here either.
-            return new PortalAccountProvider(portalAuthenticationProvider, appStoreBillingProvider,
-                portalBaseUrl: appConfigs.PortalBaseUri, packageName: context.AppId,
-                ignoreSslVerification: AppConstants.IsDebugMode);
-        }
-        catch (Exception ex) {
-            VhLogger.Instance.LogError(ex, "Could not create the account provider.");
-            return null;
-        }
     }
 }

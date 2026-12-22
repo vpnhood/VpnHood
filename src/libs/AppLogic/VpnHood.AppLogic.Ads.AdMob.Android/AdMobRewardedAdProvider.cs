@@ -49,13 +49,16 @@ public class AdMobRewardedAdProvider(string adUnitId, bool personalizationRequir
     public TimeSpan AdEarnedTimeout { get; set; } = TimeSpan.FromSeconds(3);
 
     /// <summary>Creates a provider of AdMob's rewarded ads.</summary>
-    /// <param name="adUnitId">The AdMob ad unit's ID.</param>
+    /// <param name="adUnitId">
+    /// The AdMob ad unit's ID, or <see langword="null"/> where the build has none, for Google's test unit
+    /// (<see cref="AdMobTestAdUnitIds"/>), with a warning in the log.
+    /// </param>
     /// <param name="personalizationRequiresConsent">Whether an ad may be personalized only with the person's yes.</param>
     /// <returns>The provider.</returns>
-    public static AdMobRewardedAdProvider Create(string adUnitId, bool personalizationRequiresConsent = false)
+    public static AdMobRewardedAdProvider Create(string? adUnitId, bool personalizationRequiresConsent = false)
     {
-        var ret = new AdMobRewardedAdProvider(adUnitId, personalizationRequiresConsent);
-        return ret;
+        adUnitId ??= AdMobUtil.UseTestAdUnit(AdMobTestAdUnitIds.Rewarded, AdType.RewardedAd);
+        return new AdMobRewardedAdProvider(adUnitId, personalizationRequiresConsent);
     }
 
     /// <inheritdoc/>

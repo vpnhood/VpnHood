@@ -1,16 +1,13 @@
 ﻿using VpnHood.AppLogic.App.Utils;
 using Android.Runtime;
-using Microsoft.Extensions.Logging;
 using VpnHood.AppLogic.Api.Accounts;
 using VpnHood.AppLogic.App;
-using VpnHood.AppLogic.Abstractions.Accounts;
 using VpnHood.AppUi.Avalonia.Classic;
 using VpnHood.AppHosting.Avalonia.Android;
 using VpnHood.AppLogic.App.Android.Constants;
 using VpnHood.AppLogic.Portal;
 using VpnHood.AppLogic.App.Services.Updaters;
 using VpnHood.AppLogic.Stores.AndroidWeb;
-using VpnHood.Net.Toolkit.Logging;
 
 namespace VpnHood.App.Connect.Android.Web;
 
@@ -47,7 +44,15 @@ public class App(IntPtr javaReference, JniHandleOwnership transfer)
         // only), and it is not shipped through a store, so an operator may point its buyers at its
         // own shop.
         options.Premium = ConnectAppOptions.CreatePremium(allowImportAccessCode: true, isPurchaseUrlSupported: true);
-        options.AccountProvider = CreateAppAccountProvider(appConfigs, context);
+        // The portal's own sign-in, deliberately: an Android OAuth client of Google's is bound to a package name
+        // AND a signing certificate, and this sideloaded build shares neither with the Play build. Plans priced
+        // by the portal, checkout in the browser
+        options.AccountProvider = PortalAccountProvider.Create(new PortalAccountOptions {
+            PortalBaseUrl = appConfigs.PortalBaseUri,
+            PackageName = context.AppId,
+            Storage = context.NoBackupStorage,
+            UseWebBilling = true
+        });
         options.UpdaterOptions = new AppUpdaterOptions {
             UpdateInfoUrl = appConfigs.GetUpdateInfoUrl(AppConstants.PackageTitle, AndroidWebAppUpdaterProvider.FeedDistribution),
             // the notice downloads the APK and installs it, rather than opening the site; not over a
@@ -55,33 +60,5 @@ public class App(IntPtr javaReference, JniHandleOwnership transfer)
             UpdaterProvider = AndroidWebAppUpdaterProvider.Create()
         };
         return options;
-    }
-
-    private static IAccountProvider? CreateAppAccountProvider(ConnectAppConfigs appConfigs, AppOptionsContext context)
-    {
-        try {
-            // no Portal configured — ship without account features rather than half-wired ones
-            if (appConfigs.PortalBaseUri == null) {
-                VhLogger.Instance.LogWarning("PortalBaseUri is not configured. Account features are disabled.");
-                return null;
-            }
-
-            // No Google sign-in on this head, deliberately: an Android OAuth client is bound to a
-            // package name AND signing certificate, and this sideloaded build shares neither with
-            // the Play build. The portal's own password sign-in serves.
-            var portalAuthenticationProvider = new PortalAuthenticationProvider(context.NoBackupStorage,
-                appConfigs.PortalBaseUri, context.AppId, []);
-
-            // the web-distribution store: plans priced by the portal, checkout in the browser
-            var webBillingProvider = new PortalWebBillingProvider(appConfigs.PortalBaseUri, context.AppId,
-                authenticationProvider: portalAuthenticationProvider);
-
-            return new PortalAccountProvider(portalAuthenticationProvider, billingProvider: webBillingProvider,
-                portalBaseUrl: appConfigs.PortalBaseUri, packageName: context.AppId);
-        }
-        catch (Exception ex) {
-            VhLogger.Instance.LogError(ex, "Could not create AccountService.");
-            return null;
-        }
     }
 }

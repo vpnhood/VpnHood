@@ -8,6 +8,7 @@ internal class TestAuthenticationExternalProvider(string idToken,
     string providerId = AuthProviders.Google) : IAuthenticationExternalProvider
 {
     public string ProviderId => providerId;
+    public bool IsSupported { get; init; } = true;
     public int SignInCalls { get; private set; }
     public int SignOutCalls { get; private set; }
 

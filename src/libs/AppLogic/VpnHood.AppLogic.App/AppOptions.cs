@@ -151,7 +151,9 @@ public class AppOptions(AppOptionsContext context, bool isDebugMode)
     /// <remarks>
     /// A product brings a look of its own as a file of its own in <see cref="UiZipAssets"/>,
     /// <c>themes/</c><i>name</i><c>/manifest.json</c>: <c>basedOn</c>, one of the UI's looks, <c>tones</c>, the colours it
-    /// draws with in place of that look's, by their names, and <c>colors</c>, those of the system's chrome around it.
+    /// draws with in place of that look's, by their names, and <c>colors</c>, those of the system's chrome around it. How
+    /// it is laid out, by names too, each the UI's own where it is left out: <c>home</c>, the page the app opens on,
+    /// <c>settings</c>, how that page shows the settings it leads to, and <c>menu</c>, where the app's menu is.
     /// </remarks>
     public string UiTheme { get; set; } = "blue";
 

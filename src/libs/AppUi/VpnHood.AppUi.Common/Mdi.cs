@@ -27,6 +27,9 @@ public static class Mdi
     /// <summary>The <c>mdi-alert-circle-outline</c> icon's glyph.</summary>
     public const string AlertCircleOutline = "\U000F05D6";
 
+    /// <summary>The <c>mdi-apps</c> icon's glyph.</summary>
+    public const string Apps = "\U000F003B";
+
     /// <summary>The <c>mdi-arrow-down-thin</c> icon's glyph.</summary>
     public const string ArrowDownThin = "\U000F19B3";
 
@@ -147,6 +150,9 @@ public static class Mdi
     /// <summary>The <c>mdi-filter-variant</c> icon's glyph.</summary>
     public const string FilterVariant = "\U000F0236";
 
+    /// <summary>The <c>mdi-home-variant</c> icon's glyph.</summary>
+    public const string HomeVariant = "\U000F02DE";
+
     /// <summary>The <c>mdi-information</c> icon's glyph.</summary>
     public const string Information = "\U000F02FC";
 
@@ -209,6 +215,9 @@ public static class Mdi
 
     /// <summary>The <c>mdi-plus-circle-outline</c> icon's glyph.</summary>
     public const string PlusCircleOutline = "\U000F0419";
+
+    /// <summary>The <c>mdi-power</c> icon's glyph.</summary>
+    public const string Power = "\U000F0425";
 
     /// <summary>The <c>mdi-power-plug-off</c> icon's glyph.</summary>
     public const string PowerPlugOff = "\U000F06A6";

@@ -19,5 +19,9 @@
 		<TrimMode>full</TrimMode>
 		<JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
 		<ILLinkTreatWarningsAsErrors>true</ILLinkTreatWarningsAsErrors>
+
+		<!-- Every language's formats: the runtime loads those of the browser's own language alone, and the UI's
+		     may be another, whose direction it then does not know. -->
+		<BlazorWebAssemblyLoadAllGlobalizationData>true</BlazorWebAssemblyLoadAllGlobalizationData>
 	</PropertyGroup>
 </Project>

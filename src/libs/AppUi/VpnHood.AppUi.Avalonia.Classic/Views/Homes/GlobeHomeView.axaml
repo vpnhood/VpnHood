@@ -1,0 +1,145 @@
+<homes:HomePage xmlns="https://github.com/avaloniaui"
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                xmlns:vm="using:VpnHood.AppUi.Avalonia.Classic.ViewModels"
+                xmlns:res="using:VpnHood.AppUi.Common"
+                xmlns:controls="using:VpnHood.AppUi.Avalonia.Classic.Controls"
+                xmlns:homes="using:VpnHood.AppUi.Avalonia.Classic.Views.Homes"
+                x:Class="VpnHood.AppUi.Avalonia.Classic.Views.Homes.GlobeHomeView"
+                x:DataType="vm:MainViewModel"
+                Background="{StaticResource HomeBgBrush}">
+  <!-- The world as a globe, which turns to the server, and which a finger turns. Beside it, or under it on a narrow page, are the
+       round button with the state, the speeds and the settings. A narrow page whose settings are buttons has them around the
+       button instead: the state over the globe, the location over the button, and a tile on either side of it. The placement
+       lives in styles, not on the elements: a local value would beat the query. -->
+  <homes:HomePage.Styles>
+    <Style Selector="controls|GlobeView">
+      <Setter Property="Grid.RowSpan" Value="8" />
+      <Setter Property="Margin" Value="0,0,16,0" />
+    </Style>
+    <Style Selector="homes|HomeStatus, Grid.page homes|HomeState, homes|HomeSpeeds, Grid.foot, homes|HomeSettings, Grid.page > homes|HomeCorner">
+      <Setter Property="Grid.Column" Value="1" />
+    </Style>
+    <Style Selector="homes|HomeStatus">
+      <Setter Property="Grid.Row" Value="1" />
+      <Setter Property="Margin" Value="0,4,0,0" />
+    </Style>
+    <Style Selector="Grid.page homes|HomeState">
+      <Setter Property="Grid.Row" Value="3" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Margin" Value="112,0,0,0" />
+    </Style>
+    <Style Selector="Grid.foot">
+      <Setter Property="Grid.Row" Value="3" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+      <Setter Property="Margin" Value="0,8" />
+    </Style>
+    <Style Selector="homes|HomeSpeeds">
+      <Setter Property="Grid.Row" Value="4" />
+      <Setter Property="Width" Value="340" />
+      <Setter Property="Margin" Value="0,0,0,12" />
+    </Style>
+    <Style Selector="homes|HomeSettings">
+      <Setter Property="Grid.Row" Value="6" />
+      <Setter Property="Width" Value="340" />
+    </Style>
+    <Style Selector="Grid.page > homes|HomeCorner">
+      <Setter Property="Grid.Row" Value="7" />
+    </Style>
+    <Style Selector="homes|HomeLocation.around, Button.around">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+
+    <!-- the badges in the header's line, before the version, where it has room for them: a TV has none for one more line -->
+    <ContainerQuery Name="Page" Query="min-width:760">
+      <Style Selector="homes|HomeStatus">
+        <Setter Property="Grid.Row" Value="0" />
+        <Setter Property="Margin" Value="0,6,60,0" />
+      </Style>
+    </ContainerQuery>
+
+    <ContainerQuery Name="Page" Query="max-width:600">
+      <Style Selector="controls|GlobeView">
+        <Setter Property="Grid.Row" Value="2" />
+        <Setter Property="Grid.RowSpan" Value="1" />
+        <Setter Property="Margin" Value="-16,40,-16,0" />
+        <Setter Property="MinHeight" Value="110" />
+      </Style>
+      <Style Selector="homes|HomeStatus, Grid.page homes|HomeState, homes|HomeSpeeds, Grid.foot, homes|HomeSettings, Grid.page > homes|HomeCorner">
+        <Setter Property="Grid.Column" Value="0" />
+      </Style>
+      <!-- over the room above the globe, so they size no row as they come and go -->
+      <Style Selector="homes|HomeStatus">
+        <Setter Property="Grid.Row" Value="0" />
+        <Setter Property="Grid.RowSpan" Value="3" />
+        <Setter Property="Margin" Value="0,52,0,0" />
+      </Style>
+      <Style Selector="homes|HomeSpeeds, homes|HomeSettings">
+        <Setter Property="Width" Value="NaN" />
+      </Style>
+
+      <Style Selector="Grid.buttons controls|GlobeView">
+        <Setter Property="Margin" Value="-16,0" />
+      </Style>
+      <Style Selector="Grid.buttons homes|HomeState">
+        <Setter Property="Grid.Row" Value="1" />
+        <Setter Property="Margin" Value="0,56,0,0" />
+      </Style>
+      <Style Selector="Grid.buttons homes|HomeSpeeds">
+        <Setter Property="Grid.Row" Value="3" />
+      </Style>
+      <Style Selector="Grid.buttons homes|HomeLocation.around">
+        <Setter Property="Grid.Row" Value="4" />
+        <Setter Property="IsVisible" Value="True" />
+      </Style>
+      <Style Selector="Grid.buttons Grid.foot">
+        <Setter Property="Grid.Row" Value="5" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="Margin" Value="0,14,0,0" />
+      </Style>
+      <Style Selector="Grid.buttons Button.around">
+        <Setter Property="IsVisible" Value="True" />
+      </Style>
+      <Style Selector="Grid.buttons homes|HomeSettings">
+        <Setter Property="IsVisible" Value="False" />
+      </Style>
+    </ContainerQuery>
+  </homes:HomePage.Styles>
+
+  <Panel>
+    <Panel x:Name="Ground" />
+    <controls:FitBox>
+      <Grid x:Name="LayoutRoot" Classes="page" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto,Auto">
+        <controls:GlobeView PersonCountry="{Binding PersonCountryCode}" ServerCountry="{Binding ServerCountryCode}"
+                            Phase="{Binding Phase}" Classes.premium="{Binding IsPremiumSession}" />
+        <homes:HomeHeader x:Name="Header" Grid.ColumnSpan="2" VerticalAlignment="Top" />
+        <homes:HomeStatus VerticalAlignment="Top" />
+        <homes:HomeState />
+        <homes:HomeSpeeds />
+        <homes:HomeLocation Classes="around" />
+
+        <Grid Classes="foot" ColumnDefinitions="*,Auto,*">
+          <Button x:Name="ProtocolButton" Classes="home-pill around" VerticalAlignment="Center" Click="OnProtocolClick">
+            <StackPanel Spacing="2">
+              <TextBlock Classes="mdi" Text="{x:Static res:Mdi.TransitConnectionVariant}" />
+              <TextBlock Classes="home-pill-title" Text="{Binding ProtocolTitle, Source={x:Static res:Strings.Current}}" />
+              <TextBlock Classes="home-pill-value" Text="{Binding ProtocolText}" />
+            </StackPanel>
+          </Button>
+          <controls:PowerButton x:Name="ConnectButton" Grid.Column="1" Margin="18,0" Phase="{Binding Phase}"
+                                IsPremium="{Binding IsPremiumSession}" IsEnabled="{Binding IsConnectEnabled}"
+                                AutomationProperties.Name="{Binding ConnectButtonText}" Click="OnConnectClick" />
+          <Button x:Name="SplitTunnelingButton" Grid.Column="2" Classes="home-pill around" VerticalAlignment="Center" Click="OnSplitTunnelingClick">
+            <StackPanel Spacing="2">
+              <TextBlock Classes="mdi" Text="{x:Static res:Mdi.CallSplit}" />
+              <TextBlock Classes="home-pill-title" Text="{Binding SplitTunneling, Source={x:Static res:Strings.Current}}" />
+              <TextBlock Classes="home-pill-value" Text="{Binding SplitTunnelingText}" />
+            </StackPanel>
+          </Button>
+        </Grid>
+
+        <homes:HomeSettings />
+        <homes:HomeCorner Margin="0,12,0,0" HorizontalAlignment="Right" IsVisible="{Binding IsTv}" />
+      </Grid>
+    </controls:FitBox>
+  </Panel>
+</homes:HomePage>

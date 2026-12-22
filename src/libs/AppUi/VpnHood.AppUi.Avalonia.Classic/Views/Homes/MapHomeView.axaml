@@ -1,0 +1,100 @@
+<homes:HomePage xmlns="https://github.com/avaloniaui"
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                xmlns:vm="using:VpnHood.AppUi.Avalonia.Classic.ViewModels"
+                xmlns:controls="using:VpnHood.AppUi.Avalonia.Classic.Controls"
+                xmlns:homes="using:VpnHood.AppUi.Avalonia.Classic.Views.Homes"
+                x:Class="VpnHood.AppUi.Avalonia.Classic.Views.Homes.MapHomeView"
+                x:DataType="vm:MainViewModel"
+                Background="{StaticResource HomeBgBrush}">
+  <!-- The world as a flat map, which goes to where the person and their server are, with the way between them. A narrow page has
+       it over a sheet with the settings and the button; a wide one has it beside a card with the same. The placement lives in
+       styles, not on the elements: a local value would beat the query. -->
+  <homes:HomePage.Styles>
+    <Style Selector="controls|WorldMapView">
+      <Setter Property="Grid.ColumnSpan" Value="2" />
+      <Setter Property="Covered" Value="0,96,0,120" />
+      <Setter Property="OpacityMask">
+        <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+          <GradientStop Offset="0" Color="#1a000000" />
+          <GradientStop Offset="0.16" Color="#40000000" />
+          <GradientStop Offset="0.3" Color="#ff000000" />
+          <GradientStop Offset="0.64" Color="#ff000000" />
+          <GradientStop Offset="0.84" Color="#33000000" />
+          <GradientStop Offset="1" Color="#0d000000" />
+        </LinearGradientBrush>
+      </Setter>
+    </Style>
+    <Style Selector="Grid.over">
+      <Setter Property="Grid.ColumnSpan" Value="2" />
+      <Setter Property="Margin" Value="16,8,16,14" />
+    </Style>
+    <Style Selector="StackPanel.standing">
+      <Setter Property="Grid.Row" Value="1" />
+      <Setter Property="VerticalAlignment" Value="Bottom" />
+    </Style>
+    <Style Selector="Border.home-sheet, Border#SheetFoot">
+      <Setter Property="Grid.Row" Value="1" />
+      <Setter Property="Grid.ColumnSpan" Value="2" />
+    </Style>
+    <Style Selector="Button#ConnectButton">
+      <Setter Property="Grid.Row" Value="1" />
+      <Setter Property="Margin" Value="0,16,0,0" />
+    </Style>
+
+    <ContainerQuery Name="Page" Query="min-width:600">
+      <Style Selector="controls|WorldMapView">
+        <Setter Property="Grid.RowSpan" Value="2" />
+        <Setter Property="Covered" Value="0,96,372,120" />
+      </Style>
+      <Style Selector="Grid.over">
+        <Setter Property="Grid.ColumnSpan" Value="1" />
+        <Setter Property="Grid.RowSpan" Value="2" />
+      </Style>
+      <Style Selector="Border.home-sheet">
+        <Setter Property="Grid.Row" Value="0" />
+        <Setter Property="Grid.RowSpan" Value="2" />
+        <Setter Property="Grid.Column" Value="1" />
+        <Setter Property="Grid.ColumnSpan" Value="1" />
+        <Setter Property="CornerRadius" Value="24" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Width" Value="340" />
+        <Setter Property="Margin" Value="0,0,24,0" />
+        <Setter Property="BoxShadow" Value="0 8 40 0 #40000000" />
+      </Style>
+      <Style Selector="Border#SheetFoot">
+        <Setter Property="IsVisible" Value="False" />
+      </Style>
+      <Style Selector="homes|HomeSettings">
+        <Setter Property="Grid.Row" Value="2" />
+      </Style>
+      <Style Selector="Button#ConnectButton">
+        <Setter Property="Margin" Value="0,0,0,16" />
+      </Style>
+    </ContainerQuery>
+  </homes:HomePage.Styles>
+
+  <Grid RowDefinitions="*,Auto" ColumnDefinitions="*,Auto">
+    <controls:WorldMapView x:Name="Map" PersonCountry="{Binding PersonCountryCode}" ServerCountry="{Binding ServerCountryCode}"
+                           Phase="{Binding Phase}" Classes.premium="{Binding IsPremiumSession}" />
+
+    <Grid x:Name="Over" Classes="over" RowDefinitions="Auto,*">
+      <homes:HomeHeader x:Name="Header" VerticalAlignment="Top" />
+      <homes:HomeStatus Grid.RowSpan="2" Margin="0,52,0,0" VerticalAlignment="Top" />
+      <StackPanel Classes="standing" Spacing="4">
+        <homes:HomeState />
+        <homes:HomeSpeeds />
+      </StackPanel>
+    </Grid>
+
+    <!-- what the sheet stands on, which runs on under the system's bar (the code-behind) -->
+    <Border x:Name="SheetFoot" VerticalAlignment="Bottom" Background="{StaticResource ConfigCardBgBrush}" />
+    <Border x:Name="Sheet" Classes="home-sheet">
+      <Grid x:Name="SheetContent" RowDefinitions="Auto,Auto,Auto,Auto" Margin="16">
+        <homes:HomeSettings />
+        <Button x:Name="ConnectButton" Classes="connect-btn wide" Classes.connected="{Binding IsConnected}"
+                Content="{Binding ConnectButtonText}" IsEnabled="{Binding IsConnectEnabled}" Click="OnConnectClick" />
+        <homes:HomeCorner Grid.Row="3" Margin="0,12,0,0" IsVisible="{Binding IsTv}" />
+      </Grid>
+    </Border>
+  </Grid>
+</homes:HomePage>

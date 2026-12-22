@@ -1,0 +1,26 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:VpnHood.AppUi.Avalonia.Classic.ViewModels"
+             xmlns:res="using:VpnHood.AppUi.Common"
+             xmlns:homes="using:VpnHood.AppUi.Avalonia.Classic.Views.Homes"
+             x:Class="VpnHood.AppUi.Avalonia.Classic.Views.SettingsDrawer"
+             x:DataType="vm:MainViewModel">
+  <!-- The drawer with the home's settings, up from the page's foot, in a look that has them there (SettingsKind): what the home
+       shows of it while it is closed (HomeDrawer), and a row for each of the others. A finger takes it down by any part of
+       it. -->
+  <Border Classes="home-sheet" SwipeGesture="OnSwipe" SwipeGestureEnded="OnSwipeEnded">
+    <Border.GestureRecognizers>
+      <SwipeGestureRecognizer CanHorizontallySwipe="False" CanVerticallySwipe="True" IsMouseEnabled="True" />
+    </Border.GestureRecognizers>
+    <Panel x:Name="LayoutRoot">
+      <StackPanel Margin="16,0,16,16">
+        <Button x:Name="DrawerButton" Classes="drawer-handle" Click="OnDrawerClick"
+                AutomationProperties.Name="{Binding Close, Source={x:Static res:Strings.Current}}">
+          <Path Data="M2,2 L18,8 L34,2" />
+        </Button>
+        <homes:HomeLocation x:Name="Location" />
+        <homes:HomeRows HasServersRow="False" Margin="0,8,0,0" />
+      </StackPanel>
+    </Panel>
+  </Border>
+</UserControl>

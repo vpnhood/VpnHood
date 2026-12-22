@@ -5,6 +5,8 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -14,8 +16,10 @@ using VpnHood.AppHosting.Avalonia;
 using VpnHood.AppUi.Avalonia.Classic.Animation;
 using VpnHood.AppUi.Avalonia.Classic.Controls;
 using VpnHood.AppUi.Avalonia.Classic.Helpers;
+using VpnHood.AppUi.Avalonia.Classic.Styles;
 using VpnHood.AppUi.Avalonia.Classic.ViewModels;
 using VpnHood.AppUi.Avalonia.Classic.Views.Dialogs;
+using VpnHood.AppUi.Avalonia.Classic.Views.Homes;
 using VpnHood.AppLogic.Api.Updaters;
 using VpnHood.Net.Toolkit.Logging;
 
@@ -38,6 +42,10 @@ public partial class MainView : UserControl
     private static readonly TimeSpan DrawerTime = TimeSpan.FromMilliseconds(200);
     private static readonly Easing DrawerEase = new SplineEasing(0.4, 0, 0.2);
 
+    // a finger that takes a drawer this share of its way, or throws it this fast, in pixels a second, closes it
+    private const double DrawerClosedShare = 0.35;
+    private const double DrawerThrowSpeed = 500;
+
     // the room kept above and below a control scrolled into view over the keyboard
     private static readonly Thickness KeyboardRoom = new(0, 24, 0, 32);
     private readonly Stack<IPage> _pages = new();
@@ -48,6 +56,7 @@ public partial class MainView : UserControl
     private readonly TranslateTransform _drawerOffset = new();
     private CancellationTokenSource _drawerSlideCancel = new();
     private bool _isDrawerOpen;
+    private double _drawerShown; // the share of it that is in the page
     private readonly HashSet<ILeaveGuard> _askedGuards = []; // the guards a Back is asking, each until it answers
     private DateTime _snackbarUntil;
     private TimeSpan? _snackbarHeldLeft;
@@ -69,6 +78,7 @@ public partial class MainView : UserControl
         InitializeComponent();
         SizeChanged += OnSizeChanged;
         Host.AddHandler(GotFocusEvent, OnPageGotFocus);
+        Tabs.DataContext = ViewModel;
         // what a television gets and nothing else does - today the overscan inset of every page's
         // root (AppTheme). The answer holds for this view's life (Recreate), so it is a class, not a
         // binding.
@@ -89,7 +99,7 @@ public partial class MainView : UserControl
             if (e.Property == BoundsProperty || e.Property == IsVisibleProperty)
                 ApplyUpdateBarRoom();
         };
-        Navigate(new HomeView(ViewModel, this));
+        Navigate(HomePages.Create(ViewModel));
         ViewModel.Host = this;
 
         DrawerContent.RenderTransform = _drawerOffset;
@@ -120,8 +130,10 @@ public partial class MainView : UserControl
 
     public IPage CurrentPage => _pages.Peek();
 
+    // A page that opens takes an open drawer away, as it mostly comes from there.
     public void Navigate(IPage page)
     {
+        CloseDrawer();
         _pages.Push(page);
         Show(page, back: false);
     }
@@ -161,6 +173,99 @@ public partial class MainView : UserControl
     {
         if (_pages.Count > 1 && ReferenceEquals(_pages.Peek(), page))
             PopPage();
+    }
+
+    // The page behind the home's first row, the servers or the locations: it opens unless there is nothing behind it to
+    // choose, and then a message says why rather than opening an empty page.
+    public void OpenServers()
+    {
+        if (ViewModel.ServersUnreachableReason() is { } reason) {
+            ShowSnackbar(reason);
+            return;
+        }
+
+        Navigate(new LocationsView(ViewModel, this));
+    }
+
+    // The pages of the bar at the foot stand right above the home, each in the other's place, so Back leads home from any of
+    // them, as Android has it.
+    public void OpenTab(MenuTab tab)
+    {
+        if (tab == FindTab(CurrentPage))
+            return;
+
+        switch (tab) {
+            case MenuTab.Home:
+                GoHome();
+                return;
+
+            // the message says why there is nothing to choose, on the page that is open
+            case MenuTab.Servers when ViewModel.ServersUnreachableReason() is { } reason:
+                ShowSnackbar(reason);
+                return;
+
+            case MenuTab.Servers:
+                Replace(new LocationsView(ViewModel, this));
+                return;
+
+            case MenuTab.Settings:
+                Replace(new SettingsView(this));
+                return;
+
+            case MenuTab.Menu:
+                Replace(new MenuView(this));
+                return;
+
+            default:
+                throw new ArgumentOutOfRangeException(nameof(tab), tab, "The bar has no such page.");
+        }
+    }
+
+    // A page that the app's menu leads to. From the drawer it takes the place of the page the drawer was opened over, so Back
+    // skips that one; from the menu's own page Back leads there again.
+    public void OpenFromMenu(IPage page)
+    {
+        CloseDrawer();
+        if (CurrentPage is MenuView)
+            Navigate(page);
+        else
+            Replace(page);
+    }
+
+    // The menu, once something of it is on its way that the home shows.
+    public void LeaveMenu()
+    {
+        CloseDrawer();
+        if (CurrentPage is MenuView)
+            GoHome();
+    }
+
+    // the page of the bar's that this one is, by its place above the home; none in a look without the bar, and on a TV
+    private MenuTab? FindTab(IPage page)
+    {
+        if (AppTheme.Menu != MenuKind.Bottom || VhApp.IsTvUi || _pages.Count > 2)
+            return null;
+
+        return page switch {
+            HomePage => MenuTab.Home,
+            LocationsView => MenuTab.Servers,
+            SettingsView => MenuTab.Settings,
+            MenuView => MenuTab.Menu,
+            _ => null
+        };
+    }
+
+    // The bar with a page of its own, whose header then has no way back: the bar is the way.
+    private void ShowTabs(IPage page)
+    {
+        var tab = FindTab(page);
+        Tabs.IsVisible = tab != null;
+        if (tab is not { } openTab)
+            return;
+
+        Tabs.Select(openTab);
+        foreach (var header in (page as Control)?.GetLogicalDescendants().OfType<PageHeader>() ?? [])
+            header.IsBackVisible = false;
     }
 
     // back to the home view, popping everything above it
@@ -237,10 +342,11 @@ public partial class MainView : UserControl
             arriving.IsHitTestVisible = true;
 
         Host.IsTransitionReversed = back;
+        ShowTabs(page);
         Host.Content = page;
         // the update notice shows over the home only: another page is for a task, and the bar would
         // cover its top - its Back, a TV's pairing code; Back to the home brings the notice again
-        UpdateNoticeLayer.IsVisible = page is HomeView;
+        UpdateNoticeLayer.IsVisible = page is HomePage;
         ApplyUpdateBarRoom(); // the page's padding too
         ShowKillSwitchBar(); // over the home only, as the update notice
         ShowSystemProxyBar();
@@ -340,20 +446,24 @@ public partial class MainView : UserControl
         UpdateNoticeContent.Margin = new Thickness(0, _systemBars.Top, 0, 0);
         if (Host.Content is TemplatedControl page)
             page.Padding = PagePadding;
-        if (DrawerContent.Content is DrawerView drawer)
+        if (DrawerContent.Content is IDrawer drawer)
             drawer.ApplySystemBars(_systemBars);
+
+        Tabs.Margin = new Thickness(0, 0, 0, -_systemBars.Bottom);
+        Tabs.ApplySystemBars(_systemBars);
     }
 
-    // the page's inside edge: the system bars, and on a TV's home the room its update bar takes
-    private Thickness PagePadding => new(_systemBars.Left, _systemBars.Top + _updateBarRoom, _systemBars.Right, _systemBars.Bottom);
+    // the page's inside edge: the system bars, on a TV's home the room its update bar takes, and the bar at the foot
+    private Thickness PagePadding => new(_systemBars.Left, _systemBars.Top + _updateBarRoom, _systemBars.Right,
+        _systemBars.Bottom + (Tabs.IsVisible ? BottomMenu.TabsHeight : 0));
 
     // A TV's update bar lies over the top of its home, which moves down by what the bar covers below its
-    // header (HomeView.RoomUnder), as a remote must reach every row; elsewhere a finger takes Later to
+    // header (HomePage.RoomUnder), as a remote must reach every row; elsewhere a finger takes Later to
     // reach what it covers. Read again as the bar comes, goes or changes height, and as a page arrives.
     // The bar's layer starts at the screen's top, the page's words under the system bars.
     private void ApplyUpdateBarRoom()
     {
-        _updateBarRoom = VhApp.IsTvUi && UpdateNoticeLayer.IsVisible && UpdateNotice.IsVisible && Host.Content is HomeView home
+        _updateBarRoom = VhApp.IsTvUi && UpdateNoticeLayer.IsVisible && UpdateNotice.IsVisible && Host.Content is HomePage home
             ? home.RoomUnder(UpdateNotice.Bounds.Bottom - _systemBars.Top)
             : 0;
         if (Host.Content is TemplatedControl page)
@@ -869,7 +979,7 @@ public partial class MainView : UserControl
     // opens (seen on Windows 11).
     private void ShowKillSwitchBar()
     {
-        KillSwitchBar.IsVisible = ViewModel.IsKillSwitchBlocking && Host.Content is HomeView;
+        KillSwitchBar.IsVisible = ViewModel.IsKillSwitchBlocking && Host.Content is HomePage;
         KillSwitchBarLink.Text = ViewModel.IsKillSwitchLockdown ? Strings.Current.TurnOff : Strings.Current.Disconnect;
     }
 
@@ -891,7 +1001,7 @@ public partial class MainView : UserControl
     // Over the home only, as the kill switch bar
     private void ShowSystemProxyBar()
     {
-        SystemProxyBar.IsVisible = ViewModel.IsSystemProxyShown && !ViewModel.IsReconnectRequired && Host.Content is HomeView;
+        SystemProxyBar.IsVisible = ViewModel.IsSystemProxyShown && !ViewModel.IsReconnectRequired && Host.Content is HomePage;
     }
 
     private void OnSystemProxyCloseClick(object? sender, RoutedEventArgs e)
@@ -899,17 +1009,30 @@ public partial class MainView : UserControl
         ViewModel.CloseSystemProxyNotice();
     }
 
-    // ---- the drawer ----
+    // ---- the drawers ----
 
+    // the app's menu
     public void OpenDrawer()
+    {
+        OpenDrawer(new DrawerView(this));
+    }
+
+    // the home's settings, in a look that has them in a drawer
+    public void OpenSettingsDrawer()
+    {
+        OpenDrawer(new SettingsDrawer(this));
+    }
+
+    private void OpenDrawer(IDrawer drawer)
     {
         if (_isDrawerOpen)
             return;
 
         _isDrawerOpen = true;
         _focusBeforeOverlay = _topLevel?.FocusManager.GetFocusedElement();
-        var drawer = new DrawerView(this);
         drawer.ApplySystemBars(_systemBars);
+        DrawerContent.HorizontalAlignment = drawer.IsFromFoot ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
+        DrawerContent.VerticalAlignment = drawer.IsFromFoot ? VerticalAlignment.Bottom : VerticalAlignment.Stretch;
         DrawerContent.Content = drawer;
         DrawerLayer.IsVisible = true;
         Host.IsEnabled = false;
@@ -933,9 +1056,31 @@ public partial class MainView : UserControl
         _ = SlideDrawer(open: false);
     }
 
+    // A finger that takes the open drawer down with it, by the pixels it moved since the last time; then where it lets go, with
+    // the speed it had.
+    public void DragDrawer(double distance)
+    {
+        if (!_isDrawerOpen)
+            return;
+
+        _drawerSlideCancel.Cancel();
+        PlaceDrawer(Math.Clamp(_drawerShown - distance / DrawerSize.Height, 0, 1));
+    }
+
+    public void DropDrawer(double speed)
+    {
+        if (!_isDrawerOpen)
+            return;
+
+        if (speed > DrawerThrowSpeed || (speed > -DrawerThrowSpeed && _drawerShown < 1 - DrawerClosedShare))
+            CloseDrawer();
+        else
+            _ = SlideDrawer(open: true);
+    }
+
     // The temporary navigation drawer: the panel slides in from the start
-    // edge and the scrim comes up with it, over 200ms on the standard curve. The offset is the
-    // drawer's own measured width rather than the 300 of its style, and it is taken before the
+    // edge, or from the foot, and the scrim comes up with it, over 200ms on the standard curve. The offset is the
+    // drawer's own measured size rather than the 300 of its style, and it is taken before the
     // first frame is drawn, so the panel is never seen in place. A slide that is still running when
     // the other one starts is cancelled where it is, and the one taking over carries on from there.
     private async Task SlideDrawer(bool open)
@@ -946,18 +1091,26 @@ public partial class MainView : UserControl
         var cancellationToken = _drawerSlideCancel.Token;
 
         DrawerContent.Measure(Size.Infinity);
-        var hidden = -DrawerContent.DesiredSize.Width;
-        await FrameClock.Tween(DrawerTime, DrawerEase, progress => {
-            var shown = open ? progress : 1 - progress;
-            _drawerOffset.X = hidden * (1 - shown);
-            DrawerScrim.Opacity = shown;
-        }, cancellationToken);
+        var (start, end) = (_drawerShown, open ? 1 : 0);
+        await FrameClock.Tween(DrawerTime, DrawerEase, progress => PlaceDrawer(start + (end - start) * progress), cancellationToken);
 
         // the layer holds the drawer while it leaves, and goes once it has
         if (!open && !cancellationToken.IsCancellationRequested) {
             DrawerLayer.IsVisible = false;
             DrawerContent.Content = null;
         }
+    }
+
+    // all of it, with what reaches under the system's bars, which its margin leaves out of its measure (ApplySystemBars)
+    private Size DrawerSize => DrawerContent.DesiredSize.Deflate(DrawerContent.Margin);
+
+    private void PlaceDrawer(double shown)
+    {
+        _drawerShown = shown;
+        DrawerScrim.Opacity = shown;
+        var isFromFoot = DrawerContent.Content is IDrawer { IsFromFoot: true };
+        _drawerOffset.X = isFromFoot ? 0 : -DrawerSize.Width * (1 - shown);
+        _drawerOffset.Y = isFromFoot ? DrawerSize.Height * (1 - shown) : 0;
     }
 
     private void OnScrimPressed(object? sender, PointerPressedEventArgs e)

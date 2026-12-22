@@ -11,6 +11,7 @@
 * Fix: Disconnect in the notification no longer shows an error when you press it while the app is connecting #android
 * Fix: On a new phone, you stay signed in even when the network blocks our website until you connect #android #connect
 * Fix: On Android TV, Go Premium at the end of the app's own ad opens the purchase page, where it did nothing #android #connect
+* Fix: On a small phone or in a low window, nothing on the home page overlaps or is cut off
 * Update: You can close the app's own ad film after 14 seconds, without waiting for its end #android #connect
 * Update: On Galaxy Store, the app's own ad is a short film, as on Google Play #android #connect
 * Fix: On Android TV, and in countries our ad networks don't reach, a private DNS no longer stops the free servers, as there is no ad there for it to block #android #connect

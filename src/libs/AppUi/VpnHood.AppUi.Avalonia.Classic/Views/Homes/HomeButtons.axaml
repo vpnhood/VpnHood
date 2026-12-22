@@ -1,0 +1,48 @@
+<homes:HomePart xmlns="https://github.com/avaloniaui"
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                xmlns:vm="using:VpnHood.AppUi.Avalonia.Classic.ViewModels"
+                xmlns:res="using:VpnHood.AppUi.Common"
+                xmlns:homes="using:VpnHood.AppUi.Avalonia.Classic.Views.Homes"
+                x:Class="VpnHood.AppUi.Avalonia.Classic.Views.Homes.HomeButtons"
+                x:DataType="vm:MainViewModel">
+  <!-- A card for the server or the location, which people change most, and under it a small tile for each of the others: the
+       protocol, the countries split, the apps split where the device has apps, and on a TV Settings, which hands the rest to a
+       phone. -->
+  <StackPanel Spacing="8">
+    <homes:HomeLocation />
+
+    <!-- as wide as each other, whatever they say -->
+    <UniformGrid Classes="home-pills" ColumnSpacing="8" RowSpacing="8">
+      <Button x:Name="ProtocolButton" Classes="home-pill" Click="OnProtocolClick">
+        <StackPanel Spacing="2">
+          <TextBlock Classes="mdi" Text="{x:Static res:Mdi.TransitConnectionVariant}" />
+          <TextBlock Classes="home-pill-title" Text="{Binding ProtocolTitle, Source={x:Static res:Strings.Current}}" />
+          <TextBlock Classes="home-pill-value" Text="{Binding ProtocolText}" />
+        </StackPanel>
+      </Button>
+      <Button x:Name="SplitCountriesButton" Classes="home-pill" Click="OnSplitCountriesClick"
+              IsVisible="{Binding HasSplitCountriesRow}">
+        <StackPanel Spacing="2">
+          <TextBlock Classes="mdi" Text="{x:Static res:Mdi.CallSplit}" />
+          <TextBlock Classes="home-pill-title" Text="{Binding SplitCountries, Source={x:Static res:Strings.Current}}" />
+          <TextBlock Classes="home-pill-value" Text="{Binding SplitCountryText}" />
+        </StackPanel>
+      </Button>
+      <Button x:Name="SplitAppsButton" Classes="home-pill" Click="OnSplitAppsClick"
+              IsVisible="{Binding HasSplitAppsRow}">
+        <StackPanel Spacing="2">
+          <TextBlock Classes="mdi" Text="{x:Static res:Mdi.Apps}" />
+          <TextBlock Classes="home-pill-title" Text="{Binding SplitApps, Source={x:Static res:Strings.Current}}" />
+          <TextBlock Classes="home-pill-value" Text="{Binding SplitAppsText}" />
+        </StackPanel>
+      </Button>
+      <Button x:Name="PhoneButton" Classes="home-pill" Click="OnPhoneClick" IsVisible="{Binding IsTv}">
+        <StackPanel Spacing="2">
+          <TextBlock Classes="mdi" Text="{x:Static res:Mdi.Cog}" />
+          <TextBlock Classes="home-pill-title" Text="{Binding Settings, Source={x:Static res:Strings.Current}}" />
+          <TextBlock Classes="home-pill-value" Text="{Binding ManageFromYourPhone, Source={x:Static res:Strings.Current}}" />
+        </StackPanel>
+      </Button>
+    </UniformGrid>
+  </StackPanel>
+</homes:HomePart>

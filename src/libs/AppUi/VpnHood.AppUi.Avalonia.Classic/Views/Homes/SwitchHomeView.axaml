@@ -1,0 +1,70 @@
+<homes:HomePage xmlns="https://github.com/avaloniaui"
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                xmlns:vm="using:VpnHood.AppUi.Avalonia.Classic.ViewModels"
+                xmlns:controls="using:VpnHood.AppUi.Avalonia.Classic.Controls"
+                xmlns:homes="using:VpnHood.AppUi.Avalonia.Classic.Views.Homes"
+                x:Class="VpnHood.AppUi.Avalonia.Classic.Views.Homes.SwitchHomeView"
+                x:DataType="vm:MainViewModel"
+                Background="{StaticResource HomeBgBrush}">
+  <!-- One large switch, and as little else as can be: the light behind it comes on with the connection. A narrow page has the
+       settings under it, a wide one beside it. The placement lives in styles, not on the elements: a local value would beat the
+       query. -->
+  <homes:HomePage.Styles>
+    <Style Selector="Panel.switch-light">
+      <Setter Property="Grid.ColumnSpan" Value="2" />
+    </Style>
+    <Style Selector="Grid.hero">
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Grid.Row" Value="1" />
+      <Setter Property="Grid.ColumnSpan" Value="2" />
+      <Setter Property="Margin" Value="0,44,0,8" />
+    </Style>
+    <Style Selector="homes|HomeSettings">
+      <Setter Property="Grid.Row" Value="2" />
+      <Setter Property="Grid.ColumnSpan" Value="2" />
+    </Style>
+
+    <ContainerQuery Name="Page" Query="min-width:600">
+      <Style Selector="Panel.switch-light">
+        <Setter Property="Grid.ColumnSpan" Value="1" />
+      </Style>
+      <Style Selector="Grid.hero">
+        <Setter Property="Grid.Row" Value="0" />
+        <Setter Property="Grid.RowSpan" Value="4" />
+        <Setter Property="Grid.ColumnSpan" Value="1" />
+        <Setter Property="Margin" Value="0" />
+      </Style>
+      <Style Selector="homes|HomeSettings">
+        <Setter Property="Grid.Row" Value="1" />
+        <Setter Property="Grid.Column" Value="1" />
+        <Setter Property="Grid.ColumnSpan" Value="1" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+      </Style>
+    </ContainerQuery>
+  </homes:HomePage.Styles>
+
+  <Panel>
+    <!-- the light, from where the switch is -->
+    <Grid x:Name="Ground" ColumnDefinitions="*,*">
+      <Panel Classes="switch-light" Classes.live="{Binding IsConnected}" Classes.premium="{Binding IsPremiumSession}" />
+    </Grid>
+    <controls:FitBox>
+      <Grid Classes="page" ColumnDefinitions="*,*" RowDefinitions="Auto,*,Auto,Auto">
+        <homes:HomeHeader x:Name="Header" Grid.ColumnSpan="2" VerticalAlignment="Top" />
+        <homes:HomeStatus Grid.RowSpan="2" Grid.ColumnSpan="2" Margin="0,52,0,0" VerticalAlignment="Top" />
+        <!-- the switch is smaller where a short screen has no room for it, and what it says stays as it is -->
+        <Grid Classes="hero" RowDefinitions="*,Auto,Auto" RowSpacing="18">
+          <Viewbox StretchDirection="DownOnly" MinHeight="140">
+            <controls:ConnectSwitch x:Name="ConnectButton" Phase="{Binding Phase}" IsPremium="{Binding IsPremiumSession}"
+                                    IsEnabled="{Binding IsConnectEnabled}" AutomationProperties.Name="{Binding ConnectButtonText}"
+                                    Click="OnConnectClick" />
+          </Viewbox>
+          <homes:HomeState Grid.Row="1" />
+          <homes:HomeSpeeds Grid.Row="2" />
+        </Grid>
+        <homes:HomeSettings />
+        <homes:HomeCorner Grid.Row="3" Grid.Column="1" Margin="0,12,0,0" HorizontalAlignment="Right" IsVisible="{Binding IsTv}" />
+      </Grid>
+    </controls:FitBox>
+  </Panel>
+</homes:HomePage>

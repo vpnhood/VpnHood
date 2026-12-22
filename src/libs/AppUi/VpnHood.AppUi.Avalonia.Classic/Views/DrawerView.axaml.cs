@@ -5,15 +5,18 @@ using VpnHood.AppUi.Common;
 using VpnHood.AppHosting.Avalonia;
 using VpnHood.AppUi.Avalonia.Classic.Helpers;
 using VpnHood.AppUi.Avalonia.Classic.Resources;
+using VpnHood.AppUi.Avalonia.Classic.Styles;
 using VpnHood.AppUi.Avalonia.Classic.Views.Dialogs;
 
 namespace VpnHood.AppUi.Avalonia.Classic.Views;
 
-public partial class DrawerView : UserControl
+public partial class DrawerView : UserControl, IDrawer
 {
     internal const string EngineUrl = "https://github.com/vpnhood/VpnHood";
 
     private readonly MainView _host;
+
+    public bool IsFromFoot => false;
 
     public DrawerView(MainView host)
     {
@@ -34,6 +37,7 @@ public partial class DrawerView : UserControl
         AccountTitle.Text = account != null ? Strings.Current.Account : SignInLabel();
         AccountEmail.Text = account?.Email;
         AccountEmail.IsVisible = account?.Email != null;
+        SettingsItem.IsVisible = AppTheme.Menu == MenuKind.Drawer; // the bar at the foot has it beside this menu
         DiagnoseItem.IsEnabled = state.CanDiagnose;
         // the updater is the capability signal: null exactly when no updater was configured
         UpdateItem.IsVisible = state.UpdaterStatus != null;
@@ -97,18 +101,18 @@ public partial class DrawerView : UserControl
 
     private void OnPremiumClick(object? sender, RoutedEventArgs e)
     {
-        _host.CloseDrawer();
-        _host.Replace(new PurchaseSubscriptionView(_host, null));
+        _host.OpenFromMenu(new PurchaseSubscriptionView(_host, null));
     }
 
     private async void OnAccountClick(object? sender, RoutedEventArgs e)
     {
         try {
-            _host.CloseDrawer();
             if (VhApp.Account != null) {
-                _host.Replace(new AccountView(_host));
+                _host.OpenFromMenu(new AccountView(_host));
                 return;
             }
+
+            _host.CloseDrawer();
 
             // The same rule the home and the paywall follow: where there is a choice of methods -
             // or only the portal's password, which is a choice of one - the dialog owns the sign
@@ -128,14 +132,13 @@ public partial class DrawerView : UserControl
 
     private void OnSettingsClick(object? sender, RoutedEventArgs e)
     {
-        _host.CloseDrawer();
-        _host.Replace(new SettingsView(_host));
+        _host.OpenFromMenu(new SettingsView(_host));
     }
 
     private async void OnDiagnoseClick(object? sender, RoutedEventArgs e)
     {
         try {
-            _host.CloseDrawer();
+            _host.LeaveMenu();
             await _host.ViewModel.Diagnose(CancellationToken.None);
         }
         catch (Exception ex) {
@@ -156,7 +159,7 @@ public partial class DrawerView : UserControl
                 await _host.ProcessError(ex, CancellationToken.None);
             }
             finally {
-                _host.CloseDrawer();
+                _host.LeaveMenu();
             }
         }
         catch (Exception ex) {
@@ -221,8 +224,7 @@ public partial class DrawerView : UserControl
 
     private void OnCreditsClick(object? sender, RoutedEventArgs e)
     {
-        _host.CloseDrawer();
-        _host.Replace(new CreditsView(_host));
+        _host.OpenFromMenu(new CreditsView(_host));
     }
 
     private async void OnLinkedInClick(object? sender, RoutedEventArgs e)

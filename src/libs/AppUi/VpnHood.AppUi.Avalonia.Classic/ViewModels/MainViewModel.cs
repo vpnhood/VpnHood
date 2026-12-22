@@ -9,6 +9,7 @@ using VpnHood.AppUi.Common;
 using VpnHood.AppHosting.Avalonia;
 using VpnHood.AppUi.Avalonia.Classic.Helpers;
 using VpnHood.AppUi.Avalonia.Classic.Resources;
+using VpnHood.AppUi.Avalonia.Classic.Styles;
 using VpnHood.AppUi.Avalonia.Classic.Views;
 using VpnHood.AppUi.Avalonia.Classic.Views.Dialogs;
 using VpnHood.AppLogic.Api.Accounts;
@@ -31,6 +32,9 @@ namespace VpnHood.AppUi.Avalonia.Classic.ViewModels;
 public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 {
     private const double Megabyte = 1_000_000;
+
+    // about one a second, as the state is read
+    private const int SpeedHistoryCount = 40;
     private static readonly TimeSpan FiveMinutes = TimeSpan.FromSeconds(299);
     private static readonly TimeSpan FifteenMinutes = TimeSpan.FromSeconds(899);
 
@@ -89,9 +93,9 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     // as a shortcut, never a gate: a store's review has the remote alone. Only a TV shows the row that does
     // so. The app's word, not the UI's - unless this UI is the phone's, driving the TV.
     public bool IsTv => VhApp.IsTvUi;
-    public bool IsNotTv => !IsTv;
 
-    // the drawer's door, off the TV; the account button in the corner, on it
+    // the drawer's door, off the TV and in a look that has the drawer; the account button in the corner, on the TV
+    public bool HasDrawer => !IsTv && AppTheme.Menu == MenuKind.Drawer;
     public bool HasAccountButton => IsTv && VhApp.Descriptor.IsAccountSupported;
     public bool HasSplitAppsRow => VhApp.Descriptor.IsExcludeAppsSupported || VhApp.Descriptor.IsIncludeAppsSupported;
     public bool HasSplitCountriesRow => VhApp.Descriptor.IsSplitCountrySupported;
@@ -120,7 +124,9 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public string StateText { get; private set => Set(ref field, value); } = Strings.Current.Disconnected;
     public string StateGlyph { get; private set => Set(ref field, value); } = Mdi.PowerPlugOff;
     public string UsageText { get; private set => Set(ref field, value); } = "";
+    public bool HasUsage { get; private set => Set(ref field, value); }
     public string ExpireText { get; private set => Set(ref field, value); } = "";
+    public bool HasExpireText { get; private set => Set(ref field, value); }
     public bool IsExpireWarning { get; private set => Set(ref field, value); }
     public double Progress { get; private set => Set(ref field, value); }
     public bool IsProgressVisible { get; private set => Set(ref field, value); }
@@ -129,6 +135,16 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public double SpeedsOpacity { get; private set => Set(ref field, value); }
     public string SpeedDown { get; private set => Set(ref field, value); } = "0.00";
     public string SpeedUp { get; private set => Set(ref field, value); } = "0.00";
+
+    // the last speeds in Mbps, the newest at the end, for a home that draws them; none without a session
+    public IReadOnlyList<double> SpeedDownHistory { get; private set => Set(ref field, value); } = [];
+    public IReadOnlyList<double> SpeedUpHistory { get; private set => Set(ref field, value); } = [];
+
+    // how long the session has run, "00:12:41"; empty without one
+    public string SessionTimeText { get; private set => Set(ref field, value); } = "";
+
+    // on the way to a connection or out of one
+    public bool IsBusy { get; private set => Set(ref field, value); }
     public string ConnectButtonText { get; private set => Set(ref field, value); } = Strings.Current.Connect;
     public bool IsConnectEnabled { get; private set => Set(ref field, value); } = true;
     public bool IsReconnectRequired { get; private set => Set(ref field, value); }
@@ -161,6 +177,11 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     // the home row and the page behind it: the location in connect, the server in the client
     public string ServersRowValue { get; private set => Set(ref field, value); } = Strings.Current.NoLocationSelected;
     public string? LocationFlagPath { get; private set => Set(ref field, value); }
+
+    // the countries of the person and of their server, for a home that shows the world: none that the app doesn't know, as
+    // the server's while it is left to the app and nothing is connected
+    public string? PersonCountryCode { get; private set => Set(ref field, value); }
+    public string? ServerCountryCode { get; private set => Set(ref field, value); }
     public bool HasLocationFlag { get; private set => Set(ref field, value); }
     public bool IsLocationAuto { get; private set => Set(ref field, value); } = true;
     public IReadOnlyList<LocationGroup> LocationGroups { get; private set => Set(ref field, value); } = [];
@@ -172,6 +193,9 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public IReadOnlyList<string> SplitCountryFlags { get; private set => Set(ref field, value); } = [];
     public bool HasSplitCountryFlags { get; private set => Set(ref field, value); }
     public string SplitAppsText { get; private set => Set(ref field, value); } = "";
+
+    // every split as one, for a home with one place for them
+    public string SplitTunnelingText { get; private set => Set(ref field, value); } = "";
     public string ProtocolText { get; private set => Set(ref field, value); } = "";
     public bool IsTcpForwardingSwitchOn { get; private set => Set(ref field, value); }
     public string LanguageText { get; private set => Set(ref field, value); } = "";
@@ -355,7 +379,10 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         StateText = VhApp.IsTvRemote && connectionState is AppConnectionState.WaitingForVpnPermission or AppConnectionState.WaitingForAd
             ? Strings.Current.ContinueOnTvTitle
             : Strings.Current.ConnectionStateText(connectionState);
+        IsBusy = Phase is "connecting" or "waiting" or "disconnecting";
         UsageText = IsConnected ? BandwidthUsage(state) : "";
+        HasUsage = UsageText.Length > 0;
+        SessionTimeText = IsConnected && state.SessionInfo is { } session ? Format.Countdown(DateTime.UtcNow - session.CreatedTime.ToUniversalTime()) : "";
         StateGlyph = connectionState switch {
             AppConnectionState.Connected => !state.CanDiagnose ? Mdi.Stethoscope : UsageText.Length > 0 ? "" : Mdi.Check,
             AppConnectionState.None => Mdi.PowerPlugOff,
@@ -370,6 +397,8 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         SpeedsOpacity = IsConnected ? 1 : 0;
         SpeedDown = FormatSpeed(state.SessionStatus?.Speed.Received ?? 0);
         SpeedUp = FormatSpeed(state.SessionStatus?.Speed.Sent ?? 0);
+        SpeedDownHistory = AddSpeed(SpeedDownHistory, state.SessionStatus?.Speed.Received);
+        SpeedUpHistory = AddSpeed(SpeedUpHistory, state.SessionStatus?.Speed.Sent);
 
         // #connectBtn
         ConnectButtonText = state.IsDiagnosing
@@ -405,6 +434,8 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         IsLocationAuto = location == null || location.IsAuto;
         HasLocationFlag = !IsLocationAuto;
         LocationFlagPath = HasLocationFlag ? AppAssets.FlagPath(location?.CountryCode) : null;
+        PersonCountryCode = state.ClientCountryCode;
+        ServerCountryCode = HasLocationFlag ? location?.CountryCode : null;
 
         RefreshOtherRows(state);
 
@@ -423,9 +454,11 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         var expiration = state.SessionInfo?.AccessInfo?.ExpirationTime;
         if ((!VhApp.IsPremiumUser && !VhApp.IsPremiumSupported) || !IsConnected || expiration == null) {
             ExpireText = "";
+            HasExpireText = false;
             return;
         }
         ExpireText = $"{Strings.Current.Expire}: {Format.ShortDate(expiration.Value)}";
+        HasExpireText = true;
         IsExpireWarning = (expiration.Value - DateTime.UtcNow).TotalDays <= 3;
     }
 
@@ -482,6 +515,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         HasSplitCountryFlags = SplitCountryFlags.Count > 0;
 
         SplitAppsText = AppText.SplitAppsStatusText();
+        SplitTunnelingText = split.IsSplittingTraffic ? Strings.Current.On : Strings.Current.Off;
         ProtocolText = AppText.ProtocolTitle(VhApp.ActiveProtocol(state));
         IsTcpForwardingSwitchOn = VhApp.IsTcpForwardingSwitchOn(state);
         LanguageText = state.CurrentUiCultureInfo.NativeName;
@@ -715,7 +749,20 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     // (bytes/s * 10) / 1e6 with two decimals
     private static string FormatSpeed(long bytesPerSecond)
     {
-        return (bytesPerSecond * 10 / Megabyte).ToString("0.00", CultureInfo.InvariantCulture);
+        return ToMbps(bytesPerSecond).ToString("0.00", CultureInfo.InvariantCulture);
+    }
+
+    private static double ToMbps(long bytesPerSecond)
+    {
+        return bytesPerSecond * 10 / Megabyte;
+    }
+
+    private static IReadOnlyList<double> AddSpeed(IReadOnlyList<double> history, long? bytesPerSecond)
+    {
+        if (bytesPerSecond is not { } speed)
+            return history.Count == 0 ? history : [];
+
+        return history.Skip(history.Count - SpeedHistoryCount + 1).Append(ToMbps(speed)).ToArray();
     }
 
     // "12MB of 1GB" for a session with a traffic cap; empty otherwise

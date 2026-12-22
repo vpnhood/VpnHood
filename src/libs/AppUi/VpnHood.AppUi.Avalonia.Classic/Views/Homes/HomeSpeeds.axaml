@@ -1,0 +1,31 @@
+<homes:HomePart xmlns="https://github.com/avaloniaui"
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                xmlns:vm="using:VpnHood.AppUi.Avalonia.Classic.ViewModels"
+                xmlns:res="using:VpnHood.AppUi.Common"
+                xmlns:homes="using:VpnHood.AppUi.Avalonia.Classic.Views.Homes"
+                x:Class="VpnHood.AppUi.Avalonia.Classic.Views.Homes.HomeSpeeds"
+                x:DataType="vm:MainViewModel">
+  <!-- ConnectionInfo: the speeds, in place but invisible until connected, and Statistics -->
+  <StackPanel Opacity="{Binding SpeedsOpacity}">
+    <Button x:Name="StatisticsButton" Classes="pill" HorizontalAlignment="Center" Padding="8,2" MinHeight="0"
+            IsEnabled="{Binding IsConnected}" Click="OnStatisticsClick">
+      <StackPanel Orientation="Horizontal" Spacing="2">
+        <TextBlock Classes="body-small muted40" Text="{Binding Statistics, Source={x:Static res:Strings.Current}}" VerticalAlignment="Center" />
+        <TextBlock Classes="mdi muted40" FontSize="16" Text="{Binding ChevronForward, Source={x:Static res:Strings.Current}}" />
+      </StackPanel>
+    </Button>
+    <!-- the figures read left to right in every language -->
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="16" FlowDirection="LeftToRight">
+      <StackPanel Orientation="Horizontal" Spacing="3">
+        <TextBlock Classes="mdi" FontSize="16" Foreground="{StaticResource ActiveBrush}" Text="{x:Static res:Mdi.ArrowDownThin}" />
+        <TextBlock Classes="body-medium" Text="{Binding SpeedDown}" VerticalAlignment="Center" />
+        <TextBlock Classes="muted40" FontSize="10" Text="{Binding Mbps, Source={x:Static res:Strings.Current}}" VerticalAlignment="Center" />
+      </StackPanel>
+      <StackPanel Orientation="Horizontal" Spacing="3">
+        <TextBlock Classes="mdi" FontSize="16" Foreground="{StaticResource ErrorBrush}" Text="{x:Static res:Mdi.ArrowUpThin}" />
+        <TextBlock Classes="body-medium" Text="{Binding SpeedUp}" VerticalAlignment="Center" />
+        <TextBlock Classes="muted40" FontSize="10" Text="{Binding Mbps, Source={x:Static res:Strings.Current}}" VerticalAlignment="Center" />
+      </StackPanel>
+    </StackPanel>
+  </StackPanel>
+</homes:HomePart>

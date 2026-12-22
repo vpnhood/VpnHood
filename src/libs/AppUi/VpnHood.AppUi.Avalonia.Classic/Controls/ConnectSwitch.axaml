@@ -1,0 +1,19 @@
+<Button xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:res="using:VpnHood.AppUi.Common"
+        x:Class="VpnHood.AppUi.Avalonia.Classic.Controls.ConnectSwitch"
+        Classes="connect-switch">
+  <!-- A large switch that connects: its knob is down at rest, on its way while the app is, and up in the light once it is
+       connected. A press anywhere on it switches, and so does a finger that takes the knob along. Its shape and colours are in
+       Homes.axaml. -->
+  <Panel x:Name="Track" Classes="switch-track">
+    <TextBlock x:Name="UpSign" Classes="mdi switch-sign up" Text="{x:Static res:Mdi.ChevronUp}" />
+    <TextBlock Classes="mdi switch-sign down" Text="{x:Static res:Mdi.ChevronDown}" />
+    <Border x:Name="Knob" Classes="switch-knob">
+      <Panel>
+        <Arc Classes="power-spinner" StartAngle="-90" SweepAngle="100" />
+        <TextBlock Classes="mdi" Text="{x:Static res:Mdi.Power}" />
+      </Panel>
+    </Border>
+  </Panel>
+</Button>

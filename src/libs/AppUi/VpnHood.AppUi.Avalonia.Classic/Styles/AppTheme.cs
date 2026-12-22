@@ -14,7 +14,8 @@ namespace VpnHood.AppUi.Avalonia.Classic.Styles;
 // merged after the styles wins nothing.
 //
 // A product may bring a look of its own in its store, themes/<theme>/manifest.json: one of these two, which "basedOn"
-// names, drawn in the colours that "tones" gives in place of its own, by their names in Colors.axaml.
+// names, drawn in the colours that "tones" gives in place of its own, by their names in Colors.axaml, and laid out as "home",
+// "settings" and "menu" name it, each by the names of its kind; as this UI's own looks are without them.
 public static class AppTheme
 {
     private const string Blue = "blue";
@@ -26,11 +27,19 @@ public static class AppTheme
     // the look of this UI that is drawn: the app's own, or the one the product's look is based on
     public static string BaseName { get; private set; } = Blue;
 
+    // how the look lays the app out: read as a view is made, as its colours are
+    public static HomeKind Home { get; private set; }
+    public static SettingsKind Settings { get; private set; }
+    public static MenuKind Menu { get; private set; }
+
     // Reads the app's look out of the store where it is the product's own, before the look is loaded. One that can't be read
     // is a build bug: it is logged, as its colours for the system's chrome are (ThemeColors), and the app is drawn in blue.
     public static async Task PrepareAsync(IAssetProvider assets, string? uiTheme, CancellationToken cancellationToken)
     {
         BaseName = uiTheme == Violet ? Violet : Blue;
+        Home = HomeKind.Classic;
+        Settings = SettingsKind.Rows;
+        Menu = MenuKind.Drawer;
         _tones = new Dictionary<string, Color>();
         if (uiTheme is null or Blue or Violet)
             return;
@@ -70,9 +79,28 @@ public static class AppTheme
         var tones = manifest.RootElement.GetProperty("tones").EnumerateObject()
             .ToDictionary(x => x.Name, x => Color.Parse(x.Value.GetString() ?? ""));
 
+        var home = ReadKind(manifest.RootElement, "home", HomeKind.Classic);
+        var settings = ReadKind(manifest.RootElement, "settings", SettingsKind.Rows);
+        var menu = ReadKind(manifest.RootElement, "menu", MenuKind.Drawer);
+
         // together, once all of it was good
         BaseName = baseName;
+        Home = home;
+        Settings = settings;
+        Menu = menu;
         _tones = tones;
+    }
+
+    // a name of ours as JSON writes one, "bottom" say; a number is none, though an enum would take it
+    private static T ReadKind<T>(JsonElement manifest, string property, T defaultValue) where T : struct, Enum
+    {
+        if (!manifest.TryGetProperty(property, out var value))
+            return defaultValue;
+
+        var name = value.GetString() ?? "";
+        return Enum.GetNames<T>().Contains(name, StringComparer.OrdinalIgnoreCase)
+            ? Enum.Parse<T>(name, ignoreCase: true)
+            : throw new InvalidOperationException($"The theme's {property} is '{name}', which this UI doesn't have.");
     }
 
     // The theme's keys with their brushes made anew: a colour that is a tone of the theme's, at whatever opacity, becomes the

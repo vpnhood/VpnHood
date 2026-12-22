@@ -1,0 +1,7 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="VpnHood.AppUi.Avalonia.Classic.Views.MenuView"
+             Background="{StaticResource NavigationDrawerBrush}">
+  <!-- The app's menu as a page, for a look with the bar at its foot: what the drawer holds, as wide as the page
+       (DrawerView.page in Homes.axaml). -->
+</UserControl>

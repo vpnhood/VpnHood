@@ -1,0 +1,25 @@
+<homes:HomePart xmlns="https://github.com/avaloniaui"
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                xmlns:vm="using:VpnHood.AppUi.Avalonia.Classic.ViewModels"
+                xmlns:res="using:VpnHood.AppUi.Common"
+                xmlns:ui="using:VpnHood.AppUi.Avalonia.Classic.Resources"
+                xmlns:homes="using:VpnHood.AppUi.Avalonia.Classic.Views.Homes"
+                x:Class="VpnHood.AppUi.Avalonia.Classic.Views.Homes.HomeLocation"
+                x:DataType="vm:MainViewModel">
+  <!-- the server or the location, which people change most, as a card with its flag -->
+  <Button x:Name="ServersButton" Classes="home-card" Click="OnServersClick">
+    <Grid ColumnDefinitions="Auto,*,Auto">
+      <Border Classes="home-flag" IsVisible="{Binding HasLocationFlag}">
+        <Image ui:AppImage.Source="{Binding LocationFlagPath}" Stretch="UniformToFill" />
+      </Border>
+      <Border Classes="home-flag none" IsVisible="{Binding !HasLocationFlag}">
+        <TextBlock Classes="mdi" Text="{x:Static res:Mdi.Earth}" />
+      </Border>
+      <StackPanel Grid.Column="1" Margin="14,0" VerticalAlignment="Center">
+        <TextBlock Classes="home-card-title" Text="{Binding ServersRowTitle}" />
+        <TextBlock Classes="home-card-value" Text="{Binding ServersRowValue}" />
+      </StackPanel>
+      <TextBlock Grid.Column="2" Classes="mdi muted" Text="{Binding ChevronForward, Source={x:Static res:Strings.Current}}" />
+    </Grid>
+  </Button>
+</homes:HomePart>

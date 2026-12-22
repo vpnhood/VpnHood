@@ -1,0 +1,26 @@
+<homes:HomePart xmlns="https://github.com/avaloniaui"
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                xmlns:vm="using:VpnHood.AppUi.Avalonia.Classic.ViewModels"
+                xmlns:res="using:VpnHood.AppUi.Common"
+                xmlns:homes="using:VpnHood.AppUi.Avalonia.Classic.Views.Homes"
+                x:Class="VpnHood.AppUi.Avalonia.Classic.Views.Homes.HomeCorner"
+                x:DataType="vm:MainViewModel">
+  <!-- The TV's corner: the language, which no other page on a TV offers, and the account (for a build with one) - both
+       wanted about once, so neither takes a row. -->
+  <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" IsVisible="{Binding IsTv}">
+    <Button x:Name="LanguageButton" Classes="config-pill" Click="OnLanguageClick"
+            AutomationProperties.Name="{Binding Language, Source={x:Static res:Strings.Current}}">
+      <StackPanel Orientation="Horizontal" Spacing="6">
+        <TextBlock Classes="mdi" Text="{x:Static res:Mdi.Web}" />
+        <TextBlock Text="{Binding LanguageText}" />
+      </StackPanel>
+    </Button>
+    <Button x:Name="AccountButton" Classes="config-pill" Click="OnAccountClick" IsVisible="{Binding HasAccountButton}"
+            AutomationProperties.Name="{Binding Account, Source={x:Static res:Strings.Current}}">
+      <StackPanel Orientation="Horizontal" Spacing="6">
+        <TextBlock Classes="mdi" Text="{x:Static res:Mdi.AccountCircle}" />
+        <TextBlock Text="{Binding AccountText}" MaxWidth="200" TextTrimming="CharacterEllipsis" />
+      </StackPanel>
+    </Button>
+  </StackPanel>
+</homes:HomePart>

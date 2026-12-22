@@ -1,0 +1,37 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:VpnHood.AppUi.Avalonia.Classic.ViewModels"
+             xmlns:res="using:VpnHood.AppUi.Common"
+             x:Class="VpnHood.AppUi.Avalonia.Classic.Views.BottomMenu"
+             x:DataType="vm:MainViewModel">
+  <!-- The bar at the foot of the app, in a look whose menu is there (MenuKind): the pages people go to most, and the rest of the
+       menu as a page of its own. Its colour reaches under the system's bar, its signs above it. -->
+  <Border Classes="bottom-menu">
+    <UniformGrid x:Name="Tabs" Rows="1" MaxWidth="560" Height="64">
+      <Button x:Name="HomeTab" Classes="bottom-tab" Click="OnTabClick">
+        <StackPanel Spacing="2">
+          <Border Classes="tab-mark"><TextBlock Classes="mdi" Text="{x:Static res:Mdi.HomeVariant}" /></Border>
+          <TextBlock Classes="tab-name" Text="{Binding Home, Source={x:Static res:Strings.Current}}" />
+        </StackPanel>
+      </Button>
+      <Button x:Name="ServersTab" Classes="bottom-tab" Click="OnTabClick">
+        <StackPanel Spacing="2">
+          <Border Classes="tab-mark"><TextBlock Classes="mdi" Text="{x:Static res:Mdi.Earth}" /></Border>
+          <TextBlock Classes="tab-name" Text="{Binding ServersPageTitle}" />
+        </StackPanel>
+      </Button>
+      <Button x:Name="SettingsTab" Classes="bottom-tab" Click="OnTabClick">
+        <StackPanel Spacing="2">
+          <Border Classes="tab-mark"><TextBlock Classes="mdi" Text="{x:Static res:Mdi.Cog}" /></Border>
+          <TextBlock Classes="tab-name" Text="{Binding Settings, Source={x:Static res:Strings.Current}}" />
+        </StackPanel>
+      </Button>
+      <Button x:Name="MenuTabButton" Classes="bottom-tab" Click="OnTabClick">
+        <StackPanel Spacing="2">
+          <Border Classes="tab-mark"><TextBlock Classes="mdi" Text="{x:Static res:Mdi.Menu}" /></Border>
+          <TextBlock Classes="tab-name" Text="{Binding Menu, Source={x:Static res:Strings.Current}}" />
+        </StackPanel>
+      </Button>
+    </UniformGrid>
+  </Border>
+</UserControl>

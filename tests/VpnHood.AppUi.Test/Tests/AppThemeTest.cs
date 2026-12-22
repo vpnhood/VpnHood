@@ -64,18 +64,38 @@ public class AppThemeTest : UiTestBase
         });
     }
 
+    // the kinds are read as a view is made; a look that says nothing of them is laid out as the UI's own are
+    [TestMethod]
+    [DataRow("", HomeKind.Classic, SettingsKind.Rows, MenuKind.Drawer)]
+    [DataRow(", \"home\": \"map\"", HomeKind.Map, SettingsKind.Rows, MenuKind.Drawer)]
+    [DataRow(", \"home\": \"Globe\", \"settings\": \"drawer\", \"menu\": \"bottom\"", HomeKind.Globe, SettingsKind.Drawer, MenuKind.Bottom)]
+    public Task A_products_look_names_its_layout(string layout, HomeKind home, SettingsKind settings, MenuKind menu)
+    {
+        return RunUi(async () => {
+            var manifest = $$"""{ "basedOn": "violet", "tones": {}{{layout}} }""";
+            await AppTheme.PrepareAsync(new TextAssetProvider(OwnLookPath, manifest), "fox", TestCt);
+            Assert.AreEqual("violet", AppTheme.BaseName);
+            Assert.AreEqual(home, AppTheme.Home);
+            Assert.AreEqual(settings, AppTheme.Settings);
+            Assert.AreEqual(menu, AppTheme.Menu);
+        });
+    }
+
     [TestMethod]
     [DataRow("nothing.json", "{}")]
     [DataRow(OwnLookPath, "{")]
     [DataRow(OwnLookPath, "{ \"tones\": {} }")]
     [DataRow(OwnLookPath, "{ \"basedOn\": \"green\", \"tones\": {} }")]
     [DataRow(OwnLookPath, "{ \"basedOn\": \"violet\", \"tones\": { \"Purple500\": \"no color\" } }")]
+    [DataRow(OwnLookPath, "{ \"basedOn\": \"violet\", \"tones\": {}, \"home\": \"map\", \"menu\": \"top\" }")]
+    [DataRow(OwnLookPath, "{ \"basedOn\": \"violet\", \"tones\": {}, \"home\": \"1\" }")]
     public Task A_look_that_cant_be_read_leaves_the_app_in_blue(string path, string manifest)
     {
         return RunUi(async () => {
             await AppTheme.PrepareAsync(new TextAssetProvider(path, manifest), "fox", TestCt);
             Assert.AreEqual("blue", AppTheme.BaseName);
             Assert.IsNull(AppTheme.CreateOverride());
+            Assert.AreEqual(HomeKind.Classic, AppTheme.Home);
         });
     }
 

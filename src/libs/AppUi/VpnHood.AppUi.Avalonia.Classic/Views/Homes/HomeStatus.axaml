@@ -1,0 +1,56 @@
+<homes:HomePart xmlns="https://github.com/avaloniaui"
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                xmlns:vm="using:VpnHood.AppUi.Avalonia.Classic.ViewModels"
+                xmlns:res="using:VpnHood.AppUi.Common"
+                xmlns:homes="using:VpnHood.AppUi.Avalonia.Classic.Views.Homes"
+                x:Class="VpnHood.AppUi.Avalonia.Classic.Views.Homes.HomeStatus"
+                x:DataType="vm:MainViewModel">
+  <!-- The premium chip in the middle, the countdown or the pitch, and at the end the badges of the features in use. -->
+  <Panel>
+    <StackPanel HorizontalAlignment="Center">
+      <!-- CountDown: the time left in a timed session and the way to extend it; the crown only on a premium
+           one, as a free session's time, by an ad or not, never is -->
+      <Border x:Name="CountdownChip" Classes="chip countdown comfortable" IsVisible="{Binding ShowCountdown}">
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <TextBlock Classes="mdi countdown-crown" FontSize="18" Text="{x:Static res:Mdi.Crown}" IsVisible="{Binding IsPremiumSession}" />
+          <TextBlock Text="{Binding CountdownText}" Width="63" />
+          <Button Classes="pill small bold countdown-extend" IsVisible="{Binding CanExtendByRewardedAd}" Click="OnExtendClick">
+            <StackPanel Orientation="Horizontal" Spacing="2">
+              <TextBlock FontSize="12" FontWeight="Bold" Text="{Binding ExtendIt, Source={x:Static res:Strings.Current}}" VerticalAlignment="Center" />
+              <TextBlock Classes="mdi" FontSize="16" Text="{Binding ChevronForward, Source={x:Static res:Strings.Current}}" />
+            </StackPanel>
+          </Button>
+        </StackPanel>
+      </Border>
+      <!-- You are premium -->
+      <Button Classes="pill status-on-btn" IsVisible="{Binding ShowYouArePremium}" Click="OnYouArePremiumClick">
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <TextBlock Classes="mdi" FontSize="18" Foreground="{StaticResource EnablePremiumBrush}" Text="{x:Static res:Mdi.Crown}" />
+          <TextBlock Classes="body-small" Foreground="{StaticResource EnablePremiumBrush}" Text="{Binding YouArePremium, Source={x:Static res:Strings.Current}}" VerticalAlignment="Center" />
+        </StackPanel>
+      </Button>
+      <!-- Go premium -->
+      <Button Classes="pill go-premium" IsVisible="{Binding ShowGoPremium}" Click="OnGoPremiumClick">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Border Background="{StaticResource GoPremiumBtnBrush}" CornerRadius="13" Width="25" Height="25">
+            <TextBlock Classes="mdi" FontSize="16" Foreground="{StaticResource OnGoPremiumBtnBrush}" Text="{x:Static res:Mdi.Crown}" />
+          </Border>
+          <TextBlock Classes="body-small" Text="{Binding GoPremium, Source={x:Static res:Strings.Current}}" VerticalAlignment="Center" />
+        </StackPanel>
+      </Button>
+    </StackPanel>
+    <ItemsControl ItemsSource="{Binding Badges}" HorizontalAlignment="Right" VerticalAlignment="Top" IsVisible="{Binding HasBadges}">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:FeatureBadge">
+          <Button Classes="badge" Click="OnBadgeClick" AutomationProperties.Name="{Binding Title}">
+            <Panel Width="28" Height="28">
+              <TextBlock Classes="mdi" Text="{Binding Icon}" />
+              <TextBlock Classes="mdi" FontSize="14" Text="{Binding SecondIcon}" IsVisible="{Binding HasSecondIcon}"
+                         HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-2,-2" />
+            </Panel>
+          </Button>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+  </Panel>
+</homes:HomePart>

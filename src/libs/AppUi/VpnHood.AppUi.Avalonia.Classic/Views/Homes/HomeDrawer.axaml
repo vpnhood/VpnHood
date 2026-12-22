@@ -1,0 +1,22 @@
+<homes:HomePart xmlns="https://github.com/avaloniaui"
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                xmlns:vm="using:VpnHood.AppUi.Avalonia.Classic.ViewModels"
+                xmlns:res="using:VpnHood.AppUi.Common"
+                xmlns:homes="using:VpnHood.AppUi.Avalonia.Classic.Views.Homes"
+                x:Class="VpnHood.AppUi.Avalonia.Classic.Views.Homes.HomeDrawer"
+                x:DataType="vm:MainViewModel">
+  <!-- The settings' drawer while it is closed: the server or the location, which people change most, and over it the handle, which
+       brings the drawer up with the others (SettingsDrawer). A finger pulls it up by any part of it. -->
+  <Border Classes="home-drawer" SwipeGesture="OnSwipe">
+    <Border.GestureRecognizers>
+      <SwipeGestureRecognizer CanHorizontallySwipe="False" CanVerticallySwipe="True" IsMouseEnabled="True" />
+    </Border.GestureRecognizers>
+    <StackPanel>
+      <Button x:Name="DrawerButton" Classes="drawer-handle" Click="OnDrawerClick"
+              AutomationProperties.Name="{Binding Settings, Source={x:Static res:Strings.Current}}">
+        <Path Data="M2,8 L18,2 L34,8" />
+      </Button>
+      <homes:HomeLocation />
+    </StackPanel>
+  </Border>
+</homes:HomePart>

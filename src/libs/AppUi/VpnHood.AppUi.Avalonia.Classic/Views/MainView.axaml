@@ -4,6 +4,7 @@
              x:Class="VpnHood.AppUi.Avalonia.Classic.Views.MainView"
              xmlns:animation="using:VpnHood.AppUi.Avalonia.Classic.Animation"
              xmlns:helpers="using:VpnHood.AppUi.Avalonia.Classic.Helpers"
+             xmlns:views="using:VpnHood.AppUi.Avalonia.Classic.Views"
              XYFocus.NavigationModes="Enabled"
              FontFamily="{Binding CultureName, Source={x:Static res:Strings.Current}, Converter={x:Static helpers:TextFontConverter.Instance}}"
              FontWeight="Light"
@@ -94,6 +95,10 @@
       </TransitioningContentControl.PageTransition>
     </TransitioningContentControl>
 
+    <!-- the bar at the foot of the home and of the pages it leads to, in a look whose menu is there; off with the page while
+         something lies over both -->
+    <views:BottomMenu x:Name="Tabs" VerticalAlignment="Bottom" IsVisible="False" IsEnabled="{Binding #Host.IsEnabled}" />
+
     <!-- ReconnectRequiredAlert: a connect-only setting changed while a session runs -->
     <Border x:Name="ReconnectBar" Classes="reconnect-bar" VerticalAlignment="Top" IsVisible="False" Margin="0,78,0,0">
       <Grid ColumnDefinitions="*,Auto,Auto" MaxWidth="720">
@@ -135,11 +140,11 @@
       </Grid>
     </Border>
 
-    <!-- the drawer, off the TV UI: a scrim, and the panel from the start edge. Both are animated
-         from the code-behind. -->
+    <!-- the drawer, off the TV UI: a scrim, and the panel from the start edge, or from the foot (IDrawer).
+         Both are placed and animated from the code-behind. -->
     <Panel x:Name="DrawerLayer" IsVisible="False">
       <Border x:Name="DrawerScrim" Background="{StaticResource ScrimBrush}" PointerPressed="OnScrimPressed" />
-      <ContentControl x:Name="DrawerContent" HorizontalAlignment="Left" />
+      <ContentControl x:Name="DrawerContent" />
     </Panel>
 
     <!-- the dialogs: a scrim, and the one on top of the stack, centred, as wide as the window lets

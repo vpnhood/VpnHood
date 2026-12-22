@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -7,7 +8,9 @@ using VpnHood.AppLogic.Api;
 using VpnHood.AppLogic.App;
 using VpnHood.AppLogic.Test;
 using VpnHood.AppUi.Avalonia.Classic;
+using VpnHood.AppUi.Avalonia.Classic.Styles;
 using VpnHood.AppUi.Avalonia.Classic.Views;
+using VpnHood.AppUi.Test.Providers;
 using VpnHood.Net.Toolkit.Assets;
 
 namespace VpnHood.AppUi.Test;
@@ -17,6 +20,7 @@ namespace VpnHood.AppUi.Test;
 // and its main view stays in a window of its own until the test ends.
 public abstract class UiTestBase : TestAppBase
 {
+    private static readonly TimeSpan SettleTimeout = TimeSpan.FromSeconds(10);
     private static readonly Lazy<HeadlessUnitTestSession> Session = new(() =>
         HeadlessUnitTestSession.StartNew(typeof(UiTestBase), AvaloniaTestIsolationLevel.PerAssembly));
 
@@ -63,8 +67,8 @@ public abstract class UiTestBase : TestAppBase
     }
 
     // The UI started on the app as a host starts it, through the API given or the app's own, with the first run's
-    // questions answered, and its main view shown.
-    protected async Task<MainView> StartUi(VpnHoodApi? api = null)
+    // questions answered, and its main view shown: in the app's look, or in a product's of this manifest.
+    protected async Task<MainView> StartUi(VpnHoodApi? api = null, string? ownLook = null)
     {
         var app = _app ?? throw new InvalidOperationException("The test has made no app.");
         app.UserSettings.IsLicenseAccepted = true;
@@ -72,11 +76,29 @@ public abstract class UiTestBase : TestAppBase
         app.SettingsService.Save();
 
         await AvaloniaUiHosting.StartAsync<ClassicAvaloniaApp>(api ?? app.Api, app.UiAssetProvider, TestCt);
+        if (ownLook != null)
+            await AppTheme.PrepareAsync(new TextAssetProvider("themes/own/manifest.json", ownLook), "own", TestCt);
+
         _view = new MainView();
         _window = new Window { Width = 480, Height = 900, Content = _view };
         _window.Show();
         Settle();
         return _view;
+    }
+
+    // Settles the UI again and again until it is so. On the UI thread all the way, which AssertEqualsWait leaves at its first
+    // wait.
+    protected async Task SettleUntil(Func<bool> condition, string message)
+    {
+        var startTime = Stopwatch.GetTimestamp();
+        Settle();
+        while (!condition()) {
+            if (Stopwatch.GetElapsedTime(startTime) > SettleTimeout)
+                Assert.Fail(message);
+
+            await Task.Delay(20, TestCt);
+            Settle();
+        }
     }
 
     // what the UI thread has been given to do, done: the posts, the layout, and a frame for the transitions

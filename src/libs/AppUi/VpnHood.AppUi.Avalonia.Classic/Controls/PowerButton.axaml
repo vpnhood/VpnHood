@@ -1,0 +1,12 @@
+<Button xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:res="using:VpnHood.AppUi.Common"
+        x:Class="VpnHood.AppUi.Avalonia.Classic.Controls.PowerButton"
+        Classes="power">
+  <!-- The round button that connects: the look's fill at rest, a ring that turns while the app is on its way, and the light of a
+       connection once it is there. Its shape and colours are in Homes.axaml. -->
+  <Panel>
+    <Arc x:Name="Spinner" Classes="power-spinner" StartAngle="-90" SweepAngle="100" />
+    <TextBlock Classes="mdi" Text="{x:Static res:Mdi.Power}" />
+  </Panel>
+</Button>

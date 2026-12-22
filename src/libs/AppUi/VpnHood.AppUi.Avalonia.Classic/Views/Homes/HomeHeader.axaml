@@ -1,0 +1,30 @@
+<homes:HomePart xmlns="https://github.com/avaloniaui"
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                xmlns:vm="using:VpnHood.AppUi.Avalonia.Classic.ViewModels"
+                xmlns:res="using:VpnHood.AppUi.Common"
+                xmlns:homes="using:VpnHood.AppUi.Avalonia.Classic.Views.Homes"
+                x:Class="VpnHood.AppUi.Avalonia.Classic.Views.Homes.HomeHeader"
+                x:DataType="vm:MainViewModel"
+                Height="48">
+  <!-- The header: the drawer's door, where the look has the drawer, the app name in the middle, the build at the end.
+       The name is bold body text, 15px. -->
+  <Grid ColumnDefinitions="*,2*,*">
+    <Button x:Name="MenuButton" Classes="icon" HorizontalAlignment="Left" VerticalAlignment="Center"
+            IsVisible="{Binding HasDrawer}" Click="OnMenuClick"
+            AutomationProperties.Name="{Binding Menu, Source={x:Static res:Strings.Current}}">
+      <TextBlock Classes="mdi" Text="{x:Static res:Mdi.Menu}" />
+    </Button>
+    <TextBlock Grid.Column="1" Classes="h4" FontSize="15" Text="{Binding AppName}" TextAlignment="Center" VerticalAlignment="Center" FlowDirection="LeftToRight" />
+    <!-- The version, and the way to the developer page: five taps, or one once a debug field is
+         set - which the chip shows by filling. It never takes the focus:
+         a remote has no use for it. A tap counts as the finger lands,
+         and lands on the header's full height around the chip: the chip is no taller than its
+         words, and a tap beside it was lost. -->
+    <Panel Grid.Column="2" Background="Transparent" Cursor="Hand" HorizontalAlignment="Right"
+           PointerPressed="OnVersionAreaPressed">
+      <Button x:Name="VersionChip" Classes="version-chip" Classes.debug="{Binding HasDebugData}"
+              Focusable="False" Content="{Binding VersionText}" ClickMode="Press" Click="OnVersionClick"
+              Margin="20,0,0,0" HorizontalAlignment="Right" VerticalAlignment="Center" />
+    </Panel>
+  </Grid>
+</homes:HomePart>

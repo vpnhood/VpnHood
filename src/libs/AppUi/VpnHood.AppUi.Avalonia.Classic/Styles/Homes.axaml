@@ -1,0 +1,427 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="using:VpnHood.AppUi.Avalonia.Classic.Controls"
+        xmlns:homes="using:VpnHood.AppUi.Avalonia.Classic.Views.Homes"
+        xmlns:views="using:VpnHood.AppUi.Avalonia.Classic.Views">
+
+  <!-- What the homes beside the classic one are made of (Views/Homes), in the theme's keys as every other style: a look's
+       colours are the same whichever home it has. The classic home's own shapes are in AppTheme.axaml. -->
+
+  <!-- how the app stands, in words -->
+  <Style Selector="TextBlock.home-state">
+    <Setter Property="FontSize" Value="22" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="TextAlignment" Value="Center" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Foreground" Duration="0:0:0.4" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="TextBlock.home-state.live">
+    <Setter Property="Foreground" Value="{StaticResource ActiveBrush}" />
+  </Style>
+  <Style Selector="TextBlock.home-state.live.premium">
+    <Setter Property="Foreground" Value="{StaticResource ConnectionCirclePremiumShineBrush}" />
+  </Style>
+  <!-- the figure under it: digits of one width, so it does not shake as it counts -->
+  <Style Selector="TextBlock.home-figure">
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="MinHeight" Value="20" />
+    <Setter Property="TextAlignment" Value="Center" />
+    <Setter Property="FontFeatures" Value="tnum" />
+    <Setter Property="Foreground" Value="{StaticResource AppText60Brush}" />
+  </Style>
+  <Style Selector="homes|HomeState TextBlock#ExpireBlock">
+    <Setter Property="Foreground" Value="{StaticResource ExpireDateAlertBrush}" />
+  </Style>
+  <Style Selector="homes|HomeState TextBlock#ExpireBlock.warning">
+    <Setter Property="Foreground" Value="{StaticResource ExpireDateWarningBrush}" />
+  </Style>
+
+  <!-- The world's marks: the land faint, the person white, the server in the look's own tone until it is connected. -->
+  <Style Selector=":is(controls|WorldView)">
+    <Setter Property="LandBrush" Value="{StaticResource HomeLandBrush}" />
+    <Setter Property="PersonBrush" Value="{StaticResource WhiteBrush}" />
+    <Setter Property="ServerBrush" Value="{StaticResource HighlightBrush}" />
+    <Setter Property="LiveBrush" Value="{StaticResource ActiveBrush}" />
+  </Style>
+  <!-- a globe's dots are small, and faint of themselves toward its rim -->
+  <Style Selector="controls|GlobeView">
+    <Setter Property="LandBrush" Value="{StaticResource OnConfigBtnBgBrush}" />
+  </Style>
+  <Style Selector=":is(controls|WorldView).premium">
+    <Setter Property="LiveBrush" Value="{StaticResource ConnectionCirclePremiumShineBrush}" />
+  </Style>
+
+  <!-- a card over the page's foot, or beside what the home shows -->
+  <Style Selector="Border.home-sheet">
+    <Setter Property="Background" Value="{StaticResource ConfigCardBgBrush}" />
+    <Setter Property="CornerRadius" Value="28,28,0,0" />
+    <Setter Property="BoxShadow" Value="0 -8 32 0 #40000000" />
+  </Style>
+
+  <!-- the server or the location, as a card with its flag -->
+  <Style Selector="Button.home-card">
+    <Setter Property="Background" Value="{StaticResource HomeConfigBtnBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource HomeConfigBtnBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="18" />
+    <Setter Property="MinHeight" Value="64" />
+    <Setter Property="Padding" Value="14,8" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+  </Style>
+  <Style Selector="Button.home-card:focus-visible /template/ ContentPresenter#PART_ContentPresenter, Button.home-pill:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="BorderThickness" Value="1" />
+  </Style>
+  <Style Selector="Border.home-flag">
+    <Setter Property="Width" Value="38" />
+    <Setter Property="Height" Value="38" />
+    <Setter Property="CornerRadius" Value="19" />
+    <Setter Property="ClipToBounds" Value="True" />
+  </Style>
+  <Style Selector="Border.home-flag.none">
+    <Setter Property="Background" Value="{StaticResource TonalIconBtnTonalBrush}" />
+  </Style>
+  <Style Selector="Border.home-flag.none TextBlock">
+    <Setter Property="Foreground" Value="{StaticResource OnConfigBtnBgBrush}" />
+  </Style>
+  <Style Selector="TextBlock.home-card-title">
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="LetterSpacing" Value="1" />
+    <Setter Property="Foreground" Value="{StaticResource OnConfigBtnBgBrush}" />
+  </Style>
+  <Style Selector="TextBlock.home-card-value">
+    <Setter Property="FontSize" Value="16" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+  </Style>
+
+  <!-- one of the other choices: its sign, its name and its value -->
+  <Style Selector="Button.home-pill">
+    <Setter Property="Background" Value="{StaticResource HomeConfigBtnBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource HomeConfigBtnBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="MinHeight" Value="72" />
+    <Setter Property="Padding" Value="6,8" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+  </Style>
+  <Style Selector="Button.home-pill TextBlock">
+    <Setter Property="TextAlignment" Value="Center" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+  </Style>
+  <Style Selector="Button.home-pill TextBlock.mdi">
+    <Setter Property="FontSize" Value="20" />
+    <Setter Property="Foreground" Value="{StaticResource OnConfigBtnBgBrush}" />
+  </Style>
+  <Style Selector="Button.home-pill TextBlock.home-pill-title">
+    <Setter Property="FontSize" Value="10" />
+    <Setter Property="Foreground" Value="{StaticResource AppText60Brush}" />
+  </Style>
+  <Style Selector="Button.home-pill TextBlock.home-pill-value">
+    <Setter Property="FontSize" Value="12" />
+  </Style>
+
+  <!-- as wide as each other, whatever they say; a TV has one more, and no room for them all in a line -->
+  <Style Selector="UniformGrid.home-pills">
+    <Setter Property="Rows" Value="1" />
+  </Style>
+  <Style Selector=":is(UserControl).tv UniformGrid.home-pills">
+    <Setter Property="Rows" Value="0" />
+    <Setter Property="Columns" Value="2" />
+  </Style>
+
+  <!-- the settings' drawer: what the home shows of it while it is closed, a card with a handle over the server or the location;
+       and the rows of the open one, for a thumb -->
+  <Style Selector="Border.home-drawer">
+    <Setter Property="Background" Value="{StaticResource HomeConfigBtnBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource HomeConfigBtnBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="22" />
+  </Style>
+  <Style Selector="Border.home-drawer Button.home-card">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="CornerRadius" Value="21" />
+    <Setter Property="MinHeight" Value="58" />
+    <Setter Property="Padding" Value="14,2,14,10" />
+  </Style>
+  <Style Selector="Button.drawer-handle">
+    <Setter Property="Height" Value="32" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="21,21,8,8" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="Button.drawer-handle Path">
+    <Setter Property="Width" Value="36" />
+    <Setter Property="Height" Value="10" />
+    <Setter Property="Stroke" Value="{StaticResource AppText40Brush}" />
+    <Setter Property="StrokeThickness" Value="3" />
+    <Setter Property="StrokeLineCap" Value="Round" />
+    <Setter Property="StrokeJoin" Value="Round" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.drawer-handle:pointerover Path, Button.drawer-handle:focus-visible Path">
+    <Setter Property="Stroke" Value="{StaticResource HighlightBrush}" />
+  </Style>
+  <Style Selector="views|SettingsDrawer Border.home-sheet">
+    <Setter Property="MaxWidth" Value="480" />
+  </Style>
+  <Style Selector="views|SettingsDrawer Button.config-item">
+    <Setter Property="MinHeight" Value="50" />
+    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="Padding" Value="16,4" />
+  </Style>
+
+  <!-- the button that connects, as wide as its card -->
+  <Style Selector="Button.connect-btn.wide">
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="Height" Value="52" />
+    <Setter Property="CornerRadius" Value="26" />
+    <Setter Property="FontSize" Value="16" />
+  </Style>
+
+  <!-- the round button that connects (PowerButton): its fill is the connect button's -->
+  <Style Selector="Button.power">
+    <Setter Property="Width" Value="84" />
+    <Setter Property="Height" Value="84" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="42" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="ClipToBounds" Value="False" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="VerticalContentAlignment" Value="Stretch" />
+    <Setter Property="Background" Value="{StaticResource ConnectBtnBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource OnConnectBtnDisconnectedBrush}" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.4" />
+        <BrushTransition Property="Foreground" Duration="0:0:0.4" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.power TextBlock.mdi">
+    <Setter Property="FontSize" Value="38" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.power /template/ controls|RippleEffect">
+    <Setter Property="RippleOpacity" Value="{StaticResource LightRippleOpacity}" />
+  </Style>
+  <Style Selector="Button.power.busy">
+    <Setter Property="Background" Value="{StaticResource HomeConfigBtnBgBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource HighlightBrush}" />
+  </Style>
+  <Style Selector="Button.power.live">
+    <Setter Property="Background" Value="{StaticResource ActiveBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource OnActiveBrush}" />
+  </Style>
+  <Style Selector="Button.power.live.premium">
+    <Setter Property="Background" Value="{StaticResource ConnectionCirclePremiumShineBrush}" />
+  </Style>
+  <Style Selector="Arc.power-spinner">
+    <Setter Property="Stroke" Value="{StaticResource HighlightBrush}" />
+    <Setter Property="StrokeThickness" Value="3" />
+    <Setter Property="StrokeLineCap" Value="Round" />
+    <Setter Property="Margin" Value="-3" />
+    <Setter Property="IsVisible" Value="False" />
+    <Setter Property="IsHitTestVisible" Value="False" />
+    <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+  </Style>
+  <Style Selector="Button.busy Arc.power-spinner">
+    <Setter Property="IsVisible" Value="True" />
+    <Style.Animations>
+      <Animation Duration="0:0:1.1" IterationCount="INFINITE">
+        <KeyFrame Cue="0%"><Setter Property="RotateTransform.Angle" Value="0" /></KeyFrame>
+        <KeyFrame Cue="100%"><Setter Property="RotateTransform.Angle" Value="360" /></KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+
+  <!-- the large switch that connects (ConnectSwitch): a track, its two signs, and the knob, which wears the connect button's
+       fill -->
+  <Style Selector="Button.connect-switch">
+    <Setter Property="Width" Value="116" />
+    <Setter Property="Height" Value="220" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="58" />
+    <Setter Property="Background" Value="{StaticResource HomeConfigBtnBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource HomeConfigBtnBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="VerticalContentAlignment" Value="Stretch" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.4" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.4" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.connect-switch.live">
+    <Setter Property="Background" Value="{StaticResource ActiveTonalBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource ActiveBrush}" />
+  </Style>
+  <Style Selector="Button.connect-switch.live.premium">
+    <Setter Property="Background" Value="{StaticResource HomeConfigBtnBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource ConnectionCirclePremiumShineBrush}" />
+  </Style>
+  <Style Selector="TextBlock.switch-sign">
+    <Setter Property="FontSize" Value="30" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{StaticResource AppText40Brush}" />
+    <Setter Property="Margin" Value="0,36" />
+  </Style>
+  <Style Selector="TextBlock.switch-sign.up">
+    <Setter Property="VerticalAlignment" Value="Top" />
+  </Style>
+  <Style Selector="TextBlock.switch-sign.down">
+    <Setter Property="VerticalAlignment" Value="Bottom" />
+  </Style>
+  <Style Selector="Border.switch-knob">
+    <Setter Property="Width" Value="98" />
+    <Setter Property="Height" Value="98" />
+    <Setter Property="CornerRadius" Value="49" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Background" Value="{StaticResource ConnectBtnBrush}" />
+    <Setter Property="BoxShadow" Value="0 6 18 0 #59000000" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.4" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Border.switch-knob TextBlock.mdi">
+    <Setter Property="FontSize" Value="42" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{StaticResource OnConnectBtnDisconnectedBrush}" />
+  </Style>
+  <Style Selector="Border.switch-knob Arc.power-spinner">
+    <Setter Property="Margin" Value="5" />
+    <Setter Property="Stroke" Value="{StaticResource OnConnectBtnDisconnectedBrush}" />
+  </Style>
+  <Style Selector="Button.connect-switch.live Border.switch-knob">
+    <Setter Property="Background" Value="{StaticResource ActiveBrush}" />
+  </Style>
+  <Style Selector="Button.connect-switch.live.premium Border.switch-knob">
+    <Setter Property="Background" Value="{StaticResource ConnectionCirclePremiumShineBrush}" />
+  </Style>
+  <Style Selector="Button.connect-switch.live TextBlock.switch-sign.up, Button.connect-switch:not(.live):not(.busy) TextBlock.switch-sign.down">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+
+  <!-- the light behind the switch, which a connection brings on -->
+  <Style Selector="Panel.switch-light">
+    <Setter Property="Opacity" Value="0" />
+    <Setter Property="Background">
+      <RadialGradientBrush Center="50%,38%" GradientOrigin="50%,38%" RadiusX="50%" RadiusY="46%">
+        <GradientStop Offset="0" Color="#6615f5ba" />
+        <GradientStop Offset="1" Color="#0015f5ba" />
+      </RadialGradientBrush>
+    </Setter>
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.8" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Panel.switch-light.premium">
+    <Setter Property="Background">
+      <RadialGradientBrush Center="50%,38%" GradientOrigin="50%,38%" RadiusX="50%" RadiusY="46%">
+        <GradientStop Offset="0" Color="#66ffc83d" />
+        <GradientStop Offset="1" Color="#00ffc83d" />
+      </RadialGradientBrush>
+    </Setter>
+  </Style>
+  <Style Selector="Panel.switch-light.live">
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+
+  <!-- a card of the home that is made of them -->
+  <Style Selector="Border.home-tile">
+    <Setter Property="Background" Value="{StaticResource HomeConfigBtnBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource HomeConfigBtnBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="22" />
+    <Setter Property="Padding" Value="18,16" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.4" />
+        <BrushTransition Property="Background" Duration="0:0:0.4" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Border.home-tile.live">
+    <Setter Property="BorderBrush" Value="{StaticResource ActiveBrush}" />
+  </Style>
+  <Style Selector="Border.home-tile.live.premium">
+    <Setter Property="BorderBrush" Value="{StaticResource ConnectionCirclePremiumShineBrush}" />
+  </Style>
+  <Style Selector="Button.home-tile">
+    <Setter Property="Background" Value="{StaticResource HomeConfigBtnBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource HomeConfigBtnBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="22" />
+    <Setter Property="Padding" Value="18,16" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="VerticalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="VerticalContentAlignment" Value="Stretch" />
+  </Style>
+  <!-- the chart without a connection is a picture of rest, not a button that is off -->
+  <Style Selector="Button.home-tile:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Opacity" Value="0.8" />
+  </Style>
+
+  <!-- the bar at the foot of the app (BottomMenu): a sign and a word for each page, the open one's sign on a wash -->
+  <Style Selector="Border.bottom-menu">
+    <Setter Property="Background" Value="{StaticResource ConfigCardBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource AppBorderBrush}" />
+    <Setter Property="BorderThickness" Value="0,1,0,0" />
+  </Style>
+  <Style Selector="Button.bottom-tab">
+    <Setter Property="Padding" Value="0,6,0,4" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="BorderThickness" Value="2" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="VerticalAlignment" Value="Stretch" />
+    <Setter Property="Foreground" Value="{StaticResource AppText60Brush}" />
+  </Style>
+  <Style Selector="Button.bottom-tab.selected">
+    <Setter Property="Foreground" Value="{StaticResource HighlightBrush}" />
+  </Style>
+  <Style Selector="Border.tab-mark">
+    <Setter Property="Width" Value="56" />
+    <Setter Property="Height" Value="28" />
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.bottom-tab.selected Border.tab-mark">
+    <Setter Property="Background" Value="{StaticResource HighlightTonalBrush}" />
+  </Style>
+  <Style Selector="Border.tab-mark TextBlock.mdi">
+    <Setter Property="FontSize" Value="22" />
+  </Style>
+  <Style Selector="TextBlock.tab-name">
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="TextAlignment" Value="Center" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+  </Style>
+
+  <!-- the drawer's content as a page (MenuView): as wide as the page, on its ground -->
+  <Style Selector="views|DrawerView.page Border.drawer">
+    <Setter Property="Width" Value="NaN" />
+    <Setter Property="MaxWidth" Value="720" />
+    <Setter Property="CornerRadius" Value="0" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+  </Style>
+  <Style Selector="views|DrawerView.page Border.drawer-header">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+</Styles>

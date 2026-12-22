@@ -10,5 +10,6 @@
   <Application.Styles>
     <FluentTheme />
     <StyleInclude Source="avares://VpnHood.AppUi.Avalonia.Classic/Styles/AppTheme.axaml" />
+    <StyleInclude Source="avares://VpnHood.AppUi.Avalonia.Classic/Styles/Homes.axaml" />
   </Application.Styles>
 </Application>

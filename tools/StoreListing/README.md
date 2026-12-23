@@ -34,7 +34,8 @@ store-subscriptions.mjs         pushes subscription texts DIRECT to App Store Co
         ▼
 publish_listing.yml (stub, store repo) → publish_listing.yml (main, reusable)
         ├─ gate: store-publish-state.mjs   fingerprint vs fastlane/publish-state.json
-        ├─ _publish_listing_appstore.yml   deliver (text) + store-asc-screenshots.mjs (images)
+        ├─ _publish_listing_appstore.yml   deliver (text) + store-asc-screenshots.mjs (images), the
+        │                                  iPhone's version, then the Apple TV's (the same texts, its own images)
         ├─ _publish_listing_play.yml       fastlane supply (text + checksum-synced images)
         └─ record: commits updated fingerprints back to the store repo
 ```
@@ -106,7 +107,7 @@ them checks out this one folder. Every one takes the store repo as `--root`; a w
 | `store-release-notes.mjs` | Release notes from the monorepo CHANGELOG: `extract` (first H1 section → per-line store-i18n source + routing map) and `compile` (translations → iOS `release_notes.txt`, cap 4000, 2.3.10-linted; Play `changelogs/default.txt` from the `#store` lines, cap 500). `--product client\|connect` picks the `#client`/`#connect` lines, and `--no-ios` deletes the iOS files (Apple rejects a FIRST App Store version that carries "What's New"). Missing map = not adopted, warn + skip; anything else wrong = red. |
 | `store-publish-state.mjs` | Fingerprints what a publish would send; compares with `fastlane/publish-state.json` in the store repo. Text hashed as LF (CRLF checkouts must fingerprint identically to CI). Record only after a **verified** publish. |
 | `store-asc-screenshots.mjs` | Checksum-sync of App Store screenshots (the Play `sync_image_upload` equivalent). Replaces deliver's delete-all mode. Phased against Apple's ghost-delete 500s — the file header documents the observed evidence. `--check` reports drift. |
-| `store-asc-submit.mjs` | A stable release's last App Store step, per platform (iPhone, Apple TV): waits for the version's build to be VALID, sets each language's What's New from `fastlane/metadata/ios/<locale>/release_notes.txt` (a new version copies the old text; the Apple TV gets none from the listing push), attaches the build and sends one review submission. Leaves a platform alone while a submission of it is waiting for or in review, as anything sent then replaces it. `--check` reports and writes nothing. |
+| `store-asc-submit.mjs` | A stable release's last App Store step, per platform (iPhone, Apple TV): waits for the version's build to be VALID, sets each language's What's New from `fastlane/metadata/ios/<locale>/release_notes.txt` (a new version copies the old text, and the listing push skips a version that is not open for editing), attaches the build and sends one review submission. Leaves a platform alone while a submission of it is waiting for or in review, as anything sent then replaces it. `--check` reports and writes nothing. |
 | `store-icon.mjs` | Strips alpha from iOS appiconsets (ITMS-90717). Refuses genuinely translucent pixels. Run by hand. |
 | `store-subscriptions.mjs` | Pushes subscription texts (group name, per-product name + description) from `store-i18n/*/subscriptions.json` straight to App Store Connect. Not part of the listing publish: fastlane has no in-app-purchase localization path, so `deliver` cannot carry these and the API is the only route. Keys are product ids, so a fork edits the JSON and no code — same choice `asc-iap.mjs` makes with `--products`. Enforces Apple's limits (name 30, description 45) before sending, and prints each product's state afterwards because editing a `READY_TO_SUBMIT` product can move it. Idempotent; `--check` reports drift. Play needs no equivalent — Google takes subscription texts from the Play Console only. |
 
@@ -205,7 +206,8 @@ node tools/StoreListing/store-asc-screenshots.mjs --bundle-id com.vpnhood.client
   --root ../Vpnhood.App.Client --keys-dir <your keys> --check
 
 # the same for the Apple TV's version: add --platform TV_OS (reads fastlane/screenshots/appletv);
-# without --check it syncs them. publish_listing.yml has no Apple TV pass yet.
+# without --check it syncs them, as publish_listing.yml's Apple TV pass does
+# (its own fingerprint, `appletv` in publish-state.json: the iPhone's texts and the Apple TV's images).
 
 # what the release's App Review step would do for a version (state, build, What's New), writing nothing
 node tools/StoreListing/store-asc-submit.mjs --bundle-id com.vpnhood.client.ios   --root ../Vpnhood.App.Client --version 9.1.885 --keys-dir <your keys> --check

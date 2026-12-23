@@ -45,8 +45,11 @@ on:
         default: false
     outputs:
       published:
-        description: "true only when the push actually ran, so the caller knows whether to record state."
+        description: "true only when the iPhone's push actually ran, so the caller knows whether to record state."
         value: ${{ jobs.appstore.outputs.published }}
+      published_appletv:
+        description: "The same for the Apple TV's version."
+        value: ${{ jobs.appstore.outputs.published_appletv }}
 
 jobs:
   appstore:
@@ -55,6 +58,7 @@ jobs:
     timeout-minutes: 30
     outputs:
       published: ${{ steps.done.outputs.published }}
+      published_appletv: ${{ steps.done_tv.outputs.published }}
     env:
       # Mapped to env so steps can test presence in `if:` (the `secrets` context isn't allowed there).
       APPSTORE_CONNECT_API_KEY: ${{ secrets.APPSTORE_CONNECT_API_KEY }}
@@ -108,18 +112,41 @@ jobs:
             exit "$rc"
           fi
 
+      # The Apple TV has a version of its own in the same app record, with its own listing: the iPhone's
+      # texts (they say nothing a TV can't do) and the pictures in fastlane/screenshots/appletv. Without
+      # this pass every change reached it by hand. An app with no Apple TV version (exit 5) or no Apple
+      # TV pictures skips it quietly; a locked one warns, as the iPhone's does.
+      - name: Is the Apple TV listing editable?
+        id: editable_tv
+        if: env.APPSTORE_CONNECT_API_KEY != '' && hashFiles('fastlane/screenshots/appletv/**') != ''
+        run: |
+          set +e
+          node .vh/tools/StoreListing/store-asc-screenshots.mjs --bundle-id "${{ inputs.app_identifier }}" --root "$GITHUB_WORKSPACE" --platform TV_OS --editable-check
+          rc=$?
+          set -e
+          if [ "$rc" = "0" ]; then
+            echo "editable=true" >> "$GITHUB_OUTPUT"
+          elif [ "$rc" = "3" ]; then
+            echo "editable=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=Apple TV listing locked::No editable Apple TV version (in review, or live with none open) — its push was skipped. It will run on the next dispatch after a new version exists."
+          elif [ "$rc" = "5" ]; then
+            echo "editable=false" >> "$GITHUB_OUTPUT"
+          else
+            exit "$rc"
+          fi
+
       - name: Set up Ruby
-        if: env.APPSTORE_CONNECT_API_KEY != '' && steps.editable.outputs.editable == 'true' && inputs.skip_metadata != true
+        if: env.APPSTORE_CONNECT_API_KEY != '' && (steps.editable.outputs.editable == 'true' || steps.editable_tv.outputs.editable == 'true') && inputs.skip_metadata != true
         uses: ruby/setup-ruby@v1
         with: { ruby-version: "3.3", bundler-cache: false }
 
       - name: Install Fastlane
-        if: env.APPSTORE_CONNECT_API_KEY != '' && steps.editable.outputs.editable == 'true' && inputs.skip_metadata != true
+        if: env.APPSTORE_CONNECT_API_KEY != '' && (steps.editable.outputs.editable == 'true' || steps.editable_tv.outputs.editable == 'true') && inputs.skip_metadata != true
         run: gem install fastlane --no-document
 
       # Build the fastlane App Store Connect API-key JSON from the three secrets (never echoed).
       - name: Write ASC API key
-        if: env.APPSTORE_CONNECT_API_KEY != '' && steps.editable.outputs.editable == 'true' && inputs.skip_metadata != true
+        if: env.APPSTORE_CONNECT_API_KEY != '' && (steps.editable.outputs.editable == 'true' || steps.editable_tv.outputs.editable == 'true') && inputs.skip_metadata != true
         run: |
           mkdir -p asc
           jq -n --arg kid "$APPSTORE_CONNECT_API_KEY_ID" --arg iss "$APPSTORE_CONNECT_ISSUER_ID" --arg key "$APPSTORE_CONNECT_API_KEY" \
@@ -156,4 +183,34 @@ jobs:
       - name: Report published
         id: done
         if: env.APPSTORE_CONNECT_API_KEY != '' && steps.editable.outputs.editable == 'true'
+        run: echo "published=true" >> "$GITHUB_OUTPUT"
+
+      # The store repo's upload_metadata lane passes platform on to deliver, which then writes the Apple TV's
+      # version localizations from the same fastlane/metadata/ios tree.
+      - name: Push the Apple TV listing text (Fastlane deliver)
+        if: env.APPSTORE_CONNECT_API_KEY != '' && steps.editable_tv.outputs.editable == 'true' && inputs.skip_metadata != true
+        run: |
+          set -o pipefail
+          if fastlane ios upload_metadata \
+               app_identifier:"${{ inputs.app_identifier }}" \
+               platform:"appletvos" \
+               skip_metadata:"false" \
+               skip_screenshots:"true" 2>&1 | tee fastlane-tv.log; then
+            echo "✅ Apple TV listing text published"
+          else
+            ERR=$(sed -E $'s/\x1b\\[[0-9;]*m//g' fastlane-tv.log \
+                  | grep -E '^\[!\]|Error:' | tail -6 | sed 's/^\[!\] *//' \
+                  | tr '\n' ' ' | sed 's/  */ /g')
+            [ -z "$ERR" ] && ERR="fastlane deliver failed with no captured message — see the step log."
+            echo "::error title=Apple TV listing text push failed::${ERR}"
+            exit 1
+          fi
+
+      - name: Sync the Apple TV screenshots (checksum diff)
+        if: env.APPSTORE_CONNECT_API_KEY != '' && steps.editable_tv.outputs.editable == 'true' && inputs.skip_screenshots != true
+        run: node .vh/tools/StoreListing/store-asc-screenshots.mjs --bundle-id "${{ inputs.app_identifier }}" --root "$GITHUB_WORKSPACE" --platform TV_OS
+
+      - name: Report the Apple TV published
+        id: done_tv
+        if: env.APPSTORE_CONNECT_API_KEY != '' && steps.editable_tv.outputs.editable == 'true'
         run: echo "published=true" >> "$GITHUB_OUTPUT"

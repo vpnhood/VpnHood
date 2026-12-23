@@ -28,6 +28,8 @@
  *   node store-asc-screenshots.mjs --bundle-id … --root … --check          report drift, write nothing
  *   node store-asc-screenshots.mjs --bundle-id … --root … --keys-dir <dir>
  *   node store-asc-screenshots.mjs --bundle-id … --root … --platform TV_OS the Apple TV's version and set
+ *   node store-asc-screenshots.mjs --bundle-id … --root … --editable-check [--platform TV_OS]
+ *                                  exit 0 writable, 3 locked (in review, or live with none open), 5 no such version
  */
 import { promises as fs } from 'fs';
 import { createSign, createHash } from 'crypto';
@@ -183,8 +185,10 @@ const version = versions.find((v) => EDITABLE_STATES.has(v.attributes.appStoreSt
 // --editable-check: answer "can the listing be written at all?" and nothing else. Apple locks the
 // listing while a version is in review or live with none open; CI uses this to warn-and-skip the
 // whole App Store leg (exit 3) instead of failing red on a state that is normal between releases.
+// Exit 5: the app has no version of this platform at all (an app not on the Apple TV), nothing to write ever.
 if (args.includes('--editable-check')) {
   if (version) { console.log(`editable: ${version.attributes.versionString} (${version.attributes.appStoreState})`); process.exit(0); }
+  if (versions.length === 0) { console.log(`absent: the app has no ${platform} version`); process.exit(5); }
   console.log(`locked: no editable version — states: ${versions.map((v) => `${v.attributes.versionString}=${v.attributes.appStoreState}`).join(', ')}`);
   process.exit(3);
 }

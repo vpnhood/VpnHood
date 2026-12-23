@@ -26,6 +26,7 @@
  * Usage:
  *   node store-publish-state.mjs --root <store repo>               report (+ GITHUB_OUTPUT)
  *   node store-publish-state.mjs --root <store repo> --update ios  record ios as published
+ *   node store-publish-state.mjs --root <store repo> --update appletv   the Apple TV's version, likewise
  */
 import { promises as fs } from 'fs';
 import { createHash } from 'crypto';
@@ -60,6 +61,16 @@ const STORES = {
     ],
     skip: new Set(),
   },
+  // The Apple TV's own version of the same App Store record: the iPhone's texts, its own pictures. An app
+  // with no Apple TV pictures has no Apple TV listing, so the texts alone never count as one.
+  appletv: {
+    dirs: [
+      path.join(root, 'fastlane', 'metadata', 'ios'),
+      path.join(root, 'fastlane', 'screenshots', 'appletv'),
+    ],
+    skip: new Set(),
+    requires: path.join(root, 'fastlane', 'screenshots', 'appletv'),
+  },
 };
 
 /** Every file under `dir`, as paths relative to it, with `skip` directories pruned. */
@@ -82,6 +93,7 @@ async function walk(dir, skip, prefix = '') {
  * Returns null when the store has no tree at all, which means "nothing to publish".
  */
 async function fingerprint(store) {
+  if (store.requires && (await walk(store.requires, store.skip)).length === 0) return null;
   // Sequential on purpose: the directories feed ONE hash, so their bytes must arrive in a fixed
   // order. Walking them concurrently interleaves the updates and yields a different digest every
   // run, which would report "changed" forever.

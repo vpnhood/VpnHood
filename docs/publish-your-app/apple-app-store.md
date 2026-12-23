@@ -374,10 +374,11 @@ TV: a reviewer holds only the Siri Remote, so if your app needs an access key, s
 TV without typing it there, such as through the app's Remote Access page from a phone or computer on the
 same network.
 
-The pipeline uploads the Apple TV build and nothing of its version's listing: the Apple TV's description,
-promotional text, "What's New" and screenshots are yours to set in App Store Connect. Write them for a
-remote (press or click, not tap). `tools/StoreListing/store-asc-screenshots.mjs --platform TV_OS`
-uploads the screenshots from your store repo's `fastlane/screenshots/appletv`.
+The listing publish sends the Apple TV's version the iPhone's texts and its own screenshots from your
+store repo's `fastlane/screenshots/appletv`, whenever that version is open for editing, as it does the
+iPhone's. So write the iPhone's texts for a remote too: "one button to connect", never "tap". Its first
+version takes no "What's New": set that one's listing in App Store Connect, as the first iPhone version's
+release notes are left out too.
 
 **Each platform's first review asks a VPN app the same three questions.** An automated check finds the VPN
 and stops the review under 2.1.0, *App Completeness*, until you answer: what user information the app

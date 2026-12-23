@@ -1,0 +1,72 @@
+name: rerun_unserved_jobs (reusable)
+
+# Starts again the jobs of a finished run that GitHub gave no machine: it cancels a job that waited 15 minutes for one,
+# "not acquired by Runner of type hosted", as its Mac pool does now and then (CONNECT 9.1.868, CLIENT 9.1.900, CONNECT
+# 9.1.908), and the release then stayed without its iPhone app until somebody saw it. The jobs that were done are not run
+# again, and a job that reached a store is one of them.
+#
+# Only where every job that did not succeed has that very reason: a run a person canceled, or a job that failed by itself,
+# is left alone. It waits 5 minutes for the pool, and gives up after the run's sixth attempt, about two hours.
+#
+# The caller is a workflow of its own, on the publish workflow's end:
+#
+#   on:
+#     workflow_run:
+#       workflows: ["Publish Client (All Platforms)"]
+#       types: [completed]
+#   jobs:
+#     rerun:
+#       if: contains(fromJSON('["cancelled", "failure"]'), github.event.workflow_run.conclusion)
+#       permissions: { actions: write, checks: read }
+#       uses: vpnhood/VpnHood/.github/workflows/rerun_unserved_jobs.yml@develop
+
+on:
+  workflow_call:
+
+jobs:
+  rerun:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: write # to run the jobs again
+      checks: read   # a job's reason is its check run's annotation
+    steps:
+      - name: Rerun the jobs that got no machine
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          MAX_ATTEMPTS: "6"
+          WAIT_SECONDS: "300"
+        run: |
+          set -euo pipefail
+          unserved=(); other=()
+          jobs=$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion != null and .conclusion != "success" and .conclusion != "skipped") | [.id, .name] | @tsv')
+          while IFS=$'\t' read -r id name; do
+            [ -n "$id" ] || continue
+            reason=$(gh api "repos/$REPO/check-runs/$id/annotations" --jq '[.[].message] | join(" ")')
+            case "$reason" in *"not acquired by Runner"*) unserved+=("$name") ;; *) other+=("$name") ;; esac
+          done <<<"$jobs"
+
+          if [ "${#unserved[@]}" -eq 0 ]; then echo "No job of this run went without a machine: nothing to run again."; exit 0; fi
+          printf 'No machine: %s\n' "${unserved[@]}"
+          if [ "${#other[@]}" -gt 0 ]; then
+            printf 'Ended otherwise: %s\n' "${other[@]}"
+            echo "::warning title=Not run again::Besides the jobs that got no machine, others failed or were canceled: see to those first, then re-run the failed jobs."
+            exit 0
+          fi
+          if [ "$ATTEMPT" -ge "$MAX_ATTEMPTS" ]; then
+            echo "::error title=No machine after $ATTEMPT attempts::GitHub gave these jobs no machine: ${unserved[*]}. Re-run the failed jobs by hand later, within a day of the run, as its files are kept that long."
+            exit 1
+          fi
+
+          sleep "$WAIT_SECONDS"
+          # somebody may have started them meanwhile
+          now=$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq '"\(.run_attempt) \(.status)"')
+          if [ "$now" != "$ATTEMPT completed" ]; then echo "The run was started again meanwhile ($now)."; exit 0; fi
+          if [ "${DRY_RUN:-}" = true ]; then echo "Dry run: would rerun."; exit 0; fi
+          gh run rerun "$RUN_ID" --repo "$REPO" --failed
+          echo "::notice title=Run again::Attempt $((ATTEMPT + 1)), for: ${unserved[*]}"

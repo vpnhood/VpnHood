@@ -1,10 +1,10 @@
 # VpnHood! SELLER - Terms of Use
 
-*Effective: 2026-12-18.*
+*Effective: 2026-12-23.*
 
 ## Summary
 
-VpnHood! SELLER is a hosted service where you make a project of your own, for the business or brand you sell as, and run it with your team. The project is yours: you are the seller to your customers, and you are responsible for what is done in it. A new project is a draft until we approve it. Keep your sign-in and your project's keys safe, use the Service lawfully, and don't harm it or other people's projects. We may suspend a project that breaks these terms, and the Service comes as it is, with limited liability.
+VpnHood! SELLER is a hosted service where you make a project of your own, for the business or brand you sell as, and run it with your team. The project is yours: you are the seller to your customers, and you are responsible for what is done in it. A new project is a draft until we approve it. Keep your sign-in and your project's keys safe, choose names that mislead nobody, use the Service lawfully, and don't harm it or other people's projects. We may suspend a project that breaks these terms, and the Service comes as it is, with limited liability.
 
 ## Who We Are and What These Terms Cover
 
@@ -25,6 +25,7 @@ You must be at least 18 years old. If you use the Service for a business, you co
 - **A project has one owner**: the person who made it, or who took it over. The owner is responsible for the project, for what its team does in it, and for keeping to these terms.
 - **Your team works for you.** You may add people to your project's team by their email address, and choose what each may do. Add only people who expect it, and remove those who should no longer get in.
 - **Handing a project over.** The owner may offer the project to someone in its team. It becomes theirs when they take it and accept these terms; until then nothing changes.
+- **Your names must not mislead.** Your project may open a console for resellers of its own, at an address on one of our domains or on a domain of yours. An address on our domains must not mislead people about who you are, and neither must your project's name, which the console and its emails show: neither may pass for another company or person, or for an official service, a sign-in page or a support desk that is not yours. We may refuse such an address or name, change the address, or suspend your project. An address on our domains is lent to you with your project and does not become yours.
 - **A new project is a draft.** A project goes live only with our approval, which we may give, refuse or take back. We may ask you for information about you and your business before we approve it.
 - **One project for each person**, unless we agree otherwise with you. Do not make projects in bulk, or to hold them for others.
 - **You may delete a draft.** Its team, its keys, its list of the codes it ordered and any credit left in it go with it, and can't be brought back. A project that went live is ended by writing to us.
@@ -81,7 +82,7 @@ You are responsible for telling your customers how their data is used, and for h
 
 ## Limits, Suspension and Ending
 
-The Service limits repeated or excessive requests to protect accounts. We may suspend or end a project, or refuse the Service to anyone, that breaks these terms or puts other people, other projects or the Service at risk.
+The Service limits repeated or excessive requests to protect accounts. We may suspend or end a project, or refuse the Service to anyone, that breaks these terms or puts other people, other projects or the Service at risk. While a project is suspended it sells nothing, and its console for resellers is closed.
 
 You may stop using the Service at any time: delete your draft, or write to us to end a project that went live.
 

@@ -58,6 +58,13 @@ public class AppState
     /// <summary>Gets a value indicating whether the last connect was a diagnose, until the last error is cleared.</summary>
     public required bool HasDiagnoseRequested { get; init; }
 
+    /// <summary>
+    /// Gets a value indicating whether the last connect was a premium trial
+    /// (<see cref="ConnectPlanId.PremiumByTrial"/>) that did not connect, so the UI offers a diagnose with its error and
+    /// not the trial again; <see langword="false"/> while the app is not idle.
+    /// </summary>
+    public required bool HasPremiumTrialFailed { get; init; }
+
     /// <summary>Gets a value indicating whether a changed setting needs a reconnect to apply, until the person clears it, connects or disconnects.</summary>
     public required bool IsReconnectRequired { get; init; }
 

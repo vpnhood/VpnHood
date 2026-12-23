@@ -34,7 +34,7 @@ public static class ErrorMessages
     /// <exception cref="InvalidOperationException">The words have not been loaded (<see cref="Strings.InitAsync"/>).</exception>
     public static ErrorMessage For(ApiError error, ErrorContext context)
     {
-        return WithReport(Map(error, context), context);
+        return WithReport(WithTrialDiagnose(Map(error, context), context), context);
     }
 
     /// <summary>Gets a dialog for a sentence of the UI's own, shown the way a failure is.</summary>
@@ -44,6 +44,18 @@ public static class ErrorMessages
     public static ErrorMessage ForText(string text, ErrorContext context)
     {
         return WithReport(new ErrorMessage.Dialog(text), context);
+    }
+
+    // A failed trial leaves nothing else to try, so its dialog offers a diagnosis whatever failed; not on what the
+    // diagnosis itself reports
+    private static ErrorMessage WithTrialDiagnose(ErrorMessage message, ErrorContext context)
+    {
+        if (!context.HasPremiumTrialFailed || context.HasDiagnoseRequested || message is not ErrorMessage.Dialog dialog)
+            return message;
+
+        return dialog.Actions.Contains(ErrorAction.Diagnose)
+            ? dialog
+            : dialog with { Actions = dialog.Actions.Append(ErrorAction.Diagnose).ToArray() };
     }
 
     // The report is offered on every dialog while the app asks for one - and only on a dialog,
@@ -92,7 +104,8 @@ public static class ErrorMessages
                     return new ErrorMessage.Dialog(strings.UnreachableServerLocationMessageWithChangeToAuto,
                         ErrorAction.ChangeServerToAuto);
 
-                if (context is { HasVpnProfile: true, IsPremiumUser: false, CanTryPremium: true })
+                // not after a failed trial: the sentence blames the free servers and offers what has just failed
+                if (context is { HasVpnProfile: true, IsPremiumUser: false, CanTryPremium: true, HasPremiumTrialFailed: false })
                     return new ErrorMessage.Dialog(strings.UnreachableServerLocationMessageWithTryPremium,
                         ErrorAction.TryPremium);
 

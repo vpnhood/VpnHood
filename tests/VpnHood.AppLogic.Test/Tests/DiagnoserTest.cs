@@ -46,7 +46,7 @@ public class DiagnoserTest : TestAppBase
         // ************
         // NoInternetException
         await Assert.ThrowsExactlyAsync<UnreachableServerException>(() =>
-            dom.App.Connect(vpnProfile.VpnProfileId, TestCt, diagnose: true));
+            dom.App.Api.App.Diagnose(vpnProfile.VpnProfileId, TestCt));
 
         Assert.AreEqual(nameof(UnreachableServerException), dom.App.State.LastError?.TypeName);
     }

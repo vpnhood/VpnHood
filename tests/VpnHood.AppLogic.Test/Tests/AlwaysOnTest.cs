@@ -787,7 +787,7 @@ public class AlwaysOnTest : TestAppBase
         // a person's diagnose connect after the start's
         await using var app = CreateApp(storagePath, tunnelLock);
         await app.WaitForState(AppConnectionState.Connected, TestCt);
-        await app.Connect(vpnProfileId, diagnose: true, cancellationToken: TestCt);
+        await app.Api.App.Diagnose(vpnProfileId, TestCt);
         await app.WaitForState(AppConnectionState.Connected, TestCt);
 
         // another app takes the tunnel: always on stops for the revoke, not for the diagnose's "no error found"

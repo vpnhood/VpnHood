@@ -67,21 +67,16 @@ internal sealed class AppClient(HttpClient httpClient) : AppApiClientBase(httpCl
 
     public Task Connect(Guid? vpnProfileId, string? serverLocation, ConnectPlanId planId, CancellationToken cancellationToken)
     {
-        return HttpPostAsync(BaseUrl + "connect", ConnectQuery(vpnProfileId, serverLocation, planId), null, cancellationToken);
-    }
-
-    public Task Diagnose(Guid? vpnProfileId, string? serverLocation, ConnectPlanId planId, CancellationToken cancellationToken)
-    {
-        return HttpPostAsync(BaseUrl + "diagnose", ConnectQuery(vpnProfileId, serverLocation, planId), null, cancellationToken);
-    }
-
-    private static Dictionary<string, object?> ConnectQuery(Guid? vpnProfileId, string? serverLocation, ConnectPlanId planId)
-    {
-        return new Dictionary<string, object?> {
+        return HttpPostAsync(BaseUrl + "connect", new Dictionary<string, object?> {
             ["vpnProfileId"] = vpnProfileId,
             ["serverLocation"] = serverLocation,
             ["planId"] = planId
-        };
+        }, null, cancellationToken);
+    }
+
+    public Task Diagnose(Guid? vpnProfileId, CancellationToken cancellationToken)
+    {
+        return HttpPostAsync(BaseUrl + "diagnose", new Dictionary<string, object?> { ["vpnProfileId"] = vpnProfileId }, null, cancellationToken);
     }
 
     public Task Disconnect(CancellationToken cancellationToken)

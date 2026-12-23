@@ -1,5 +1,6 @@
 using System.Reflection;
 using VpnHood.AppLogic.Abstractions.UiContexts;
+using VpnHood.AppLogic.Api.App;
 using VpnHood.AppLogic.App;
 using VpnHood.AppLogic.App.Connections;
 using VpnHood.Core.Client.Abstractions;
@@ -115,6 +116,40 @@ public class ConnectAttemptsTest : TestAppBase
         Assert.AreEqual("The newer connect failed.", persistState.LastError?.Message,
             "The older connect's opening cleared the newer one's failure.");
 
+        Assert.IsFalse(older.End());
+        Assert.IsTrue(newer.End());
+    }
+
+    // A connect that came up just as a newer one took over marked the newer one's record: a trial that then failed read
+    // as one that had connected, and its error offered no diagnosis
+    [TestMethod]
+    public void An_older_connect_that_comes_up_late_leaves_a_newer_ones_record()
+    {
+        var persistState = CreatePersistState();
+        var attempts = new ConnectAttempts(persistState);
+        var olderRequest = CreateRequest(ConnectPlanId.Normal);
+        var older = attempts.Begin();
+        older.Activate();
+        older.RecordRequest(olderRequest, isDiagnose: true);
+        Assert.AreEqual(new LastConnect { Request = olderRequest }, persistState.LastConnect);
+        Assert.IsTrue(persistState.HasDiagnoseRequested);
+
+        var newerRequest = CreateRequest(ConnectPlanId.PremiumByTrial);
+        var newer = attempts.Begin();
+        newer.Activate();
+        newer.RecordRequest(newerRequest, isDiagnose: false);
+        var requestTime = persistState.ConnectRequestTime;
+
+        // it goes no further than its own opening either, as the log and the server's choice come next
+        older.MarkConnected();
+        Assert.ThrowsExactly<UserCanceledException>(() => older.RecordRequest(olderRequest, isDiagnose: true));
+        Assert.AreEqual(new LastConnect { Request = newerRequest }, persistState.LastConnect);
+        Assert.IsFalse(persistState.HasDiagnoseRequested);
+        Assert.AreEqual(requestTime, persistState.ConnectRequestTime);
+
+        // the latest one's own
+        newer.MarkConnected();
+        Assert.AreEqual(new LastConnect { Request = newerRequest, HasConnected = true }, persistState.LastConnect);
         Assert.IsFalse(older.End());
         Assert.IsTrue(newer.End());
     }
@@ -292,6 +327,11 @@ public class ConnectAttemptsTest : TestAppBase
                 () => (thread.ThreadState & (ThreadState.WaitSleepJoin | ThreadState.Stopped)) != 0,
                 TimeSpan.FromSeconds(10)),
             "The thread neither waited nor ended.");
+    }
+
+    private static ConnectRequest CreateRequest(ConnectPlanId planId)
+    {
+        return new ConnectRequest { VpnProfileId = Guid.CreateVersion7(), ServerLocation = null, PlanId = planId };
     }
 
     private ConnectAttempts CreateAttempts()

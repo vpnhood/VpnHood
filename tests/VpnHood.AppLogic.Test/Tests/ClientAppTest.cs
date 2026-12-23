@@ -42,7 +42,7 @@ public class ClientAppTest : TestAppBase
 
         // ************
         // Test: With diagnose
-        await app.Connect(vpnProfile1.VpnProfileId, diagnose: true, cancellationToken: TestContext.CancellationToken);
+        await app.Api.App.Diagnose(vpnProfile1.VpnProfileId, TestCt);
         await app.WaitForState(AppConnectionState.Connected, TestCt, 10000);
         await app.Disconnect();
         await app.WaitForState(AppConnectionState.None, TestCt);
@@ -685,7 +685,7 @@ public class ClientAppTest : TestAppBase
 
         await using var app = TestAppHelper.CreateClientApp();
         var vpnProfile = app.VpnProfileService.ImportAccessKey(token.ToAccessKey());
-        await app.Connect(vpnProfile.VpnProfileId, diagnose: true, cancellationToken: TestContext.CancellationToken);
+        await app.Api.App.Diagnose(vpnProfile.VpnProfileId, TestCt);
 
 
         Assert.IsTrue(app.State.VpnProfile?.IsPremium);

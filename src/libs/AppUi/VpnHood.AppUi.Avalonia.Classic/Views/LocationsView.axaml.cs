@@ -215,8 +215,8 @@ public partial class LocationsView : UserControl, IPage
             CloseMenu(sender);
             if (ProfileOf(sender) is not { } profile)
                 return;
-            _host.GoBack();
-            await _viewModel.ConnectWithProfile(profile.VpnProfileId, isDiagnose: true, CancellationToken.None);
+            _host.GoHome();
+            await _viewModel.Diagnose(profile.VpnProfileId, CancellationToken.None);
         }
         catch (Exception ex) {
             await this.ReportError(ex, CancellationToken.None);

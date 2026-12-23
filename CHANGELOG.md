@@ -1,3 +1,8 @@
+# Latest
+
+* Fix: Diagnose repeats your last connection, with the same choice and location, so after Try Premium it tests premium, not the free servers
+* Fix: When Try Premium can't connect, its message offers Diagnose, not Try Premium again
+
 # v9.1.908
 
 * Update: The app opens faster, with no black screen between the logo and the home page #android #store

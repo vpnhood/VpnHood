@@ -2,7 +2,7 @@ using System.Net;
 using VpnHood.AppLogic.Api.App;
 using VpnHood.AppLogic.Api.WebHost.Helpers;
 using VpnHood.AppLogic.App;
-using VpnHood.Core.Client.Devices.Abstractions.UiContexts;
+using VpnHood.AppLogic.Test.Providers;
 using VpnHood.Test;
 using WatsonWebserver.Core;
 using WatsonWebserver.Lite;
@@ -38,7 +38,7 @@ public class ReconfigureTest : TestAppBase
 
         var dropQuic = !app.UserSettings.DropQuic;
         try {
-            var connectTask = app.Connect(vpnProfile.VpnProfileId, diagnose: true, cancellationToken: TestCt);
+            var connectTask = app.Api.App.Diagnose(vpnProfile.VpnProfileId, TestCt);
             await checkAsked.Task.WaitAsync(TimeSpan.FromSeconds(30), TestCt);
 
             // the start then writes the settings it read over this one. Dropping QUIC is the setting to watch:
@@ -95,7 +95,7 @@ public class ReconfigureTest : TestAppBase
         var dropQuic = !app.UserSettings.DropQuic;
         try {
             await olderWindow.Asked.WaitAsync(TimeSpan.FromSeconds(30), TestCt);
-            var newerConnect = app.Connect(vpnProfile.VpnProfileId, diagnose: true, cancellationToken: TestCt);
+            var newerConnect = app.Api.App.Diagnose(vpnProfile.VpnProfileId, TestCt);
             await checkAsked.Task.WaitAsync(TimeSpan.FromSeconds(30), TestCt);
 
             // the start then writes the settings it read over this one. Dropping QUIC is the setting to watch: the test
@@ -138,24 +138,5 @@ public class ReconfigureTest : TestAppBase
         Assert.IsNotEmpty(statesWhileBusy, "The reconfigure should have rebuilt a split filter.");
         Assert.IsTrue(statesWhileBusy.All(x => x == AppConnectionState.None),
             $"States while the rebuild ran: {string.Join(", ", statesWhileBusy)}");
-    }
-
-    // a window whose answer to whether it is in front waits for the test, as a connect asks it before the settings
-    private sealed class HeldUiContext : IUiContext
-    {
-        private readonly TaskCompletionSource _asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public Task Asked => _asked.Task;
-        public void Release() => _release.TrySetResult();
-
-        public async Task<bool> IsActive()
-        {
-            _asked.TrySetResult();
-            await _release.Task;
-            return true;
-        }
-
-        public Task<bool> IsDestroyed() => Task.FromResult(false);
     }
 }

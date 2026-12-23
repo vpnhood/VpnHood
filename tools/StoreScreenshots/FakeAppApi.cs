@@ -55,7 +55,7 @@ internal sealed class FakeAppApi(StoreFixture fixture) : IAppApi
     public Task<SplitDomains> GetSplitDomains(CancellationToken cancellationToken) => Task.FromResult(fixture.SplitDomains);
     public Task SetSplitDomains(SplitDomains value, CancellationToken cancellationToken) => throw UnmockedCalls.Record("App.SetSplitDomains");
     public Task Connect(Guid? vpnProfileId, string? serverLocation, ConnectPlanId planId, CancellationToken cancellationToken) => throw UnmockedCalls.Record("App.Connect");
-    public Task Diagnose(Guid? vpnProfileId, string? serverLocation, ConnectPlanId planId, CancellationToken cancellationToken) => throw UnmockedCalls.Record("App.Diagnose");
+    public Task Diagnose(Guid? vpnProfileId, CancellationToken cancellationToken) => throw UnmockedCalls.Record("App.Diagnose");
     public Task Disconnect(CancellationToken cancellationToken) => throw UnmockedCalls.Record("App.Disconnect");
     public Task<string> Log(CancellationToken cancellationToken) => throw UnmockedCalls.Record("App.Log");
     public Task<byte[]> PromotionImage(CancellationToken cancellationToken) => throw UnmockedCalls.Record("App.PromotionImage");

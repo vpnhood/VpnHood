@@ -66,6 +66,39 @@ public class AppApiClientTest : TestAppBase
         return http;
     }
 
+    // a UI over HTTP names the server alone, and the app repeats the failed trial, not the ordinary plan
+    [TestMethod]
+    public async Task A_diagnose_over_http_repeats_the_last_connect()
+    {
+        var token = CreateToken();
+        token.ServerToken.HostEndPoints = [VhUtils.GetFreeTcpEndPoint(IPAddress.Loopback)];
+        await using var app = TestAppHelper.CreateClientApp(CreateAppOptions());
+        var vpnProfileId = app.VpnProfileService.ImportAccessKey(token.ToAccessKey()).VpnProfileId;
+        var otherToken = CreateToken();
+        otherToken.ServerToken.HostEndPoints = token.ServerToken.HostEndPoints;
+        var otherProfileId = app.VpnProfileService.ImportAccessKey(otherToken.ToAccessKey()).VpnProfileId;
+        using var http = await CreateHttpClient(app);
+        var api = VpnHoodApiHttpFactory.Create(http);
+
+        await Assert.ThrowsAsync<Exception>(() =>
+            api.App.Connect(vpnProfileId, null, ConnectPlanId.PremiumByTrial, TestCt));
+        Assert.IsTrue((await api.App.GetState(TestCt)).HasPremiumTrialFailed);
+
+        // one answer is enough for the check before the connect, whatever this machine's network
+        app.Diagnoser.TestPingIpAddresses = [IPAddress.Loopback];
+        await Assert.ThrowsAsync<Exception>(() => api.App.Diagnose(vpnProfileId: null, TestCt));
+        var state = await api.App.GetState(TestCt);
+        Assert.AreEqual(vpnProfileId, state.VpnProfile?.VpnProfileId);
+        Assert.IsTrue(state.HasDiagnoseRequested);
+        Assert.IsTrue(state.HasPremiumTrialFailed, "The diagnose was no trial.");
+
+        // the server named is the one diagnosed, with nothing of its own to repeat
+        await Assert.ThrowsAsync<Exception>(() => api.App.Diagnose(otherProfileId, TestCt));
+        state = await api.App.GetState(TestCt);
+        Assert.AreEqual(otherProfileId, state.VpnProfile?.VpnProfileId);
+        Assert.IsFalse(state.HasPremiumTrialFailed);
+    }
+
     [TestMethod]
     public async Task Http_client_reads_and_writes_through_the_web_host()
     {

@@ -51,6 +51,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     private IDisposable? _tvUnreachableNotice;
     private bool _disposed;
     private string? _shownErrorMessage;
+    private DateTime? _shownErrorConnectTime;
     private DateTime? _ignoredSuppressTime;
     private bool _isUpdatePostponed;
     private bool _isSystemProxyClosed;
@@ -447,6 +448,13 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         RefreshPrompts(state);
     }
 
+    // The error shown may still be in the state, as its clear is on its way. By its connect too: a diagnose that
+    // repeats a failure may end with the same words before any refresh has seen the first one gone
+    private bool IsErrorShown(AppState state)
+    {
+        return state.LastError?.Message == _shownErrorMessage && state.ConnectRequestTime == _shownErrorConnectTime;
+    }
+
     // the access key's expiry, under the state (HomeConnectionInfo.getExpireDate): not for a
     // connect build without premium, and only while connected
     private void RefreshExpiry(AppState state)
@@ -537,10 +545,12 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         // it does not come back at the next start. Only by a view in its window, as one out of it, which a late
         // refresh may still reach, would show it nowhere, and the next view in a window would never have it. After the
         // account's read under way, as at a start: its words depend on it, a subscription's or a code's
-        if (state.LastError != null && state.LastError.Message != _shownErrorMessage && IsPolling &&
-            !VhApp.IsAccountReloading) {
+        if (state.LastError != null && !IsErrorShown(state) && IsPolling && !VhApp.IsAccountReloading) {
             _shownErrorMessage = state.LastError.Message;
-            var message = ErrorMessages.For(state.LastError, AppErrors.Context);
+            _shownErrorConnectTime = state.ConnectRequestTime;
+            var message = ErrorMessages.For(state.LastError,
+                AppErrors.Context with { HasPremiumTrialFailed = state.HasPremiumTrialFailed });
+
             VhApp.Api.App.ClearLastError(CancellationToken.None).Forget("Could not clear the error shown.");
             _ = host.ShowErrorMessage(message, CancellationToken.None);
         }
@@ -843,7 +853,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             return;
         }
         if (state.CanConnect)
-            await ConnectWithCurrentProfile(isDiagnose: false, cancellationToken);
+            await ConnectWithCurrentProfile(cancellationToken);
     }
 
     // Quick Launch - the Windows Store edition's entry of its own in Start: the button's connect, with the chosen
@@ -852,7 +862,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     {
         await Reload(cancellationToken);
         if (VhApp.State.CanConnect)
-            await ConnectWithCurrentProfile(isDiagnose: false, cancellationToken);
+            await ConnectWithCurrentProfile(cancellationToken);
     }
 
     // a failure goes to the caller, which shows it: logged here alone, a disconnect that failed looked done
@@ -867,18 +877,18 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     }
 
     // ConnectManager.connectWithCurrentProfile: no server chosen yet opens the servers page
-    public async Task ConnectWithCurrentProfile(bool isDiagnose, CancellationToken cancellationToken)
+    public async Task ConnectWithCurrentProfile(CancellationToken cancellationToken)
     {
         if (VhApp.VpnProfileId is not { } profileId) {
             Host?.Navigate(new LocationsView(this, Host));
             return;
         }
-        await ConnectWithProfile(profileId, isDiagnose, cancellationToken);
+        await ConnectWithProfile(profileId, cancellationToken);
     }
 
     // ConnectManager.connectWithProfile: the server's own choice of location and side, a premium
     // person always on the premium side of the automatic choice
-    public async Task ConnectWithProfile(Guid vpnProfileId, bool isDiagnose, CancellationToken cancellationToken)
+    public async Task ConnectWithProfile(Guid vpnProfileId, CancellationToken cancellationToken)
     {
         var info = VhApp.FindVpnProfileInfo(vpnProfileId);
         var selected = info?.SelectedLocationInfo;
@@ -893,7 +903,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             serverLocation = null;
         }
 
-        await ConnectWith(new ConnectRequest(vpnProfileId, serverLocation, isPremium, ConnectPlanId.Normal, isDiagnose),
+        await ConnectWith(new ConnectRequest(vpnProfileId, serverLocation, isPremium, ConnectPlanId.Normal),
             cancellationToken);
     }
 
@@ -901,7 +911,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     // asked, and the connect only when it does not.
     public async Task ConnectWith(ConnectRequest request, CancellationToken cancellationToken)
     {
-        if (request is { ServerLocation: not null, IsDiagnose: false } && ShowPromoteIfNeeded(request))
+        if (request.ServerLocation != null && ShowPromoteIfNeeded(request))
             return;
 
         await Connect(request, cancellationToken);
@@ -917,9 +927,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 
         try {
             var api = VhApp.Api;
-            var connect = request.IsDiagnose
-                ? api.App.Diagnose(request.VpnProfileId, request.ServerLocation, request.PlanId, cancellationToken)
-                : api.App.Connect(request.VpnProfileId, request.ServerLocation, request.PlanId, cancellationToken);
+            var connect = api.App.Connect(request.VpnProfileId, request.ServerLocation, request.PlanId, cancellationToken);
 
             // the profile's choice, while the connect runs. No settings save: the app's connect makes the
             // profile the one it is set to, and a save would send the settings to a VPN service still making
@@ -964,14 +972,14 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     // a server chosen in the list, or one just added by its key
     public async Task ConnectToProfile(Guid vpnProfileId, CancellationToken cancellationToken)
     {
-        await ConnectWithProfile(vpnProfileId, isDiagnose: false, cancellationToken);
+        await ConnectWithProfile(vpnProfileId, cancellationToken);
     }
 
-    public async Task Diagnose(CancellationToken cancellationToken)
+    // vpnProfileId: null for the chosen server
+    public async Task Diagnose(Guid? vpnProfileId, CancellationToken cancellationToken)
     {
         try {
-            await VhApp.Api.App.Diagnose(VhApp.UserSettings.VpnProfileId, null, ConnectPlanId.Normal,
-                cancellationToken);
+            await VhApp.Api.App.Diagnose(vpnProfileId, cancellationToken);
         }
         catch (Exception ex) {
             VhLogger.Instance.LogError(ex, "The diagnosis failed.");
@@ -996,7 +1004,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         }
 
         cancellationToken.ThrowIfCancellationRequested(); // the connect opened the servers page before it read it
-        await ConnectWithCurrentProfile(isDiagnose: false, cancellationToken);
+        await ConnectWithCurrentProfile(cancellationToken);
     }
 
     public async Task ClearReconnectRequired(CancellationToken cancellationToken)

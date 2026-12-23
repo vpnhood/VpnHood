@@ -14,6 +14,12 @@ public sealed record ErrorContext
     /// <summary>Gets a value indicating whether the person asked for a diagnosis, so a diagnosis is not offered again.</summary>
     public bool HasDiagnoseRequested { get; init; }
 
+    /// <summary>
+    /// Gets a value indicating whether the failure is of a premium trial's connect, so a diagnosis is always offered,
+    /// and the trial is not offered again.
+    /// </summary>
+    public bool HasPremiumTrialFailed { get; init; }
+
     /// <summary>Gets a value indicating whether there is a VPN profile.</summary>
     public bool HasVpnProfile { get; init; }
 

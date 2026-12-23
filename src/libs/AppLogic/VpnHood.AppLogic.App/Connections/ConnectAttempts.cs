@@ -4,8 +4,9 @@ using VpnHood.Net.Toolkit.Extensions;
 
 namespace VpnHood.AppLogic.App.Connections;
 
-// The app's connects, each numbered as it begins: the latest owns the connecting state and the app's error, and an
-// older one, which the newer one cancels, leaves the app to it. A disconnect cancels the one let in last.
+// The app's connects, each numbered as it begins: the latest owns the connecting state, the app's error and its last
+// connect, and an older one, which the newer one cancels, leaves the app to it. A disconnect cancels the one let in
+// last.
 internal sealed class ConnectAttempts(AppPersistState persistState)
 {
     // One at a time: a connect's number, let-in, writes and end, and a disconnect's cancel and an ad's extension, so
@@ -63,12 +64,16 @@ internal sealed class ConnectAttempts(AppPersistState persistState)
         return attempt.Number == Volatile.Read(ref _connectNumber);
     }
 
+    private void ThrowIfNotCurrent(Attempt attempt)
+    {
+        if (!IsCurrent(attempt))
+            throw new UserCanceledException("A newer connect has begun.");
+    }
+
     private void Activate(Attempt attempt)
     {
         lock (_lock) {
-            if (!IsCurrent(attempt))
-                throw new UserCanceledException("A newer connect has begun.");
-
+            ThrowIfNotCurrent(attempt);
             _active = attempt;
             _isConnecting = true;
         }
@@ -79,6 +84,25 @@ internal sealed class ConnectAttempts(AppPersistState persistState)
         lock (_lock) {
             if (IsCurrent(attempt))
                 persistState.ClearLastError(serviceError);
+        }
+    }
+
+    private void RecordRequest(Attempt attempt, ConnectRequest request, bool isDiagnose)
+    {
+        lock (_lock) {
+            ThrowIfNotCurrent(attempt);
+            persistState.LastClearedError = null; // it is a new connection
+            persistState.HasDiagnoseRequested = isDiagnose;
+            persistState.ConnectRequestTime = DateTime.UtcNow;
+            persistState.LastConnect = new LastConnect { Request = request };
+        }
+    }
+
+    private void MarkConnected(Attempt attempt)
+    {
+        lock (_lock) {
+            if (IsCurrent(attempt) && persistState.LastConnect is { } lastConnect)
+                persistState.LastConnect = lastConnect with { HasConnected = true };
         }
     }
 
@@ -151,6 +175,19 @@ internal sealed class ConnectAttempts(AppPersistState persistState)
         public void ClearLastError(ApiError? serviceError)
         {
             owner.ClearLastError(this, serviceError);
+        }
+
+        // What it asks for is the app's last connect from here on. Throws as Activate does once a newer connect has
+        // begun, as this one would go on to open the log and select its server over the newer one's
+        public void RecordRequest(ConnectRequest request, bool isDiagnose)
+        {
+            owner.RecordRequest(this, request, isDiagnose);
+        }
+
+        // its session came up, written only while this is the latest connect, as ClearLastError
+        public void MarkConnected()
+        {
+            owner.MarkConnected(this);
         }
 
         // its failure becomes the app's error, only while this is the latest connect, as ClearLastError

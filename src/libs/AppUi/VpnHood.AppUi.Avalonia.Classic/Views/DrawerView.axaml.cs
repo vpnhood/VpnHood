@@ -139,7 +139,7 @@ public partial class DrawerView : UserControl, IDrawer
     {
         try {
             _host.LeaveMenu();
-            await _host.ViewModel.Diagnose(CancellationToken.None);
+            await _host.ViewModel.Diagnose(vpnProfileId: null, CancellationToken.None);
         }
         catch (Exception ex) {
             await this.ReportError(ex, CancellationToken.None);

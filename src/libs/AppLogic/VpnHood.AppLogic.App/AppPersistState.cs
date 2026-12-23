@@ -1,4 +1,5 @@
 ﻿using System.Text.Json;
+using VpnHood.AppLogic.App.Connections;
 using VpnHood.Net.Toolkit.ApiClients;
 using VpnHood.Net.Toolkit.Logging;
 using VpnHood.Net.Toolkit.Storages;
@@ -22,6 +23,7 @@ internal class AppPersistState(Storage storage)
         public ApiError? LastClearedError { get; set; }
         public DateTime UpdateIgnoreTime { get; set; } = DateTime.MinValue;
         public DateTime? ConnectRequestTime { get; set; }
+        public LastConnect? LastConnect { get; set; }
         public bool HasDiagnoseRequested { get; set; }
         public int SuccessfulConnectionsCount { get; set; }
         public bool IsReconnectRequired { get; set; }
@@ -129,6 +131,17 @@ internal class AppPersistState(Storage storage)
                 return;
 
             Data.ConnectRequestTime = value;
+            Save();
+        }
+    }
+
+    public LastConnect? LastConnect {
+        get => Data.LastConnect;
+        set {
+            if (Data.LastConnect == value)
+                return;
+
+            Data.LastConnect = value;
             Save();
         }
     }

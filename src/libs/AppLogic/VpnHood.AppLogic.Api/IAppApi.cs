@@ -210,8 +210,13 @@ public interface IAppApi
     /// </exception>
     Task Connect(Guid? vpnProfileId, string? serverLocation, ConnectPlanId planId, CancellationToken cancellationToken);
 
-    /// <summary>Connects the VPN as <see cref="Connect"/> does, in the diagnose mode.</summary>
+    /// <summary>
+    /// Connects the VPN again as the last connect did, on its plan and to its server location, in the diagnose mode.
+    /// </summary>
     /// <remarks>
+    /// Where the last connect was to another VPN profile, or there is none, it connects on the ordinary plan to the
+    /// profile's location. A free connection that a rewarded ad paid for is repeated on the ordinary plan, where the
+    /// location offers one, so no second rewarded ad is asked for.
     /// It checks the server's addresses and the device's internet before it connects, and the traffic through the VPN
     /// after, so a failure tells where the trouble is; it gives the connect three times as long, and logs more. Unless the
     /// app is installing an update, it clears the last error first. A failed connect throws the app's error: the server's refusal (the app's
@@ -221,9 +226,7 @@ public interface IAppApi
     /// was, and a connect a newer one replaced. A token canceled during the internet check before the connect comes as
     /// <see cref="OperationCanceledException"/>, not as no internet.
     /// </remarks>
-    /// <param name="vpnProfileId">The VPN profile to connect with, or <see langword="null"/> for the current one.</param>
-    /// <param name="serverLocation">The server location to connect to, or <see langword="null"/> for the profile's.</param>
-    /// <param name="planId">The plan to connect on, as one a rewarded ad pays for.</param>
+    /// <param name="vpnProfileId">The VPN profile to diagnose, or <see langword="null"/> for the current one.</param>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>A task that completes once the VPN is connected.</returns>
     /// <exception cref="TimeoutException">
@@ -250,7 +253,7 @@ public interface IAppApi
     /// A disconnect ended the connect, or the person refused the system's VPN permission, as the app's
     /// <c>UserCanceledException</c>; or <paramref name="cancellationToken"/> was canceled.
     /// </exception>
-    Task Diagnose(Guid? vpnProfileId, string? serverLocation, ConnectPlanId planId, CancellationToken cancellationToken);
+    Task Diagnose(Guid? vpnProfileId, CancellationToken cancellationToken);
 
     /// <summary>Disconnects the VPN.</summary>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>

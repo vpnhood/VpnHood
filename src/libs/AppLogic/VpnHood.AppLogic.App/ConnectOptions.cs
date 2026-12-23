@@ -24,17 +24,15 @@ public class ConnectOptions
     public string? ServerLocation { get; init; }
 
     /// <summary>
-    /// Gets a value indicating whether the connect diagnoses: it checks the server's endpoints and the network before
-    /// it starts and the tunnel after, and may take three times as long (<see cref="AppOptions.ConnectTimeout"/>).
-    /// </summary>
-    public bool Diagnose { get; init; }
-
-    /// <summary>
     /// Gets a value indicating whether the connect's caller tries again if it fails, as the Windows Store edition's
     /// does after a wake: its failure is not shown, as the next try may connect, and does not set off the automatic
     /// check of the network (<see cref="AppOptions.AutoDiagnose"/>).
     /// </summary>
     public bool IsRetried { get; init; }
+
+    // A person's diagnose (IAppApi.Diagnose): the connect checks the server's endpoints and the network before it starts
+    // and the tunnel after. It repeats the last connect, so it is given no plan and no location
+    internal bool IsDiagnose { get; init; }
 
     // always on's own connect (AppAlwaysOnService), which the VPN service refuses where the plan does not
     // allow always on (ClientOptions.IsAlwaysOn); any other is a person's

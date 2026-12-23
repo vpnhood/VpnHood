@@ -103,15 +103,12 @@ internal sealed class AppApi(VpnHoodApp app) : IAppApi
             }, cancellationToken);
     }
 
-    public Task Diagnose(Guid? vpnProfileId, string? serverLocation,
-        ConnectPlanId planId, CancellationToken cancellationToken)
+    public Task Diagnose(Guid? vpnProfileId, CancellationToken cancellationToken)
     {
         return app.Connect(AppUiContext.Context,
             new ConnectOptions {
                 VpnProfileId = vpnProfileId,
-                ServerLocation = serverLocation,
-                PlanId = planId,
-                Diagnose = true
+                IsDiagnose = true
             }, cancellationToken);
     }
 

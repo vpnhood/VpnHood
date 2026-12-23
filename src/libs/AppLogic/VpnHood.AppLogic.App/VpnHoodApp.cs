@@ -53,6 +53,7 @@ using VpnHood.Net.Toolkit.Utils;
 using VpnHood.AppLogic.App.WebHosting;
 using VpnHood.Net.Toolkit.Assets;
 using VpnHood.AppLogic.Abstractions.UiContexts;
+using ConnectPlanId = VpnHood.AppLogic.Api.App.ConnectPlanId;
 
 namespace VpnHood.AppLogic.App;
 
@@ -89,6 +90,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
     private int _sessionEndCount; // counted under the state's lock
     private readonly AppOwnedProviders? _ownedProviders; // the head's providers it owns, closed after their users
     private readonly ConnectAttempts _connectAttempts;
+    private readonly ConnectRequestResolver _connectRequestResolver;
     private readonly VpnServiceOptionsBuilder _serviceOptionsBuilder;
     private readonly SessionResponseHandler _sessionResponseHandler;
     private readonly AppCulture _appCulture;
@@ -251,6 +253,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
         var vpnEngineInfo = options.VpnEngineInfo;
         _appPersistState = AppPersistState.Load(options.Storage);
         _connectAttempts = new ConnectAttempts(_appPersistState);
+        _connectRequestResolver = new ConnectRequestResolver(_appPersistState);
         _logService = logService;
 
         Config = new VpnHoodAppConfig {
@@ -897,6 +900,8 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             LogExists = _logService.Exists,
             IsDiagnosing = _appPersistState.HasDiagnoseRequested && !isIdle,
             HasDiagnoseRequested = _appPersistState.HasDiagnoseRequested,
+            HasPremiumTrialFailed = isIdle && _appPersistState.LastConnect is
+                { HasConnected: false, Request.PlanId: ConnectPlanId.PremiumByTrial },
             IsReconnectRequired = _appPersistState.IsReconnectRequired,
             ClientCountryCode = AppRegionInfo.CurrentCountryCode,
             ConnectRequestTime = _appPersistState.ConnectRequestTime,
@@ -1204,7 +1209,6 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
     /// <param name="connectOptions">The connect's options, or <see langword="null"/> for the defaults.</param>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>A task that completes once the VPN is connected.</returns>
-    /// <exception cref="EndPointDiscoveryException">A diagnosing connect found no endpoint of the server.</exception>
     /// <exception cref="VpnServiceContractException">
     /// The app and the VPN engine it bundles share no version of the VPN service's contract.
     /// </exception>
@@ -1220,10 +1224,8 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
     /// <exception cref="NoInternetException">
     /// A check after a failed connect found the device without internet.
     /// </exception>
-    /// <exception cref="NoStableVpnException">A diagnosing connect found the tunnel not working.</exception>
     /// <exception cref="InvalidOperationException">
-    /// The split by country has no IP location data, or no known country; the client connected with no session; or, on
-    /// a diagnosing connect, the access key has neither endpoints nor a real host name.
+    /// The split by country has no IP location data, or no known country; or the client connected with no session.
     /// </exception>
     /// <exception cref="NotExistsException">
     /// No VPN profile is given and none is selected, or the profile does not exist.
@@ -1326,30 +1328,26 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
     private async Task ConnectInternal1(IUiContext? uiContext, ConnectOptions connectOptions,
         ConnectAttempts.Attempt attempt, CancellationToken cancellationToken)
     {
-        // set use default vpnProfile and serverLocation
+        // the selected VPN profile where none is given
         var vpnProfileId = connectOptions.VpnProfileId ??
                               UserSettings.VpnProfileId ?? throw new NotExistsException("VpnProfile is not set.");
         var vpnProfile = VpnProfileService.Get(vpnProfileId);
 
         try {
             var vpnProfileInfo = VpnProfileService.GetInfo(vpnProfileId);
-            var serverLocation =
-                connectOptions.ServerLocation ?? vpnProfileInfo.SelectedLocationInfo?.ServerLocation;
+            var request = _connectRequestResolver.Resolve(connectOptions, vpnProfileInfo);
 
             // set timeout
             var timeoutToken = attempt.StartTimeout(
-                connectOptions.Diagnose ? Config.ConnectTimeout * 3 : Config.ConnectTimeout);
+                connectOptions.IsDiagnose ? Config.ConnectTimeout * 3 : Config.ConnectTimeout);
 
             // create cancellationToken after disconnecting previous connection
             using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutToken);
 
-            // reset connection state
-            _appPersistState.LastClearedError = null; // it is a new connection
-            _appPersistState.HasDiagnoseRequested = connectOptions.Diagnose;
-            _appPersistState.ConnectRequestTime = DateTime.UtcNow;
+            // this is the app's last connect from here on
+            attempt.RecordRequest(request, connectOptions.IsDiagnose);
             FireConnectionStateChanged();
 
-            //logOptions.
             VhLogger.Instance.LogDebug("Starting the log service...");
             _logService.Start(UserSettings.GetLogOptions(Config.LogServiceOptions, Descriptor.IsDebugMode));
 
@@ -1357,14 +1355,14 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             // a person, always on, or the reconnect after a wake (Retried)
             VhLogger.Instance.LogInformation(
                 "Connection requested. ProfileId: {ProfileId}, ServerLocation: {ServerLocation}, Plan: {Plan}, Diagnose: {Diagnose}, AlwaysOn: {AlwaysOn}, Retried: {Retried}",
-                connectOptions.VpnProfileId, connectOptions.ServerLocation, connectOptions.PlanId,
-                connectOptions.Diagnose, connectOptions.IsAlwaysOn, connectOptions.IsRetried);
+                request.VpnProfileId, request.ServerLocation, request.PlanId,
+                connectOptions.IsDiagnose, connectOptions.IsAlwaysOn, connectOptions.IsRetried);
 
             // set the current profile only if it has been updated to avoid unnecessary new config time
             if (vpnProfile.VpnProfileId != UserSettings.VpnProfileId ||
-                serverLocation != vpnProfileInfo.SelectedLocationInfo?.ServerLocation) {
+                request.ServerLocation != vpnProfileInfo.SelectedLocationInfo?.ServerLocation) {
                 vpnProfile = VpnProfileService.Update(vpnProfileId,
-                    new VpnProfileUpdateParams { SelectedLocation = serverLocation });
+                    new VpnProfileUpdateParams { SelectedLocation = request.ServerLocation });
                 UserSettings.VpnProfileId = vpnProfile.VpnProfileId;
                 Settings.Save();
             }
@@ -1377,7 +1375,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             VhLogger.Instance.LogInformation("UserAgent: {UserAgent}", AppServices.TrackerService.UserAgent);
             VhLogger.Instance.LogInformation("UserSettings: {UserSettings}",
                 JsonSerializer.Serialize(UserSettings, new JsonSerializerOptions { WriteIndented = true }));
-            if (connectOptions.Diagnose)
+            if (connectOptions.IsDiagnose)
                 VhLogger.Instance.LogInformation("CountryCode: {CountryCode}", AppRegionInfo.CurrentRegion.Name);
 
             // request features for the first time
@@ -1386,12 +1384,11 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
 
             // connect
             VhLogger.Instance.LogInformation("Client is Connecting ...");
-            await ConnectInternal2(uiContext, vpnProfile.Token,
-                    serverLocation: serverLocation,
-                    planId: connectOptions.PlanId,
+            await ConnectInternal2(uiContext, vpnProfile.Token, request,
                     accessCode: vpnProfile.AccessCode,
                     allowUpdateToken: true,
                     allowAccessCodeRepair: true,
+                    isDiagnose: connectOptions.IsDiagnose,
                     isAlwaysOn: connectOptions.IsAlwaysOn,
                     attempt: attempt,
                     cancellationToken: linkedCts.Token)
@@ -1415,7 +1412,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             // a try its caller makes again, whose error nobody sees: the check only words that error, and holds
             // the next try; nor where the caller canceled, as each probe failed for the cancel, which came back as
             // no internet
-            if (Config.AutoDiagnose && !_appPersistState.HasDiagnoseRequested && !connectOptions.IsRetried &&
+            if (Config.AutoDiagnose && !connectOptions.IsDiagnose && !connectOptions.IsRetried &&
                 !cancellationToken.IsCancellationRequested &&
                 ex is not UserCanceledException && ex is not SessionException && ex is not LocalNetworkNotAllowedException) {
                 VhLogger.Instance.LogDebug("Start checking client network...");
@@ -1428,11 +1425,11 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
         }
     }
 
-    private async Task ConnectInternal2(IUiContext? uiContext, Token token, string? serverLocation,
-        Api.App.ConnectPlanId planId, string? accessCode, bool allowUpdateToken, bool allowAccessCodeRepair,
-        bool isAlwaysOn, ConnectAttempts.Attempt attempt, CancellationToken cancellationToken)
+    private async Task ConnectInternal2(IUiContext? uiContext, Token token, ConnectRequest request,
+        string? accessCode, bool allowUpdateToken, bool allowAccessCodeRepair, bool isDiagnose, bool isAlwaysOn,
+        ConnectAttempts.Attempt attempt, CancellationToken cancellationToken)
     {
-        var profileInfo = CurrentVpnProfileInfo ?? throw new NotExistsException("VpnProfile is not set.");
+        var profileInfo = VpnProfileService.GetInfo(request.VpnProfileId);
 
         try {
             // show token info
@@ -1451,8 +1448,8 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
             // a relay in front of the server, which the options below take as the server's address
             await AppServices.StarlinkService.PrepareForConnect(uiContext, profileInfo, cancellationToken).Vhc();
 
-            var serviceOptions = await _serviceOptionsBuilder.BuildForConnect(profileInfo, token, serverLocation,
-                accessCode, planId, isAlwaysOn, cancellationToken).Vhc();
+            var serviceOptions = await _serviceOptionsBuilder.BuildForConnect(profileInfo, token,
+                request.ServerLocation, accessCode, request.PlanId, isAlwaysOn, cancellationToken).Vhc();
 
             // the local network, where the server or the proxies are on it, before the VPN service tries them
             await AppServices.LocalNetworkService.EnsureAllowedForConnect(uiContext, profileInfo, token,
@@ -1460,21 +1457,21 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
 
             VhLogger.Instance.LogDebug(
                 "Launching VpnService ... DiagnoseMode: {DiagnoseMode}, AutoDiagnose: {AutoDiagnose}",
-                _appPersistState.HasDiagnoseRequested, Config.AutoDiagnose);
+                isDiagnose, Config.AutoDiagnose);
 
-            // start to diagnose if requested
-            if (_appPersistState.HasDiagnoseRequested) {
+            // a diagnose checks the server and the network before the start, and the tunnel after
+            if (isDiagnose) {
                 var hostEndPoints = await EndPointResolver
                     .ResolveHostEndPoints(token.ServerToken, UserSettings.EndPointStrategy.ToEngine(), cancellationToken).Vhc();
                 await Diagnoser.CheckEndPoints(hostEndPoints, cancellationToken).Vhc();
                 await Diagnoser.CheckPureNetwork(cancellationToken).Vhc();
-                await _vpnServiceManager.Start(uiContext, serviceOptions, cancellationToken).Vhc();
-                await Diagnoser.CheckVpnNetwork(cancellationToken).Vhc();
             }
+
             // start client
-            else {
-                await _vpnServiceManager.Start(uiContext, serviceOptions, cancellationToken).Vhc();
-            }
+            await _vpnServiceManager.Start(uiContext, serviceOptions, cancellationToken).Vhc();
+            attempt.MarkConnected(); // before the tunnel's check, whose failure is no failure to connect
+            if (isDiagnose)
+                await Diagnoser.CheckVpnNetwork(cancellationToken).Vhc();
 
             // the start may have written the settings read above over a reconfigure that came meanwhile
             if (attempt.IsReconfiguredSinceSettingsRead)
@@ -1510,12 +1507,11 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
                 // next press takes the next turn.
                 var repairedProfile = VpnProfileService.FindById(profileInfo.VpnProfileId) ??
                                       throw new NotExistsException("The repaired profile has disappeared.");
-                await ConnectInternal2(uiContext, token,
-                        serverLocation: serverLocation,
-                        planId: planId,
+                await ConnectInternal2(uiContext, token, request,
                         accessCode: repairedProfile.AccessCode,
                         allowUpdateToken: false,
                         allowAccessCodeRepair: false,
+                        isDiagnose: isDiagnose,
                         isAlwaysOn: isAlwaysOn,
                         attempt: attempt,
                         cancellationToken: cancellationToken)
@@ -1534,12 +1530,11 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
                 _errorReporter.ReportError(ex,
                     "Could not establish the connection. Reconnecting using the new token...");
                 token = VpnProfileService.GetToken(token.TokenId);
-                await ConnectInternal2(uiContext, token,
-                        serverLocation: serverLocation,
-                        planId: planId,
+                await ConnectInternal2(uiContext, token, request,
                         accessCode: accessCode,
                         allowUpdateToken: false,
                         allowAccessCodeRepair: allowAccessCodeRepair,
+                        isDiagnose: isDiagnose,
                         isAlwaysOn: isAlwaysOn,
                         attempt: attempt,
                         cancellationToken: cancellationToken)

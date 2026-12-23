@@ -40,6 +40,7 @@ public class TestAccessManager : FileAccessManager
     public UserReview? UserReview { get; set; }
     public bool? AllowAnonymousTracker { get; private set; } // as the last session's hello said
     public ClientInfo? LastClientInfo { get; private set; } // as the last session's hello said
+    public ConnectPlanId? LastPlanId { get; set; } // as the last session's hello said
 
     // the protocol a new session gets in place of its hello's, as an older client's session would have
     public int? SessionProtocolVersion { get; set; }
@@ -142,6 +143,7 @@ public class TestAccessManager : FileAccessManager
         UserReview = sessionRequestEx.UserReview;
         AllowAnonymousTracker = sessionRequestEx.AllowAnonymousTracker;
         LastClientInfo = sessionRequestEx.ClientInfo;
+        LastPlanId = sessionRequestEx.PlanId;
 
         if (!sessionRequestEx.AllowRedirect)
             return ret;

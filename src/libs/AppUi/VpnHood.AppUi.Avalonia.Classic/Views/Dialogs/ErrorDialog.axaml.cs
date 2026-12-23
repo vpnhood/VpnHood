@@ -83,7 +83,7 @@ public partial class ErrorDialog : DialogBase
                 return;
 
             if (VhApp.VpnProfileId is { } profileId)
-                await _host.ViewModel.ConnectWithProfile(profileId, isDiagnose: false, CancellationToken.None);
+                await _host.ViewModel.ConnectWithProfile(profileId, CancellationToken.None);
         }
         catch (Exception ex) {
             await this.ReportError(ex, CancellationToken.None);
@@ -94,7 +94,7 @@ public partial class ErrorDialog : DialogBase
     {
         try {
             Close();
-            await _host.ViewModel.Diagnose(CancellationToken.None);
+            await _host.ViewModel.Diagnose(vpnProfileId: null, CancellationToken.None);
         }
         catch (Exception ex) {
             await this.ReportError(ex, CancellationToken.None);

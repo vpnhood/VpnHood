@@ -29,14 +29,12 @@ public static class VpnHoodAppExtensions
 
         public Task Connect(Guid? vpnProfileId,
             CancellationToken cancellationToken,
-            ConnectPlanId planId = ConnectPlanId.Normal,
-            bool diagnose = false)
+            ConnectPlanId planId = ConnectPlanId.Normal)
         {
             // the window as the API passes it: the one the test has set, if any
             return app.Connect(AppUiContext.Context, new ConnectOptions {
                 VpnProfileId = vpnProfileId,
-                PlanId = planId,
-                Diagnose = diagnose
+                PlanId = planId
             }, cancellationToken);
         }
 

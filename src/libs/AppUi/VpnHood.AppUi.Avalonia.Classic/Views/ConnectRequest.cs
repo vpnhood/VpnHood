@@ -11,5 +11,4 @@ public sealed record ConnectRequest(
     string? ServerLocation,
     bool IsPremium,
     ConnectPlanId PlanId,
-    bool IsDiagnose = false,
     bool GoToHome = true);

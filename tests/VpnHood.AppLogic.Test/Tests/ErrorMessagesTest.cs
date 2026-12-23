@@ -17,7 +17,10 @@ public class ErrorMessagesTest
         private readonly Dictionary<string, string> _files = new() {
             ["locales/en.json"] = """
                 { "UNREACHABLE_SERVER_MESSAGE": "No server", "REWARDED_AD_SHOW_ERROR_MSG": "No ad",
-                  "LOCAL_NETWORK_NOT_ALLOWED_MSG": "Allow it", "CONNECTION_TIMEOUT_MSG": "Too slow" }
+                  "LOCAL_NETWORK_NOT_ALLOWED_MSG": "Allow it", "CONNECTION_TIMEOUT_MSG": "Too slow",
+                  "UNREACHABLE_SERVER_LOCATION_MESSAGE": "No server here",
+                  "UNREACHABLE_SERVER_LOCATION_MESSAGE_WITH_TRY_PREMIUM": "No free server, try premium",
+                  "UNREACHABLE_SERVER_LOCATION_MESSAGE_WITH_CHANGE_TO_AUTO": "No server here, try auto" }
                 """,
             ["locales/fa.json"] = """
                 { "UNREACHABLE_SERVER_MESSAGE": "سروری نیست", "REWARDED_AD_SHOW_ERROR_MSG": "تبلیغی نیست",
@@ -68,6 +71,42 @@ public class ErrorMessagesTest
 
         var cannotAsk = ErrorMessages.For(Error(ExceptionType.LocalNetworkNotAllowed), new ErrorContext());
         Assert.IsEmpty(Dialog(cannotAsk).Actions);
+    }
+
+    // The trial's own failure offered the trial again, and no diagnosis: nothing told the person what was wrong. A
+    // diagnosis is offered whatever failed, but on what the diagnosis itself reports
+    [TestMethod]
+    [DataRow(ExceptionType.UnreachableServerLocation, true, "No server here", new[] { ErrorAction.Diagnose })]
+    [DataRow(ExceptionType.UnreachableServerLocation, false, "No server here, try auto",
+        new[] { ErrorAction.ChangeServerToAuto, ErrorAction.Diagnose })]
+    [DataRow(ExceptionType.UnreachableServer, true, "No server", new[] { ErrorAction.Diagnose })]
+    [DataRow(ExceptionType.Session, true, "The app's own message", new[] { ErrorAction.Diagnose })]
+    public async Task A_failed_trial_offers_a_diagnosis_and_no_other_trial(ExceptionType exceptionType,
+        bool isAutoLocation, string text, ErrorAction[] actions)
+    {
+        await Strings.InitAsync(new WordsStore(), CancellationToken.None);
+        var error = Error(exceptionType);
+        error.Data["IsAutoLocation"] = isAutoLocation.ToString();
+        var context = new ErrorContext { HasVpnProfile = true, CanTryPremium = true, HasPremiumTrialFailed = true };
+
+        var failedTrial = Dialog(ErrorMessages.For(error, context));
+        Assert.AreEqual(text, failedTrial.Text);
+        CollectionAssert.AreEqual(actions, failedTrial.Actions.ToArray());
+
+        var diagnosed = Dialog(ErrorMessages.For(error, context with { HasDiagnoseRequested = true }));
+        CollectionAssert.DoesNotContain(diagnosed.Actions.ToArray(), ErrorAction.Diagnose);
+    }
+
+    [TestMethod]
+    public async Task Unreachable_free_servers_still_offer_the_trial()
+    {
+        await Strings.InitAsync(new WordsStore(), CancellationToken.None);
+        var error = Error(ExceptionType.UnreachableServerLocation);
+        error.Data["IsAutoLocation"] = bool.TrueString;
+
+        var dialog = Dialog(ErrorMessages.For(error, new ErrorContext { HasVpnProfile = true, CanTryPremium = true }));
+        Assert.AreEqual("No free server, try premium", dialog.Text);
+        CollectionAssert.AreEqual(new[] { ErrorAction.TryPremium }, dialog.Actions.ToArray());
     }
 
     // An HttpClient's timeout ends its request as a cancel, which the messages took for the person's own and showed

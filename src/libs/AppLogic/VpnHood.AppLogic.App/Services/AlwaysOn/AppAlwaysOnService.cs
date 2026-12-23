@@ -20,11 +20,13 @@ namespace VpnHood.AppLogic.App.Services.AlwaysOn;
 // boot). It connects at the app's start, before anyone signs in, and sorts why a session ended, whichever
 // connect began it: a failure to reach a working server, or a VPN adapter that stopped on its own, is tried
 // again after a pause that grows, and anything else stops it - a refused key, a used-up quota, a plan that
-// does not allow it, an error nobody thought of - and so does a person's disconnect. A stop stands until a
-// person connects or the service restarts, and one by an error also until the plan changes. A revoke,
-// another app taking the tunnel, stands across a restart too (AppPersistState.IsVpnServiceRevoked), or two
-// apps with always on would take the tunnel from each other in turn. Its own connect gives way to anything
-// that came after it chose to connect, so it never undoes a person's connect or disconnect.
+// does not allow it, an error nobody thought of - and so does a person's disconnect. A stop by an error stands
+// until a person connects, the plan changes or the service restarts. A person's disconnect stands across the
+// service's restarts too, an update's say, until a person connects or the device boots again
+// (AppPersistState.PersonDisconnectBootId). A revoke, another app taking the tunnel, stands across a boot as well
+// (AppPersistState.IsVpnServiceRevoked), or two apps with always on would take the tunnel from each other in turn.
+// Its own connect gives way to anything that came after it chose to connect, so it never undoes a person's
+// connect or disconnect.
 internal sealed class AppAlwaysOnService : IDisposable
 {
     private static readonly TimeSpan MaxRetryPause = TimeSpan.FromDays(49); // under Task.Delay's most, 49.7 days
@@ -32,6 +34,7 @@ internal sealed class AppAlwaysOnService : IDisposable
     private readonly AppAlwaysOnOptions _options;
     private readonly TimeSpan[] _retryPauses; // the head's, as they were at the start
     private readonly AppPersistState _persistState;
+    private readonly string? _bootId; // the device's boot, null where it is not known
     private readonly Lock _lock = new();
     private CancellationTokenSource _retryCts = new();
     private int _connectNumber; // the latest connect's, whichever began it
@@ -48,13 +51,14 @@ internal sealed class AppAlwaysOnService : IDisposable
     private bool _disposed;
 
     // throws ArgumentException for no pauses, or a negative one, which a retry would meet only at its first failure
-    public AppAlwaysOnService(VpnHoodApp app, AppAlwaysOnOptions options, AppPersistState persistState)
+    public AppAlwaysOnService(VpnHoodApp app, AppAlwaysOnOptions options, AppPersistState persistState, string? bootId)
     {
         _retryPauses = [.. options.RetryPauses];
         ValidateRetryPauses(_retryPauses);
         _app = app;
         _options = options;
         _persistState = persistState;
+        _bootId = bootId;
         app.VpnProfileService.Changed += VpnProfileService_Changed;
     }
 
@@ -87,7 +91,7 @@ internal sealed class AppAlwaysOnService : IDisposable
         }
     }
 
-    // The app's start: connect, unless a revoke stands. The VPN service's last word comes first: a revoke whose end
+    // The app's start: connect, unless an earlier stop stands. The VPN service's last word comes first: a revoke whose end
     // came after the app before this one had closed was never seen, and stands all the same. A teardown still under
     // way, the one before this app's, or a status the manager could not read, which it holds as one, is resolved first
     public void Start(ConnectionInfo lastWord)
@@ -97,12 +101,8 @@ internal sealed class AppAlwaysOnService : IDisposable
             if (!IsOn || _disposed)
                 return;
 
-            // the settings, applied as the app was built, may have stopped it for the revoke already
-            if (_persistState.IsVpnServiceRevoked) {
-                if (_status != AlwaysOnStatus.Stopped)
-                    Stop(new VpnServiceRevokedException().ToApiError(), plan: null);
+            if (StopForEarlierStop())
                 return;
-            }
 
             if (lastWord.ClientState is ClientState.Disconnecting) {
                 // on the thread pool, as the manager's stop goes on its own locks, not under this one
@@ -149,10 +149,8 @@ internal sealed class AppAlwaysOnService : IDisposable
             }
 
             NoteRevoke(endWord);
-            if (_persistState.IsVpnServiceRevoked) {
-                Stop(new VpnServiceRevokedException().ToApiError(), plan: null);
+            if (StopForEarlierStop())
                 return;
-            }
         }
 
         VhLogger.Instance.LogInformation("Always on connects once the VPN service's teardown has ended.");
@@ -183,11 +181,11 @@ internal sealed class AppAlwaysOnService : IDisposable
     }
 
     // The start's decision made again after its pause. A connect, a disconnect or the switch turned off since cancels
-    // it, and one that comes after the pause takes the decision over
+    // it, and one that comes after the pause takes the decision over. It yields as RetryAfter does
     private async Task DecideAgainAfter(TimeSpan pause, int decisionNumber, CancellationToken cancellationToken)
     {
         try {
-            await Task.Delay(pause, cancellationToken).Vhc();
+            await Task.Delay(pause, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         }
         catch (OperationCanceledException) {
             return;
@@ -222,6 +220,7 @@ internal sealed class AppAlwaysOnService : IDisposable
                 _stoppedPlan = null;
                 _retryCount = 0;
                 if (IsSupported) {
+                    SavePersonDisconnect(null);
                     _persistState.IsVpnServiceRevoked = false;
                     _persistState.VpnServiceRevokeClearedTime = DateTime.UtcNow; // the service's stamps lag behind it
                 }
@@ -314,7 +313,7 @@ internal sealed class AppAlwaysOnService : IDisposable
         NoteRevoke(FindRevoke(word));
     }
 
-    // a person's disconnect, which stops always on until a person connects or the service restarts
+    // a person's disconnect, which stops always on until a person connects or the device boots again
     public void PersonDisconnecting()
     {
         lock (_lock) {
@@ -322,9 +321,40 @@ internal sealed class AppAlwaysOnService : IDisposable
             _startDecisionNumber++;
             _isConnecting = false;
             _sessionTime = null;
-            if (IsOn)
-                Stop(error: null, plan: null);
+            if (!IsOn)
+                return;
+
+            Stop(error: null, plan: null);
+            SavePersonDisconnect(_bootId);
         }
+    }
+
+    // Under the lock. The disconnect, or the settings' change, goes on where it cannot be saved, on a full disk say
+    private void SavePersonDisconnect(string? bootId)
+    {
+        VhInvoker.TryInvoke("save the person's disconnect", LogLevel.Warning,
+            () => _persistState.PersonDisconnectBootId = bootId);
+    }
+
+    // Under the lock, with always on on. A stop from before this start that still stands: a revoke, or a person's
+    // disconnect since the device booted. Already stopped where the settings, applied as the app was built, came first
+    private bool StopForEarlierStop()
+    {
+        var isPersonDisconnected = _bootId != null && _persistState.PersonDisconnectBootId == _bootId;
+        if (!_persistState.IsVpnServiceRevoked && !isPersonDisconnected)
+            return false;
+
+        if (_status == AlwaysOnStatus.Stopped)
+            return true;
+
+        if (_persistState.IsVpnServiceRevoked) {
+            Stop(new VpnServiceRevokedException().ToApiError(), plan: null);
+            return true;
+        }
+
+        VhLogger.Instance.LogInformation("Always on stays off: a person disconnected since the device booted.");
+        Stop(error: null, plan: null);
+        return true;
     }
 
     // The switch, and which profile is chosen, which may be another plan. Switched off, nothing waits, and a
@@ -343,11 +373,11 @@ internal sealed class AppAlwaysOnService : IDisposable
                 _error = null;
                 _stoppedPlan = null;
                 _retryCount = 0;
+                SavePersonDisconnect(null);
                 return;
             }
 
-            if (_persistState.IsVpnServiceRevoked && _status != AlwaysOnStatus.Stopped)
-                Stop(new VpnServiceRevokedException().ToApiError(), plan: null);
+            StopForEarlierStop();
         }
 
         TryAfterPlanChange();
@@ -486,10 +516,11 @@ internal sealed class AppAlwaysOnService : IDisposable
         return new Plan(profileInfo?.VpnProfileId, profileInfo?.TokenId, accessCode, profileInfo?.IsPremium == true);
     }
 
+    // Begun under the lock, so it yields even for a pause of zero: the connect never runs inside that lock
     private async Task RetryAfter(TimeSpan pause, CancellationToken cancellationToken)
     {
         try {
-            await Task.Delay(pause, cancellationToken).Vhc();
+            await Task.Delay(pause, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         }
         catch (OperationCanceledException) {
             return;

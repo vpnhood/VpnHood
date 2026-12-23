@@ -117,7 +117,7 @@ vhclient status
 | `vhclient disconnect` | Drops the tunnel. The service keeps running. |
 | `vhclient status [--json] [--watch]` | What the app is doing, and a newer version on its way: downloading, waiting for the VPN to disconnect, installing. |
 | `vhclient locations [--profile P] [--json]` | The server locations a profile offers. |
-| `vhclient always-on [on\|off]` | Connects when the service starts, before anyone signs in, and again after a failure to reach a server, waiting longer each time; a refused key, a used-up quota or a disconnect stops it until the next connect. Bare, it says which; `status` says what it is doing. |
+| `vhclient always-on [on\|off]` | Connects when the service starts, before anyone signs in, and again after a failure to reach a server, waiting longer each time; a refused key or a used-up quota stops it until the next connect, and a disconnect until the next connect or reboot, through the service's restarts too, as an update's. Bare, it says which; `status` says what it is doing. |
 | `vhclient kill-switch [off\|until-disconnect\|lockdown]` | Lets nothing out but the VPN tunnel: from a connect until a disconnect, through a crash and a reboot, or with `lockdown` after a disconnect too. Bare, it says which. `sudo vhclient kill-switch off` lifts the block with the service stopped too. |
 | `vhclient profile list [--json]` *(CLIENT only)* | Profiles on this device; `*` marks the one connect uses. |
 | `vhclient profile add <access-key>` *(CLIENT only)* | Adds a profile from an access key, or from the path of a file holding one. |

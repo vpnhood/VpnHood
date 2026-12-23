@@ -29,6 +29,7 @@ internal class AppPersistState(Storage storage)
         public bool IsReconnectRequired { get; set; }
         public bool IsVpnServiceRevoked { get; set; }
         public DateTime? VpnServiceRevokeClearedTime { get; set; }
+        public string? PersonDisconnectBootId { get; set; }
     }
 
     public int SuccessfulConnectionsCount {
@@ -120,6 +121,19 @@ internal class AppPersistState(Storage storage)
                 return;
 
             Data.VpnServiceRevokeClearedTime = value;
+            Save();
+        }
+    }
+
+    // The device's boot (IDevice.BootId) in which a person's disconnect stopped always on, until a person connects or turns
+    // it off. Kept, as an update installs once the VPN is disconnected, and its restart of the service would connect again.
+    public string? PersonDisconnectBootId {
+        get => Data.PersonDisconnectBootId;
+        set {
+            if (Data.PersonDisconnectBootId == value)
+                return;
+
+            Data.PersonDisconnectBootId = value;
             Save();
         }
     }

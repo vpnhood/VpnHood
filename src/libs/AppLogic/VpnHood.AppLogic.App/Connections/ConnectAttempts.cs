@@ -6,13 +6,14 @@ namespace VpnHood.AppLogic.App.Connections;
 
 // The app's connects, each numbered as it begins: the latest owns the connecting state, the app's error and its last
 // connect, and an older one, which the newer one cancels, leaves the app to it. A disconnect cancels the one let in
-// last.
+// last, and a person's also refuses those begun before it that still wait to be let in.
 internal sealed class ConnectAttempts(AppPersistState persistState)
 {
     // One at a time: a connect's number, let-in, writes and end, and a disconnect's cancel and an ad's extension, so
     // those two never call on a source an end disposed. The counts are read without it
     private readonly Lock _lock = new();
     private int _connectNumber; // the latest connect's
+    private int _refusedNumber; // the latest connect's as a person last disconnected, not let in any more
     private int _runningCount; // the connects begun and not yet ended
     private int _settingsRevision; // one more at each reconfigure's start
     private volatile bool _isConnecting; // the latest connect was let in and has not ended
@@ -52,6 +53,13 @@ internal sealed class ConnectAttempts(AppPersistState persistState)
             return _active?.Cancel() ?? Task.CompletedTask;
     }
 
+    // A person's disconnect's: a connect that still waits, for a disconnect under way say, has nothing yet to cancel
+    public void RefuseWaiting()
+    {
+        lock (_lock)
+            _refusedNumber = _connectNumber;
+    }
+
     // an ad the session waits for may outlast a connect's own time
     public void ExtendActiveTimeout(TimeSpan timeout)
     {
@@ -74,6 +82,9 @@ internal sealed class ConnectAttempts(AppPersistState persistState)
     {
         lock (_lock) {
             ThrowIfNotCurrent(attempt);
+            if (attempt.Number == _refusedNumber)
+                throw new UserCanceledException("A disconnect came before the connect started.");
+
             _active = attempt;
             _isConnecting = true;
         }
@@ -149,8 +160,8 @@ internal sealed class ConnectAttempts(AppPersistState persistState)
         public bool IsReconfiguredSinceSettingsRead =>
             Volatile.Read(ref owner._settingsRevision) != _settingsRevision;
 
-        // Let in once a disconnect under way has ended. A newer connect begun meanwhile takes over: this one throws
-        // UserCanceledException, and leaves the app to it
+        // Let in once a disconnect under way has ended. A newer connect begun meanwhile takes over, and a person's
+        // disconnect meanwhile ends it: this one throws UserCanceledException
         public void Activate()
         {
             owner.Activate(this);

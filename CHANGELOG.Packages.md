@@ -497,3 +497,5 @@
 * Feature: AccessUsage.TrafficOverheadFactor (VpnHood.Core.Common) tells the client the factor its server counts with
 * Feature: TrafficMeter.OverheadFactor and NetworkTraffic (VpnHood.Core.Tunneling) give a session's traffic with the network's overhead
 * Update: ISessionStatus.SessionTraffic, CycleTraffic and TotalTraffic (VpnHood.Core.Client), and the app logic's, count the session with the server's factor, as the server bills it; Speed is the tunnel's, as before
+* Fix: VpnHoodApp.Disconnect (VpnHood.AppLogic.App) stops always on through the service's restarts too, as an update's, until a person connects or the device boots again, where the service's next start connected again; and it ends a connect that still waits for a disconnect under way, which connected after it
+* Feature: IDevice.BootId (VpnHood.Core.Client.Devices.Abstractions), null by default, gives an ID of the device's current boot, by which VpnHoodApp keeps that stop; LinuxDevice and WindowsDevice give theirs

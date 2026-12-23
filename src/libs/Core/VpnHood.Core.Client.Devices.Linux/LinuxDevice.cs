@@ -1,10 +1,12 @@
 ﻿using System.Runtime.InteropServices;
+using Microsoft.Extensions.Logging;
 using VpnHood.Core.Client.Devices.Abstractions;
 using VpnHood.Core.Client.Devices.Abstractions.UiContexts;
 using VpnHood.Core.Client.VpnServices.Abstractions;
 using VpnHood.Core.Client.VpnServices.Abstractions.Messaging;
 using VpnHood.Net.Quic.MsQuic;
 using VpnHood.Net.Toolkit.Extensions;
+using VpnHood.Net.Toolkit.Logging;
 
 namespace VpnHood.Core.Client.Devices.Linux;
 
@@ -57,6 +59,10 @@ public class LinuxDevice(string storageFolder, string vpnHostPath, bool isGatewa
     public bool IsAlwaysOnSupported => true;
 
     /// <inheritdoc/>
+    /// <remarks>It is the kernel's (<c>/proc/sys/kernel/random/boot_id</c>), a container's its host's.</remarks>
+    public string? BootId { get; } = ReadBootId();
+
+    /// <inheritdoc/>
     public IVpnKillSwitch KillSwitch { get; } = new LinuxVpnKillSwitch(owner: storageFolder) { IsGateway = isGateway };
 
     /// <inheritdoc/>
@@ -102,6 +108,18 @@ public class LinuxDevice(string storageFolder, string vpnHostPath, bool isGatewa
             await LinuxGatewayCheck.Run(cancellationToken).Vhc();
 
         await _vpnHostProcess.Start(cancellationToken).Vhc();
+    }
+
+    private static string? ReadBootId()
+    {
+        try {
+            // parsed, as an empty one, a masked file's in a container, would match at every boot
+            return Guid.Parse(File.ReadAllText("/proc/sys/kernel/random/boot_id")).ToString();
+        }
+        catch (Exception ex) {
+            VhLogger.Instance.LogWarning(ex, "Could not read the machine's boot ID.");
+            return null;
+        }
     }
 
     /// <summary>Gets the VPN service's folder in the app's storage, where the VPN host finds it too.</summary>

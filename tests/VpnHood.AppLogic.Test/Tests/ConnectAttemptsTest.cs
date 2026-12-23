@@ -58,6 +58,24 @@ public class ConnectAttemptsTest : TestAppBase
         Assert.IsTrue(newerAttempt.End());
     }
 
+    // A person's disconnect found nothing to cancel of a connect that still waited to be let in, which connected after it
+    [TestMethod]
+    public void A_persons_disconnect_refuses_the_connects_begun_before_it_alone()
+    {
+        var attempts = CreateAttempts();
+        var waiting = attempts.Begin();
+        attempts.RefuseWaiting();
+        Assert.ThrowsExactly<UserCanceledException>(waiting.Activate);
+        Assert.IsFalse(attempts.IsConnecting);
+        Assert.IsTrue(waiting.End());
+
+        // one begun after it is let in
+        var next = attempts.Begin();
+        next.Activate();
+        Assert.IsTrue(attempts.IsConnecting);
+        Assert.IsTrue(next.End());
+    }
+
     // An older connect's write after its failure, its error say, could come after a newer connect had begun, and take
     // that one's state. A connect writes only while it is the latest, checked with the write
     [TestMethod]

@@ -50,6 +50,13 @@ public interface IDevice : IDisposable
     bool IsAlwaysOnSupported { get; }
 
     /// <summary>
+    /// Gets an ID of the device's current boot, the same until the device boots again, by which a person's disconnect
+    /// stops always-on across the service's restarts where the app keeps it itself (<see cref="IsAlwaysOnSupported"/>);
+    /// <see langword="null"/>, the default, where it is not known.
+    /// </summary>
+    string? BootId => null;
+
+    /// <summary>
     /// Gets the kill switch's block, where the device has one, as a desktop's service; otherwise,
     /// <see langword="null"/>. The device holds it, as it outlives each connection's VPN service, whose host controls
     /// the same block through a controller of its own.

@@ -399,7 +399,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
         if (options.AccountProvider?.AuthenticationProvider is { UserId: null })
             VpnProfileService.ReleaseAccessCodes();
 
-        _alwaysOnService = new AppAlwaysOnService(this, options.AlwaysOnOptions, _appPersistState);
+        _alwaysOnService = new AppAlwaysOnService(this, options.AlwaysOnOptions, _appPersistState, _device.BootId);
         _killSwitchService = killSwitch != null ? new AppKillSwitchService(this, killSwitch) : null;
         _sessionEndWatcher = new SessionEndWatcher(
             connectionEnded: () => _killSwitchService?.SessionEnded(),
@@ -1244,18 +1244,24 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
         var stopwatch = Stopwatch.StartNew(); // a failed connect's report tells how long it ran
         connectOptions ??= new ConnectOptions();
 
-        // always on's own connect gives way to what came after it chose to connect
-        if (_alwaysOnService.BeginConnect(connectOptions.IsAlwaysOn, connectOptions.VpnProfileId) is not
-            { } alwaysOnConnectNumber)
-            return;
+        int alwaysOnConnectNumber;
+        ConnectAttempts.Attempt attempt;
+        lock (_requestLock) {
+            // always on's own connect gives way to what came after it chose to connect
+            if (_alwaysOnService.BeginConnect(connectOptions.IsAlwaysOn, connectOptions.VpnProfileId) is not
+                { } connectNumber)
+                return;
+
+            // counted before the check below: an idle install marks itself only where no connect has counted since the
+            // app went idle, nor runs (IsConnectBegunSince), so this connect either sees that install here or keeps it
+            // from starting
+            alwaysOnConnectNumber = connectNumber;
+            attempt = _connectAttempts.Begin();
+        }
 
         lock (_connectionStateLock)
             _sessionEndWatcher.ConnectBegun();
 
-        // counted before the check below: an idle install marks itself only where no connect has counted since the app
-        // went idle, nor runs (IsConnectBegunSince), so this connect either sees that install here or keeps it from
-        // starting
-        var attempt = _connectAttempts.Begin();
         Exception? failure = null;
         try {
             // The update this app installs stops it in a moment, so a connect would only be dropped. Refused with
@@ -1707,9 +1713,9 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
     }
 
     /// <summary>
-    /// Disconnects the VPN as a person does: it also stops always on, until a person connects or the service starts
-    /// again, and lifts this app's kill switch block, even when the stop failed; in lockdown the block stays, by the
-    /// split's settings.
+    /// Disconnects the VPN as a person does: it also ends a connect that has not started yet, stops always on, until a
+    /// person connects or the device boots again, and lifts this app's kill switch block, even when the stop failed; in
+    /// lockdown the block stays, by the split's settings.
     /// </summary>
     /// <remarks>It takes no token: a person's disconnect is finished whoever stops waiting for it.</remarks>
     /// <returns>A task that represents the asynchronous operation.</returns>
@@ -1726,7 +1732,11 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
     /// </exception>
     public async Task Disconnect()
     {
-        _alwaysOnService.PersonDisconnecting();
+        lock (_requestLock) {
+            _connectAttempts.RefuseWaiting();
+            _alwaysOnService.PersonDisconnecting();
+        }
+
         bool isStopped;
         try {
             isStopped = await DisconnectCore(attempt: null).Vhc();
@@ -1747,6 +1757,11 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
     internal bool IsSessionless => !_connectAttempts.IsConnecting && !ConnectionInfo.IsStarted();
 
     private readonly AsyncLock _disconnectLock = new();
+
+    // A connect's begin and a person's disconnect, one whole at a time: always on and the connect attempts each keep an
+    // order of them, and a request between the two would leave always on on after a disconnect, or an older connect the
+    // latest. Taken before those two's own locks, and never across an await
+    private readonly Lock _requestLock = new();
 
     // Whether the VPN service stopped, or has let its session go and is tearing it down, which the state already shows
     // as no connection: only one still up after the stop's wait is a failed disconnect.

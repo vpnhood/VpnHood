@@ -51,6 +51,7 @@ public class TestDevice(
     public bool IsExcludeAppsSupported => false;
     public bool IsIncludeAppsSupported => false;
     public bool IsAlwaysOnSupported { get; init; } // a desktop's, where a test plays one
+    public string? BootId { get; init; }
     public DeviceMemInfo? MemInfo => null;
     public TimeSpan StartServiceDelay { get; set; } = TimeSpan.Zero;
     public TimeSpan StartVpnServiceTimeout { get; init; } = TimeSpan.FromSeconds(20); // a test shortens it

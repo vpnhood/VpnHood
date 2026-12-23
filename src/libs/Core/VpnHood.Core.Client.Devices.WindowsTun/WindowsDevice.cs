@@ -1,8 +1,12 @@
-﻿using VpnHood.Core.Client.Devices.Abstractions;
+﻿using System.Diagnostics;
+using System.Globalization;
+using Microsoft.Extensions.Logging;
+using VpnHood.Core.Client.Devices.Abstractions;
 using VpnHood.Core.Client.Devices.Abstractions.UiContexts;
 using VpnHood.Core.Client.VpnServices.Abstractions;
 using VpnHood.Core.Client.VpnServices.Abstractions.Messaging;
 using VpnHood.Net.Quic.MsQuic;
+using VpnHood.Net.Toolkit.Logging;
 
 namespace VpnHood.Core.Client.Devices.WindowsTun;
 
@@ -32,6 +36,7 @@ namespace VpnHood.Core.Client.Devices.WindowsTun;
 public class WindowsDevice(string storageFolder, bool isDebugMode, string? serviceName = null, string? vpnHostPath = null)
     : IDevice
 {
+    private const int SystemProcessId = 4; // Windows' own, the same on every machine
     private readonly WindowsVpnHostProcess? _vpnHostProcess = vpnHostPath is null
         ? null
         : new WindowsVpnHostProcess(vpnHostPath, storageFolder, serviceName);
@@ -72,6 +77,13 @@ public class WindowsDevice(string storageFolder, bool isDebugMode, string? servi
     public bool IsAlwaysOnSupported => true;
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// It is the start time of Windows' System process, which only a boot starts, and no change of the clock moves; a
+    /// shutdown with fast startup keeps it, as it keeps the services running.
+    /// </remarks>
+    public string? BootId { get; } = ReadBootId();
+
+    /// <inheritdoc/>
     public IVpnKillSwitch KillSwitch { get; } = new WindowsVpnKillSwitch(owner: storageFolder, serviceName);
 
     /// <inheritdoc/>
@@ -96,6 +108,18 @@ public class WindowsDevice(string storageFolder, bool isDebugMode, string? servi
     public Task<IReadOnlyList<DeviceAppInfo>> GetInstalledApps(CancellationToken cancellationToken)
     {
         return Task.FromResult(InstalledApps);
+    }
+
+    private static string? ReadBootId()
+    {
+        try {
+            using var systemProcess = Process.GetProcessById(SystemProcessId);
+            return systemProcess.StartTime.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
+        }
+        catch (Exception ex) {
+            VhLogger.Instance.LogWarning(ex, "Could not read the machine's boot ID.");
+            return null;
+        }
     }
 
     private IReadOnlyList<DeviceAppInfo> InstalledApps {

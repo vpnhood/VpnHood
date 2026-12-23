@@ -171,7 +171,7 @@ internal static class StatusCommand
         return alwaysOnState.Status switch {
             AlwaysOnStatus.Waiting =>
                 $"waiting until {alwaysOnState.RetryTime?.ToLocalTime():T}: {alwaysOnState.Error?.Message}",
-            AlwaysOnStatus.Stopped when alwaysOnState.Error is null => "stopped until the next connect",
+            AlwaysOnStatus.Stopped when alwaysOnState.Error is null => "stopped until the next connect or reboot",
             AlwaysOnStatus.Stopped => $"stopped until the next connect: {alwaysOnState.Error.Message}",
             _ => alwaysOnState.Status.ToString().ToLowerInvariant()
         };

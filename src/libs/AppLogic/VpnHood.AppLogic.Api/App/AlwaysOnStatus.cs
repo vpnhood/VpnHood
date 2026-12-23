@@ -17,7 +17,8 @@ public enum AlwaysOnStatus
 
     /// <summary>
     /// Something else stopped it, until a person connects; a stop by an error also ends when the plan changes or the
-    /// service restarts, but one by another VPN app taking the device's VPN lasts through a restart.
+    /// service restarts, and one by a person's disconnect when the device boots again, but one by another VPN app taking
+    /// the device's VPN lasts through a boot.
     /// </summary>
     Stopped
 }

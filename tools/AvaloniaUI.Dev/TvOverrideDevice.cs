@@ -18,6 +18,7 @@ internal sealed class TvOverrideDevice(IDevice inner, bool isTv) : IDevice
     public bool IsBindProcessToVpnSupported => inner.IsBindProcessToVpnSupported;
     public bool IsQuicSupported => inner.IsQuicSupported;
     public bool IsAlwaysOnSupported => inner.IsAlwaysOnSupported;
+    public string? BootId => inner.BootId;
     public IVpnKillSwitch? KillSwitch => inner.KillSwitch;
     public string OsInfo => inner.OsInfo;
     public DeviceUserAgentInfo UserAgentInfo => inner.UserAgentInfo;

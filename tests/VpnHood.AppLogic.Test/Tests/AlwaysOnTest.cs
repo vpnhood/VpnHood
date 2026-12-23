@@ -10,6 +10,9 @@ using VpnHood.AppLogic.App.Services.AlwaysOn;
 using VpnHood.Core.Client.Abstractions;
 using VpnHood.Core.Client.Abstractions.Exceptions;
 using VpnHood.Core.Client.ConnectorServices;
+using VpnHood.Core.Client.Devices.Abstractions;
+using VpnHood.Core.Client.Devices.Linux;
+using VpnHood.Core.Client.Devices.WindowsTun;
 using VpnHood.Core.Client.VpnServices.Abstractions;
 using VpnHood.Core.Client.VpnServices.Abstractions.Exceptions;
 using VpnHood.Core.Common.Exceptions;
@@ -27,7 +30,8 @@ namespace VpnHood.AppLogic.Test.Tests;
 
 // Always on where the app keeps it itself, as a desktop's service: it connects as the app starts, tries a
 // failure to reach a working server again after a pause that grows, and stops for anything else and for a
-// person's disconnect; a revoke stands across a restart until a person connects.
+// person's disconnect; that disconnect stands across the service's restarts until a boot, and a revoke across a boot
+// too, until a person connects.
 [TestClass]
 public class AlwaysOnTest : TestAppBase
 {
@@ -162,6 +166,119 @@ public class AlwaysOnTest : TestAppBase
         await Task.Delay(Pause * 3, TestCt);
         Assert.AreEqual(AppConnectionState.None, app.State.ConnectionState);
         Assert.AreEqual(AlwaysOnStatus.Stopped, app.State.AlwaysOnState?.Status);
+    }
+
+    // An update installs once the VPN is disconnected, and restarts the service, whose start connected the VPN again
+    [TestMethod]
+    public async Task A_persons_disconnect_stands_across_a_restart_until_a_persons_connect_or_a_boot()
+    {
+        await using var server = await TestHelper.CreateServer();
+        var token = await TestHelper.CreateAccessToken(server);
+        var (storagePath, vpnProfileId) = await SaveSettings(token, alwaysOn: true);
+
+        await using var app = CreateApp(storagePath, device: CreateDevice(bootId: "boot1"));
+        await app.WaitForState(AppConnectionState.Connected, TestCt);
+        await app.Disconnect();
+        // ReSharper disable once DisposeOnUsingVariable
+        await app.DisposeAsync();
+
+        // the service's restart connects nothing, as before it
+        await using var app2 = CreateApp(storagePath, device: CreateDevice(bootId: "boot1"));
+        await AssertEqualsWait(AlwaysOnStatus.Stopped, () => app2.State.AlwaysOnState?.Status);
+        Assert.IsNull(app2.State.AlwaysOnState?.Error);
+        await Task.Delay(TimeSpan.FromSeconds(1), TestCt);
+        Assert.AreEqual(AppConnectionState.None, app2.State.ConnectionState);
+
+        // a person's connect ends it, so the next restart connects
+        await app2.Connect(vpnProfileId, cancellationToken: TestCt);
+        await app2.WaitForState(AppConnectionState.Connected, TestCt);
+        // ReSharper disable once DisposeOnUsingVariable
+        await app2.DisposeAsync();
+        await using var app3 = CreateApp(storagePath, device: CreateDevice(bootId: "boot1"));
+        await app3.WaitForState(AppConnectionState.Connected, TestCt);
+
+        // a disconnect again, and the device boots: the start connects
+        await app3.Disconnect();
+        // ReSharper disable once DisposeOnUsingVariable
+        await app3.DisposeAsync();
+        await using var app4 = CreateApp(storagePath, device: CreateDevice(bootId: "boot2"));
+        await app4.WaitForState(AppConnectionState.Connected, TestCt);
+        Assert.AreEqual(AlwaysOnStatus.On, app4.State.AlwaysOnState?.Status);
+    }
+
+    // The switch turned off and on again asks for always on anew
+    [TestMethod]
+    public async Task Turning_it_off_ends_a_persons_disconnect()
+    {
+        await using var server = await TestHelper.CreateServer();
+        var token = await TestHelper.CreateAccessToken(server);
+        var (storagePath, _) = await SaveSettings(token, alwaysOn: true);
+
+        await using var app = CreateApp(storagePath, device: CreateDevice(bootId: "boot1"));
+        await app.WaitForState(AppConnectionState.Connected, TestCt);
+        await app.Disconnect();
+        app.UserSettings.AlwaysOn = false;
+        app.SettingsService.Save();
+        app.UserSettings.AlwaysOn = true;
+        app.SettingsService.Save();
+        Assert.AreEqual(AlwaysOnStatus.On, app.State.AlwaysOnState?.Status);
+        // ReSharper disable once DisposeOnUsingVariable
+        await app.DisposeAsync();
+
+        await using var app2 = CreateApp(storagePath, device: CreateDevice(bootId: "boot1"));
+        await app2.WaitForState(AppConnectionState.Connected, TestCt);
+    }
+
+    // A connect that waits its turn has nothing yet for a disconnect to cancel, and connected after it
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task A_persons_disconnect_ends_a_connect_that_waits_its_turn(bool isAlwaysOn)
+    {
+        await using var server = await TestHelper.CreateServer();
+        var token = await TestHelper.CreateAccessToken(server);
+        var (storagePath, _) = await SaveSettings(token, alwaysOn: false);
+        await using var app = CreateApp(storagePath);
+        await Task.Delay(TimeSpan.FromSeconds(1), TestCt); // the app's start, a task of its own, has looked
+        app.UserSettings.AlwaysOn = true;
+        app.SettingsService.Save();
+
+        // the connect waits for the turn, held here as a disconnect under way holds it, and the disconnect comes
+        var turn = await app.LockConnectionTurn();
+        var connect = app.Connect(uiContext: null, new ConnectOptions { IsAlwaysOn = isAlwaysOn }, TestCt);
+        var disconnect = app.Disconnect();
+        turn.Dispose();
+        await Assert.ThrowsExactlyAsync<UserCanceledException>(() => connect);
+        await disconnect;
+        Assert.AreEqual(AppConnectionState.None, app.State.ConnectionState);
+        Assert.AreEqual(AlwaysOnStatus.Stopped, app.State.AlwaysOnState?.Status);
+
+        // a person's connect that comes after a disconnect, which still runs, goes on
+        turn = await app.LockConnectionTurn();
+        disconnect = app.Disconnect();
+        connect = app.Connect(uiContext: null, connectOptions: null, TestCt);
+        turn.Dispose();
+        await disconnect;
+        await connect;
+        Assert.AreEqual(AppConnectionState.Connected, app.State.ConnectionState);
+        Assert.AreEqual(AlwaysOnStatus.On, app.State.AlwaysOnState?.Status);
+    }
+
+    // The boot's ID reads on each desktop, and is not the device object's own
+    [TestMethod]
+    public void A_desktops_boot_id_is_the_machines()
+    {
+        using IDevice device = CreateDesktopDevice();
+        using IDevice device2 = CreateDesktopDevice();
+        Assert.IsNotNull(device.BootId);
+        Assert.AreEqual(device.BootId, device2.BootId);
+    }
+
+    private IDevice CreateDesktopDevice()
+    {
+        return OperatingSystem.IsWindows()
+            ? new WindowsDevice(TestHelper.WorkingPath, isDebugMode: false)
+            : new LinuxDevice(TestHelper.WorkingPath, vpnHostPath: "none");
     }
 
     [TestMethod]
@@ -925,14 +1042,15 @@ public class AlwaysOnTest : TestAppBase
 
     // a desktop's device, which keeps always on itself; isServiceKept: its service outlives the app's close
     private TestDevice CreateDevice(TestVpnTunnelLock? tunnelLock = null, bool capture = false,
-        bool isServiceKept = false)
+        bool isServiceKept = false, string? bootId = null)
     {
         var adapterOptions = TestHelper.CreateTestVpnAdapterOptions();
         return new TestDevice(TestAppHelper,
             _ => capture ? new TestVpnAdapter(adapterOptions) : new TestNullVpnAdapter()) {
             IsAlwaysOnSupported = true,
             TunnelLock = tunnelLock,
-            IsServiceKeptOnDispose = isServiceKept
+            IsServiceKeptOnDispose = isServiceKept,
+            BootId = bootId
         };
     }
 

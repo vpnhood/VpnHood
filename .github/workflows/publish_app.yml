@@ -104,6 +104,7 @@ jobs:
   # wrong-channel release. See the release_type input above for why it is an assertion, not a setting.
   verify-release-type:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     # the channel pub/PubVersion.json gives, for the jobs that act on a stable release alone
     outputs:
       prerelease: ${{ steps.channel.outputs.prerelease }}
@@ -146,6 +147,7 @@ jobs:
   build-browser:
     needs: [verify-release-type]
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     env:
       PAGE_DIR: code/src/libs/AppUi/VpnHood.AppUi.Avalonia.Classic.Browser
     steps:
@@ -185,6 +187,7 @@ jobs:
   test-app-api-types:
     needs: [verify-release-type]
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       DOTNET_NOLOGO: "1"
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
@@ -252,6 +255,7 @@ jobs:
     needs: [build-android]
     if: needs.build-android.result == 'success' && inputs.publish_play != false
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     env:
       GOOGLE_PLAY_API_KEY: ${{ secrets.GOOGLE_PLAY_API_KEY }}
     steps:
@@ -352,6 +356,7 @@ jobs:
     # cancelled the upload ("not acquired by Runner of type hosted"), while xcode-27 gave the
     # builds one at once.
     runs-on: xcode-27
+    timeout-minutes: 60
     outputs:
       appstore_uploaded: ${{ steps.upload.outputs.appstore_uploaded }}
       appletv_uploaded: ${{ steps.upload.outputs.appletv_uploaded }}
@@ -567,6 +572,7 @@ jobs:
         && !contains(needs.*.result, 'failure')
         && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     permissions:
       contents: write
       actions: write   # to delete this run's artifacts in the final step
@@ -707,15 +713,16 @@ jobs:
             -dropChangelogTag "$env:DROP_TAG" `
             -targetCommitish "$env:RELEASE_TARGET" `
             -codeCommit "$env:CODE_COMMIT"
-      # All but the Galaxy Store APK, which goes up to the store by hand from this run. Only after a
-      # release that worked: re-running a failed one needs them.
+      # All but the Galaxy Store APK, which goes up to the store by hand from this run, and the browser page, which every
+      # platform's build takes: without it no build of this run can be run again. Only after a release that worked:
+      # re-running a failed one needs them.
       - name: Delete this run's artifacts
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           ids=$(gh api --paginate \
             "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" \
-            --jq '.artifacts[] | select(.name | endswith("-android-samsung-apk") | not) | .id')
+            --jq '.artifacts[] | select((.name | endswith("-android-samsung-apk") | not) and .name != "browser-page") | .id')
           if [ -z "$ids" ]; then echo "No artifacts to delete."; exit 0; fi
           for id in $ids; do
             echo "Deleting artifact id=$id"

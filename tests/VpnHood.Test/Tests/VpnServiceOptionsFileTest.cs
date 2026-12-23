@@ -92,6 +92,33 @@ public class VpnServiceOptionsFileTest : TestBase
         await Assert.ThrowsAsync<OperationCanceledException>(() => readTask);
     }
 
+    // The app found no server chosen and deleted the options, while a connect chose one and saved its own, which went
+    // with them: its service found no file. The delete looks again in its turn, and a write waits for that turn's end
+    [TestMethod]
+    public async Task A_delete_decided_before_a_connects_write_keeps_what_it_wrote()
+    {
+        var serviceOptionsFile = CreateServiceOptionsFile();
+        await serviceOptionsFile.Write(CreateServiceOptions(resetStates: false), TestCt);
+
+        // the connect's server chosen, and its options saved, since the caller's look
+        await serviceOptionsFile.Delete(() => false, TestCt);
+        Assert.IsTrue(serviceOptionsFile.Exists);
+
+        // the connect's write comes as the delete looks, so it follows the delete
+        Task? writeTask = null;
+        await serviceOptionsFile.Delete(() => {
+            writeTask = serviceOptionsFile.Write(CreateServiceOptions(resetStates: false), TestCt);
+            Assert.IsFalse(writeTask.IsCompleted, "The write did not wait for the delete's turn.");
+            return true;
+        }, TestCt);
+
+        await (writeTask ?? throw new InvalidOperationException("The delete did not look."));
+        Assert.IsTrue(serviceOptionsFile.Exists);
+
+        await serviceOptionsFile.Delete(TestCt);
+        Assert.IsFalse(serviceOptionsFile.Exists);
+    }
+
     // A proxies' reset is a word to a live connector, which the reconfigure carries; saved, it cleared the proxies'
     // ratings again at every start without the app, as the tile's or always-on's. It is not saved
     [TestMethod]

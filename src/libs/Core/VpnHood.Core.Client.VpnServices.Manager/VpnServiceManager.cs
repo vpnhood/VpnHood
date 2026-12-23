@@ -245,7 +245,27 @@ public class VpnServiceManager : IDisposable
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
     public Task ClearConfiguration(CancellationToken cancellationToken)
     {
-        return _serviceOptionsFile.Delete(cancellationToken);
+        return ClearConfiguration(() => true, cancellationToken);
+    }
+
+    /// <summary>
+    /// Deletes the saved options, as <see cref="ClearConfiguration(CancellationToken)"/> does, where a condition holds as
+    /// its turn comes.
+    /// </summary>
+    /// <param name="condition">
+    /// Whether to delete them, looked at with no start's save under way, so options a start saved since the caller's own
+    /// look are kept. It must not wait for such a save.
+    /// </param>
+    /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
+    /// <returns>A task that completes once the options are gone, or kept.</returns>
+    /// <exception cref="IOException">
+    /// The file could not be reached, as where the service still holds it after 2 seconds.
+    /// </exception>
+    /// <exception cref="UnauthorizedAccessException">The file may not be deleted.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    public Task ClearConfiguration(Func<bool> condition, CancellationToken cancellationToken)
+    {
+        return _serviceOptionsFile.Delete(condition, cancellationToken);
     }
 
     /// <summary>

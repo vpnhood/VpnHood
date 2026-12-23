@@ -12,6 +12,7 @@
 * Fix: On a new phone, you stay signed in even when the network blocks our website until you connect #android #connect
 * Fix: On Android TV, Go Premium at the end of the app's own ad opens the purchase page, where it did nothing #android #connect
 * Fix: On a small phone or in a low window, nothing on the home page overlaps or is cut off
+* Fix: The first connect after you add an access key no longer fails now and then on a slow device #nostore
 * Update: The page that asks how to connect is clearer: how long each choice lasts, and how free and premium differ #android #windows #linux
 * Fix: In some languages, the Upgrade button said Update, and a few other labels and help steps had the wrong words
 * Update: You can close the app's own ad film after 14 seconds, without waiting for its end #android #connect

@@ -136,9 +136,31 @@ public class VpnServiceOptionsFile(string configFolder)
     /// </exception>
     /// <exception cref="UnauthorizedAccessException">The file may not be deleted.</exception>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
-    public async Task Delete(CancellationToken cancellationToken)
+    public Task Delete(CancellationToken cancellationToken)
+    {
+        return Delete(() => true, cancellationToken);
+    }
+
+    /// <summary>
+    /// Deletes the file, as <see cref="Delete(CancellationToken)"/> does, where a condition holds as its turn comes.
+    /// </summary>
+    /// <param name="condition">
+    /// Whether to delete it, looked at under the lock this instance's writes take, so options written since the caller's
+    /// own look are kept. It must not wait for one of those writes.
+    /// </param>
+    /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
+    /// <returns>A task that completes once the file is gone, or kept.</returns>
+    /// <exception cref="IOException">
+    /// The file could not be reached, as where the other process still holds it after 2 seconds.
+    /// </exception>
+    /// <exception cref="UnauthorizedAccessException">The file may not be deleted.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    public async Task Delete(Func<bool> condition, CancellationToken cancellationToken)
     {
         using var scopeLock = await _writeLock.LockAsync(cancellationToken).Vhc();
+        if (!condition())
+            return;
+
         await FileUtils.WaitOutSharingAsync(() => {
             File.Delete(FilePath);
             return Task.CompletedTask;

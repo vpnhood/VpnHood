@@ -733,7 +733,11 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
         var vpnProfile = VpnProfileService.FindById(vpnProfileId);
         var profileInfo = VpnProfileService.FindInfo(vpnProfileId);
         if (vpnProfile is null || profileInfo is null) {
-            await _vpnServiceManager.ClearConfiguration(cancellationToken).Vhc();
+            // A connect chooses its server before it saves its options: looked at again in the saves' own turn, so the
+            // options one has just saved are not deleted
+            await _vpnServiceManager.ClearConfiguration(
+                () => VpnProfileService.FindInfo(UserSettings.VpnProfileId ?? Guid.Empty) is null,
+                cancellationToken).Vhc();
             return;
         }
 

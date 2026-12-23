@@ -13,7 +13,7 @@
       <StackPanel MaxWidth="720" Spacing="12">
         <TextBlock x:Name="TitleText" Classes="h3" TextAlignment="Center" Margin="0,16,0,0" />
         <Image ui:AppImage.Source="images/extend-session.webp" MaxWidth="400" MaxHeight="220" Stretch="Uniform" Margin="0,8" />
-        <StackPanel x:Name="Rows" Spacing="12" />
+        <StackPanel x:Name="Rows" Spacing="12" Grid.IsSharedSizeScope="True" />
       </StackPanel>
     </ScrollViewer>
   </DockPanel>

@@ -12,6 +12,8 @@
 * Fix: On a new phone, you stay signed in even when the network blocks our website until you connect #android #connect
 * Fix: On Android TV, Go Premium at the end of the app's own ad opens the purchase page, where it did nothing #android #connect
 * Fix: On a small phone or in a low window, nothing on the home page overlaps or is cut off
+* Update: The page that asks how to connect is clearer: how long each choice lasts, and how free and premium differ
+* Fix: In some languages, the Upgrade button said Update, and a few other labels and help steps had the wrong words
 * Update: You can close the app's own ad film after 14 seconds, without waiting for its end #android #connect
 * Update: On Galaxy Store, the app's own ad is a short film, as on Google Play #android #connect
 * Fix: On Android TV, and in countries our ad networks don't reach, a private DNS no longer stops the free servers, as there is no ad there for it to block #android #connect

@@ -1298,6 +1298,32 @@ public sealed partial class Strings
     /// <summary>or</summary>
     public string Or => Get("OR");
 
+    /// <summary>Choose how to connect</summary>
+    public string ChooseHowToConnect => Get("CHOOSE_HOW_TO_CONNECT");
+
+    /// <summary>Free</summary>
+    public string Free => Get("FREE");
+
+    /// <summary>Busier servers, lower speed</summary>
+    public string FreeServersSpeedDesc => Get("FREE_SERVERS_SPEED_DESC");
+
+    /// <summary>Premium</summary>
+    public string Premium => Get("PREMIUM");
+
+    /// <summary>Less busy servers, higher speed, no ads</summary>
+    public string PremiumServersSpeedDesc => Get("PREMIUM_SERVERS_SPEED_DESC");
+
+    /// <summary>{minutes} minutes</summary>
+    /// <param name="minutes">The value in place of <c>{minutes}</c>.</param>
+    /// <returns>The words, with the values in place.</returns>
+    public string PlanMinutes(object minutes) => Get("PLAN_MINUTES", ("minutes", minutes));
+
+    /// <summary>No time limit</summary>
+    public string NoTimeLimit => Get("NO_TIME_LIMIT");
+
+    /// <summary>Watch an ad</summary>
+    public string WatchAnAd => Get("WATCH_AN_AD");
+
     /// <summary>Could not connect to the server. If you receive this message again, please let us know.</summary>
     public string CouldNotConnectToServer => Get("COULD_NOT_CONNECT_TO_SERVER");
 

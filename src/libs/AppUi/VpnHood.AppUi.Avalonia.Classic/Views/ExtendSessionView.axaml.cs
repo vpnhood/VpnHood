@@ -25,18 +25,18 @@ public partial class ExtendSessionView : UserControl, IPage
         Header.SetLargeTitle(TitleText, isFree ? s.ExtendFreeSession : s.ExtendPremiumSession);
 
         if (state.SessionStatus?.CanExtendByRewardedAd == true)
-            Rows.Children.Add(new PromoteRow(Mdi.PlayBoxLockOpenOutline, s.WatchRewardedAd,
+            Rows.Children.Add(new PromoteRow(s.WatchRewardedAd,
                 minutes switch {
                     null => s.ExtendByRewardedAdDesc(options?.PremiumByRewardedAd ?? 0),
                     0 => s.ExtendByRewardedAdNoLimitDesc,
                     { } value when isFree => s.ExtendFreeByRewardedAdDesc(value),
                     { } value => s.ExtendByRewardedAdDesc(value)
-                }, s.ShowAd, () => ShowRewardedAd(CancellationToken.None)));
+                }, s.ShowAd, () => ShowRewardedAd(CancellationToken.None), Mdi.PlayBoxLockOpenOutline));
         if (options?.PremiumByPurchase == true || options?.PremiumByCode == true)
-            Rows.Children.Add(new PromoteRow(Mdi.CrownCircleOutline, s.GoPremium, s.GoPremiumDesc, s.Upgrade, () => {
+            Rows.Children.Add(new PromoteRow(s.GoPremium, s.GoPremiumDesc, s.Upgrade, () => {
                 _host.Navigate(new PurchaseSubscriptionView(_host, null));
                 return Task.CompletedTask;
-            }));
+            }, Mdi.CrownCircleOutline));
     }
 
     public void FocusDefault()

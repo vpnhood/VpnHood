@@ -1,18 +1,24 @@
 ﻿<UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="VpnHood.AppUi.Avalonia.Classic.Controls.PromoteRow">
-  <!-- An icon in the premium colour, a title over a
-       description, and a filled chip naming the act at the end. The row is the button. -->
+  <!-- A title over a description, after an icon where the row has one, and a filled chip naming the act at the end, in
+       the colour of the row's side, free or premium. The row is the button. The chips of a page that shares its sizes
+       are all as wide as its widest. -->
   <Button x:Name="Row" Classes="card-on-grad" Click="OnClick">
-    <Grid ColumnDefinitions="Auto,*,Auto">
+    <Grid Classes="promote-row">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="Auto" />
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="Auto" SharedSizeGroup="Chip" />
+      </Grid.ColumnDefinitions>
       <TextBlock x:Name="Icon" Classes="mdi" FontSize="25" Margin="0,0,8,0" VerticalAlignment="Top"
                  Foreground="{StaticResource PromotePremiumColorPremiumBrush}" />
-      <StackPanel Grid.Column="1">
-        <TextBlock x:Name="TitleText" Classes="body-medium" FontWeight="Bold" />
+      <StackPanel Grid.Column="1" VerticalAlignment="Center">
+        <TextBlock x:Name="TitleText" Classes="body-medium" FontWeight="Bold" TextWrapping="Wrap" />
         <TextBlock x:Name="DescriptionText" Classes="body-small muted" TextWrapping="Wrap" />
       </StackPanel>
-      <Border Grid.Column="2" Classes="chip flat-premium comfortable" Margin="8,0,0,0">
-        <TextBlock x:Name="ButtonText" />
+      <Border x:Name="Chip" Grid.Column="2" Classes="chip comfortable" Margin="8,0,0,0">
+        <TextBlock x:Name="ButtonText" HorizontalAlignment="Center" />
       </Border>
     </Grid>
   </Button>

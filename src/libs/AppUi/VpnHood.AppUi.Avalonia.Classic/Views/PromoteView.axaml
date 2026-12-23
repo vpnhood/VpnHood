@@ -4,47 +4,138 @@
              xmlns:controls="using:VpnHood.AppUi.Avalonia.Classic.Controls"
              x:Class="VpnHood.AppUi.Avalonia.Classic.Views.PromoteView"
              Classes="grad-sheet">
-  <!-- The location asks to be asked - stay on the free side,
-       for a while or after an ad; or the premium side, by an ad, a trial or an upgrade. Each row
-       is a plan, and Connect on it connects with that plan. The header stays as the page scrolls,
-       with the title once the big one has scrolled away. -->
+  <!-- How to connect to a location whose policy asks: the free side, for a while or for longer after an ad; "or"; the
+       premium side, by an ad, a trial or an upgrade. A side says under its title how fast it is, and each of its rows
+       how long it gives and what it takes. From 800 logical px - every TV, a wide window - the sides stand beside each
+       other, so a TV shows premium without scrolling. -->
+  <UserControl.Styles>
+    <Style Selector="Image.promotion">
+      <Setter Property="MaxHeight" Value="220" />
+    </Style>
+    <Style Selector="Image.promotion.case">
+      <Setter Property="MaxHeight" Value="110" />
+    </Style>
+    <Style Selector="Panel.or-part">
+      <Setter Property="Grid.Column" Value="1" />
+    </Style>
+    <Style Selector="StackPanel.premium-side">
+      <Setter Property="Grid.Column" Value="2" />
+    </Style>
+    <Style Selector="Grid.or-level">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <!-- rows of one line as tall as those of two, so the sides' rows stand level -->
+    <Style Selector="Grid.sides Grid.promote-row">
+      <Setter Property="MinHeight" Value="40" />
+    </Style>
+    <!-- a page too short for the picture and the rows keeps the rows; an operator's own promotion always shows. 656 is
+         the height the stacked page takes below the header in its tallest language, Arabic, 360 px wide -->
+    <ContainerQuery Name="Choices" Query="max-height:655">
+      <Style Selector="Image.promotion.case">
+        <Setter Property="IsVisible" Value="False" />
+      </Style>
+    </ContainerQuery>
+    <ContainerQuery Name="Page" Query="max-width:799">
+      <Style Selector="StackPanel.free-side">
+        <Setter Property="Grid.ColumnSpan" Value="3" />
+      </Style>
+      <Style Selector="Panel.or-part">
+        <Setter Property="Grid.Row" Value="1" />
+        <Setter Property="Grid.Column" Value="0" />
+        <Setter Property="Grid.ColumnSpan" Value="3" />
+      </Style>
+      <Style Selector="StackPanel.premium-side">
+        <Setter Property="Grid.Row" Value="2" />
+        <Setter Property="Grid.Column" Value="0" />
+        <Setter Property="Grid.ColumnSpan" Value="3" />
+      </Style>
+      <Style Selector="Grid.or-level">
+        <Setter Property="IsVisible" Value="True" />
+      </Style>
+      <Style Selector="Grid.or-upright">
+        <Setter Property="IsVisible" Value="False" />
+      </Style>
+      <Style Selector="Grid.sides Grid.promote-row">
+        <Setter Property="MinHeight" Value="0" />
+      </Style>
+    </ContainerQuery>
+    <!-- beside each other the rows leave the picture its room on a TV, down to 392. The rule above cannot say "stacked"
+         itself: Avalonia compiles two conditions joined by "and" to the last one alone. -->
+    <ContainerQuery Name="Page" Query="min-width:800">
+      <Style Selector="Image.promotion.case">
+        <Setter Property="IsVisible" Value="True" />
+      </Style>
+    </ContainerQuery>
+    <ContainerQuery Name="Choices" Query="max-height:391">
+      <Style Selector="Image.promotion.case">
+        <Setter Property="IsVisible" Value="False" />
+      </Style>
+    </ContainerQuery>
+    <!-- one side alone, as premium's from the list of premium locations, takes the middle -->
+    <Style Selector="Grid.sides.single &gt; StackPanel">
+      <Setter Property="Grid.Row" Value="0" />
+      <Setter Property="Grid.Column" Value="0" />
+      <Setter Property="Grid.ColumnSpan" Value="3" />
+      <Setter Property="MaxWidth" Value="560" />
+    </Style>
+  </UserControl.Styles>
+
   <DockPanel Classes="page">
-    <controls:PageHeader x:Name="Header" DockPanel.Dock="Top" Padding="0,8,0,4" />
-    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-      <StackPanel MaxWidth="720" Spacing="12">
-        <TextBlock x:Name="TitleText" Classes="h3" TextAlignment="Center" />
-        <Image x:Name="PromoImage" MaxWidth="500" MaxHeight="220" Stretch="Uniform" Margin="0,8" />
+    <controls:PageHeader x:Name="Header" DockPanel.Dock="Top" Padding="0,8,0,12"
+                         Title="{Binding ChooseHowToConnect, Source={x:Static res:Strings.Current}}" />
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled" Container.Name="Choices" Container.Sizing="Height">
+      <StackPanel MaxWidth="900" Spacing="8">
+        <StackPanel x:Name="LocationLine" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" IsVisible="False">
+          <Border Classes="flag small">
+            <Image x:Name="LocationFlag" />
+          </Border>
+          <TextBlock x:Name="LocationText" Classes="body-medium muted" VerticalAlignment="Center" />
+        </StackPanel>
+        <Image x:Name="PromoImage" Classes="promotion case" MaxWidth="500" Stretch="Uniform" />
 
-        <Button x:Name="FreeRow" Classes="card-on-grad" IsVisible="False" Click="OnFreeClick">
-          <Grid ColumnDefinitions="*,Auto">
-            <StackPanel>
-              <TextBlock Classes="body-medium" FontWeight="Bold" Text="{Binding SelectedFreeServer, Source={x:Static res:Strings.Current}}" />
-              <TextBlock x:Name="FreeDesc" Classes="body-small muted" TextWrapping="Wrap" />
+        <!-- Grid.Row and Grid.Column come from the styles above, which the container query rewrites for a narrow page;
+             a local value here would beat the query -->
+        <!-- ReSharper disable Xaml.MissingGridIndex -->
+        <Grid x:Name="Sides" Classes="sides" ColumnDefinitions="*,Auto,*" RowDefinitions="Auto,Auto,Auto" Margin="0,8,0,0"
+              Grid.IsSharedSizeScope="True">
+          <StackPanel x:Name="FreeSide" Classes="free-side" Spacing="10">
+            <StackPanel Margin="12,0" Spacing="1">
+              <TextBlock Classes="body-large" FontWeight="Bold" Foreground="{StaticResource PromotePremiumColorFreeBrush}"
+                         Text="{Binding Free, Source={x:Static res:Strings.Current}}" />
+              <TextBlock Classes="body-small muted" TextWrapping="Wrap"
+                         Text="{Binding FreeServersSpeedDesc, Source={x:Static res:Strings.Current}}" />
             </StackPanel>
-            <Border Grid.Column="1" Classes="chip flat-btn2 comfortable" Margin="8,0,0,0">
-              <TextBlock Text="{Binding Connect, Source={x:Static res:Strings.Current}}" />
-            </Border>
-          </Grid>
-        </Button>
-        <Button x:Name="FreeAdRow" Classes="card-on-grad" IsVisible="False" Click="OnFreeAdClick">
-          <Grid ColumnDefinitions="*,Auto">
-            <StackPanel>
-              <TextBlock Classes="body-medium" FontWeight="Bold" Text="{Binding SelectedFreeServerByRewardedAd, Source={x:Static res:Strings.Current}}" />
-              <TextBlock x:Name="FreeAdDesc" Classes="body-small muted" TextWrapping="Wrap" />
-            </StackPanel>
-            <Border Grid.Column="1" Classes="chip flat-btn2 comfortable" Margin="8,0,0,0">
-              <TextBlock Text="{Binding Connect, Source={x:Static res:Strings.Current}}" />
-            </Border>
-          </Grid>
-        </Button>
+            <StackPanel x:Name="FreeRows" Spacing="10" />
+          </StackPanel>
 
-        <Grid x:Name="OrRow" ColumnDefinitions="*,Auto,*" Width="200" IsVisible="False" Margin="0,8">
-          <Border Classes="divider" VerticalAlignment="Center" Background="{StaticResource ActiveBrush}" Opacity="0.25" />
-          <TextBlock Grid.Column="1" Classes="h3 active" Margin="8,0" Text="{Binding Or, Source={x:Static res:Strings.Current}}" />
-          <Border Grid.Column="2" Classes="divider" VerticalAlignment="Center" Background="{StaticResource ActiveBrush}" Opacity="0.25" />
+          <Panel x:Name="OrPart" Classes="or-part">
+            <Grid Classes="or-level" ColumnDefinitions="*,Auto,*" Width="200" Margin="0,14,0,12">
+              <Border Classes="divider" VerticalAlignment="Center" Background="{StaticResource ActiveBrush}" Opacity="0.25" />
+              <TextBlock Grid.Column="1" Classes="h3 active" Margin="8,0" Text="{Binding Or, Source={x:Static res:Strings.Current}}" />
+              <Border Grid.Column="2" Classes="divider" VerticalAlignment="Center" Background="{StaticResource ActiveBrush}" Opacity="0.25" />
+            </Grid>
+            <Grid Classes="or-upright" RowDefinitions="*,Auto,*" Margin="20,0">
+              <Border Classes="divider vertical" HorizontalAlignment="Center" Background="{StaticResource ActiveBrush}" Opacity="0.25" />
+              <TextBlock Grid.Row="1" Classes="h3 active" Margin="0,8" Text="{Binding Or, Source={x:Static res:Strings.Current}}" />
+              <Border Grid.Row="2" Classes="divider vertical" HorizontalAlignment="Center" Background="{StaticResource ActiveBrush}" Opacity="0.25" />
+            </Grid>
+          </Panel>
+
+          <StackPanel x:Name="PremiumSide" Classes="premium-side" Spacing="10">
+            <StackPanel Margin="12,0" Spacing="1">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <TextBlock Classes="mdi" FontSize="20" VerticalAlignment="Center" Text="{x:Static res:Mdi.Crown}"
+                           Foreground="{StaticResource PromotePremiumColorPremiumBrush}" />
+                <TextBlock Classes="body-large" FontWeight="Bold" Foreground="{StaticResource PromotePremiumColorPremiumBrush}"
+                           Text="{Binding Premium, Source={x:Static res:Strings.Current}}" />
+              </StackPanel>
+              <TextBlock Classes="body-small muted" TextWrapping="Wrap"
+                         Text="{Binding PremiumServersSpeedDesc, Source={x:Static res:Strings.Current}}" />
+            </StackPanel>
+            <StackPanel x:Name="PremiumRows" Spacing="10" />
+          </StackPanel>
         </Grid>
-
-        <StackPanel x:Name="PremiumRows" Spacing="12" />
+        <!-- ReSharper restore Xaml.MissingGridIndex -->
       </StackPanel>
     </ScrollViewer>
   </DockPanel>

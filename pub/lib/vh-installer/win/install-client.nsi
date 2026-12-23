@@ -35,7 +35,9 @@ SetCompressor /SOLID lzma
 
 ; What Publish-WinApp.ps1 passes (/D<name>=<value>). LEGACY_MSI_UPGRADE_CODE is optional: the MSI an
 ; app shipped before this setup, which is removed first. So is WELCOMEFINISHPAGE_BITMAP, the app's
-; picture for the Welcome and Finish pages (VhAppSetupImage), else NSIS's own.
+; picture for the Welcome and Finish pages (VhAppSetupImage), else NSIS's own. And so is
+; PUBLISH_INFO_FILE, the release's feed file (<title>-win-x64.json): an app with no update feed, as one its
+; maker hands out by hand, gets a setup without the updater and its task, and offers no update itself.
 !macro VhRequire NAME
 	!ifndef ${NAME}
 		!error "${NAME} is not defined: Publish-WinApp.ps1 passes it as /D${NAME}=..."
@@ -51,7 +53,6 @@ SetCompressor /SOLID lzma
 !insertmacro VhRequire ICON
 !insertmacro VhRequire SOURCE_DIR      ; the publish output: the version's folder
 !insertmacro VhRequire LAUNCHERS_DIR   ; the root's two launchers
-!insertmacro VhRequire PUBLISH_INFO_FILE ; the release's feed file: <title>-win-x64.json
 !insertmacro VhRequire OUTPUT_FILE
 
 ; SIGN_SCRIPT (optional, when signing is configured): signs the uninstaller before it is packed. The
@@ -62,8 +63,10 @@ SetCompressor /SOLID lzma
 !endif
 
 ; the updater's name, without .ps1: the app's own (VhAppUpdaterName), which Publish-WinApp.ps1 passes
-!ifndef UPDATER_NAME
-	!error "UPDATER_NAME is not defined: pass the app's VhAppUpdaterName (/DUPDATER_NAME=...)"
+!ifdef PUBLISH_INFO_FILE
+	!ifndef UPDATER_NAME
+		!error "UPDATER_NAME is not defined: pass the app's VhAppUpdaterName (/DUPDATER_NAME=...)"
+	!endif
 !endif
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${INSTANCE_NAME}"
 !define RUN_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
@@ -454,10 +457,14 @@ Section "Install"
 	; the version's own folder, then the root's launchers and the updater over it
 	SetOutPath "$INSTDIR\${VERSION}"
 	File /r "${SOURCE_DIR}\*.*"
-	File "/oname=publish.json" "${PUBLISH_INFO_FILE}"
+	!ifdef PUBLISH_INFO_FILE
+		File "/oname=publish.json" "${PUBLISH_INFO_FILE}"
+	!endif
 	SetOutPath "$INSTDIR"
 	File "${LAUNCHERS_DIR}\*.exe"
-	File "/oname=${UPDATER_NAME}.ps1" "${__FILEDIR__}\install-client-updater.ps1"
+	!ifdef PUBLISH_INFO_FILE
+		File "/oname=${UPDATER_NAME}.ps1" "${__FILEDIR__}\install-client-updater.ps1"
+	!endif
 	File "/oname=${KILL_SWITCH_OFF_SCRIPT}" "${__FILEDIR__}\install-client-kill-switch-off.ps1"
 
 	StrCpy $JunctionLink "$INSTDIR\${CURRENT_FOLDER}"
@@ -513,6 +520,7 @@ Section "Install"
 		DetailPrint "The service did not start (exit $0); the window starts it when opened."
 	${EndIf}
 
+	!ifdef PUBLISH_INFO_FILE
 	; the updater's task, as the choice says
 	InitPluginsDir
 	File "/oname=$PLUGINSDIR\task.ps1" "${__FILEDIR__}\install-client-task.ps1"
@@ -521,6 +529,7 @@ Section "Install"
 	${If} $0 != 0
 		DetailPrint "The updater's task could not be registered (exit $0): ${PRODUCT_NAME} updates when asked to."
 	${EndIf}
+	!endif
 
 	Call RemoveOldVersions
 SectionEnd

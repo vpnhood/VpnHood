@@ -97,11 +97,14 @@ internal static class DesktopUiWindow
     }
 
     // The UI's own copy of the content, under this user's cache: the daemon extracted its own under
-    // its storage, which a session may not write, and each provider owns its folder.
-    private static IAssetProvider CreateUiAssets(IDesktopUiPaths paths, DesktopInitParams initParams)
+    // its storage, which a session may not write.
+    internal static IAssetProvider CreateUiAssets(IDesktopUiPaths paths, DesktopInitParams initParams)
     {
         var packagedAssetProvider = new FolderAssetProvider(AppContext.BaseDirectory);
-        return new ZipAssetProvider(new Asset(packagedAssetProvider, initParams.UiZipAssetPath),
-            paths.UiContentCachePath);
+        var zips = initParams.UiZipAssetPaths
+            .Select(x => new Asset(packagedAssetProvider, x))
+            .ToArray();
+
+        return CompositeAssetProvider.FromZips(zips, paths.UiContentCachePath);
     }
 }

@@ -21,20 +21,13 @@ public static class AppUtils
             : new ZipAssetProvider(zipAsset, Path.Combine(storageFolderPath, FolderNameAssets, folderName));
     }
 
-    // The same for zips a head named more than one of, as ONE provider joined here rather than at
-    // every read: searched in the order given, and the first zip that has the file wins. Each gets a
-    // folder of its own - a ZipAssetProvider owns its folder and clears what is not the version in
-    // hand - and the first keeps the plain name, so adding a zip does not re-extract the one that
-    // was always there. Null when the head named none.
+    // The same for several zips, read as one: a file comes from the first that has it. Null when the head named none.
     internal static IAssetProvider? CreateZipAssetProvider(IReadOnlyList<IAsset> zipAssets,
         string storageFolderPath, string folderName)
     {
         return zipAssets.Count == 0
             ? null
-            : new CompositeAssetProvider(zipAssets
-                .Select((asset, index) => (IAssetProvider)new ZipAssetProvider(asset,
-                    Path.Combine(storageFolderPath, FolderNameAssets, index == 0 ? folderName : $"{folderName}-{index}")))
-                .ToArray());
+            : CompositeAssetProvider.FromZips(zipAssets, Path.Combine(storageFolderPath, FolderNameAssets, folderName));
     }
 
     /// <summary>

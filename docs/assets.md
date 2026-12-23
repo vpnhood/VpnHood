@@ -189,7 +189,8 @@ build, working app, wrong result.
    `ProjectReference` never flows targets at all — which is why heads in this repo import the
    targets directly.
 5. **Never give two packages the same folder.** A `ZipAssetProvider` owns its extraction folder and
-   deletes everything in it that is not the version in hand.
+   deletes everything in it that is not the version in hand. `CompositeAssetProvider.FromZips` gives
+   each of several zips a folder of its own.
 6. **Never publish the browser page under an SDK newer than its target framework.** The .NET 11 SDK
    published the `net10.0-browser` page without its native relink, saying only "Publishing without
    optimizations", and the result was a bundle with no Skia in it that did not draw. The page's
@@ -207,7 +208,9 @@ build, working app, wrong result.
 ## A language of a fork's own
 
 A fork names a zip of its own before ours in `UiZipAssets`. The first zip that holds a file is the one
-it is read from, so everything else still comes from the store. No code changes:
+it is read from, so everything else still comes from the store. A desktop head names the same zips, in
+the same order, in `DesktopInitParams.UiZipAssetPaths` too, as its window is a process of its own. No
+code changes:
 
 1. `locales/vi.json` holds the words.
 2. `locales/index.json` lists the languages to offer. It replaces ours, so it names every language

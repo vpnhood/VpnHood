@@ -43,8 +43,14 @@ public class DesktopInitParams : AppInitParams
     public IReadOnlyList<string> AccessKeySchemes { get; init; } = [];
 
     /// <summary>
-    /// Gets where this package placed the UI's content, beside the binary. The default is <c>assets/ui.zip</c>, where the
-    /// Classic assets place it for every head that imports them.
+    /// Gets the zips beside the binary that the window draws from, in the order they are asked: the first that has a file
+    /// gives it. The default is <c>assets/ui.zip</c> alone, where the Classic assets place the UI's content for every head
+    /// that imports them.
     /// </summary>
-    internal string UiZipAssetPath { get; init; } = "assets/ui.zip";
+    /// <remarks>
+    /// The window is a process of its own, which makes no options. A head whose <see cref="AppOptions.UiZipAssets"/> has a
+    /// zip of the product's own, with its logo, its texts or its look, names the same zips here in the same order, or the
+    /// window has none of them.
+    /// </remarks>
+    public IReadOnlyList<string> UiZipAssetPaths { get; init; } = ["assets/ui.zip"];
 }

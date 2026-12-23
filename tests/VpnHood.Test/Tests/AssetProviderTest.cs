@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using VpnHood.Net.Toolkit.Assets;
 
 namespace VpnHood.Test.Tests;
@@ -18,6 +19,14 @@ public class AssetProviderTest
         }
 
         return folder;
+    }
+
+    // the folder's files as a zip beside it
+    private static FileAsset CreateZip(string folderPath)
+    {
+        var zipPath = $"{folderPath}.zip";
+        ZipFile.CreateFromDirectory(folderPath, zipPath);
+        return new FileAsset(zipPath);
     }
 
     private async Task<string> ReadText(IAssetProvider provider, string assetPath)
@@ -47,6 +56,33 @@ public class AssetProviderTest
         finally {
             Directory.Delete(overlay, recursive: true);
             Directory.Delete(store, recursive: true);
+        }
+    }
+
+    // A zip's provider deletes any other copy in its folder, so two zips in one folder would take each other's files away
+    [TestMethod]
+    public async Task Several_zips_are_read_as_one_each_from_a_folder_of_its_own()
+    {
+        var folder = CreateFolder(("overlay/logo.png", "overlay-logo"), ("store/logo.png", "store-logo"),
+            ("store/other.png", "store-other"));
+
+        try {
+            var overlay = CreateZip(Path.Combine(folder, "overlay"));
+            var store = CreateZip(Path.Combine(folder, "store"));
+            var extractPath = Path.Combine(folder, "extracted");
+
+            // the separator at the path's end changes nothing
+            var provider = CompositeAssetProvider.FromZips([overlay, store], extractPath + Path.DirectorySeparatorChar);
+            Assert.AreEqual("overlay-logo", await ReadText(provider, "logo.png"));
+            Assert.AreEqual("store-other", await ReadText(provider, "other.png"));
+            Assert.AreEqual("overlay-logo", await ReadText(provider, "logo.png"), "The second zip took the first's copy away.");
+
+            // the first is where a zip alone would be, and the second beside it
+            Assert.HasCount(1, Directory.GetDirectories(extractPath));
+            Assert.HasCount(1, Directory.GetDirectories($"{extractPath}-1"));
+        }
+        finally {
+            Directory.Delete(folder, recursive: true);
         }
     }
 

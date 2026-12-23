@@ -10,7 +10,7 @@
        an old phone cannot. One column with two steps and a bit in sight: a screen full of text is one
        nobody starts to read. So the page has to say it goes on: the lead counts the steps, the next
        one fades out at the edge, and the arrow moves until the end is in sight. The pictures carry no
-       words, so one set serves every language. -->
+       words, so one set serves every language. No step says to try another browser (owner, 2026-11-04). -->
   <dialogs:DialogBase.Styles>
     <Style Selector="Image.step-image">
       <Setter Property="DockPanel.Dock" Value="Left" />

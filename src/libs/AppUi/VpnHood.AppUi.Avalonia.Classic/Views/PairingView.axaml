@@ -77,7 +77,8 @@
         <TextBlock x:Name="ConnectedText" Classes="muted" Text="{Binding RemoteAccessNoDevice, Source={x:Static res:Strings.Current}}" />
         <!-- A phone that cannot reach the page shows only an error that names nothing, and the TV never
              hears of it, so this stays up for any phone. It opens a dialog, not a page: leaving this page
-             stops the listener the phone is about to try again. -->
+             stops the listener the phone is about to try again. It asks "Trouble using your phone?", not
+             "Can't open it?": someone whose page is only slow would never press the latter (owner, 2026-11-06). -->
         <Button x:Name="HelpButton" Classes="btn-secondary help-card" Click="OnHelpClick">
           <TextBlock Classes="body" Text="{Binding RemoteAccessHelp, Source={x:Static res:Strings.Current}}" />
         </Button>

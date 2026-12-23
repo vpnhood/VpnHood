@@ -41,6 +41,10 @@
 		<Compile Include="..\..\src\libs\AppLogic\VpnHood.AppLogic.Stores.MicrosoftStore\QueuedStoreDialog.cs" Link="Stores\QueuedStoreDialog.cs" />
 		<Compile Include="..\..\src\libs\AppLogic\VpnHood.AppLogic.Stores.AppStore.Billing\PaymentSheetWait.cs" Link="Stores\PaymentSheetWait.cs" />
 
+		<!-- and the Store edition's reconnect after a sleep, from a project only Windows builds -->
+		<Compile Include="..\..\src\libs\AppLogic\VpnHood.AppLogic.App.WindowsVpnPlugin\WindowsVpnPluginSleepReconnect.cs" Link="Stores\WindowsVpnPluginSleepReconnect.cs" />
+		<Compile Include="..\..\src\libs\AppLogic\VpnHood.AppLogic.App.WindowsVpnPlugin\WindowsVpnPluginSleepWatch.cs" Link="Stores\WindowsVpnPluginSleepWatch.cs" />
+
 		<!-- and Play billing's connection, whose client is made again where its connect never answers -->
 		<Compile Include="..\..\src\libs\AppLogic\VpnHood.AppLogic.Stores.GooglePlay.Billing\BillingConnection.cs" Link="Stores\BillingConnection.cs" />
 		<Compile Include="..\..\src\libs\AppLogic\VpnHood.AppLogic.Stores.GooglePlay.Billing\IBillingClientSource.cs" Link="Stores\IBillingClientSource.cs" />

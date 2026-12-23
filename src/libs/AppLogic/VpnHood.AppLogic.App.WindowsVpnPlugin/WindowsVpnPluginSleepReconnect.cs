@@ -14,7 +14,7 @@ namespace VpnHood.AppLogic.App.WindowsVpnPlugin;
 // sleeps if need be. Once the VPN is down - Windows may still be ending it - the app connects, and again every 5 s for
 // 2 minutes while that fails, the network still coming back; only the last try's failure is shown, as an earlier one's
 // would stand over the VPN the next try connects. A VPN that outlived the sleep, a connect the person makes meanwhile,
-// or one cancelled, ends it.
+// one cancelled, or a person's disconnect since the suspend, which reads as Windows' own end, ends it.
 internal sealed class WindowsVpnPluginSleepReconnect : IDisposable
 {
     private static readonly TimeSpan DownWait = TimeSpan.FromSeconds(30);
@@ -25,6 +25,7 @@ internal sealed class WindowsVpnPluginSleepReconnect : IDisposable
     private readonly CancellationTokenSource _disposeCts = new();
     private volatile bool _isUp;
     private volatile bool _wasUpAtSuspend;
+    private volatile int _disconnectCountAtSuspend; // the persons' disconnects as the machine last slept with the VPN up
     private volatile bool _isDisplayOn = true; // until Windows tells, at the registration
     private int _isPending; // a wake after a sleep that ended the VPN, whose connect waits for the screen
     private int _isReconnecting; // a wake notice while one runs is of the wake it connects after
@@ -33,7 +34,7 @@ internal sealed class WindowsVpnPluginSleepReconnect : IDisposable
     public WindowsVpnPluginSleepReconnect(VpnHoodApp app)
     {
         _app = app;
-        _sleepWatch = new WindowsVpnPluginSleepWatch(onSuspend: () => _wasUpAtSuspend = _isUp, onWake: OnWake,
+        _sleepWatch = new WindowsVpnPluginSleepWatch(onSuspend: OnSuspend, onWake: OnWake,
             onDisplayChanged: OnDisplayChanged);
         _isUp = IsUp(app.ConnectionState);
         app.ConnectionStateChanged += OnConnectionStateChanged;
@@ -48,7 +49,17 @@ internal sealed class WindowsVpnPluginSleepReconnect : IDisposable
         _isUp = IsUp(_app.ConnectionState);
     }
 
-    private void OnWake()
+    // The machine sleeps; a test calls it too, as it does the two below. The count before the state, so a disconnect
+    // between the two is seen by the one or the other
+    internal void OnSuspend()
+    {
+        var disconnectCount = _app.PersonDisconnectCount;
+        _wasUpAtSuspend = _isUp;
+        if (_wasUpAtSuspend)
+            _disconnectCountAtSuspend = disconnectCount;
+    }
+
+    internal void OnWake()
     {
         if (!_wasUpAtSuspend)
             return;
@@ -65,7 +76,7 @@ internal sealed class WindowsVpnPluginSleepReconnect : IDisposable
         TryStartReconnect();
     }
 
-    private void OnDisplayChanged(bool isDisplayOn)
+    internal void OnDisplayChanged(bool isDisplayOn)
     {
         _isDisplayOn = isDisplayOn;
         if (isDisplayOn)
@@ -82,10 +93,10 @@ internal sealed class WindowsVpnPluginSleepReconnect : IDisposable
             return;
         }
 
-        _ = Reconnect(_disposeCts.Token);
+        _ = Reconnect(_disconnectCountAtSuspend, _disposeCts.Token);
     }
 
-    private async Task Reconnect(CancellationToken cancellationToken)
+    private async Task Reconnect(int disconnectCount, CancellationToken cancellationToken)
     {
         try {
             var downDeadline = DateTime.UtcNow + DownWait;
@@ -96,6 +107,11 @@ internal sealed class WindowsVpnPluginSleepReconnect : IDisposable
                 }
 
                 await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken).Vhc();
+            }
+
+            if (_app.PersonDisconnectCount != disconnectCount) {
+                VhLogger.Instance.LogInformation("A person disconnected after the sleep, so the VPN is not connected again.");
+                return;
             }
 
             VhLogger.Instance.LogInformation("The machine woke with its VPN ended by the sleep, so the app connects again.");
@@ -111,8 +127,8 @@ internal sealed class WindowsVpnPluginSleepReconnect : IDisposable
                 }
 
                 await Task.Delay(RetryDelay, cancellationToken).Vhc();
-                if (!_app.IsIdle)
-                    return; // the person connected meanwhile
+                if (!_app.IsIdle || _app.PersonDisconnectCount != disconnectCount)
+                    return; // the person connected or disconnected meanwhile
             }
         }
         catch (OperationCanceledException) {

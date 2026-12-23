@@ -4,6 +4,7 @@
 * Fix: When Try Premium can't connect, its message offers Diagnose, not Try Premium again
 * Fix: With Always On, the VPN stays off after you disconnect, until you connect again or restart the computer. An update that installed after your disconnect could connect it again #windows #linux
 * Fix: Disconnect also stops a connection that is just about to start, such as during a change of location, where the VPN could still connect after it
+* Fix: In the Store edition on Windows, a disconnect just after the computer wakes from sleep stays, where the app could connect the VPN again #windows #store
 
 # v9.1.908
 

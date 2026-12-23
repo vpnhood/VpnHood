@@ -83,6 +83,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
     private readonly IDevice _device;
     private readonly IIpRangeLocationProvider? _ipRangeLocationProvider;
     private bool _isDisconnecting;
+    private int _personDisconnectCount;
     private bool _disposed;
     private AppConnectionState? _lastConnectionState;
     private readonly SessionEndWatcher _sessionEndWatcher; // under the state's lock
@@ -149,6 +150,16 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
     /// may find both changes of a short session idle; this count still shows that session's end.
     /// </remarks>
     public int SessionEndCount => Volatile.Read(ref _sessionEndCount);
+
+    /// <summary>
+    /// Gets how many times a person has disconnected the VPN (<see cref="Disconnect"/>) since the app started, a
+    /// disconnect that found it idle included.
+    /// </summary>
+    /// <remarks>
+    /// What connects by itself some time after it chose to, as after the machine's sleep, gives way where the count has
+    /// changed since: the idle app alone does not tell a person's disconnect from another end.
+    /// </remarks>
+    public int PersonDisconnectCount => Volatile.Read(ref _personDisconnectCount);
 
     /// <summary>
     /// Gets the folder that holds the settings and the VPN profiles (<see cref="AppOptions.StorageFolderPath"/>).
@@ -1732,6 +1743,7 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
     /// </exception>
     public async Task Disconnect()
     {
+        Interlocked.Increment(ref _personDisconnectCount);
         lock (_requestLock) {
             _connectAttempts.RefuseWaiting();
             _alwaysOnService.PersonDisconnecting();

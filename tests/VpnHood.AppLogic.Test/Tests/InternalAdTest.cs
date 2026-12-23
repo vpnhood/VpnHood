@@ -18,6 +18,8 @@ public class InternalAdTest : TestAppBase
     [TestMethod]
     public async Task A_canceled_internal_ad_no_longer_waits()
     {
+        // the ad waits for the app's window, which the tests that make an app set: this one may run before them all
+        AppUiContext.Context = new TestHelper.TestAppUiContext();
         var adProvider = new InternalInAdProvider();
         using var cts = new CancellationTokenSource();
         var showAd = adProvider.ShowAd(new TestHelper.TestAppUiContext(), customData: null, cts.Token);

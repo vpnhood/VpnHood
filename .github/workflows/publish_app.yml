@@ -715,8 +715,11 @@ jobs:
             -codeCommit "$env:CODE_COMMIT"
       # All but the Galaxy Store APK, which goes up to the store by hand from this run, and the browser page, which every
       # platform's build takes: without it no build of this run can be run again. Only after a release that worked:
-      # re-running a failed one needs them.
+      # re-running a failed one needs them. Not while the App Store's leg still owes its upload: GitHub gives its jobs no
+      # Mac at times (rerun_unserved_jobs.yml), which does not hold this release back, and the upload's rerun needs the
+      # .ipa. The artifacts then go by themselves, after their one day.
       - name: Delete this run's artifacts
+        if: ${{ inputs.build_ios == false || inputs.only_aab == true || inputs.publish_appstore == false || needs.publish-appstore-ios.result == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

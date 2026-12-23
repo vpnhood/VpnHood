@@ -21,19 +21,22 @@ public class TextFontTest : UiTestBase
             var app = CreateApp();
             app.UserSettings.CultureCode = "fa";
             var host = await StartUi();
-            await AssertEqualsWait("fa", () => Strings.Current.CultureName);
-            Settle();
-            CollectionAssert.AreEquivalent(new[] { AppFonts.ScriptFamilyOf("fa") }, ScriptFaces(host));
+            await AssertDrawnIn("fa", host);
 
             // Arabic chosen while the page shows, as from a paired phone
             app.UserSettings.CultureCode = "ar";
             app.SettingsService.Save();
             await host.ViewModel.ReloadInfo(TestCt);
-            await AssertEqualsWait("ar", () => Strings.Current.CultureName);
-            Settle();
-            CollectionAssert.AreEquivalent(new[] { AppFonts.ScriptFamilyOf("ar") }, ScriptFaces(host));
+            await AssertDrawnIn("ar", host);
             Assert.AreNotEqual(AppFonts.ScriptFamilyOf("fa"), AppFonts.ScriptFamilyOf("ar"));
         });
+    }
+
+    // Waits for the words drawn, not for the language's name: the name is new a moment before the views are told.
+    private Task AssertDrawnIn(string languageName, Visual root)
+    {
+        return SettleUntil(() => ScriptFaces(root) is [var face] && face == AppFonts.ScriptFamilyOf(languageName),
+            $"The words are not all in {AppFonts.ScriptFamilyOf(languageName)}, the face of {languageName}.");
     }
 
     // the families of the faces the view's Persian or Arabic letters are drawn in

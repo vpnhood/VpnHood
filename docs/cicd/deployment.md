@@ -314,8 +314,8 @@ Play's listing never goes with a release: Play reviews the two as one submission
 when its secrets are absent, but note two hard prerequisites:
 
 - **Runner.** The project targets `net11.0-ios` and needs the .NET 11 SDK + `ios` workload and **the exact
-  Xcode that workload names** (27.2 for .NET 11's 27.2.11039). `build-ios` runs on GitHub's hosted **`xcode-27`** image and
-  installs .NET 11 itself; `publish-appstore-ios` only uploads the `.ipa`, on the same image — no
+  Xcode that workload names** (27.3 for the workload 27.3.11109). `build-ios` runs on GitHub's hosted **`xcode-27`** image,
+  installs .NET 11 and its newest workload itself, and selects the Xcode the installed workload is named after; `publish-appstore-ios` only uploads the `.ipa`, on the same image — no
   self-hosted mac required.
 - **Signing can't self-sign.** An App Store `.ipa` requires an **Apple Distribution** certificate and
   **App Store** provisioning profiles issued by Apple — there is no ephemeral fallback. Without them the

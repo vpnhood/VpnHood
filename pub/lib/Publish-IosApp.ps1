@@ -23,9 +23,9 @@ param(
 # the App Store upload job simply finds no .ipa to send. Add the secrets to turn signing on.
 #
 # Requires the net11 iOS toolchain on PATH (this repo targets net11.0-ios): the .NET 11 SDK + `ios`
-# workload and the exact Xcode that workload demands (currently 27.2). Nothing bypasses that check —
+# workload and the exact Xcode that workload demands (its pack names it, as Microsoft.iOS.Sdk.net11.0_27.3). Nothing bypasses that check —
 # there is no ValidateXcodeVersion=false in this repo — so an older Xcode fails the build outright,
-# naming the version it wants. CI selects it in .github/workflows/_build_app_ios.yml.
+# naming the version it wants. CI selects the installed workload's in .github/workflows/_build_app_ios.yml.
 
 . "$PSScriptRoot/Common.ps1"
 

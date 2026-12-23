@@ -23,7 +23,7 @@ The host references the extension as an `IsAppExtension` `ProjectReference`, so 
 and bundles the appex**. All iOS build settings are inlined per-csproj (no shared props file).
 
 ## Prerequisites
-- macOS + Xcode matching the workload's recommended version (currently Xcode 27.2 for 27.2.11039). The check
+- macOS + Xcode matching the workload's recommended version (Xcode 27.3 for the workload 27.3.11109; its pack, `Microsoft.iOS.Sdk.net11.0_27.3`, names it). The check
   is exact — a newer Xcode fails it too; pass `-p:ValidateXcodeVersion=false` as a temporary
   bridge for a local build.
 - Physical iPhone registered in the Apple Developer account (team `6KKW3MKLR7`, OmegaHood LLC) with, for **both**

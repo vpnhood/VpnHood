@@ -46,9 +46,9 @@ publicly available at: **https://github.com/vpnhood/VpnHood**
 
 ## Filings
 
-An annual self-classification report for these items is submitted to the U.S.
-Bureau of Industry and Security (BIS) and the ENC Encryption Request Coordinator
-in accordance with 15 CFR §740.17(e) and Supplement No. 8 to Part 742 of the EAR.
+None is due every year: since March 29, 2021 a mass-market item under
+15 CFR §740.17(b)(1) needs no annual self-classification report (§740.17(e)(3);
+[BIS's summary](https://www.bis.gov/media/documents/table-changes-enc-wa2019-rule-final-version.pdf)).
 
 ## Contact
 

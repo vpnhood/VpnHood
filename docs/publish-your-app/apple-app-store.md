@@ -6,10 +6,10 @@ require you to have accepted the agreements first.
 
 Work through it in order. Come back to [start here](README.md) when you are done.
 
-> **Current limitation.** For a CONNECT-style app the pipeline uploads builds to **TestFlight**,
-> Apple's testing channel — not to the public App Store. The listing, the subscriptions and the
-> screenshots all publish normally; only the final binary promotion is held back deliberately.
-> Everything on this page is still required, and is what makes that promotion possible.
+> **Where a build goes.** The pipeline uploads a prerelease to **TestFlight**, Apple's testing
+> channel, and a stable release to the App Store. You send the first version to review yourself
+> ([Submit](#10-submit)); the pipeline sends the later ones itself, with their listing. Everything on
+> this page comes before that first version.
 
 Two websites are involved, and it matters which one you are on:
 
@@ -199,7 +199,8 @@ one blocks the submission until answered:
 3. **Primary category** — App Information → *Primary Category*. Easy to miss because the field is
    blank rather than flagged, and it blocks review as silently as the two above. A VPN belongs in
    **Utilities**. A secondary category is optional and can stay empty.
-4. **Age rating** — the honest answers give a VPN a **17+** rating.
+4. **Age rating** — the honest answers give a VPN a **16+** rating, and 17+ on iOS versions before 26
+   ([Apple's ratings](https://developer.apple.com/help/app-store-connect/reference/app-information/age-ratings-values-and-definitions)).
 5. **Export compliance** — routine, but there is one setting that must never be flipped, or every
    upload is rejected: [export compliance](../legal/developer/APP_STORE_EXPORT_COMPLIANCE.md).
 6. **Trader status** — required for the EU. If you sell, you are a trader, and your company address
@@ -408,8 +409,9 @@ and that its codes don't work in the app that takes keys. Saying this in the not
 save those rounds.
 
 If you are rejected, read the message literally: first rejections are usually about the paperwork
-above, not about your app. Fixing metadata and resubmitting does not need a new build. After the fix,
-the submission page's **Resubmit to App Review** stays greyed out while the item says *Rejected*: open
-the item's version (its **Edit**), press **Update Review** there, and the item turns *Ready for Review*
-and the button works. Reply to App Review's message as well when it asks for one; the reply alone does
-not resubmit.
+above, not about your app. A question, or a fix in the metadata or on your server, needs neither a new
+build nor [a resubmission](https://developer.apple.com/help/app-review/after-submitting-for-review/review-status):
+make the fix, then reply to App Review's message. Resubmit when the fix is in the build, as that starts
+a new review. The submission page's **Resubmit to App Review** stays greyed out while the item says
+*Rejected*: open the item's version (its **Edit**), press **Update Review** there, and the item turns
+*Ready for Review* and the button works.

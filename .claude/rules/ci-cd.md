@@ -20,5 +20,5 @@ paths:
   dispatches that app's workflow in its brand repo. `bump.yml` never chains an app publish — it
   cannot reach a brand repo, by design.
 - The iOS **App Store listing** (metadata + screenshots, no binary) is pushed by a Fastlane `deliver` lane
-  (`ios upload_metadata`) via its own workflow — Connect: `publish_appstore_metadata.yml`. The TestFlight
-  **build** ships separately through the `*_publish.yml` iOS leg. Connect iOS is TestFlight-only for now.
+  (`ios upload_metadata`) via its own workflow — Connect: `publish_appstore_metadata.yml`. The
+  **build** ships separately through the `*_publish.yml` iOS leg: a prerelease to TestFlight, a stable release to the App Store.

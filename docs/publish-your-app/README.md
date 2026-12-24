@@ -33,8 +33,8 @@ VPN apps more strictly than almost any other category. Read [What the stores dem
 apps](#3-what-the-stores-demand-of-vpn-apps) before spending anything.
 
 > **iPhone builds:** a prerelease goes to **TestFlight**, Apple's testing channel; a stable release
-> uploads to the App Store, where you send the version to review yourself
-> ([Apple App Store](apple-app-store.md), "Submit").
+> uploads to the App Store, where you send the first version to review yourself
+> ([Apple App Store](apple-app-store.md), "Submit") and the pipeline sends the later ones.
 
 ---
 
@@ -66,8 +66,10 @@ in the template's `app/` folder instead of step 8, and steps 9 and 11 are about 
 Read this section before you spend a cent. Every item below has caused real apps to be rejected or
 removed.
 
-1. **You must be a company, not a person.** Apple accepts a VPN app only from an **organization**
-   developer account ([guideline 5.4](https://developer.apple.com/app-store/review/guidelines/#5.4)).
+1. **You must be a company, not a person.** Apple and Google accept a VPN app only from an
+   **organization** developer account
+   ([guideline 5.4](https://developer.apple.com/app-store/review/guidelines/#5.4),
+   [Google's account types](https://support.google.com/googleplay/android-developer/answer/13634885)).
    A personal account is rejected no matter how good the app is. Registering a company takes days
    to weeks and usually needs a business number (D‑U‑N‑S). Start here, not last.
 2. **The servers behind your app must be yours — owned or contracted.** Apple does not require
@@ -78,8 +80,10 @@ removed.
    it is handled, and that declaration must be true. Shipping our key is not an option: our own
    [Connect terms](../legal/end-user/vpnhood-connect-terms-of-use.md) forbid reselling VpnHood's
    service as your own. See [step 6](#6-your-servers-and-your-key).
-3. **Your app will be rated 17+.** The rating questionnaire asks about unrestricted web access; a
-   VPN provides it. Answering otherwise is grounds for removal.
+3. **Your app will be rated 16+** (17+ on iOS versions before 26). The rating questionnaire asks
+   about unrestricted web access; a VPN provides it
+   ([Apple's ratings](https://developer.apple.com/help/app-store-connect/reference/app-information/age-ratings-values-and-definitions)).
+   Answering otherwise is grounds for removal.
 4. **You need your own privacy policy**, on your own website, describing *your* data practices
    under *your* name. You cannot reuse ours.
 5. **You must rebrand.** The licence gives you the code, not the VpnHood name or logo. A copycat
@@ -109,7 +113,7 @@ Gather these before touching any store console. Rough figures — confirm curren
 
 | # | What | Roughly | Notes |
 | --- | --- | --- | --- |
-| 1 | A registered **company** | varies | Required for Apple (see above). Also what your users will see. |
+| 1 | A registered **company** | varies | Required by Apple and Google (see above). Also what your users will see. |
 | 2 | **Apple Developer Program**, organization | ~99 USD / year | Enrolment review can take days to weeks. |
 | 3 | **Google Play Developer** account | ~25 USD once | Identity verification required. |
 | 4 | **VPN servers** and an access key | your hosting cost | This is your actual product. See [step 6](#6-your-servers-and-your-key). |

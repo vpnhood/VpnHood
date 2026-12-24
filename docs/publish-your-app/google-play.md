@@ -12,12 +12,13 @@ Work through it in order. Come back to [start here](README.md) when you are done
 
 Register at the **Google Play Console** (one-off fee, currently about 25 USD). Google then verifies
 your identity: your legal name or company details, address and phone number. For a company account
-this usually includes a **D‑U‑N‑S number**, the same one Apple asks for.
+this includes a **D‑U‑N‑S number**, the same one Apple asks for.
 
-Register as an **organization**, not an individual. You need an organization for Apple anyway, and
-Google applies extra hurdles to new personal accounts — including a period of closed testing with a
-minimum number of real testers before production access is granted. Check the current rule in the
-console; it has changed several times.
+Register as an **organization**, not an individual. Google
+[requires an organization account](https://support.google.com/googleplay/android-developer/answer/13634885)
+for an app that uses Android's VPN service, as Apple does for a VPN app. It also spares you the
+closed testing with a minimum number of real testers that Google asks of a new personal account
+before production access.
 
 If you plan to sell subscriptions, also set up a **payments profile** with your bank and tax
 details. Until that exists, you cannot create products.
@@ -100,8 +101,14 @@ and **Grow → Store presence**:
      nothing is asked and AdMob serves only limited, unpersonalised ads there; once it is, apps get
      it within the hour. Its styling colours only the title, the buttons and the links: Google's own
      text stays dark gray, so keep the background light (AdMob also refuses colours too faint to read).
-   - **Permissions** — a VPN app uses Android's VPN service, and Google asks you to justify it.
-     Answer plainly: the app is a VPN and routes the user's traffic on request. The app also asks
+   - **Permissions** — a VPN app uses Android's VPN service, and Google asks you to justify it
+     ([VpnService policy](https://support.google.com/googleplay/android-developer/answer/12564964)).
+     Answer plainly: the app is a VPN and routes the user's traffic on request. The form takes a link
+     to a video, 90 seconds at most, of the app being opened and the VPN in use, and your store
+     listing must say that the app uses Android's VpnService. If the app collects personal data, it
+     must also say so itself, before it collects any, on a screen with a button to accept, and a
+     second video shows that screen. The app's first-run summary is that screen
+     (`IsLicenseAgreementRequired`, on unless you turn it off): put your text in it. The app also asks
      for Android 17's local network permission (Nearby devices), which Google may ask you to declare
      too: the app reaches the user's own devices on their request alone - a phone or computer that
      pairs with it to set it up, as a TV needs, and a server or proxy the user runs on their own
@@ -160,8 +167,12 @@ Skip if you only publish on Play.
 If you also hand out the app as a downloadable file (the website build from step 2), Android needs to
 know it is yours. Google calls this **Android developer verification**: certified Android phones
 refuse to install an app whose package name is not registered to a verified developer. Google is
-switching it on country by country, and the console shows the deadline that applies to you (for the
-first countries it was September 30, 2026).
+[switching it on in stages](https://developer.android.com/blog/posts/android-developer-verification-2027):
+since September 30, 2026 for what seven app stores install in four countries, and from January 2027,
+over several months, in every country and for every source, your website too. People can still install
+an app that is not registered, but only after turning on
+[a setting that takes 24 hours](https://support.google.com/android/answer/17588095), and without it
+the app can no longer update either.
 
 Your Play apps are registered for you. The website build is not, because its package name is
 different. In Play Console → **Android developer verification → Register package name**:

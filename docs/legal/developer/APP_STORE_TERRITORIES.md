@@ -70,9 +70,11 @@ page's decision is revisited for you, by Apple, without notice.
 
 ## Deselect early, not late
 
-Removing a territory where the app is already live is worse than never listing there: existing
-users keep the installed app but **lose updates**, including security fixes — the outcome a VPN
-should avoid most. Set availability on the very first release, when the choice is free.
+Removing a territory where the app is already live does not take it back: people who have the app
+keep it and
+[go on getting its updates](https://developer.apple.com/help/app-store-connect/manage-your-apps-availability/manage-availability-for-your-app-on-the-app-store/),
+so you go on serving a country you meant to leave. Set availability on the very first release, when
+the choice is free.
 
 Other territories worth a look before launch, same logic at lower intensity: Belarus and
 Turkmenistan (Russia-style state hostility to VPNs), Oman (licensing regime like the UAE's), and

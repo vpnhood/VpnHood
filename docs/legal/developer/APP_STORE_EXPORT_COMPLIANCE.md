@@ -17,9 +17,9 @@ All four Info.plists (Client + Connect, host app + Network Extension) declare:
 ```
 
 With that key in place there is **nothing to do in App Store Connect**: no wizard, no documents to
-upload, no compliance code, no per-build "Missing Compliance" questions. Uploads just pass. The one
-recurring obligation is the **annual BIS report** (below) — a U.S.-law duty that Apple neither asks
-about nor waives.
+upload, no compliance code, no per-build "Missing Compliance" questions. Uploads just pass. The
+**annual BIS report** (below), a U.S.-law duty that Apple neither asks about nor waives, ended for
+mass-market apps in 2021.
 
 `false` does **not** claim the app has no cryptography. It is Apple's machine-readable form of
 *"this app needs no Apple export-compliance documentation"* — which Apple's own questionnaire
@@ -72,12 +72,14 @@ chars):
 > privacy. Encryption uses only standard algorithms (TLS, AES, RSA, SHA-2, HMAC) from OS crypto
 > libraries; no proprietary cryptography.
 
-## The annual BIS self-classification report (recurring — every year)
+## The annual BIS self-classification report (only if not mass market)
 
 Apple's "no documents needed" covers **Apple only**. Apps on the App Store are exported from
 Apple's U.S. servers, so U.S. export law applies regardless: the app is mass-market encryption
 software, **ECCN 5D992.c**, authorized under License Exception ENC (15 CFR §740.17(b)(1)) — no
-license, but an **annual self-classification report** is required (15 CFR §740.17(e)(3),
+license, and since March 29, 2021 no **annual self-classification report** either
+([BIS's summary](https://www.bis.gov/media/documents/table-changes-enc-wa2019-rule-final-version.pdf)).
+An app that does not qualify as mass market (**5D002**) still owes one (15 CFR §740.17(e)(3),
 Supplement No. 8 to Part 742):
 
 - **Format:** CSV (the only accepted format); sample and rules at
@@ -97,7 +99,7 @@ Cover-email template:
 > 15 CFR §740.17(b)(1), in accordance with Supplement No. 8 to Part 742 of the EAR.
 >
 > Product: `<AppName>`
-> ECCN: 5D992.c
+> ECCN: 5D002
 > The product uses only standard published encryption algorithms (AES, RSA, TLS, SHA-256,
 > HMAC-SHA256) implemented via standard OS/platform cryptographic libraries. Source code is publicly
 > available.

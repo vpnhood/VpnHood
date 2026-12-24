@@ -292,8 +292,9 @@ compliance has its own document: [APP_STORE_EXPORT_COMPLIANCE.md](APP_STORE_EXPO
   you, they work inside your account (team member or App Store Connect API key) and the submission
   is yours.
 - **Age rating.** The questionnaire asks about **"Unrestricted Web Access"** — a VPN provides it,
-  so the honest answers produce a **17+** rating. Answering "No" to look friendlier is grounds for
-  rejection or later removal.
+  so the honest answers produce a **16+** rating, and 17+ on iOS versions before 26
+  ([Apple's ratings](https://developer.apple.com/help/app-store-connect/reference/app-information/age-ratings-values-and-definitions)).
+  Answering "No" to look friendlier is grounds for rejection or later removal.
 - **Your own privacy policy.** The listing's privacy-policy URL must describe **your** data
   practices under **your** name. Do not link VpnHood's [PRIVACY.md](../../../PRIVACY.md) — it
   describes VpnHood's servers and analytics, not yours.

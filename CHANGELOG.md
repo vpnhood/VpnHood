@@ -1,4 +1,4 @@
-# Latest
+# v9.1.909
 
 * Update: The app says what data it uses and asks you to agree, once, as our website's version does #android #connect #store
 * Fix: A button that opens a menu no longer closes the app, and a long press in a text box offers Paste again #android #store

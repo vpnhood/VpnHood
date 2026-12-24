@@ -4,6 +4,9 @@ using Android.Content.Res;
 using Android.Runtime;
 using Android.Views;
 using Avalonia.Android;
+using Avalonia.Controls;
+using Avalonia.Controls.Embedding;
+using Avalonia.Styling;
 // this file sits in a namespace called Avalonia, so the framework type needs an explicit name
 using AvaloniaApplication = Avalonia.Application;
 using VpnHood.AppLogic.App.Android.Activities;
@@ -117,10 +120,37 @@ public class AndroidAvaloniaMainActivity<TUi> : AvaloniaMainActivity, IActivityE
         var ui = AvaloniaApplication.Current as VpnHoodAvaloniaAppBase ??
                  throw new InvalidOperationException("The Avalonia UI is not the app's.");
 
+        ApplyRootTheme();
         var page = ui.CreateConfiguredMainView();
         HandToApp(ui.ChromeColor);
         Content = page;
         (_startOverlay ?? throw new InvalidOperationException("The activity has not been created.")).WatchPage(page);
+    }
+
+    // Avalonia looks its root's theme up once, and this window's root is made before the UI's look is loaded. That theme's
+    // template holds the layers of a menu, which without them ends the app as it opens, and of a text box's Paste, which
+    // never shows. Before the page, as a new template would take the page out of the window and put it back
+    private void ApplyRootTheme()
+    {
+        // the root is reached only through what it shows
+        var placeholder = new Control();
+        Content = placeholder;
+        var root = TopLevel.GetTopLevel(placeholder) ??
+                   throw new InvalidOperationException("The activity's view has no Avalonia root.");
+
+        // a UI whose look has no theme for the root keeps Avalonia's own
+        if (!root.TryFindResource(typeof(EmbeddableControlRoot), root.ActualThemeVariant, out var theme) ||
+            theme is not ControlTheme rootTheme)
+            return;
+
+        // the bars have the app's own colour (HandToApp): the theme's, a black that Avalonia would paint again at each
+        // return to the app, stays out, also where this root was made with the theme
+        TopLevel.SetSystemBarColor(root, null);
+        root.InsetsManager?.SystemBarColor = null;
+
+        root.Theme = rootTheme;
+        root.ApplyStyling();
+        root.ApplyTemplate();
     }
 
     // The app gets this activity here, never before its window is built. Whoever has it may read its window on a thread

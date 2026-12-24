@@ -53,8 +53,10 @@ needs longer than that for the whole start. So the order is the window, the app,
    launch screen's own look, in plain Android views. Behind it the app and the UI's content - its
    words, its fonts - start on the pool (`AndroidAppStartup`), once per process.
 3. Back on the main thread, the UI's look is loaded (`VpnHoodAvaloniaAppBase.LoadLook`). Then each
-   activity whose window has drawn makes its page (`CreateMainView`), hands itself to the app as
-   its UI context, and puts the page under the overlay.
+   activity whose window has drawn gives its Avalonia root the look's theme, which the root, made
+   before the look, has missed; makes its page (`CreateMainView`), hands itself to the app as its UI
+   context, and puts the page under the overlay. Menus and a text box's Paste open in that theme's
+   layers, so a look needs one for `EmbeddableControlRoot`, as Avalonia's Fluent and Simple themes have.
 4. The overlay goes once the page has drawn (`AvaloniaFrameWatcher`), and the activity is fully
    drawn: what can wait, as an ad's preload, starts then (`IUiContext.WaitForFullyDrawn`).
 

@@ -1,5 +1,6 @@
 # Latest
 
+* Update: The app says what data it uses and asks you to agree, once, as our website's version does #android #connect #store
 * Fix: Diagnose repeats your last connection, with the same choice and location, so after Try Premium it tests premium, not the free servers
 * Fix: When Try Premium can't connect, its message offers Diagnose, not Try Premium again
 * Fix: With Always On, the VPN stays off after you disconnect, until you connect again or restart the computer. An update that installed after your disconnect could connect it again #windows #linux

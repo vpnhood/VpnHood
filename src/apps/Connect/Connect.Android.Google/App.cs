@@ -46,8 +46,6 @@ public class App(IntPtr javaReference, JniHandleOwnership transfer)
     {
         var appConfigs = ConnectAppConfigs.Load(typeof(App).Assembly);
         var options = ConnectAppOptions.Create(context, appConfigs);
-        // The store already took this acceptance at install - see AppOptions.
-        options.IsLicenseAgreementRequired = false;
         options.UserReviewProvider = new GooglePlayInAppUserReviewProvider();
         // Sign-in with Google and Play's billing, the portal behind both
         options.AccountProvider = PortalAccountProvider.Create(new PortalAccountOptions {

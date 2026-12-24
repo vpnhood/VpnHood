@@ -398,9 +398,10 @@ public class AppOptions(AppOptionsContext context, bool isDebugMode)
     /// The default is <see langword="true"/>.
     /// </summary>
     /// <remarks>
-    /// A matter of distribution: a download from a website passed through nothing that showed the terms, while a
-    /// store's install did. The Google Play heads turn it off; the App Store heads keep it, as App Review wants a VPN
-    /// app to say what it collects before first use. The answer is
+    /// A download from a website passed through nothing that showed the terms, while a store's install did. App Review
+    /// still wants a VPN app to say what it collects, in the app and before first use, and Google Play wants it of one
+    /// that collects personal data. So of our heads CLIENT's on Google Play alone turns it off, as it has no accounts
+    /// and its usage data names nobody. The answer is
     /// <see cref="VpnHood.AppLogic.Api.Settings.UserSettings.IsLicenseAccepted"/>.
     /// </remarks>
     public bool IsLicenseAgreementRequired { get; set; } = true;

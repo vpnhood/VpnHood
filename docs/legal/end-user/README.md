@@ -39,4 +39,6 @@ Currently here:
 - [vpnhood-id-terms-of-use.md](vpnhood-id-terms-of-use.md) — VpnHood ID account and acceptable-use terms
 - [vpnhood-seller-privacy-policy.md](vpnhood-seller-privacy-policy.md) — VpnHood! SELLER, the hosted service for running a project that sells (seller.vpnhood.com), for the people who own a project or work in one; a seller's own customers are under that seller's policy. Until 2026-11-24 it was VpnHood! STORE's, in `vpnhood-store-privacy-policy.md`
 - [vpnhood-seller-terms-of-use.md](vpnhood-seller-terms-of-use.md) — VpnHood! SELLER terms for a project's owner and team, with the data-processing terms for what a project holds about its customers. Until 2026-11-24 they were VpnHood! STORE's, in `vpnhood-store-terms-of-use.md`
+- [vpnhood-builder-privacy-policy.md](vpnhood-builder-privacy-policy.md) — VpnHood! BUILDER, the hosted service for designing and building a VPN app of one's own brand (builder.vpnhood.com), for the people who make an app there; the people who use that app are under its publisher's policy
+- [vpnhood-builder-terms-of-use.md](vpnhood-builder-terms-of-use.md) — VpnHood! BUILDER terms for an app's publisher, with the data-processing terms for the updates we hand out to installed apps
 - [website-privacy-policy.md](website-privacy-policy.md) — the VpnHood website, www.vpnhood.com (analytics, delivery, email)

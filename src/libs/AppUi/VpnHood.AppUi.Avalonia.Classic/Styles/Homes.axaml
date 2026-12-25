@@ -33,6 +33,12 @@
     <Setter Property="FontFeatures" Value="tnum" />
     <Setter Property="Foreground" Value="{StaticResource AppText60Brush}" />
   </Style>
+  <Style Selector="homes|HomeState > StackPanel.state">
+    <Setter Property="HorizontalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="homes|HomeState TextBlock">
+    <Setter Property="TextAlignment" Value="Center" />
+  </Style>
   <Style Selector="homes|HomeState TextBlock#ExpireBlock">
     <Setter Property="Foreground" Value="{StaticResource ExpireDateAlertBrush}" />
   </Style>
@@ -374,9 +380,34 @@
     <Setter Property="HorizontalContentAlignment" Value="Stretch" />
     <Setter Property="VerticalContentAlignment" Value="Stretch" />
   </Style>
-  <!-- the chart without a connection is a picture of rest, not a button that is off -->
-  <Style Selector="Button.home-tile:disabled /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Opacity" Value="0.8" />
+
+  <!-- the premium chip and the badges (HomeStatus) -->
+  <Style Selector="Grid.status > :is(Control)">
+    <Setter Property="Grid.ColumnSpan" Value="2" />
+  </Style>
+  <Style Selector="Grid.status > StackPanel">
+    <Setter Property="HorizontalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Grid.status > ItemsControl">
+    <Setter Property="HorizontalAlignment" Value="Right" />
+    <Setter Property="VerticalAlignment" Value="Top" />
+  </Style>
+  <!-- in one line, which is as high without any, so nothing under it moves; more than fit go on in a next line -->
+  <Style Selector="homes|HomeStatus.line Grid.status">
+    <Setter Property="MinHeight" Value="36" />
+  </Style>
+  <Style Selector="homes|HomeStatus.line Grid.status > StackPanel">
+    <Setter Property="Grid.ColumnSpan" Value="1" />
+    <Setter Property="VerticalAlignment" Value="Top" />
+  </Style>
+  <Style Selector="homes|HomeStatus.line Grid.status > ItemsControl">
+    <Setter Property="Grid.Column" Value="1" />
+    <Setter Property="Grid.ColumnSpan" Value="1" />
+    <Setter Property="ItemsPanel">
+      <ItemsPanelTemplate>
+        <WrapPanel ItemsAlignment="End" />
+      </ItemsPanelTemplate>
+    </Setter>
   </Style>
 
   <!-- the bar at the foot of the app (BottomMenu): a sign and a word for each page, the open one's sign on a wash -->

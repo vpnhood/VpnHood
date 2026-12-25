@@ -5,9 +5,10 @@
                 xmlns:homes="using:VpnHood.AppUi.Avalonia.Classic.Views.Homes"
                 x:Class="VpnHood.AppUi.Avalonia.Classic.Views.Homes.HomeStatus"
                 x:DataType="vm:MainViewModel">
-  <!-- The premium chip in the middle, the countdown or the pitch, and at the end the badges of the features in use. -->
-  <Panel>
-    <StackPanel HorizontalAlignment="Center">
+  <!-- The premium chip in the middle, the countdown or the pitch, and at the end the badges of the features in use, under each
+       other. With the class "line" all of them are in one line, the chip at its start (Homes.axaml). -->
+  <Grid Classes="status" ColumnDefinitions="Auto,*">
+    <StackPanel>
       <!-- CountDown: the time left in a timed session and the way to extend it; the crown only on a premium
            one, as a free session's time, by an ad or not, never is -->
       <Border x:Name="CountdownChip" Classes="chip countdown comfortable" IsVisible="{Binding ShowCountdown}">
@@ -39,7 +40,7 @@
         </StackPanel>
       </Button>
     </StackPanel>
-    <ItemsControl ItemsSource="{Binding Badges}" HorizontalAlignment="Right" VerticalAlignment="Top" IsVisible="{Binding HasBadges}">
+    <ItemsControl ItemsSource="{Binding Badges}" IsVisible="{Binding HasBadges}">
       <ItemsControl.ItemTemplate>
         <DataTemplate x:DataType="vm:FeatureBadge">
           <Button Classes="badge" Click="OnBadgeClick" AutomationProperties.Name="{Binding Title}">
@@ -52,5 +53,5 @@
         </DataTemplate>
       </ItemsControl.ItemTemplate>
     </ItemsControl>
-  </Panel>
+  </Grid>
 </homes:HomePart>

@@ -7,7 +7,9 @@ using VpnHood.AppHosting.Avalonia;
 using VpnHood.AppLogic.Api.App;
 using VpnHood.AppLogic.App.Utils;
 using VpnHood.AppLogic.Test;
+using VpnHood.AppUi.Avalonia.Classic;
 using VpnHood.AppUi.Avalonia.Classic.Styles;
+using VpnHood.AppUi.Avalonia.Classic.ViewModels;
 using VpnHood.AppUi.Avalonia.Classic.Views;
 using VpnHood.AppUi.Avalonia.Classic.Views.Homes;
 using VpnHood.AppUi.Common;
@@ -167,6 +169,91 @@ public class HomeTest : UiTestBase
         });
     }
 
+    // The first card lay over the second badge on a small phone, and the speeds were a large empty box without a connection
+    [TestMethod]
+    [DataRow("rows")]
+    [DataRow("buttons")]
+    [DataRow("drawer")]
+    public Task The_cards_lie_over_no_badge_and_stay_as_the_speeds_come(string settings)
+    {
+        return RunUi(async () => {
+            using var accessManager = await TestHelper.CreateAccessManager();
+            await using var server = await TestHelper.CreateServer(accessManager);
+            var app = CreateApp();
+            var vpnProfile = app.VpnProfileService.ImportAccessKey((await TestHelper.CreateAccessToken(server)).ToAccessKey());
+            app.UserSettings.VpnProfileId = vpnProfile.VpnProfileId;
+            var view = await StartUi(ownLook: CreateLook("cards", settings));
+            var speeds = Find(view, "StatisticsButton");
+            var sizes = new[] { new Size(320, 480), new Size(360, 640), new Size(640, 400), new Size(400, 800), new Size(1000, 600) };
+
+            var before = new List<Rect>();
+            Assert.AreEqual(0, speeds.Opacity, "The speeds show without a connection.");
+            foreach (var size in sizes) {
+                Resize(view, size);
+                before.Add(PlaceOf(view, Find(view, "ConnectButton")));
+            }
+
+            await app.Connect(vpnProfile.VpnProfileId, TestCt);
+            await SettleUntil(() => IsInState(view, AppConnectionState.Connected), "The app did not connect.");
+            Assert.AreEqual(1, speeds.Opacity);
+            for (var i = 0; i < sizes.Length; i++) {
+                Resize(view, sizes[i]);
+                Assert.AreEqual(before[i], PlaceOf(view, Find(view, "ConnectButton")), $"{settings}, {sizes[i]}: the button moved.");
+            }
+
+            // as many as there are features that have one
+            var badges = view.GetVisualDescendants().OfType<HomeStatus>().Single().GetVisualDescendants().OfType<ItemsControl>().Single();
+            badges.ItemsSource = Enumerable.Range(0, 4).Select(x => new FeatureBadge(Mdi.Dns, null, $"Badge {x}", FeaturePage.Dns)).ToArray();
+            badges.IsVisible = true;
+            foreach (var size in sizes) {
+                Resize(view, size);
+                AssertApart(view, $"{settings}, {size}");
+                var card = view.GetVisualDescendants().OfType<Border>().Single(x => x.Classes.Contains("home-tile"));
+                var badgePlaces = view.GetVisualDescendants().OfType<Button>().Where(x => x.Classes.Contains("badge")).Select(x => PlaceOf(view, x)).ToArray();
+                Assert.HasCount(4, badgePlaces);
+                Assert.IsFalse(badgePlaces.Any(x => x.Deflate(0.5).Intersects(PlaceOf(view, card))), $"{settings}, {size}: a card lies over a badge.");
+            }
+        });
+    }
+
+    // "Disconnected" was cut in two on the smallest phones
+    [TestMethod]
+    [DataRow(320)]
+    [DataRow(360)]
+    public Task The_cards_break_no_word_of_the_state(int width)
+    {
+        return RunUi(async () => {
+            var app = CreateApp();
+            var view = await StartUi(ownLook: CreateLook("cards"));
+            Resize(view, new Size(width, 640));
+            var block = view.GetVisualDescendants().OfType<TextBlock>().Single(x => x.Classes.Contains("home-state"));
+            try {
+                var broken = new List<string>();
+                foreach (var culture in ClassicAvaloniaApp.AvailableCultures) {
+                    app.UserSettings.CultureCode = culture;
+                    await view.ViewModel.ReloadInfo(TestCt);
+                    await SettleUntil(() => Strings.Current.CultureName == culture, $"The words are not {culture}.");
+                    foreach (var text in Enum.GetValues<AppConnectionState>().Select(Strings.Current.ConnectionStateText).Distinct()) {
+                        block.Text = text;
+                        Settle();
+
+                        // Chinese has no spaces, and breaks anywhere
+                        var ends = block.TextLayout.TextLines.SkipLast(1).Select(x => x.FirstTextSourceIndex + x.Length);
+                        if (culture != "zh" && ends.Any(x => !char.IsWhiteSpace(text[x - 1]) && text[x - 1] != '-'))
+                            broken.Add($"{culture}: {text}");
+                    }
+                }
+
+                Assert.IsEmpty(broken, string.Join(" | ", broken));
+            }
+            finally {
+                app.UserSettings.CultureCode = "en";
+                await view.ViewModel.ReloadInfo(CancellationToken.None);
+                await SettleUntil(() => Strings.Current.CultureName == "en", "The words are not English again.");
+            }
+        });
+    }
+
     [TestMethod]
     public Task The_drawer_closes_as_the_menus_does()
     {
@@ -276,6 +363,13 @@ public class HomeTest : UiTestBase
         var page = (HomePage)view.CurrentPage;
         foreach (var button in page.GetVisualDescendants().OfType<Button>().Where(x => x.IsEffectivelyVisible && x.Bounds.Width > 0))
             Assert.IsFalse(PlaceOf(view, button).Deflate(0.5).Intersects(barPlace.Deflate(0.5)), $"{screen}: the bar lies over {button.Name}.");
+    }
+
+    private static void Resize(MainView view, Size size)
+    {
+        GetWindow(view).Width = size.Width;
+        GetWindow(view).Height = size.Height;
+        Settle();
     }
 
     private static Rect PlaceOf(MainView view, Visual control)

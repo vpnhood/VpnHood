@@ -8,30 +8,63 @@
                 x:Class="VpnHood.AppUi.Avalonia.Classic.Views.Homes.CardsHomeView"
                 x:DataType="vm:MainViewModel"
                 Background="{StaticResource HomeBgBrush}">
-  <!-- A card for each thing: how the app stands, with the button; the speeds as they run; and the settings. A narrow page has them
-       under each other, a wide one the settings beside the others. The placement lives in styles, not on the elements: a local
+  <!-- A card for each thing: how the app stands, with the button; the settings; and, while connected, the speeds as they run. A
+       narrow page has them under each other, a wide one the first two side by side. The speeds are last, and their room is kept
+       without a connection, so nothing moves as they come and go. The placement lives in styles, not on the elements: a local
        value would beat the query. -->
   <homes:HomePage.Styles>
     <Style Selector="Grid.cards">
-      <Setter Property="MaxHeight" Value="540" />
+      <Setter Property="MaxHeight" Value="460" />
     </Style>
     <Style Selector="Grid.cards > :is(Control)">
       <Setter Property="Grid.ColumnSpan" Value="2" />
     </Style>
     <Style Selector="homes|HomeSettings">
-      <Setter Property="Grid.Row" Value="2" />
+      <Setter Property="Grid.Row" Value="1" />
+      <Setter Property="Margin" Value="0,10,0,0" />
     </Style>
+
+    <!-- the words begin at the card's edge, and without a session's time the state alone is in the middle of its height -->
+    <!-- a quote that begins a full line in Persian reaches a little over the edge, where a UserControl and a TextBlock clip -->
+    <Style Selector="homes|HomeState, homes|HomeState TextBlock">
+      <Setter Property="ClipToBounds" Value="False" />
+    </Style>
+    <Style Selector="homes|HomeState > StackPanel.state">
+      <Setter Property="HorizontalAlignment" Value="Left" />
+    </Style>
+    <Style Selector="homes|HomeState TextBlock">
+      <Setter Property="HorizontalAlignment" Value="Left" />
+      <Setter Property="TextAlignment" Value="Start" />
+    </Style>
+    <Style Selector="homes|HomeState TextBlock.home-state">
+      <Setter Property="TextAlignment" Value="Start" />
+    </Style>
+    <Style Selector="homes|HomeState TextBlock.home-figure">
+      <Setter Property="IsVisible" Value="{Binding IsConnected}" />
+    </Style>
+    <Style Selector="homes|HomeState ProgressBar">
+      <Setter Property="HorizontalAlignment" Value="Left" />
+    </Style>
+
+    <ContainerQuery Name="Page" Query="max-width:339">
+      <Style Selector="homes|HomeState TextBlock.home-state">
+        <Setter Property="FontSize" Value="17" />
+      </Style>
+    </ContainerQuery>
     <ContainerQuery Name="Page" Query="min-width:600">
       <Style Selector="Grid.cards">
-        <Setter Property="MaxHeight" Value="380" />
+        <Setter Property="MaxHeight" Value="350" />
+        <Setter Property="MaxWidth" Value="960" />
       </Style>
-      <Style Selector="Grid.cards > :is(Control)">
+      <Style Selector="Border.home-tile">
         <Setter Property="Grid.ColumnSpan" Value="1" />
+        <Setter Property="Margin" Value="0,0,8,0" />
       </Style>
       <Style Selector="homes|HomeSettings">
         <Setter Property="Grid.Row" Value="0" />
-        <Setter Property="Grid.RowSpan" Value="3" />
         <Setter Property="Grid.Column" Value="1" />
+        <Setter Property="Grid.ColumnSpan" Value="1" />
+        <Setter Property="Margin" Value="8,0,0,0" />
         <Setter Property="VerticalAlignment" Value="Center" />
       </Style>
     </ContainerQuery>
@@ -40,13 +73,16 @@
   <Panel>
     <Panel x:Name="Ground" />
     <controls:FitBox>
-      <Grid Classes="page" ColumnDefinitions="*,*" RowDefinitions="Auto,*,Auto">
-        <homes:HomeHeader x:Name="Header" Grid.ColumnSpan="2" VerticalAlignment="Top" />
-        <homes:HomeStatus Grid.RowSpan="2" Grid.ColumnSpan="2" Margin="0,52,0,0" VerticalAlignment="Top" />
+      <Grid Classes="page" RowDefinitions="Auto,Auto,*,Auto">
+        <homes:HomeHeader x:Name="Header" />
+        <homes:HomeStatus Grid.Row="1" Classes="line" Margin="0,4,0,8" />
 
-        <!-- the speeds take what room the others leave: little on a small phone -->
-        <Grid Classes="cards" Grid.Row="1" Grid.ColumnSpan="2" RowDefinitions="Auto,*,Auto" ColumnDefinitions="*,*" RowSpacing="10" ColumnSpacing="24"
-              Margin="0,46,0,0">
+        <Grid Classes="cards" Grid.Row="2" ColumnDefinitions="*,*">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" MaxHeight="160" />
+          </Grid.RowDefinitions>
           <Border Classes="home-tile status" Classes.live="{Binding IsConnected}" Classes.premium="{Binding IsPremiumSession}">
             <Grid ColumnDefinitions="*,Auto">
               <homes:HomeState VerticalAlignment="Center" />
@@ -56,16 +92,18 @@
             </Grid>
           </Border>
 
-          <!-- the speeds, which lead to the statistics once there are any -->
-          <Button x:Name="StatisticsButton" Grid.Row="1" Classes="home-tile" IsEnabled="{Binding IsConnected}" Click="OnStatisticsClick"
+          <homes:HomeSettings />
+
+          <!-- the speeds, which lead to the statistics; a small phone leaves the chart little height -->
+          <Button x:Name="StatisticsButton" Grid.Row="2" Classes="home-tile" Margin="0,10,0,0" Opacity="{Binding SpeedsOpacity}"
+                  IsEnabled="{Binding IsConnected}" Click="OnStatisticsClick"
                   AutomationProperties.Name="{Binding Statistics, Source={x:Static res:Strings.Current}}">
-            <!-- the figures and the time read left to right in every language -->
-            <Grid RowDefinitions="Auto,*" FlowDirection="LeftToRight">
-              <StackPanel Orientation="Horizontal" Spacing="16">
+            <Grid RowDefinitions="Auto,*" ColumnDefinitions="Auto,*,Auto">
+              <!-- the figures and the time read left to right in every language -->
+              <StackPanel Orientation="Horizontal" Spacing="12" FlowDirection="LeftToRight">
                 <StackPanel Orientation="Horizontal" Spacing="3">
                   <TextBlock Classes="mdi" FontSize="16" Foreground="{StaticResource ActiveBrush}" Text="{x:Static res:Mdi.ArrowDownThin}" />
                   <TextBlock Classes="body-medium" Text="{Binding SpeedDown}" VerticalAlignment="Center" />
-                  <TextBlock Classes="muted40" FontSize="10" Text="{Binding Mbps, Source={x:Static res:Strings.Current}}" VerticalAlignment="Center" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="3">
                   <TextBlock Classes="mdi" FontSize="16" Foreground="{StaticResource ErrorBrush}" Text="{x:Static res:Mdi.ArrowUpThin}" />
@@ -73,17 +111,19 @@
                   <TextBlock Classes="muted40" FontSize="10" Text="{Binding Mbps, Source={x:Static res:Strings.Current}}" VerticalAlignment="Center" />
                 </StackPanel>
               </StackPanel>
-              <TextBlock Classes="mdi muted" FontSize="20" HorizontalAlignment="Right" Text="{x:Static res:Mdi.ChevronRight}" IsVisible="{Binding IsConnected}" />
-              <controls:SpeedChart Grid.Row="1" MinHeight="24" Margin="0,10,0,0" Down="{Binding SpeedDownHistory}" Up="{Binding SpeedUpHistory}"
+              <TextBlock Grid.Column="1" Classes="body-small muted" Margin="8,0,2,0" HorizontalAlignment="Right" VerticalAlignment="Center"
+                         TextTrimming="CharacterEllipsis" Text="{Binding Statistics, Source={x:Static res:Strings.Current}}" />
+              <TextBlock Grid.Column="2" Classes="mdi muted" FontSize="16" VerticalAlignment="Center"
+                         Text="{Binding ChevronForward, Source={x:Static res:Strings.Current}}" />
+              <controls:SpeedChart Grid.Row="1" Grid.ColumnSpan="3" MinHeight="24" Margin="0,10,0,0" FlowDirection="LeftToRight"
+                                   Down="{Binding SpeedDownHistory}" Up="{Binding SpeedUpHistory}"
                                    DownBrush="{StaticResource ActiveBrush}" UpBrush="{StaticResource ErrorBrush}"
                                    RestBrush="{StaticResource HomeConfigBtnBorderBrush}" />
             </Grid>
           </Button>
-
-          <homes:HomeSettings />
         </Grid>
 
-        <homes:HomeCorner Grid.Row="2" Grid.Column="1" Margin="0,12,0,0" HorizontalAlignment="Right" IsVisible="{Binding IsTv}" />
+        <homes:HomeCorner Grid.Row="3" Margin="0,12,0,0" HorizontalAlignment="Right" IsVisible="{Binding IsTv}" />
       </Grid>
     </controls:FitBox>
   </Panel>

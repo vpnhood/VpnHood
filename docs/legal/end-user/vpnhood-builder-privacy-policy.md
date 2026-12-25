@@ -36,6 +36,7 @@ VpnHood! BUILDER sets no cookies of its own. It keeps your sign-in in the storag
 
 - **Service providers** that host our servers and database, deliver and protect the pages, hand out the versions that you publish and your app's legal texts, and keep our encrypted backups.
 - **A service provider that builds apps.** Our own servers make the Android app for your website. The other files, such as those for the stores, for Windows, for Linux and for routers, are built on a provider's machines, in a private place that belongs to your app alone. It gets what the build needs: your app's name, icon, colors, links and words, and the keys, the one that signs your app included. The keys are encrypted for that place, are used for your app's builds alone, and are shown to nobody there.
+- **The stores you publish to.** When you publish a version to a store, we send it that version, into your account there, which we enter with the key that you gave us. The store's answer is kept with that version and shown to you.
 - **Everyone who gets your app.** What you put into your app is in every copy of it: its name, your company's name, your links and words, and the access key of your servers.
 - **Everyone who reads your app's pages.** Your terms and your privacy policy are public, with the name, the address, the email address and the phone number that you gave for them. What people can download of a published app, with its name, icon, color and links, is told to whoever has the address for that, such as your shop at VpnHood! SELLER.
 

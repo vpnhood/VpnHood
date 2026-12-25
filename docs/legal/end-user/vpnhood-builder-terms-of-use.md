@@ -23,6 +23,7 @@ You must be at least 18 years old. If you use the Service for a business, you co
 ## What the Service Does
 
 - **It builds files.** The Service makes the files of your app from your design, your settings, the keys you give it, and VpnHood's engine. You upload them to the stores, or hand them out, yourself.
+- **It sends a version to a store when you tell it to.** For the stores where the Service offers it, you may give it a key that lets it into your account there. When you press Publish, it sends that version to that store with your key, as you have set it: to testers, to everyone, or as a draft. It does so in your name, and you are the one who submits the app.
 - **It hands out what you publish.** You may publish a version of an app that no store gives out. We then hand it out from an address of ours, to the people who download it and to the installed apps (see "Publishing and Updates").
 - **It makes and shows your legal texts.** If you want that, the Service makes a license agreement and a privacy policy for your app, and shows them on a page (see "Your App's Legal Texts").
 - **Some of it is on request.** What everyone may build, and what we turn on for an account when it asks, is shown in the Service. We may accept or refuse such a request, and set limits, such as how many apps an account may have and how often it may build.

@@ -3,6 +3,7 @@
                 xmlns:vm="using:VpnHood.AppUi.Avalonia.Classic.ViewModels"
                 xmlns:ui="using:VpnHood.AppUi.Avalonia.Classic.Resources"
                 xmlns:controls="using:VpnHood.AppUi.Avalonia.Classic.Controls"
+                xmlns:res="using:VpnHood.AppUi.Common"
                 xmlns:homes="using:VpnHood.AppUi.Avalonia.Classic.Views.Homes"
                 x:Class="VpnHood.AppUi.Avalonia.Classic.Views.HomeView"
                 x:DataType="vm:MainViewModel"
@@ -81,6 +82,10 @@
           <Button x:Name="ConnectButton" Classes="connect-btn" Classes.connected="{Binding IsConnected}"
                   Content="{Binding ConnectButtonText}" IsEnabled="{Binding IsConnectEnabled}"
                   Margin="0,20,0,16" HorizontalAlignment="Center" Click="OnConnectClick" />
+
+          <!-- a disconnect paused Always On, whose switch still says on -->
+          <TextBlock Classes="body-small" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="320" IsVisible="{Binding IsAlwaysOnPaused}"
+                     Text="{Binding AlwaysOnPausedMsg, Source={x:Static res:Strings.Current}}" />
         </StackPanel>
 
         <!-- Grid.Row and Grid.Column come from the styles above, which the container query

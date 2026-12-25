@@ -6,6 +6,7 @@ using VpnHood.AppUi.Avalonia.Classic.Helpers;
 using VpnHood.AppLogic.Api.Settings;
 using Avalonia;
 using VpnHood.AppUi.Avalonia.Classic.Views.Dialogs;
+using VpnHood.AppUi.Avalonia.Classic.Controls;
 
 namespace VpnHood.AppUi.Avalonia.Classic.Views;
 
@@ -102,7 +103,9 @@ public partial class SettingsView : UserControl, IPage
         // the app cannot read
         var alwaysOnSupport = VhApp.Descriptor.AlwaysOnSupport;
         AlwaysOnItem.IsVisible = alwaysOnSupport != AlwaysOnSupport.None;
-        if (alwaysOnSupport == AlwaysOnSupport.App)
+        if (alwaysOnSupport == AlwaysOnSupport.App && state.AlwaysOnState?.Status == AlwaysOnStatus.Stopped)
+            AlwaysOnItem.SetStatus(true, s.AlwaysOnPaused, s.Off, StatusColor.Warning);
+        else if (alwaysOnSupport == AlwaysOnSupport.App)
             AlwaysOnItem.SetStatus(settings.AlwaysOn, s.On, s.Off);
     }
 

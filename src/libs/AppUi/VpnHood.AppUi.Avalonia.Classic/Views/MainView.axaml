@@ -99,8 +99,9 @@
          something lies over both -->
     <views:BottomMenu x:Name="Tabs" VerticalAlignment="Bottom" IsVisible="False" IsEnabled="{Binding #Host.IsEnabled}" />
 
-    <!-- ReconnectRequiredAlert: a connect-only setting changed while a session runs -->
-    <Border x:Name="ReconnectBar" Classes="reconnect-bar" VerticalAlignment="Top" IsVisible="False" Margin="0,78,0,0">
+    <!-- The notice bars, one at a time, placed by the code-behind (PlaceNoticeBar): on the home in a row of their own under
+         its header. ReconnectRequiredAlert: a connect-only setting changed while a session runs -->
+    <Border x:Name="ReconnectBar" Classes="reconnect-bar" VerticalAlignment="Top" IsVisible="False">
       <Grid ColumnDefinitions="*,Auto,Auto" MaxWidth="720">
         <TextBlock Text="{Binding ReconnectRequiredMsg, Source={x:Static res:Strings.Current}}" VerticalAlignment="Center" />
         <Button Grid.Column="1" Classes="alert-link" Click="OnReconnectClick" Margin="8,0">
@@ -116,7 +117,7 @@
     <!-- the kill switch's block with no session, over the home, in the reconnect bar's place, which shows only in a
          session: the internet is blocked until a person disconnects, or, where it is kept while disconnected, until
          that is turned off on the Kill Switch page -->
-    <Border x:Name="KillSwitchBar" Classes="reconnect-bar" VerticalAlignment="Top" IsVisible="False" Margin="0,78,0,0">
+    <Border x:Name="KillSwitchBar" Classes="reconnect-bar" VerticalAlignment="Top" IsVisible="False">
       <Grid ColumnDefinitions="*,Auto" MaxWidth="720">
         <TextBlock Text="{Binding KillSwitchBlockingMsg, Source={x:Static res:Strings.Current}}" VerticalAlignment="Center"
                    TextWrapping="Wrap" />
@@ -129,7 +130,7 @@
     <!-- a proxy the system has for its apps, which they take in a session rather than the VPN: told, not turned off, as
          an office network may need it; in the reconnect bar's place only while that one, which asks for something, is
          down -->
-    <Border x:Name="SystemProxyBar" Classes="reconnect-bar" VerticalAlignment="Top" IsVisible="False" Margin="0,78,0,0">
+    <Border x:Name="SystemProxyBar" Classes="reconnect-bar" VerticalAlignment="Top" IsVisible="False">
       <Grid ColumnDefinitions="*,Auto" MaxWidth="720">
         <TextBlock Text="{Binding SystemProxyMsg, Source={x:Static res:Strings.Current}}" VerticalAlignment="Center"
                    TextWrapping="Wrap" />

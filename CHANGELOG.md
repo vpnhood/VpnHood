@@ -1,3 +1,8 @@
+# Latest
+
+* Update: With Always On, the home page and Settings tell you when your disconnect has paused it #windows #linux
+* Fix: On the home page, a notice such as the Kill Switch's no longer covers the badges and Go Premium
+
 # v9.1.909
 
 * Update: The app says what data it uses and asks you to agree, once, as our website's version does #android #connect #store

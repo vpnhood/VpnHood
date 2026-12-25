@@ -758,6 +758,12 @@ public sealed partial class Strings
     /// <summary>Your VPN automatically reconnects if the connection drops to keep you protected.</summary>
     public string AlwaysOnPremiumDesc => Get("ALWAYS_ON_PREMIUM_DESC");
 
+    /// <summary>Paused</summary>
+    public string AlwaysOnPaused => Get("ALWAYS_ON_PAUSED");
+
+    /// <summary>Always On is paused until you connect or restart</summary>
+    public string AlwaysOnPausedMsg => Get("ALWAYS_ON_PAUSED_MSG");
+
     /// <summary>Open the VPN settings on your device.</summary>
     public string AlwaysOnHowToTurnOnStep1 => Get("ALWAYS_ON_HOW_TO_TURN_ON_STEP_1");
 

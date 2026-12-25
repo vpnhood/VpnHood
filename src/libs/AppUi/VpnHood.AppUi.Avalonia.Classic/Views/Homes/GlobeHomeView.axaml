@@ -55,6 +55,11 @@
         <Setter Property="Grid.Row" Value="0" />
         <Setter Property="Margin" Value="0,6,60,0" />
       </Style>
+      <!-- under a notice bar, which has the line below the header (HomePage.HoldHeader) -->
+      <Style Selector=":is(homes|HomePage).barred homes|HomeStatus">
+        <Setter Property="Grid.Row" Value="1" />
+        <Setter Property="Margin" Value="0,4,0,0" />
+      </Style>
     </ContainerQuery>
 
     <ContainerQuery Name="Page" Query="max-width:600">

@@ -1,17 +1,23 @@
 <homes:HomePart xmlns="https://github.com/avaloniaui"
                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                 xmlns:vm="using:VpnHood.AppUi.Avalonia.Classic.ViewModels"
+                xmlns:res="using:VpnHood.AppUi.Common"
                 xmlns:homes="using:VpnHood.AppUi.Avalonia.Classic.Views.Homes"
                 x:Class="VpnHood.AppUi.Avalonia.Classic.Views.Homes.HomeState"
                 x:DataType="vm:MainViewModel">
   <!-- How the app stands, in words: what the classic home's circle says inside itself. The state, which a screen reader says as
        it changes; under it how long the session has run, or the traffic used of a session that has a cap; the access key's
-       expiry; and a connection's progress, where the app knows one. -->
+       expiry; that a disconnect paused Always On; and a connection's progress, where the app knows one. -->
   <StackPanel HorizontalAlignment="Center" Spacing="2">
     <TextBlock Classes="home-state" Classes.live="{Binding IsConnected}" Classes.premium="{Binding IsPremiumSession}"
                Text="{Binding StateText}" AutomationProperties.LiveSetting="Polite" />
     <!-- figures, which read left to right in every language; in place while there are none, so nothing moves -->
-    <TextBlock Classes="home-figure" Text="{Binding SessionTimeText}" FlowDirection="LeftToRight" IsVisible="{Binding !HasUsage}" />
+    <Panel IsVisible="{Binding !HasUsage}">
+      <TextBlock Classes="home-figure" Text="{Binding SessionTimeText}" FlowDirection="LeftToRight" />
+      <!-- in their place, as there is no session then -->
+      <TextBlock Classes="body-small" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="320" IsVisible="{Binding IsAlwaysOnPaused}"
+                 Text="{Binding AlwaysOnPausedMsg, Source={x:Static res:Strings.Current}}" />
+    </Panel>
     <TextBlock Classes="home-figure" Text="{Binding UsageText}" IsVisible="{Binding HasUsage}" />
     <TextBlock x:Name="ExpireBlock" Classes="body-small" TextAlignment="Center" Text="{Binding ExpireText}" IsVisible="{Binding HasExpireText}"
                Classes.warning="{Binding IsExpireWarning}" />

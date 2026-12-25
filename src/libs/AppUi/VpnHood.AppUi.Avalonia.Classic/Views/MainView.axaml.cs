@@ -48,6 +48,7 @@ public partial class MainView : UserControl
 
     // the room kept above and below a control scrolled into view over the keyboard
     private static readonly Thickness KeyboardRoom = new(0, 24, 0, 32);
+    private const double NoticeBarTop = 78; // under the title of a page that is no home
     private readonly Stack<IPage> _pages = new();
     // what each page on the stack last gave the focus to; an entry leaves with its page
     private readonly ConditionalWeakTable<IPage, Control> _lastFocus = new();
@@ -66,6 +67,7 @@ public partial class MainView : UserControl
     private IPage? _pageAwaitingFocus;
     private Thickness _systemBars;
     private double _updateBarRoom;
+    private double _noticeBarRoom; // what the home gives the notice bar under its header
     private Version? _updateNoticeVersion;
     private VersionStatus _updateNoticeVersionStatus;
     private AppUpdateStage? _updateStage;
@@ -86,19 +88,19 @@ public partial class MainView : UserControl
         _snackbarTimer = new DispatcherTimer(DispatcherPriority.Background);
         _snackbarTimer.Tick += (_, _) => HideSnackbar();
         ViewModel.PropertyChanged += (_, e) => {
-            if (e.PropertyName is nameof(MainViewModel.IsReconnectRequired) or "")
-                ReconnectBar.IsVisible = ViewModel.IsReconnectRequired;
-            if (e.PropertyName is nameof(MainViewModel.IsKillSwitchBlocking) or nameof(MainViewModel.IsKillSwitchLockdown) or "")
-                ShowKillSwitchBar();
-            if (e.PropertyName is nameof(MainViewModel.IsSystemProxyShown) or nameof(MainViewModel.IsReconnectRequired) or "")
-                ShowSystemProxyBar();
+            if (e.PropertyName is nameof(MainViewModel.IsReconnectRequired) or nameof(MainViewModel.IsKillSwitchBlocking) or
+                nameof(MainViewModel.IsKillSwitchLockdown) or nameof(MainViewModel.IsSystemProxyShown) or "")
+                ShowNoticeBar();
             if (e.PropertyName is nameof(MainViewModel.SystemBarsTopHeight) or nameof(MainViewModel.SystemBarsBottomHeight) or "")
                 ApplySystemBars();
         };
         UpdateNotice.PropertyChanged += (_, e) => {
             if (e.Property == BoundsProperty || e.Property == IsVisibleProperty)
                 ApplyUpdateBarRoom();
+            if (e.Property == IsVisibleProperty)
+                ShowNoticeBar();
         };
+        LayoutUpdated += (_, _) => PlaceNoticeBar();
         Navigate(HomePages.Create(ViewModel));
         ViewModel.Host = this;
 
@@ -348,8 +350,7 @@ public partial class MainView : UserControl
         // cover its top - its Back, a TV's pairing code; Back to the home brings the notice again
         UpdateNoticeLayer.IsVisible = page is HomePage;
         ApplyUpdateBarRoom(); // the page's padding too
-        ShowKillSwitchBar(); // over the home only, as the update notice
-        ShowSystemProxyBar();
+        ShowNoticeBar();
         Dispatcher.UIThread.Post(() => TakeFocus(page, back), DispatcherPriority.Loaded);
     }
 
@@ -453,9 +454,10 @@ public partial class MainView : UserControl
         Tabs.ApplySystemBars(_systemBars);
     }
 
-    // the page's inside edge: the system bars, on a TV's home the room its update bar takes, and the bar at the foot
-    private Thickness PagePadding => new(_systemBars.Left, _systemBars.Top + _updateBarRoom, _systemBars.Right,
-        _systemBars.Bottom + (Tabs.IsVisible ? BottomMenu.TabsHeight : 0));
+    // the page's inside edge: the system bars, on a TV's home the room its update bar takes, on a home the notice bar's,
+    // and the bar at the foot
+    private Thickness PagePadding => new(_systemBars.Left, _systemBars.Top + _updateBarRoom + _noticeBarRoom,
+        _systemBars.Right, _systemBars.Bottom + (Tabs.IsVisible ? BottomMenu.TabsHeight : 0));
 
     // A TV's update bar lies over the top of its home, which moves down by what the bar covers below its
     // header (HomePage.RoomUnder), as a remote must reach every row; elsewhere a finger takes Later to
@@ -973,14 +975,39 @@ public partial class MainView : UserControl
         }
     }
 
-    // ---- the kill switch bar ----
+    // ---- the notice bars ----
 
-    // Over the home only: on another page it covers the title, the Kill Switch page's too, which its own Turn off
-    // opens (seen on Windows 11).
-    private void ShowKillSwitchBar()
+    // One at a time: the kill switch's shows with no session, the other two in one, and the system proxy's waits for the
+    // reconnect's, which asks for something. The kill switch's and the system proxy's show over the home only: on another
+    // page a bar covers the title, the Kill Switch page's too, which its own Turn off opens (seen on Windows 11). None
+    // shows over a home whose top the update notice covers.
+    private void ShowNoticeBar()
     {
-        KillSwitchBar.IsVisible = ViewModel.IsKillSwitchBlocking && Host.Content is HomePage;
+        var isHome = Host.Content is HomePage;
+        var isCovered = isHome && UpdateNotice.IsVisible;
+        ReconnectBar.IsVisible = ViewModel.IsReconnectRequired && !isCovered;
+        KillSwitchBar.IsVisible = ViewModel.IsKillSwitchBlocking && isHome && !isCovered;
         KillSwitchBarLink.Text = ViewModel.IsKillSwitchLockdown ? Strings.Current.TurnOff : Strings.Current.Disconnect;
+        SystemProxyBar.IsVisible = ViewModel.IsSystemProxyShown && !ViewModel.IsReconnectRequired && isHome && !isCovered;
+    }
+
+    // After each layout, whose sizes it needs: over the home the bar has a row of its own under the header, and the page
+    // makes the room, as on a TV for the update notice, so no bar covers the badges or Go Premium. What it sets asks for
+    // a layout only where it changed, so it comes to rest. Another page has the bar over it, under its title.
+    private void PlaceNoticeBar()
+    {
+        var bar = ReconnectBar.IsVisible ? ReconnectBar : KillSwitchBar.IsVisible ? KillSwitchBar : SystemProxyBar;
+        var home = Host.Content as HomePage;
+        var room = home != null && bar.IsVisible ? bar.Bounds.Height : 0;
+        if (Math.Abs(room - _noticeBarRoom) > 0.1) {
+            _noticeBarRoom = room;
+            if (Host.Content is TemplatedControl page)
+                page.Padding = PagePadding;
+        }
+
+        var top = home != null ? home.HoldHeader(room) - _systemBars.Top : NoticeBarTop;
+        if (bar.IsVisible && Math.Abs(bar.Margin.Top - top) > 0.1)
+            bar.Margin = new Thickness(0, top, 0, 0);
     }
 
     private async void OnKillSwitchBarClick(object? sender, RoutedEventArgs e)
@@ -994,14 +1021,6 @@ public partial class MainView : UserControl
         catch (Exception ex) {
             await this.ReportError(ex, CancellationToken.None);
         }
-    }
-
-    // ---- the system proxy bar ----
-
-    // Over the home only, as the kill switch bar
-    private void ShowSystemProxyBar()
-    {
-        SystemProxyBar.IsVisible = ViewModel.IsSystemProxyShown && !ViewModel.IsReconnectRequired && Host.Content is HomePage;
     }
 
     private void OnSystemProxyCloseClick(object? sender, RoutedEventArgs e)

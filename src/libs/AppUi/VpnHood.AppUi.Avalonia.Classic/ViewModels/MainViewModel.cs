@@ -155,6 +155,10 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public bool IsKillSwitchBlocking { get; private set => Set(ref field, value); }
     public bool IsKillSwitchLockdown { get; private set => Set(ref field, value); }
 
+    // always on, where the app keeps it itself, stopped by the person's own disconnect: the home says so while its switch
+    // still says on. A stop for an error shows that error instead
+    public bool IsAlwaysOnPaused { get; private set => Set(ref field, value); }
+
     // a proxy the system has for its apps, which they take in a session rather than the VPN: told until the person closes
     // the notice, for this window's life
     public bool IsSystemProxyShown { get; private set => Set(ref field, value); }
@@ -416,6 +420,8 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         IsReconnectRequired = state.IsReconnectRequired && IsConnected;
         IsKillSwitchBlocking = state.IsKillSwitchBlocking;
         IsKillSwitchLockdown = VhApp.UserSettings.KillSwitch == KillSwitchMode.Lockdown;
+        IsAlwaysOnPaused = connectionState == AppConnectionState.None &&
+                           state.AlwaysOnState is { Status: AlwaysOnStatus.Stopped, Error: null };
         IsSystemProxyShown = IsConnected && !_isSystemProxyClosed && AvaloniaUiHosting.HasSystemProxy?.Invoke() == true;
         SystemBarsTopHeight = state.SystemBarsInfo.TopHeight;
         SystemBarsBottomHeight = state.SystemBarsInfo.BottomHeight;

@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.VisualTree;
+using VpnHood.AppHosting.Avalonia;
 using VpnHood.AppLogic.Api.App;
 using VpnHood.AppLogic.App.Utils;
 using VpnHood.AppLogic.Test;
@@ -122,6 +123,50 @@ public class HomeTest : UiTestBase
         });
     }
 
+    // A notice bar lay over the badges and Go Premium. It has a row of its own under the header, and the page makes the room
+    [TestMethod]
+    [DataRow("classic")]
+    [DataRow("map")]
+    [DataRow("globe")]
+    [DataRow("switch")]
+    [DataRow("cards")]
+    public Task A_notice_bar_lies_over_nothing_on_the_home(string home)
+    {
+        return RunUi(async () => {
+            AvaloniaUiHosting.HasSystemProxy = () => true;
+            try {
+                using var accessManager = await TestHelper.CreateAccessManager();
+                await using var server = await TestHelper.CreateServer(accessManager);
+                var app = CreateApp();
+                var token = await TestHelper.CreateAccessToken(server);
+                await app.Connect(app.VpnProfileService.ImportAccessKey(token.ToAccessKey()).VpnProfileId, TestCt);
+
+                var view = await StartUi(ownLook: CreateLook(home));
+                var bar = view.FindControl<Border>("SystemProxyBar") ?? throw new InvalidOperationException("The view has no bar.");
+                await SettleUntil(() => bar.IsVisible && view.ViewModel.HasBadges, "The bar or the badges do not show.");
+                foreach (var size in new[] { new Size(360, 568), new Size(640, 400), new Size(400, 800), new Size(1000, 600) }) {
+                    GetWindow(view).Width = size.Width;
+                    GetWindow(view).Height = size.Height;
+                    Settle();
+                    AssertApart(view, $"{home}, {size}");
+                    AssertUnderHeader(view, bar, $"{home}, {size}");
+                }
+
+                // closed, the page takes the room back
+                var header = view.GetVisualDescendants().OfType<HomeHeader>().Single();
+                view.ViewModel.CloseSystemProxyNotice();
+                await view.ViewModel.ReloadInfo(TestCt);
+                Settle();
+                Assert.IsFalse(bar.IsVisible);
+                Assert.IsNull(header.RenderTransform);
+                Assert.AreEqual(0, ((HomePage)view.CurrentPage).Padding.Top);
+            }
+            finally {
+                AvaloniaUiHosting.HasSystemProxy = null;
+            }
+        });
+    }
+
     [TestMethod]
     public Task The_drawer_closes_as_the_menus_does()
     {
@@ -218,6 +263,24 @@ public class HomeTest : UiTestBase
 
         var connect = places[Array.FindIndex(buttons, x => x.Name == "ConnectButton")];
         Assert.IsGreaterThan(28, connect.Height, $"{screen}: the button that connects is too small.");
+    }
+
+    // the bar begins where the header ends, and no button of the page is under it
+    private static void AssertUnderHeader(MainView view, Border bar, string screen)
+    {
+        var barPlace = PlaceOf(view, bar);
+        var header = PlaceOf(view, view.GetVisualDescendants().OfType<HomeHeader>().Single());
+        Assert.AreEqual(header.Bottom, barPlace.Top, 1, $"{screen}: the bar is not under the header.");
+        Assert.IsGreaterThanOrEqualTo(0, header.Top, $"{screen}: the header is beyond the edge.");
+
+        var page = (HomePage)view.CurrentPage;
+        foreach (var button in page.GetVisualDescendants().OfType<Button>().Where(x => x.IsEffectivelyVisible && x.Bounds.Width > 0))
+            Assert.IsFalse(PlaceOf(view, button).Deflate(0.5).Intersects(barPlace.Deflate(0.5)), $"{screen}: the bar lies over {button.Name}.");
+    }
+
+    private static Rect PlaceOf(MainView view, Visual control)
+    {
+        return new Rect(control.Bounds.Size).TransformToAABB(control.TransformToVisual(GetWindow(view)) ?? default);
     }
 
     private static string CreateLook(string home, string settings = "rows", string menu = "drawer")

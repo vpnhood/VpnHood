@@ -8,6 +8,7 @@ using VpnHood.AppLogic.Api;
 using VpnHood.AppLogic.App;
 using VpnHood.AppLogic.Test;
 using VpnHood.AppUi.Avalonia.Classic;
+using VpnHood.Core.Client.Devices.Abstractions;
 using VpnHood.AppUi.Avalonia.Classic.Styles;
 using VpnHood.AppUi.Avalonia.Classic.Views;
 using VpnHood.AppUi.Test.Providers;
@@ -56,13 +57,13 @@ public abstract class UiTestBase : TestAppBase
     }
 
     // The app as the app's own tests make it, with the UI's store, for the test to set up before the UI starts on it; a
-    // Debug build unless the test needs a release's difference.
-    protected VpnHoodApp CreateApp(Action<AppOptions>? configure = null, bool isDebugMode = true)
+    // Debug build unless the test needs a release's difference, on the test's own device unless it needs another.
+    protected VpnHoodApp CreateApp(Action<AppOptions>? configure = null, bool isDebugMode = true, IDevice? device = null)
     {
         var appOptions = TestAppHelper.CreateAppOptions(isDebugMode);
         appOptions.UiZipAssets = [new Asset(TestAppHelper.AssetProvider, "assets/ui.zip")];
         configure?.Invoke(appOptions);
-        _app = TestAppHelper.CreateClientApp(appOptions);
+        _app = TestAppHelper.CreateClientApp(appOptions, device);
         return _app;
     }
 

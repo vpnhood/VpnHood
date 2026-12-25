@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using VpnHood.AppUi.Avalonia.Classic.Helpers;
 using VpnHood.AppUi.Avalonia.Classic.ViewModels;
 
@@ -26,6 +27,8 @@ public abstract class HomePage : UserControl, IPage
     protected abstract Control TopLine { get; }
     protected abstract InputElement ConnectControl { get; }
 
+    private double _headerRise; // how far the header is drawn above its place, on the screen
+
     public void FocusDefault()
     {
         (ConnectControl as Control)?.LandFocus();
@@ -36,8 +39,26 @@ public abstract class HomePage : UserControl, IPage
     // the padding's, so moving the page changes nothing here.
     public double RoomUnder(double barBottom)
     {
-        var headerBottom = TopLine.TranslatePoint(new Point(0, TopLine.Bounds.Height), this)?.Y - Padding.Top;
+        var headerBottom = TopLine.TranslatePoint(new Point(0, TopLine.Bounds.Height), this)?.Y - Padding.Top + _headerRise;
         return headerBottom is { } bottom ? Math.Max(0, barBottom - bottom) : 0;
+    }
+
+    // A notice bar's own row under the header: the page's padding makes the room (MainView), which moves all of it down,
+    // and the header is drawn back up by as much, above the bar. A look with more in the header's line starts it under the
+    // header while the page has the class "barred". The page's own scale counts, as a page with no room for itself is
+    // drawn smaller (FitBox). Returns where the header ends, from the page's top edge.
+    public double HoldHeader(double barHeight)
+    {
+        var scale = TopLine.TransformToVisual(this)?.M22 ?? 1;
+        _headerRise = barHeight;
+        Classes.Set("barred", barHeight > 0);
+
+        // by a transform, which asks for no layout, and only where it changes, as this runs after each layout
+        var offset = -barHeight / scale;
+        if (((TopLine.RenderTransform as TranslateTransform)?.Y ?? 0) != offset)
+            TopLine.RenderTransform = offset != 0 ? new TranslateTransform(0, offset) : null;
+
+        return TopLine.TranslatePoint(new Point(0, TopLine.Bounds.Height), this)?.Y ?? 0;
     }
 
     // The backdrop is the page's background as much as the gradient is, so it reaches under the system

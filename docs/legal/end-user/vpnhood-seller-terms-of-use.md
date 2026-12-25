@@ -1,6 +1,6 @@
 # VpnHood! SELLER - Terms of Use
 
-*Effective: 2026-12-24.*
+*Effective: 2026-12-25.*
 
 ## Summary
 
@@ -82,7 +82,7 @@ You represent that you are not located in a country or region subject to a compr
 Your project may hold personal data of your customers and of your team. For that data you decide why and how it is used, and we process it only on your behalf, to provide the Service. Where data-protection law applies to it, you are the controller and we are your processor, and this section is the agreement between us that the law asks for:
 
 - **Your instructions.** We process that data only as these terms and your use of the Service instruct us, and as the law requires of us. We will tell you if we think an instruction breaks the law.
-- **What it is.** The data is what your project keeps about your customers and your team, such as their account details, what they bought, and the notes you write on the codes you order. It is processed for as long as your project is there, to run it.
+- **What it is.** The data is what your project keeps about your customers and your team, such as their account details, what they bought, what they write to your support, and the notes you write on the codes you order. It is processed for as long as your project is there, to run it.
 - **Confidentiality and security.** Only people who need the data to provide the Service may reach it, and they are bound to keep it confidential. We protect it with measures that fit the risk, such as encrypted connections and keeping each project's data apart from every other project's.
 - **Other processors.** We use service providers to host the Service, to deliver and protect its pages, and to keep its backups. We hold them to the same duties, and we remain responsible for what they do with the data. A project's owner may ask us which they are, and we tell the owners before we add or replace one; you may object to a change by ending your project.
 - **Helping you.** We help you, as far as the Service allows, to answer your customers' requests about their data and to meet your own duties under data-protection law.

@@ -34,9 +34,9 @@
         <Setter Property="Grid.ColumnSpan" Value="1" />
         <Setter Property="Margin" Value="0" />
       </Style>
-      <!-- under a notice bar, which has the line below the header (HomePage.HoldHeader) -->
+      <!-- under a bar, which has the header's line or the one below it (HomePage.HoldHeader) -->
       <Style Selector=":is(homes|HomePage).barred Grid.hero">
-        <Setter Property="Margin" Value="0,52,0,0" />
+        <Setter Property="Margin" Value="0,56,0,0" />
       </Style>
       <Style Selector="homes|HomeSettings">
         <Setter Property="Grid.Row" Value="1" />

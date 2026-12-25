@@ -18,7 +18,7 @@ internal class TestPackageUpdaterProvider : IAppUpdaterProvider
     public AppRelease? LastStateRelease { get; private set; }
     public int StateCalls { get; private set; }
     public AppRelease? StartedRelease { get; private set; }
-    public AppRelease? CompletedRelease { get; private set; }
+    public AppRelease? CompletedRelease { get; set; }
 
     public bool HasOwnScreen => false;
 

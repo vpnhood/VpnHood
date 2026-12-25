@@ -68,6 +68,9 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     // the page host: where a prompt raised by a state change is shown
     public MainView? Host { get; set; }
 
+    // the newer version told over the home
+    public UpdateViewModel Update { get; } = new();
+
     public string AppName => VhApp.Descriptor.AppName;
     public string VersionText => $"v{VhApp.Descriptor.Version.Build}";
     public string SettingsTitle => Strings.Current.Settings.ToUpperInvariant();
@@ -594,15 +597,8 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         // held while the consent page holds the app, which the notice would cover: it shows at the first
         // refresh after Accept
         var isConsentPending = IsConsentPending(state);
-        if (state.UpdaterStatus?.Prompt == true && !_isUpdatePostponed && !host.IsUpdateNoticeShown &&
-            !isConsentPending)
-            host.ShowUpdateNotice(state.UpdaterStatus);
-        // the update done or gone, as when a desktop's service comes back on the new version, or the
-        // usage-data question come up while the app runs
-        else if (host.IsUpdateNoticeShown && (state.UpdaterStatus?.Prompt != true || isConsentPending))
-            host.HideUpdateNotice();
-        else if (host.IsUpdateNoticeShown && state.UpdaterStatus != null)
-            host.RefreshUpdateNotice(state.UpdaterStatus);
+        Update.Refresh(state.UpdaterStatus,
+            isPrompted: state.UpdaterStatus?.Prompt == true && !_isUpdatePostponed && !isConsentPending);
 
         // the keys the app was opened with while the consent page held it (ImportAccessKey)
         if (!isConsentPending && _consentPendingAccessKeys.Count > 0)
@@ -655,6 +651,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public void PostponeUpdate()
     {
         _isUpdatePostponed = true;
+        Update.Hide();
         VhApp.Api.App.VersionCheckPostpone(CancellationToken.None).Forget("Could not postpone the update notice.");
     }
 

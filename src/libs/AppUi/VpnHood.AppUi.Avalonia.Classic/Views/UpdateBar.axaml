@@ -1,0 +1,49 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:VpnHood.AppUi.Avalonia.Classic.ViewModels"
+             xmlns:res="using:VpnHood.AppUi.Common"
+             x:Class="VpnHood.AppUi.Avalonia.Classic.Views.UpdateBar"
+             x:DataType="vm:MainViewModel">
+  <!-- A newer version and the way to it, in one line in the place of the home's header, with the menu's button where the header
+       has it: a press on the words opens the details (UpdateDialog), and the cross is Later. Its place is the header's
+       (PlaceOver), its look AppTheme's. -->
+  <UserControl.Styles>
+    <!-- no room for the icon beside the words -->
+    <ContainerQuery Name="UpdateBar" Query="max-width:359">
+      <Style Selector="TextBlock.update-icon">
+        <Setter Property="IsVisible" Value="False" />
+      </Style>
+      <Style Selector="Button.btn-main">
+        <Setter Property="Padding" Value="12,0" />
+      </Style>
+      <Style Selector="Button.update-words">
+        <Setter Property="Padding" Value="6,0,0,0" />
+      </Style>
+    </ContainerQuery>
+  </UserControl.Styles>
+
+  <Border Classes="update-notice" Classes.update-warning="{Binding Update.IsDeprecated}" Container.Name="UpdateBar" Container.Sizing="Width">
+    <Panel>
+      <Grid x:Name="Line" ColumnDefinitions="Auto,*,Auto,Auto" VerticalAlignment="Top">
+        <Button x:Name="MenuButton" Classes="icon" IsVisible="{Binding HasDrawer}" Click="OnMenuClick"
+                AutomationProperties.Name="{Binding Menu, Source={x:Static res:Strings.Current}}">
+          <TextBlock Classes="mdi" Text="{x:Static res:Mdi.Menu}" />
+        </Button>
+        <Button x:Name="DetailsButton" Grid.Column="1" Classes="update-words" Click="OnDetailsClick">
+          <Grid ColumnDefinitions="Auto,*">
+            <TextBlock Classes="mdi update-icon" Text="{Binding Update.Glyph}" />
+            <TextBlock Grid.Column="1" Classes="update-title" Text="{Binding Update.Title}" />
+          </Grid>
+        </Button>
+        <Button x:Name="ActionButton" Grid.Column="2" Classes="btn-main" Content="{Binding Update.ActionText}"
+                IsVisible="{Binding Update.HasAction}" Click="OnActionClick" />
+        <Button x:Name="CloseButton" Grid.Column="3" Classes="icon small" Margin="6,0,0,0" IsVisible="{Binding !Update.IsDeprecated}"
+                Click="OnCloseClick" AutomationProperties.Name="{Binding Later, Source={x:Static res:Strings.Current}}">
+          <TextBlock Classes="mdi" FontSize="18" Text="{x:Static res:Mdi.Close}" />
+        </Button>
+      </Grid>
+      <ProgressBar x:Name="DownloadProgress" VerticalAlignment="Bottom" Maximum="100" Value="{Binding Update.DownloadPercent}"
+                   IsIndeterminate="{Binding Update.IsSizeUnknown}" IsVisible="{Binding Update.IsDownloading}" />
+    </Panel>
+  </Border>
+</UserControl>

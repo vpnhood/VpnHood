@@ -1,0 +1,40 @@
+<dialogs:DialogBase xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:vm="using:VpnHood.AppUi.Avalonia.Classic.ViewModels"
+                    xmlns:res="using:VpnHood.AppUi.Common"
+                    xmlns:dialogs="using:VpnHood.AppUi.Avalonia.Classic.Views.Dialogs"
+                    x:Class="VpnHood.AppUi.Avalonia.Classic.Views.Dialogs.UpdateDialog"
+                    x:DataType="vm:UpdateViewModel">
+  <!-- The details of the update, which the line at the top of the home has no room for (UpdateBar): the versions, what to know
+       first, the way forward - with another for a person who cannot reach Google Play - and Later. -->
+  <Border Classes="dialog">
+    <StackPanel Spacing="12">
+      <TextBlock Classes="dialog-title" Text="{Binding Title}" />
+      <ProgressBar x:Name="DownloadProgress" Maximum="100" Value="{Binding DownloadPercent}" IsIndeterminate="{Binding IsSizeUnknown}"
+                   IsVisible="{Binding IsDownloading}" />
+      <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="4">
+        <TextBlock Classes="dialog-text" Opacity="0.6" Text="{Binding CurrentVersion, Source={x:Static res:Strings.Current}}" />
+        <TextBlock Grid.Column="1" Classes="dialog-text" Opacity="0.6" FlowDirection="LeftToRight" HorizontalAlignment="Left" Text="{Binding CurrentVersion}" />
+        <TextBlock Grid.Row="1" Classes="dialog-text" Opacity="0.6" Text="{Binding NewVersion, Source={x:Static res:Strings.Current}}" />
+        <TextBlock Grid.Row="1" Grid.Column="1" Classes="dialog-text" FlowDirection="LeftToRight" HorizontalAlignment="Left" Text="{Binding NewVersion}" />
+      </Grid>
+      <TextBlock x:Name="DeprecatedText" Classes="dialog-text" Text="{Binding DeprecatedMessage}"
+                 IsVisible="{Binding DeprecatedMessage, Converter={x:Static ObjectConverters.IsNotNull}}" />
+      <TextBlock x:Name="MessageText" Classes="dialog-text" Text="{Binding Message}"
+                 IsVisible="{Binding Message, Converter={x:Static ObjectConverters.IsNotNull}}" />
+
+      <Button x:Name="ActionButton" Classes="btn-main block" Margin="0,8,0,0" Content="{Binding FullActionText}" IsVisible="{Binding HasAction}"
+              Click="OnActionClick" />
+      <Button x:Name="NoStoreButton" Classes="btn-secondary block" Click="OnNoStoreClick"
+              Content="{Binding DoNotHaveAccessToGooglePlay, Source={x:Static res:Strings.Current}}" />
+      <StackPanel x:Name="AlternativePanel" Spacing="4" IsVisible="False">
+        <Button x:Name="AlternativeButton" Classes="btn-secondary block" Click="OnAlternativeClick"
+                Content="{Binding UpdateFromAlternativeLink, Source={x:Static res:Strings.Current}}" />
+        <TextBlock Classes="body-small" TextAlignment="Center" TextWrapping="Wrap" Opacity="0.6"
+                   Text="{Binding UpdateFromAlternativeLinkNotice, Source={x:Static res:Strings.Current}}" />
+      </StackPanel>
+      <Button x:Name="LaterButton" Classes="btn-text" HorizontalAlignment="Right" Click="OnLaterClick"
+              Content="{Binding Later, Source={x:Static res:Strings.Current}}" />
+    </StackPanel>
+  </Border>
+</dialogs:DialogBase>

@@ -27,38 +27,30 @@ public abstract class HomePage : UserControl, IPage
     protected abstract Control TopLine { get; }
     protected abstract InputElement ConnectControl { get; }
 
-    private double _headerRise; // how far the header is drawn above its place, on the screen
-
     public void FocusDefault()
     {
         (ConnectControl as Control)?.LandFocus();
     }
 
-    // How far the page moves down under a bar over its top - a TV's update notice - so the bar covers
-    // the header alone, the app's name, and never the circle or the rows. The header's own place, not
-    // the padding's, so moving the page changes nothing here.
-    public double RoomUnder(double barBottom)
-    {
-        var headerBottom = TopLine.TranslatePoint(new Point(0, TopLine.Bounds.Height), this)?.Y - Padding.Top + _headerRise;
-        return headerBottom is { } bottom ? Math.Max(0, barBottom - bottom) : 0;
-    }
+    // the header's height on the screen: smaller than its own where the page is drawn smaller to fit (FitBox)
+    public double HeaderHeight => TopLine.Bounds.Height * HeaderScale;
+    private double HeaderScale => TopLine.TransformToVisual(this)?.M22 ?? 1;
 
-    // A notice bar's own row under the header: the page's padding makes the room (MainView), which moves all of it down,
-    // and the header is drawn back up by as much, above the bar. A look with more in the header's line starts it under the
-    // header while the page has the class "barred". The page's own scale counts, as a page with no room for itself is
-    // drawn smaller (FitBox). Returns where the header ends, from the page's top edge.
-    public double HoldHeader(double barHeight)
+    // The bars' own room under the header: the page's padding makes it (MainView), which moves all of the page down, and the
+    // header is drawn back up by as much, above them. A look with more in the header's line starts it under the header while
+    // the page has the class "barred". A header that the update's line covers takes no input. Returns where the header is,
+    // from the page's top edge.
+    public Rect HoldHeader(double room, bool isCovered)
     {
-        var scale = TopLine.TransformToVisual(this)?.M22 ?? 1;
-        _headerRise = barHeight;
-        Classes.Set("barred", barHeight > 0);
+        Classes.Set("barred", room > 0 || isCovered);
+        TopLine.IsEnabled = !isCovered;
 
         // by a transform, which asks for no layout, and only where it changes, as this runs after each layout
-        var offset = -barHeight / scale;
+        var offset = -room / HeaderScale;
         if (((TopLine.RenderTransform as TranslateTransform)?.Y ?? 0) != offset)
             TopLine.RenderTransform = offset != 0 ? new TranslateTransform(0, offset) : null;
 
-        return TopLine.TranslatePoint(new Point(0, TopLine.Bounds.Height), this)?.Y ?? 0;
+        return new Rect(TopLine.Bounds.Size).TransformToAABB(TopLine.TransformToVisual(this) ?? Matrix.Identity);
     }
 
     // The backdrop is the page's background as much as the gradient is, so it reaches under the system

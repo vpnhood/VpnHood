@@ -1,6 +1,7 @@
 # Latest
 
 * Update: With Always On, the home page and Settings tell you when your disconnect has paused it #windows #linux
+* Update: A new version is told in one line at the top of the home page, not in a big panel. Press the line for the details
 * Fix: On the home page, a notice such as the Kill Switch's no longer covers the badges and Go Premium
 
 # v9.1.909

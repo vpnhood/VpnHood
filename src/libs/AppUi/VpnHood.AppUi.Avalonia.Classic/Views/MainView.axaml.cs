@@ -20,7 +20,6 @@ using VpnHood.AppUi.Avalonia.Classic.Styles;
 using VpnHood.AppUi.Avalonia.Classic.ViewModels;
 using VpnHood.AppUi.Avalonia.Classic.Views.Dialogs;
 using VpnHood.AppUi.Avalonia.Classic.Views.Homes;
-using VpnHood.AppLogic.Api.Updaters;
 using VpnHood.Net.Toolkit.Logging;
 
 namespace VpnHood.AppUi.Avalonia.Classic.Views;
@@ -36,9 +35,6 @@ namespace VpnHood.AppUi.Avalonia.Classic.Views;
 // and a page reaches them through its host.
 public partial class MainView : UserControl
 {
-    // how long a browser driving a TV says "Continue on your TV" after its Install: Android's question
-    // there is quick to answer, and one the person turned down there is not waited on for good
-    private static readonly TimeSpan RemoteInstallHintLife = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan DrawerTime = TimeSpan.FromMilliseconds(200);
     private static readonly Easing DrawerEase = new SplineEasing(0.4, 0, 0.2);
 
@@ -66,12 +62,7 @@ public partial class MainView : UserControl
     private IInputElement? _focusBeforeOverlay;
     private IPage? _pageAwaitingFocus;
     private Thickness _systemBars;
-    private double _updateBarRoom;
-    private double _noticeBarRoom; // what the home gives the notice bar under its header
-    private Version? _updateNoticeVersion;
-    private VersionStatus _updateNoticeVersionStatus;
-    private AppUpdateStage? _updateStage;
-    private DateTime _remoteInstallUntil;
+    private double _barRoom; // what the home gives the bars under its header
 
     public MainViewModel ViewModel { get; } = new();
 
@@ -81,6 +72,7 @@ public partial class MainView : UserControl
         SizeChanged += OnSizeChanged;
         Host.AddHandler(GotFocusEvent, OnPageGotFocus);
         Tabs.DataContext = ViewModel;
+        UpdateNotice.Attach(ViewModel);
         // what a television gets and nothing else does - today the overscan inset of every page's
         // root (AppTheme). The answer holds for this view's life (Recreate), so it is a class, not a
         // binding.
@@ -90,17 +82,15 @@ public partial class MainView : UserControl
         ViewModel.PropertyChanged += (_, e) => {
             if (e.PropertyName is nameof(MainViewModel.IsReconnectRequired) or nameof(MainViewModel.IsKillSwitchBlocking) or
                 nameof(MainViewModel.IsKillSwitchLockdown) or nameof(MainViewModel.IsSystemProxyShown) or "")
-                ShowNoticeBar();
+                ShowBars();
             if (e.PropertyName is nameof(MainViewModel.SystemBarsTopHeight) or nameof(MainViewModel.SystemBarsBottomHeight) or "")
                 ApplySystemBars();
         };
-        UpdateNotice.PropertyChanged += (_, e) => {
-            if (e.Property == BoundsProperty || e.Property == IsVisibleProperty)
-                ApplyUpdateBarRoom();
-            if (e.Property == IsVisibleProperty)
-                ShowNoticeBar();
+        ViewModel.Update.PropertyChanged += (_, e) => {
+            if (e.PropertyName == nameof(UpdateViewModel.IsShown))
+                OnUpdateShown();
         };
-        LayoutUpdated += (_, _) => PlaceNoticeBar();
+        LayoutUpdated += (_, _) => PlaceBars();
         Navigate(HomePages.Create(ViewModel));
         ViewModel.Host = this;
 
@@ -346,11 +336,9 @@ public partial class MainView : UserControl
         Host.IsTransitionReversed = back;
         ShowTabs(page);
         Host.Content = page;
-        // the update notice shows over the home only: another page is for a task, and the bar would
-        // cover its top - its Back, a TV's pairing code; Back to the home brings the notice again
-        UpdateNoticeLayer.IsVisible = page is HomePage;
-        ApplyUpdateBarRoom(); // the page's padding too
-        ShowNoticeBar();
+        if (page is TemplatedControl control)
+            control.Padding = PagePadding;
+        ShowBars();
         Dispatcher.UIThread.Post(() => TakeFocus(page, back), DispatcherPriority.Loaded);
     }
 
@@ -442,9 +430,7 @@ public partial class MainView : UserControl
         DrawerContent.Margin = beneath;
         DrawerScrim.Margin = beneath;
         DialogScrim.Margin = beneath;
-        // the update bar's colour reaches under the status bar too, its words below it
-        UpdateNoticeLayer.Margin = new Thickness(0, -_systemBars.Top, 0, 0);
-        UpdateNoticeContent.Margin = new Thickness(0, _systemBars.Top, 0, 0);
+        UpdateNotice.Margin = new Thickness(0, -_systemBars.Top, 0, 0); // its colour reaches under the status bar too
         if (Host.Content is TemplatedControl page)
             page.Padding = PagePadding;
         if (DrawerContent.Content is IDrawer drawer)
@@ -454,23 +440,9 @@ public partial class MainView : UserControl
         Tabs.ApplySystemBars(_systemBars);
     }
 
-    // the page's inside edge: the system bars, on a TV's home the room its update bar takes, on a home the notice bar's,
-    // and the bar at the foot
-    private Thickness PagePadding => new(_systemBars.Left, _systemBars.Top + _updateBarRoom + _noticeBarRoom,
-        _systemBars.Right, _systemBars.Bottom + (Tabs.IsVisible ? BottomMenu.TabsHeight : 0));
-
-    // A TV's update bar lies over the top of its home, which moves down by what the bar covers below its
-    // header (HomePage.RoomUnder), as a remote must reach every row; elsewhere a finger takes Later to
-    // reach what it covers. Read again as the bar comes, goes or changes height, and as a page arrives.
-    // The bar's layer starts at the screen's top, the page's words under the system bars.
-    private void ApplyUpdateBarRoom()
-    {
-        _updateBarRoom = VhApp.IsTvUi && UpdateNoticeLayer.IsVisible && UpdateNotice.IsVisible && Host.Content is HomePage home
-            ? home.RoomUnder(UpdateNotice.Bounds.Bottom - _systemBars.Top)
-            : 0;
-        if (Host.Content is TemplatedControl page)
-            page.Padding = PagePadding;
-    }
+    // the page's inside edge: the system bars, on a home the room its bars take under its header, and the bar at the foot
+    private Thickness PagePadding => new(_systemBars.Left, _systemBars.Top + _barRoom, _systemBars.Right,
+        _systemBars.Bottom + (Tabs.IsVisible ? BottomMenu.TabsHeight : 0));
 
     // The on-screen keyboard shrinks the window (AdjustResize), but a page's scroll stays where it was, so the box being
     // typed in could end up below what is left of the page, behind the keyboard: as the view gets shorter, the focused
@@ -780,8 +752,6 @@ public partial class MainView : UserControl
             HideSnackbar();
     }
 
-    // the snackbar alone: its time running out, a tap or Close leaves the update notice where it is, which
-    // has Later and HideUpdateNotice of its own
     public void HideSnackbar()
     {
         _snackbarTimer.Stop();
@@ -790,161 +760,6 @@ public partial class MainView : UserControl
     }
 
     public bool IsSnackbarShown => Snackbar.IsVisible;
-    public bool IsUpdateNoticeShown => UpdateNotice.IsVisible;
-
-    public void HideUpdateNotice()
-    {
-        UpdateNotice.IsVisible = false;
-    }
-
-    // A newer version, with the way to it - the store, else the direct link -
-    // and Later, which postpones the notice
-    public void ShowUpdateNotice(AppUpdaterStatus status)
-    {
-        var publish = status.PublishInfo;
-        if (publish == null)
-            return;
-        var isArriving = !UpdateNotice.IsVisible;
-        _updateNoticeVersion = publish.Version;
-        _updateNoticeVersionStatus = status.VersionStatus;
-        var isDeprecated = status.VersionStatus == VersionStatus.Deprecated;
-        UpdateNotice.Classes.Set("update-warning", isDeprecated);
-        UpdateNoticeIcon.Text = isDeprecated ? Mdi.AlertCircle : Mdi.Update;
-        UpdateNoticeText.Text = isDeprecated
-            ? Strings.Current.VersionIsDeprecated(VhApp.Descriptor.AppName)
-            : Strings.Current.VersionIsOld;
-        // an app that updates itself offers its own Update instead of the links
-        var hasUpdateState = status.UpdateState != null;
-        UpdateStoreButton.IsVisible = !hasUpdateState && publish.GooglePlayUrl != null;
-        UpdateDirectButton.IsVisible = !hasUpdateState && publish.GooglePlayUrl == null;
-        UpdateNoStoreButton.IsVisible = !hasUpdateState && publish.GooglePlayUrl != null;
-        UpdateAlternative.IsVisible = false;
-        UpdateCurrentText.Text = $"{Strings.Current.CurrentVersion} {VhApp.Descriptor.Version.ToString(3)}";
-        UpdateNewText.Text = $"{Strings.Current.NewVersion} {publish.Version}";
-        RefreshUpdateState(status.UpdateState);
-        UpdateNotice.IsVisible = true;
-
-        // a TV's remote finds it at once: from Connect, where the home starts, Up goes to the list beside
-        // it, and the notice was six presses away. Not over a dialog, where the person is busy
-        if (isArriving && VhApp.IsTvUi && UpdateNoticeLayer.IsVisible && _dialogs.Count == 0)
-            Dispatcher.UIThread.Post(FocusUpdateNotice, DispatcherPriority.Loaded);
-    }
-
-    // the notice's way forward - Update, Install, a store's link - or Later while its update runs
-    private void FocusUpdateNotice()
-    {
-        if (!UpdateNotice.IsEffectivelyVisible)
-            return;
-
-        Control[] buttons = [UpdateDownloadButton, UpdateInstallButton, UpdateStoreButton, UpdateDirectButton, UpdateLaterButton];
-        buttons.FirstOrDefault(x => x is { IsVisible: true, IsEffectivelyEnabled: true })?.LandFocus();
-    }
-
-    // Read every second while the notice shows. A release other than the one it names - found by a check
-    // the person asked for while the notice still named the last, or the daily one - shows it anew, as
-    // its Update now fetches that release; else only the update's own state moves, and the person's
-    // "no access to Google Play" choice stays.
-    public void RefreshUpdateNotice(AppUpdaterStatus status)
-    {
-        if (status.PublishInfo is { } publish &&
-            (publish.Version != _updateNoticeVersion || status.VersionStatus != _updateNoticeVersionStatus))
-            ShowUpdateNotice(status);
-        else
-            RefreshUpdateState(status.UpdateState);
-    }
-
-    // The update the app downloads and installs itself: Update, its progress, then Install - which
-    // closes the app, and the VPN with it.
-    private void RefreshUpdateState(AppUpdateState? updateState)
-    {
-        var stage = updateState?.Stage;
-        // the stage's button takes the place of the one pressed, which goes - Update for the progress -
-        // and took a TV's focus with it: the focus goes on to Install once it comes, else Later
-        var isFocusPassing = VhApp.IsTvUi && stage != _updateStage && UpdateNotice.IsKeyboardFocusWithin;
-        _updateStage = stage;
-        UpdateDownloadButton.IsVisible = stage is AppUpdateStage.Available or AppUpdateStage.Failed;
-        UpdateProgress.IsVisible = stage == AppUpdateStage.Downloading;
-        UpdateInstallButton.IsVisible = stage is AppUpdateStage.Downloaded or AppUpdateStage.Installing;
-        UpdateInstallButton.IsEnabled = stage == AppUpdateStage.Downloaded;
-
-        var percent = updateState?.TotalBytes > 0 ? (int)(updateState.DownloadedBytes * 100 / updateState.TotalBytes.Value) : 0;
-        UpdateProgressBar.IsIndeterminate = updateState?.TotalBytes is null;
-        UpdateProgressBar.Value = percent;
-        UpdateProgressText.Text = updateState?.TotalBytes is null ? null : Strings.Current.UpdateDownloading(percent);
-
-        UpdatePackageText.Text = stage switch {
-            AppUpdateStage.Failed => Strings.Current.UpdateFailed(updateState?.ErrorMessage ?? string.Empty),
-            // a browser driving a TV: Android asks on the TV's screen, which nothing here would tell
-            AppUpdateStage.Downloaded or AppUpdateStage.Installing when DateTime.UtcNow < _remoteInstallUntil =>
-                Strings.Current.ContinueOnTvTitle,
-            AppUpdateStage.Installing => Strings.Current.UpdateInstalling,
-            // before Install opens Android's page for it, where a TV lists every app that asked
-            AppUpdateStage.Downloaded when updateState?.IsInstallPermissionNeeded == true =>
-                Strings.Current.UpdateAllowInstalls(VhApp.Descriptor.AppName),
-            AppUpdateStage.Downloaded when VhApp.IsConnected() => Strings.Current.UpdateVpnDisconnects,
-            _ => null
-        };
-        UpdatePackageText.IsVisible = UpdatePackageText.Text != null;
-
-        if (isFocusPassing)
-            FocusUpdateNotice();
-    }
-
-    private async void OnUpdateDownloadClick(object? sender, RoutedEventArgs e)
-    {
-        try {
-            await VhApp.Api.App.StartUpdate(CancellationToken.None);
-        }
-        catch (Exception ex) {
-            await this.ReportError(ex, CancellationToken.None);
-        }
-    }
-
-    private async void OnUpdateInstallClick(object? sender, RoutedEventArgs e)
-    {
-        try {
-            await VhApp.Api.App.CompleteUpdate(CancellationToken.None);
-            if (VhApp.IsTvRemote)
-                _remoteInstallUntil = DateTime.UtcNow + RemoteInstallHintLife;
-        }
-        catch (Exception ex) {
-            await this.ReportError(ex, CancellationToken.None);
-        }
-    }
-
-    private async void OnUpdateStoreClick(object? sender, RoutedEventArgs e)
-    {
-        try {
-            if (VhApp.State.UpdaterStatus?.PublishInfo?.GooglePlayUrl is { } url)
-                await OpenLink(url, Strings.Current.UpdateFromGooglePlay, CancellationToken.None);
-        }
-        catch (Exception ex) {
-            await this.ReportError(ex, CancellationToken.None);
-        }
-    }
-
-    private async void OnUpdateDirectClick(object? sender, RoutedEventArgs e)
-    {
-        try {
-            if (VhApp.State.UpdaterStatus?.PublishInfo?.InstallationPageUrl is { } url)
-                await OpenLink(url, Strings.Current.UpdateFromDirectLink, CancellationToken.None);
-        }
-        catch (Exception ex) {
-            await this.ReportError(ex, CancellationToken.None);
-        }
-    }
-
-    private void OnUpdateNoStoreClick(object? sender, RoutedEventArgs e)
-    {
-        UpdateNoStoreButton.IsVisible = false;
-        UpdateAlternative.IsVisible = true;
-    }
-
-    private void OnUpdateLaterClick(object? sender, RoutedEventArgs e)
-    {
-        ViewModel.PostponeUpdate();
-        UpdateNotice.IsVisible = false;
-    }
 
     private void OnSnackbarCloseClick(object? sender, RoutedEventArgs e)
     {
@@ -977,37 +792,64 @@ public partial class MainView : UserControl
 
     // ---- the notice bars ----
 
-    // One at a time: the kill switch's shows with no session, the other two in one, and the system proxy's waits for the
-    // reconnect's, which asks for something. The kill switch's and the system proxy's show over the home only: on another
-    // page a bar covers the title, the Kill Switch page's too, which its own Turn off opens (seen on Windows 11). None
-    // shows over a home whose top the update notice covers.
-    private void ShowNoticeBar()
+    // The update's line, over a home only, in the place of its header; and one of the others: the kill switch's shows with
+    // no session, the other two in one, and the system proxy's waits for the reconnect's, which asks for something. The
+    // kill switch's and the system proxy's show over the home only too: on another page a bar covers the title, the Kill
+    // Switch page's too, which its own Turn off opens (seen on Windows 11).
+    private void ShowBars()
     {
         var isHome = Host.Content is HomePage;
-        var isCovered = isHome && UpdateNotice.IsVisible;
-        ReconnectBar.IsVisible = ViewModel.IsReconnectRequired && !isCovered;
-        KillSwitchBar.IsVisible = ViewModel.IsKillSwitchBlocking && isHome && !isCovered;
+        UpdateNotice.IsVisible = ViewModel.Update.IsShown && isHome;
+        ReconnectBar.IsVisible = ViewModel.IsReconnectRequired;
+        KillSwitchBar.IsVisible = ViewModel.IsKillSwitchBlocking && isHome;
         KillSwitchBarLink.Text = ViewModel.IsKillSwitchLockdown ? Strings.Current.TurnOff : Strings.Current.Disconnect;
-        SystemProxyBar.IsVisible = ViewModel.IsSystemProxyShown && !ViewModel.IsReconnectRequired && isHome && !isCovered;
+        SystemProxyBar.IsVisible = ViewModel.IsSystemProxyShown && !ViewModel.IsReconnectRequired && isHome;
     }
 
-    // After each layout, whose sizes it needs: over the home the bar has a row of its own under the header, and the page
-    // makes the room, as on a TV for the update notice, so no bar covers the badges or Go Premium. What it sets asks for
-    // a layout only where it changed, so it comes to rest. Another page has the bar over it, under its title.
-    private void PlaceNoticeBar()
+    // After each layout, whose sizes it needs: over a home the update's line takes the header's place, and a notice bar has
+    // a row of its own under it, for which the page makes the room, so no bar covers the badges or Go Premium. What it sets
+    // asks for a layout only where it changed, so it comes to rest. Another page has the notice bar over it, under its title.
+    private void PlaceBars()
     {
         var bar = ReconnectBar.IsVisible ? ReconnectBar : KillSwitchBar.IsVisible ? KillSwitchBar : SystemProxyBar;
         var home = Host.Content as HomePage;
         var room = home != null && bar.IsVisible ? bar.Bounds.Height : 0;
-        if (Math.Abs(room - _noticeBarRoom) > 0.1) {
-            _noticeBarRoom = room;
+        if (home != null && UpdateNotice.IsVisible)
+            room += UpdateBar.RoomBeyond(home.HeaderHeight, isBarUnder: bar.IsVisible);
+
+        if (Math.Abs(room - _barRoom) > 0.1) {
+            _barRoom = room;
             if (Host.Content is TemplatedControl page)
                 page.Padding = PagePadding;
         }
 
-        var top = home != null ? home.HoldHeader(room) - _systemBars.Top : NoticeBarTop;
+        var top = home != null ? PlaceHeader(home) - _systemBars.Top : NoticeBarTop;
         if (bar.IsVisible && Math.Abs(bar.Margin.Top - top) > 0.1)
             bar.Margin = new Thickness(0, top, 0, 0);
+    }
+
+    // the home's header, or the update's line in its place; returns where it ends, from the screen's top
+    private double PlaceHeader(HomePage home)
+    {
+        var header = home.HoldHeader(_barRoom, isCovered: UpdateNotice.IsVisible);
+        if (!UpdateNotice.IsVisible)
+            return header.Bottom;
+
+        UpdateNotice.PlaceOver(header);
+        return UpdateNotice.Bottom;
+    }
+
+    // As the update's line comes, a TV's remote finds it at once: from Connect, where the home starts, Up goes to the list
+    // beside it, and the line was six presses away. Not over a dialog, where the person is busy. As it goes, the home takes
+    // back the focus it had
+    private void OnUpdateShown()
+    {
+        var hadFocus = UpdateNotice.IsKeyboardFocusWithin;
+        ShowBars();
+        if (UpdateNotice.IsVisible && VhApp.IsTvUi && _dialogs.Count == 0)
+            Dispatcher.UIThread.Post(UpdateNotice.FocusDefault, DispatcherPriority.Loaded);
+        else if (hadFocus)
+            Dispatcher.UIThread.Post(CurrentPage.FocusDefault, DispatcherPriority.Loaded);
     }
 
     private async void OnKillSwitchBarClick(object? sender, RoutedEventArgs e)

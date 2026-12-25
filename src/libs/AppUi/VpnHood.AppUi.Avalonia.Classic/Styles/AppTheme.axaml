@@ -1363,48 +1363,71 @@
   <Style Selector="Border.snackbar Button:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="BorderThickness" Value="1" />
   </Style>
-  <!-- The update notice: a bar along the top of the app, its colour to the
-       screen's edges and under the status bar, edged below - attached, as a browser's info bar is to
-       its toolbar - not a card floating over the page. In the app's own dark tones, not light: it
-       stays until Later and carries actions, so it is a banner, not a passing snackbar's inverse light
-       pill, and a big white area glares on a TV in a dark room. Its surface is the home rows' colour,
-       opaque, edged as they are; a deprecated version's edge is the warning colour. The buttons keep
-       the theme's white focus ring, which shows on the dark surface. Its two layouts are MainView's. -->
+  <!-- The update's line (UpdateBar): along the top of the app in the place of the home's header, its colour to the
+       screen's edges and under the status bar. In the app's own dark tones, not a passing snackbar's inverse light: it stays
+       until Later. Its surface is the home rows' colour, opaque; a version that stops working soon has the warning's. -->
   <Style Selector="Border.update-notice">
     <Setter Property="Background" Value="{StaticResource UpdateNoticeBrush}" />
-    <Setter Property="BorderBrush" Value="{StaticResource HomeConfigBtnBorderBrush}" />
-    <Setter Property="BorderThickness" Value="0,0,0,1" />
-    <Setter Property="BoxShadow" Value="0 4 12 0 #4D000000" />
-    <Setter Property="Padding" Value="16,12" />
-    <Setter Property="HorizontalAlignment" Value="Stretch" />
-    <Setter Property="VerticalAlignment" Value="Top" />
   </Style>
+  <!-- edged, as a notice bar under it has the same colour -->
   <Style Selector="Border.update-notice.update-warning">
-    <Setter Property="BorderBrush" Value="{StaticResource WarningBrush}" />
-    <Setter Property="BorderThickness" Value="0,0,0,2" />
+    <Setter Property="Background" Value="{StaticResource WarningBrush}" />
+    <Setter Property="BorderBrush" Value="#33000000" />
+    <Setter Property="BorderThickness" Value="0,0,0,1" />
   </Style>
-  <!-- a TV's: the words and the buttons inside the overscan inset its pages keep, the colour beyond it -->
-  <Style Selector=":is(UserControl).tv Border.update-notice">
-    <Setter Property="Padding" Value="48,27,48,16" />
-  </Style>
-  <Style Selector="Border.update-notice TextBlock">
+  <Style Selector="Border.update-notice TextBlock.mdi, Border.update-notice TextBlock.update-title">
     <Setter Property="Foreground" Value="{StaticResource OnBackgroundBrush}" />
-    <Setter Property="TextWrapping" Value="Wrap" />
   </Style>
-  <Style Selector="Border.update-notice TextBlock.body-small">
-    <Setter Property="FontSize" Value="14" />
+  <Style Selector="Border.update-notice.update-warning TextBlock.mdi, Border.update-notice.update-warning TextBlock.update-title">
+    <Setter Property="Foreground" Value="{StaticResource OnWarningBrush}" />
+  </Style>
+  <Style Selector="Border.update-notice:not(.update-warning) TextBlock.update-icon">
+    <Setter Property="Foreground" Value="{StaticResource HighlightBrush}" />
   </Style>
   <Style Selector="Border.update-notice TextBlock.update-icon">
-    <Setter Property="Foreground" Value="{StaticResource HighlightBrush}" />
-    <Setter Property="VerticalAlignment" Value="Top" />
-    <Setter Property="Margin" Value="0,0,12,0" />
+    <Setter Property="FontSize" Value="20" />
+    <Setter Property="Margin" Value="0,0,10,0" />
   </Style>
-  <Style Selector="Border.update-notice.update-warning TextBlock.update-icon">
-    <Setter Property="Foreground" Value="{StaticResource WarningBrush}" />
+  <!-- a long language takes a second line, which the header's height has room for, with the button's edge -->
+  <Style Selector="Border.update-notice TextBlock.update-title">
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="Margin" Value="0,-3" />
+    <Setter Property="MaxLines" Value="2" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Border.update-notice Button">
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Border.update-notice Button.update-words">
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="MinHeight" Value="40" />
+    <Setter Property="Padding" Value="10,0,4,0" />
+    <Setter Property="CornerRadius" Value="20" />
+  </Style>
+  <Style Selector="Border.update-notice Button.btn-main">
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="MinHeight" Value="32" />
+    <Setter Property="Padding" Value="16,0" />
+    <Setter Property="CornerRadius" Value="16" />
+  </Style>
+  <Style Selector="Border.update-notice.update-warning Button.btn-main">
+    <Setter Property="Background" Value="{StaticResource OnWarningBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
+  </Style>
+  <Style Selector="Border.update-notice ProgressBar">
+    <Setter Property="MinHeight" Value="2" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="Height" Value="2" />
   </Style>
   <Style Selector="Border.update-notice ProgressBar">
     <Setter Property="Foreground" Value="{StaticResource HighlightBrush}" />
     <Setter Property="Background" Value="{StaticResource WhiteTonalBrush}" />
+  </Style>
+  <Style Selector="Border.update-notice.update-warning ProgressBar">
+    <Setter Property="Foreground" Value="{StaticResource OnWarningBrush}" />
   </Style>
 
   <!-- the feature pages: the gradient sheet, the image, the numbered steps.

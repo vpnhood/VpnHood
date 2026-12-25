@@ -329,6 +329,9 @@ public sealed partial class Strings
     /// <summary>You were disconnected because another device connected in your place!</summary>
     public string SessionSuppressedByOther => Get("SESSION_SUPPRESSED_BY_OTHER");
 
+    /// <summary>Version too old</summary>
+    public string VersionTooOld => Get("VERSION_TOO_OLD");
+
     /// <summary>Your {appName} app is deprecated and will stop working sooner or later! Consider upgrading as soon as possible.</summary>
     /// <param name="appName">The value in place of <c>{appName}</c>.</param>
     /// <returns>The words, with the values in place.</returns>
@@ -367,10 +370,16 @@ public sealed partial class Strings
     /// <summary>Use only if you do not have access to Google Play</summary>
     public string UpdateFromAlternativeLinkNotice => Get("UPDATE_FROM_ALTERNATIVE_LINK_NOTICE");
 
+    /// <summary>Update</summary>
+    public string Update => Get("UPDATE");
+
+    /// <summary>Update available</summary>
+    public string UpdateAvailable => Get("UPDATE_AVAILABLE");
+
     /// <summary>Update now</summary>
     public string UpdateNow => Get("UPDATE_NOW");
 
-    /// <summary>Downloading the update: {percent}%</summary>
+    /// <summary>Downloading, {percent}%</summary>
     /// <param name="percent">The value in place of <c>{percent}</c>.</param>
     /// <returns>The words, with the values in place.</returns>
     public string UpdateDownloading(object percent) => Get("UPDATE_DOWNLOADING", ("percent", percent));
@@ -391,8 +400,14 @@ public sealed partial class Strings
     /// <returns>The words, with the values in place.</returns>
     public string UpdateFailed(object error) => Get("UPDATE_FAILED", ("error", error));
 
+    /// <summary>Update failed</summary>
+    public string UpdateFailedTitle => Get("UPDATE_FAILED_TITLE");
+
     /// <summary>The update is ready to install.</summary>
     public string UpdateReadyToInstall => Get("UPDATE_READY_TO_INSTALL");
+
+    /// <summary>Ready to install</summary>
+    public string UpdateReady => Get("UPDATE_READY");
 
     /// <summary>Your Version:</summary>
     public string CurrentVersion => Get("CURRENT_VERSION");

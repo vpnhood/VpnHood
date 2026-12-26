@@ -1,6 +1,6 @@
 # VpnHood! BUILDER - Terms of Use
 
-*Effective: 2026-12-24.*
+*Effective: 2026-12-26.*
 
 ## Summary
 
@@ -31,6 +31,7 @@ You must be at least 18 years old. If you use the Service for a business, you co
 - **Keep a copy.** A built file is kept for up to 14 days, and a newer version's file may take its place before that. A version that you publish stays at its address until later ones have taken its place. The Service is no archive: download what you need in time, and keep a copy of your own.
 - **The stores decide for themselves.** A store may refuse, delay or remove an app or an update, change its rules, or close an account. We do not promise that a store takes your app or keeps it, nor how long that takes.
 - **When we publish for you.** Where we have agreed to publish your app or an update of it, in a store or in the Service, we do that for you and in your name, with the keys you give us. You stay its publisher, with all the duties that come with that.
+- **When we sign your app for Windows.** If you ask us to, we sign the files that the Service built of your app with our own certificate, and Windows then names OmegaHood LLC as their signer. That says who built and signed the files, and nothing else: you stay the publisher. We may refuse it, or stop it for later versions, at any time. Where we can, we tell you in good time, so that you can sign with a certificate of your own.
 
 ## You Are the Publisher
 

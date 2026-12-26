@@ -21,6 +21,21 @@ internal class AccountController(IAccountApi api) : ControllerBase
             await ctx.SendJson(res).Vhc();
         });
 
+        mapper.AddStatic(HttpMethod.GET, baseUrl + "sign-in-methods", async ctx => {
+            var res = await api.GetSignInMethods(ctx.Token).Vhc();
+
+            // a page that answers on this machine is of no use to a browser on another
+            if (ctx.IsRemote())
+                res = res with { Methods = res.Methods.Where(x => !x.IsPageOpenedByUi).ToArray() };
+
+            await ctx.SendJson(res).Vhc();
+        });
+
+        mapper.AddStatic(HttpMethod.GET, baseUrl + "deletion-url", async ctx => {
+            var res = await api.GetDeletionUrl(ctx.Token).Vhc();
+            await ctx.SendJson(res).Vhc();
+        });
+
         mapper.AddStatic(HttpMethod.POST, baseUrl + "refresh", async ctx => {
             await api.Refresh(ctx.Token).Vhc();
             await ctx.SendNoContent().Vhc();

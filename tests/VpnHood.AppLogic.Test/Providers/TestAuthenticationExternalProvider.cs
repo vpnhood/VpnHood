@@ -32,8 +32,14 @@ internal class TestAuthenticationExternalProvider(string idToken,
     /// <summary>Set to make a held sheet ignore its token, as Android's Credential Manager may never answer.</summary>
     public bool IsCancelIgnored { get; init; }
 
-    public Task<string> SignIn(IUiContext? uiContext, bool isSilentLogin, CancellationToken cancellationToken)
+    public TimeSpan SignInTimeout { get; init; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>What the last sign-in was given.</summary>
+    public ExternalSignInOptions? LastSignInOptions { get; private set; }
+
+    public Task<string> SignIn(IUiContext? uiContext, ExternalSignInOptions signInOptions, CancellationToken cancellationToken)
     {
+        LastSignInOptions = signInOptions;
         var task = SignInCore(cancellationToken);
         lock (SignInTasks)
             SignInTasks.Add(task);

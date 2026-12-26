@@ -10,6 +10,8 @@ internal sealed class FakeAccountApi : IAccountApi
     public Task<Account?> Get(CancellationToken cancellationToken) => Task.FromResult<Account?>(null);
     public Task Refresh(CancellationToken cancellationToken) => Task.CompletedTask;
     public Task<Uri?> GetPasswordResetUrl(CancellationToken cancellationToken) => throw UnmockedCalls.Record("Account.GetPasswordResetUrl");
+    public Task<SignInMethods> GetSignInMethods(CancellationToken cancellationToken) => throw UnmockedCalls.Record("Account.GetSignInMethods");
+    public Task<Uri?> GetDeletionUrl(CancellationToken cancellationToken) => throw UnmockedCalls.Record("Account.GetDeletionUrl");
 
     public Task<SignInResult> SignIn(SignInOptions signInOptions, CancellationToken cancellationToken) => throw UnmockedCalls.Record("Account.SignIn");
     public Task SignOut(CancellationToken cancellationToken) => throw UnmockedCalls.Record("Account.SignOut");

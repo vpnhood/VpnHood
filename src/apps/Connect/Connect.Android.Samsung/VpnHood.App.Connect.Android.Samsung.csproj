@@ -56,6 +56,8 @@
 		     root of the website the store listing names: a network added here without them loses the buyers who check. -->
 		<ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.Ads.AdMob.Android\VpnHood.AppLogic.Ads.AdMob.Android.csproj" />
 		<ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.App.Android\VpnHood.AppLogic.App.Android.csproj" />
+		<!-- the portal's own sign-in page, in the device's browser -->
+		<ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.Accounts.Web.Android\VpnHood.AppLogic.Accounts.Web.Android.csproj" />
 		<!-- Galaxy Store's own update check and in-app review, and its billing, Samsung IAP -->
 		<ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.Stores.GalaxyStore\VpnHood.AppLogic.Stores.GalaxyStore.csproj" />
 		<ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.Stores.GalaxyStore.Billing\VpnHood.AppLogic.Stores.GalaxyStore.Billing.csproj" />
@@ -80,6 +82,9 @@
 		<GoogleServicesJson Include="Properties\google-services.json" />
 	</ItemGroup>
 
+	<!-- The address that the sign-in's page leads back to, in the manifest: the same targets a package reference of
+	     VpnHood.AppLogic.Accounts.Web.Android imports. -->
+	<Import Project="..\..\..\libs\AppLogic\VpnHood.AppLogic.Accounts.Web.Android\buildTransitive\VpnHood.AppLogic.Accounts.Web.Android.targets" />
 	<!-- The assets folder - the images, flags, fonts, documents and words every UI draws from - placed the way
 	     this platform reads files: the same targets a package reference of VpnHood.AppUi.Assets.Classic imports. -->
 	<Import Project="..\..\..\libs\AppUi\VpnHood.AppUi.Assets.Classic\buildTransitive\VpnHood.AppUi.Assets.Classic.targets" />

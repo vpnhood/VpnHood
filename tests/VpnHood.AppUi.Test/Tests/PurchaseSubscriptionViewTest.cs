@@ -1,10 +1,10 @@
-using System.Net;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using VpnHood.AppHosting.Avalonia;
 using VpnHood.AppLogic.Abstractions.Accounts;
+using VpnHood.AppLogic.Abstractions.Billing;
 using VpnHood.AppLogic.Api;
 using VpnHood.AppLogic.App;
 using VpnHood.AppLogic.Test.Providers;
@@ -12,7 +12,6 @@ using VpnHood.AppUi.Avalonia.Classic.Views;
 using VpnHood.AppUi.Avalonia.Classic.Views.Dialogs;
 using VpnHood.AppUi.Common;
 using VpnHood.AppUi.Test.Providers;
-using VpnHood.Core.Common.Tokens;
 using ApiSignInOptions = VpnHood.AppLogic.Api.Accounts.SignInOptions;
 
 namespace VpnHood.AppUi.Test.Tests;
@@ -221,6 +220,83 @@ public class PurchaseSubscriptionViewTest : UiTestBase
         });
     }
 
+    // A build whose only sign-in is the portal's email and password, as the website's and the desktops', told whoever
+    // pressed a plan signed out that it has no sign-in method
+    [TestMethod]
+    public Task A_purchase_asks_for_the_password_where_that_is_the_only_sign_in()
+    {
+        return RunUi(async () => {
+            var accountProvider = new TestAccountProvider {
+                TestAuthenticationProvider = { ProviderIds = [AuthProviders.Password] }
+            };
+
+            var app = CreateApp(x => x.AccountProvider = accountProvider);
+            var vpnProfileId = ImportProfile(app);
+            var host = await StartUi();
+            var page = new PurchaseSubscriptionView(host, vpnProfileId);
+            host.Navigate(page);
+            await WaitUntil(() => HasVisiblePrice(page, "$"));
+
+            ClickButton(page, "PurchaseButton");
+            await WaitUntil(() => host.DialogContent.Content is SignInDialog or ErrorDialog);
+            Assert.IsInstanceOfType<SignInDialog>(host.DialogContent.Content);
+        });
+    }
+
+    // The page knew the lengths of our own plans alone, and called any other one that a shop sells an "Unknown Error"
+    [TestMethod]
+    public Task A_plan_of_any_length_has_its_name_and_its_discount()
+    {
+        return RunUi(async () => {
+            var accountProvider = new TestAccountProvider {
+                TestBillingProvider = { MorePlans = [CreatePlan("P3M", 27), CreatePlan("P1Y", 72), CreatePlan("P2Y", 144)] }
+            };
+
+            var page = await OpenPage(accountProvider);
+            var plans = page.FindControl<Panel>("Plans") ?? throw new InvalidOperationException("The page has no Plans.");
+            Assert.AreSequenceEqual([
+                    "1 Month, -25%, $12, $9, /month", "3 Months, -25%, $36, $27, /3 months", "1 Year, -50%, $144, $72, /year",
+                    "24 Months, -50%, $288, $144, /24 months"
+                ],
+                plans.Children.Select(plan => string.Join(", ", plan.GetVisualDescendants().OfType<TextBlock>().Select(x => x.Text))));
+        });
+    }
+
+    // "Cancel anytime in your store's subscription settings" is a store's word: a shop's own page says how its plan renews
+    [TestMethod]
+    [DataRow(null)]
+    [DataRow("https://shop.example/checkout/month")]
+    public Task Only_a_stores_plan_speaks_of_the_store(string? checkoutUrl)
+    {
+        return RunUi(async () => {
+            var accountProvider = new TestAccountProvider {
+                TestBillingProvider = { PlanCheckoutUrl = checkoutUrl != null ? new Uri(checkoutUrl) : null }
+            };
+
+            var page = await OpenPage(accountProvider);
+            Assert.AreEqual(checkoutUrl == null, IsVisible(page, "AutoRenewText"));
+            Assert.AreEqual(checkoutUrl == null, IsVisible(page, "CancelText"));
+        });
+    }
+
+    private async Task<PurchaseSubscriptionView> OpenPage(TestAccountProvider accountProvider)
+    {
+        var app = CreateApp(x => x.AccountProvider = accountProvider);
+        var vpnProfileId = ImportProfile(app);
+        var host = await StartUi();
+        var page = new PurchaseSubscriptionView(host, vpnProfileId);
+        host.Navigate(page);
+        await WaitUntil(() => HasVisiblePrice(page, "$"));
+        return page;
+    }
+
+    private static SubscriptionPlan CreatePlan(string period, double price)
+    {
+        return new SubscriptionPlan {
+            PlanToken = period, Period = period, BasePrice = price, CurrentPrice = price, CurrencySymbol = "$", CurrencyCode = "USD"
+        };
+    }
+
     private static VpnHoodApi CreateApi(VpnHoodApp app, HeldPurchaseOptionsApi vpnProfiles)
     {
         return new VpnHoodApi(app.Api.App, vpnProfiles.Api, app.Api.Account, app.Api.Billing, app.Api.Intents,
@@ -234,32 +310,6 @@ public class PurchaseSubscriptionViewTest : UiTestBase
         accountProvider.TestAuthenticationProvider.AccessToken = $"token-{userId}";
         accountProvider.Account = new Account { UserId = userId };
         await app.Api.Account.SignIn(new ApiSignInOptions { ProviderId = AuthProviders.Google }, TestCt);
-    }
-
-    private static Guid ImportProfile(VpnHoodApp app)
-    {
-        var randomId = Guid.NewGuid();
-        var token = new Token {
-            Name = "Test Server",
-            IssuedAt = DateTime.UtcNow,
-            SupportId = "1",
-            TokenId = randomId.ToString(),
-            Secret = randomId.ToByteArray(),
-            ServerToken = new ServerToken {
-                HostEndPoints = [IPEndPoint.Parse("127.0.0.1:443")],
-                CertificateHash = randomId.ToByteArray(),
-                HostName = randomId.ToString(),
-                HostPort = 443,
-                Secret = randomId.ToByteArray(),
-                CreatedTime = DateTime.UtcNow,
-                IsValidHostName = false
-            }
-        };
-
-        var vpnProfile = app.VpnProfileService.ImportAccessKey(token.ToAccessKey());
-        app.UserSettings.VpnProfileId = vpnProfile.VpnProfileId;
-        app.SettingsService.Save();
-        return vpnProfile.VpnProfileId;
     }
 
     // the page's work on the UI thread, done, until the condition holds

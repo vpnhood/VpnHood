@@ -1138,7 +1138,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 
         using var loading = host.LoadingOnDevice();
         try {
-            await VhApp.Api.Account.SignIn(new SignInOptions { ProviderId = providerId }, cancellationToken);
+            await SignInOutsideForm(host, new SignInOptions { ProviderId = providerId }, cancellationToken);
             await AfterSignedIn(onPurchase, cancellationToken);
         }
         catch (Exception ex) {
@@ -1166,6 +1166,27 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         if (result.State == SignInState.SignedIn)
             await AfterSignedIn(false, cancellationToken);
         return result;
+    }
+
+    // Another provider's than the store's, which the dialog waits for: the account website's page, or an identity provider's
+    // sign-in by way of it. The cancel ends the sign-in.
+    public async Task SignInWithProvider(string providerId, bool isSignUp, CancellationToken cancellationToken)
+    {
+        var host = Host ?? throw new InvalidOperationException("The main view is not attached.");
+        await SignInOutsideForm(host, new SignInOptions { ProviderId = providerId, IsSignUp = isSignUp }, cancellationToken);
+        await AfterSignedIn(false, cancellationToken);
+    }
+
+    // The app has its provider's sheet or page over itself, and answers once it is done; but on a computer the page opens in
+    // the browser from here, and each wait for it lasts a minute (SignInState.PageRequired), by the address of this very page.
+    private static async Task SignInOutsideForm(MainView host, SignInOptions signInOptions, CancellationToken cancellationToken)
+    {
+        var result = await VhApp.Api.Account.SignIn(signInOptions, cancellationToken);
+        if (result.PageUrl is { } pageUrl && !await host.TryOpenInBrowser(pageUrl, cancellationToken))
+            throw new Exception(Strings.Current.BrowserNotOpenedMsg);
+
+        while (result.State == SignInState.PageRequired)
+            result = await VhApp.Api.Account.SignIn(signInOptions with { PageUrl = result.PageUrl }, cancellationToken);
     }
 
     public async Task<SignInResult> CompleteSignInChallenge(string code, CancellationToken cancellationToken)

@@ -39,6 +39,7 @@ namespace VpnHood.AppLogic.Api.HttpClients;
 [JsonSerializable(typeof(Account))]
 [JsonSerializable(typeof(SignInOptions))]
 [JsonSerializable(typeof(SignInResult))]
+[JsonSerializable(typeof(SignInMethods))]
 [JsonSerializable(typeof(IReadOnlyList<SubscriptionPlan>))]
 [JsonSerializable(typeof(PurchaseParams))]
 [JsonSerializable(typeof(AppProxyEndPointInfo))]

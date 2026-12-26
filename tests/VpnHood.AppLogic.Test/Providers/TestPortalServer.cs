@@ -41,6 +41,7 @@ public sealed class TestPortalServer : IDisposable
         "POST /auth/sessions",
         "POST /auth/restore-credentials/assertion-options",
         "GET /auth/password-reset",
+        "GET /auth/providers",
         "GET /billing/products",
         "GET /billing/plans" // a session, where one comes, prices the plans in its client's currency
     ];
@@ -80,7 +81,7 @@ public sealed class TestPortalServer : IDisposable
 
     // A free port is released before the listener takes it, and in a full run another test's connection may get it
     // first (HttpListenerException: used by another process), so another port is tried.
-    private static (HttpListener Listener, IPEndPoint EndPoint) StartListener()
+    internal static (HttpListener Listener, IPEndPoint EndPoint) StartListener()
     {
         const int maxAttempts = 10;
         for (var attempt = 1; ; attempt++) {
@@ -193,6 +194,8 @@ public sealed class TestPortalServer : IDisposable
             await Task.Delay(delay, cancellationToken);
 
         var (statusCode, payload, isProblem) = script switch {
+            // as WHMCS, unless a test says otherwise: a portal that has no such call
+            null when route == "GET /auth/providers" => (404, Problem(404, "not_found", "No such resource."), true),
             null => (500, Problem(500, "internal_error", $"No scripted response for route: {route}"), true),
             { Value: ErrorScript error } => (error.StatusCode,
                 Problem(error.StatusCode, error.Code, error.Detail), true),

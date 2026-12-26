@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -12,6 +13,7 @@ using VpnHood.Core.Client.Devices.Abstractions;
 using VpnHood.AppUi.Avalonia.Classic.Styles;
 using VpnHood.AppUi.Avalonia.Classic.Views;
 using VpnHood.AppUi.Test.Providers;
+using VpnHood.Core.Common.Tokens;
 using VpnHood.Net.Toolkit.Assets;
 
 namespace VpnHood.AppUi.Test;
@@ -65,6 +67,33 @@ public abstract class UiTestBase : TestAppBase
         configure?.Invoke(appOptions);
         _app = TestAppHelper.CreateClientApp(appOptions, device);
         return _app;
+    }
+
+    // a server's profile, the one in use, which an account needs
+    protected static Guid ImportProfile(VpnHoodApp app)
+    {
+        var randomId = Guid.NewGuid();
+        var token = new Token {
+            Name = "Test Server",
+            IssuedAt = DateTime.UtcNow,
+            SupportId = "1",
+            TokenId = randomId.ToString(),
+            Secret = randomId.ToByteArray(),
+            ServerToken = new ServerToken {
+                HostEndPoints = [IPEndPoint.Parse("127.0.0.1:443")],
+                CertificateHash = randomId.ToByteArray(),
+                HostName = randomId.ToString(),
+                HostPort = 443,
+                Secret = randomId.ToByteArray(),
+                CreatedTime = DateTime.UtcNow,
+                IsValidHostName = false
+            }
+        };
+
+        var vpnProfile = app.VpnProfileService.ImportAccessKey(token.ToAccessKey());
+        app.UserSettings.VpnProfileId = vpnProfile.VpnProfileId;
+        app.SettingsService.Save();
+        return vpnProfile.VpnProfileId;
     }
 
     // The UI started on the app as a host starts it, through the API given or the app's own, with the first run's

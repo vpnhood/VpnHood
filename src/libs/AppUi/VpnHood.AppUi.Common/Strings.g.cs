@@ -495,6 +495,11 @@ public sealed partial class Strings
     /// <summary>/year</summary>
     public string PerYear => Get("PER_YEAR");
 
+    /// <summary>/{count} months</summary>
+    /// <param name="count">The value in place of <c>{count}</c>.</param>
+    /// <returns>The words, with the values in place.</returns>
+    public string PerXMonths(object count) => Get("PER_X_MONTHS", ("count", count));
+
     /// <summary>Global Servers</summary>
     public string GlobalServers => Get("GLOBAL_SERVERS");
 
@@ -523,6 +528,21 @@ public sealed partial class Strings
     /// <param name="provider">The value in place of <c>{provider}</c>.</param>
     /// <returns>The words, with the values in place.</returns>
     public string SignInProviderHint(object provider) => Get("SIGN_IN_PROVIDER_HINT", ("provider", provider));
+
+    /// <summary>Sign in on the web</summary>
+    public string SignInOnWeb => Get("SIGN_IN_ON_WEB");
+
+    /// <summary>Create an account</summary>
+    public string CreateAccount => Get("CREATE_ACCOUNT");
+
+    /// <summary>Continue in your browser</summary>
+    public string ContinueInBrowserTitle => Get("CONTINUE_IN_BROWSER_TITLE");
+
+    /// <summary>Finish this step on the page that opened in your browser. The app carries on by itself when it is done.</summary>
+    public string ContinueInBrowserDesc => Get("CONTINUE_IN_BROWSER_DESC");
+
+    /// <summary>The browser could not be opened. Make sure this device has one, then try again.</summary>
+    public string BrowserNotOpenedMsg => Get("BROWSER_NOT_OPENED_MSG");
 
     /// <summary>Email</summary>
     public string Email => Get("EMAIL");
@@ -573,6 +593,15 @@ public sealed partial class Strings
 
     /// <summary>This account uses a verification method this app version does not support. Update the app, or sign in on the account ...</summary>
     public string SignInUnsupportedTwoFactor => Get("SIGN_IN_UNSUPPORTED_TWO_FACTOR");
+
+    /// <summary>This password is no longer safe. Choose a new one on the account website, then sign in here.</summary>
+    public string SignInPasswordChangeRequired => Get("SIGN_IN_PASSWORD_CHANGE_REQUIRED");
+
+    /// <summary>This account is about to be deleted. To keep it, sign in on the account website first.</summary>
+    public string SignInDeletionPending => Get("SIGN_IN_DELETION_PENDING");
+
+    /// <summary>This account needs a verification method that this app cannot ask for. Choose “Sign in on the web” instead.</summary>
+    public string SignInWebRequired => Get("SIGN_IN_WEB_REQUIRED");
 
     /// <summary>Your new backup code</summary>
     public string NewBackupCodeTitle => Get("NEW_BACKUP_CODE_TITLE");
@@ -1389,6 +1418,11 @@ public sealed partial class Strings
 
     /// <summary>1 Year</summary>
     public string _1Year => Get("1_YEAR");
+
+    /// <summary>{count} Months</summary>
+    /// <param name="count">The value in place of <c>{count}</c>.</param>
+    /// <returns>The words, with the values in place.</returns>
+    public string XMonths(object count) => Get("X_MONTHS", ("count", count));
 
     /// <summary>Auto renew at</summary>
     public string AutoRenewAt => Get("AUTO_RENEW_AT");

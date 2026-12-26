@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<Description>Sign-in on the portal's own page for VpnHood apps on Android, in the device's own browser, where the portal has such a page. It holds no store's billing, so an app on any Android store can use it.</Description>
+		<TargetFramework>net11.0-android37.0</TargetFramework>
+		<VhApiDocsComplete>true</VhApiDocsComplete>
+		<SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
+	</PropertyGroup>
+
+	<PropertyGroup>
+		<BaseIntermediateOutputPath />
+	</PropertyGroup>
+
+	<!-- The scheme of the address that the page leads back to, in the manifest of every head that takes this package
+	     (buildTransitive/). -->
+	<ItemGroup>
+		<None Update="buildTransitive\VpnHood.AppLogic.Accounts.Web.Android.targets" Pack="true"
+		      PackagePath="buildTransitive\VpnHood.AppLogic.Accounts.Web.Android.targets" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\VpnHood.AppLogic.Portal\VpnHood.AppLogic.Portal.csproj" />
+		<ProjectReference Include="..\..\Core\VpnHood.Core.Client.Devices.Android\VpnHood.Core.Client.Devices.Android.csproj" />
+	</ItemGroup>
+</Project>

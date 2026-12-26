@@ -11,7 +11,9 @@ namespace VpnHood.AppLogic.Api;
 public interface IAccountApi
 {
     /// <summary>
-    /// Signs the person in, or answers a sign-in's second step with <see cref="SignInOptions.TwoFactorCode"/>.
+    /// Signs the person in, or goes on with a sign-in whose state asked for more: a second step's code
+    /// (<see cref="SignInOptions.TwoFactorCode"/>), or the wait for the page in the browser
+    /// (<see cref="SignInOptions.PageUrl"/>).
     /// </summary>
     /// <param name="signInOptions">The sign-in method, with its credentials or the second step's code.</param>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
@@ -39,7 +41,7 @@ public interface IAccountApi
     /// </exception>
     /// <remarks>
     /// A result whose <see cref="SignInResult.State"/> is not <see cref="SignInState.SignedIn"/> signed nobody in: the call
-    /// is repeated with the code. A <see cref="SignInResult.NewBackupCode"/> is shown to the person once. A method that
+    /// is repeated as the state says. A <see cref="SignInResult.NewBackupCode"/> is shown to the person once. A method that
     /// shows a window needs the app's, and fails without it, as the app's <c>UiContextNotAvailableException</c>.
     /// </remarks>
     Task<SignInResult> SignIn(SignInOptions signInOptions, CancellationToken cancellationToken);
@@ -149,4 +151,40 @@ public interface IAccountApi
     /// <paramref name="cancellationToken"/> was canceled: over HTTP always, in process where the call honours it.
     /// </exception>
     Task<Uri?> GetPasswordResetUrl(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Gets the sign-in methods to offer, as the sign-in dialog asks when it opens. What
+    /// <see cref="VpnHood.AppLogic.Api.App.AppDescriptor.AuthProviderIds"/> names is what the build has by itself, known at once;
+    /// only the account backend can say which of them it takes and what else it has, as a page of its own.
+    /// </summary>
+    /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
+    /// <returns>A task whose result is the methods, and where a new person makes an account.</returns>
+    /// <exception cref="NotSupportedException">The app has no account backend.</exception>
+    /// <exception cref="VpnHood.Net.Toolkit.ApiClients.ApiException">
+    /// The account backend refused the request; or, over HTTP, the app failed with an exception of a type the transport
+    /// does not rebuild, or answered with an error it does not name.
+    /// </exception>
+    /// <exception cref="OperationCanceledException">
+    /// <paramref name="cancellationToken"/> was canceled: over HTTP always, in process where the call honours it.
+    /// </exception>
+    Task<SignInMethods> GetSignInMethods(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Gets the account backend's page where the person deletes their account by themselves, as the UI asks before it offers
+    /// to delete it.
+    /// </summary>
+    /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
+    /// <returns>
+    /// A task whose result is the page, which the UI opens in place of its own question, or <see langword="null"/> where the
+    /// app deletes the account (<see cref="Delete"/>).
+    /// </returns>
+    /// <exception cref="NotSupportedException">The app has no account backend.</exception>
+    /// <exception cref="VpnHood.Net.Toolkit.ApiClients.ApiException">
+    /// The account backend refused the request; or, over HTTP, the app failed with an exception of a type the transport
+    /// does not rebuild, or answered with an error it does not name.
+    /// </exception>
+    /// <exception cref="OperationCanceledException">
+    /// <paramref name="cancellationToken"/> was canceled: over HTTP always, in process where the call honours it.
+    /// </exception>
+    Task<Uri?> GetDeletionUrl(CancellationToken cancellationToken);
 }

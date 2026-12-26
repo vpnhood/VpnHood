@@ -27,6 +27,9 @@ public class GooglePlayBillingProvider : IBillingProvider
     // a silent restore's included, which every purchase waits behind
     private static readonly TimeSpan PlayCallTimeout = TimeSpan.FromSeconds(30);
 
+    // between a product's ID and its plan's, neither of which can have it
+    private const char PlanSeparator = ':';
+
     private readonly PlayPurchaseFlow _purchaseFlow = new();
     private readonly BillingConnection<BillingClient> _connection;
 
@@ -105,8 +108,9 @@ public class GooglePlayBillingProvider : IBillingProvider
 
     /// <inheritdoc/>
     /// <remarks>
-    /// A plan's token names the product and its offer; a device whose Play does not sell subscriptions throws a
-    /// <see cref="BillingException"/>. Play's calls take no token: a cancel ends the wait for each, and each, its
+    /// An ID may name one plan of a product, as Play's own tools write it, <c>premium:monthly</c>: the product's other plans
+    /// are then left out, as the account backend could not redeem them. A plan's token names the product and its offer; a
+    /// device whose Play does not sell subscriptions throws a <see cref="BillingException"/>. Play's calls take no token: a cancel ends the wait for each, and each, its
     /// connection's included, ends at 30 seconds with a <see cref="TimeoutException"/>.
     /// </remarks>
     public async Task<IReadOnlyList<SubscriptionPlan>> GetSubscriptionPlans(IReadOnlyList<string> productIds,
@@ -128,12 +132,15 @@ public class GooglePlayBillingProvider : IBillingProvider
 
         // Get products list from GooglePlay.
         try {
-            var products = await GetProducts(billingClient, productIds, cancellationToken).Vhc();
+            var products = await GetProducts(billingClient,
+                productIds.Select(x => x.Split(PlanSeparator)[0]).Distinct().ToArray(), cancellationToken).Vhc();
 
             // One plan per (product, base plan) so every purchasable period surfaces. Which plans exist,
             // their order and labels are catalog decisions and must not be inferred here; the store only prices them.
             var subscriptionPlans = products
                 .SelectMany(product => (product.GetSubscriptionOfferDetails() ?? [])
+                    .Where(offer => productIds.Contains(product.ProductId) ||
+                                    productIds.Contains($"{product.ProductId}{PlanSeparator}{offer.BasePlanId}"))
                     .GroupBy(offer => offer.BasePlanId)
                     .Select(basePlanOffers => BuildSubscriptionPlan(product, basePlanOffers)))
                 .OfType<SubscriptionPlan>()

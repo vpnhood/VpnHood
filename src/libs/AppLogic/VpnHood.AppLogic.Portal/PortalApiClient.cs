@@ -125,6 +125,21 @@ internal class PortalApiClient : ApiClientBase
     }
 
     /// <summary>
+    /// GET /auth/providers — how the portal's people sign in, with its sign-in page and the pages where one makes an
+    /// account and where one deletes theirs; null for a portal that has no such page and no such call, as WHMCS's. It is
+    /// asked each time: a shop may move, and its sign-in with it. Public: no session.
+    /// </summary>
+    public async Task<PortalAuthProviders?> FindAuthProviders(CancellationToken cancellationToken)
+    {
+        try {
+            return await HttpGetAsync<PortalAuthProviders>("auth/providers", null, cancellationToken).Vhc();
+        }
+        catch (ApiException ex) when (ex.StatusCode == (int)HttpStatusCode.NotFound) {
+            return null;
+        }
+    }
+
+    /// <summary>
     /// GET /auth/password-reset — the portal website's page for a forgotten password, as that website
     /// builds it. Public: no session.
     /// </summary>
@@ -238,9 +253,9 @@ internal class PortalApiClient : ApiClientBase
     }
 
     /// <summary>
-    /// GET /billing/products — the distinct store product ids this app may sell in that store. The
-    /// app asks its own store to price them, and the store itself enumerates the base plans within
-    /// a product, so a plan never appears here in its own right.
+    /// GET /billing/products — the store product ids this app may sell in that store, which the app asks its own store to
+    /// price. An id with a plan, as "premium:monthly", stands for that plan alone; one without stands for every plan that the
+    /// store has of the product.
     /// </summary>
     public Task<IReadOnlyList<string>> ListProducts(string storeId, string packageName,
         CancellationToken cancellationToken)

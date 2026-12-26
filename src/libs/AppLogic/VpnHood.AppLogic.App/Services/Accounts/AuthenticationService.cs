@@ -19,11 +19,17 @@ internal class AuthenticationService(
         return accountProvider.GetPasswordResetUrl(cancellationToken);
     }
 
+    public Task<SignInMethods> GetSignInMethods(CancellationToken cancellationToken)
+    {
+        return accountProvider.GetSignInMethods(cancellationToken);
+    }
+
     /// <summary>
     /// Zero-tap sign-in restoration probe: when nobody is signed in, asking the provider for an
     /// access token is its cue to try re-establishing a session silently (a restored device may
-    /// hold a credential that signs back in with no interaction). Cheap after the first call - the
-    /// provider attempts it once per process, and once more by <see cref="GetSessionAfterNetworkChange"/>.
+    /// hold a credential that signs back in with no interaction, and a page in the browser may have
+    /// answered a sign-in whose app the system had ended). Cheap after the first call - the
+    /// provider attempts a restore once per process, and once more by <see cref="GetSessionAfterNetworkChange"/>.
     /// True when a session exists afterwards.
     /// </summary>
     public async Task<bool> TryRestoreSession(CancellationToken cancellationToken)

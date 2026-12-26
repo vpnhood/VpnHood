@@ -33,7 +33,8 @@ public interface IAccountProvider
     /// The store product ids this app may sell — the backend's answer, because no store can list an
     /// app's own catalog: StoreKit and Play Billing only price ids they are given, so the ids must
     /// come from the side that redeems them. <see cref="AppBilling.Provider" /> prices exactly this
-    /// list. Empty when nothing is sellable.
+    /// list. Where a store sells a product by plans, as Google Play, an ID may name one of them, as <c>premium:monthly</c>:
+    /// then the app offers no other plan of that product. Empty when nothing is sellable.
     /// </summary>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>A task whose result is the product IDs.</returns>
@@ -105,6 +106,20 @@ public interface IAccountProvider
     /// <exception cref="NotSupportedException">The provider keeps no codes on the account.</exception>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
     Task ReportAccessCodeRejected(string accessCode, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Gets the page where the person deletes their account by themselves, or <see langword="null"/>, the default, where the
+    /// app deletes it (<see cref="DeleteAccount"/>). A backend whose accounts are at a sign-in of their own has such a page:
+    /// only that sign-in may delete one, after it has asked who is there.
+    /// </summary>
+    /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
+    /// <returns>A task whose result is the page's address, or <see langword="null"/>.</returns>
+    /// <exception cref="VpnHood.Net.Toolkit.ApiClients.ApiException">The account backend refused the request.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    Task<Uri?> GetDeletionUrl(CancellationToken cancellationToken)
+    {
+        return Task.FromResult<Uri?>(null);
+    }
 
     /// <summary>
     /// Delete the signed-in account everywhere: the backend erases the person, every device is

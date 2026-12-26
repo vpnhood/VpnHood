@@ -1,5 +1,6 @@
 ﻿using VpnHood.AppLogic.App.Utils;
 using Android.Runtime;
+using VpnHood.AppLogic.Accounts.Web.Android;
 using VpnHood.AppLogic.Api.Accounts;
 using VpnHood.AppLogic.App;
 using VpnHood.AppUi.Avalonia.Classic;
@@ -51,6 +52,7 @@ public class App(IntPtr javaReference, JniHandleOwnership transfer)
             PortalBaseUrl = appConfigs.PortalBaseUri,
             PackageName = context.AppId,
             Storage = context.NoBackupStorage,
+            AuthenticationExternalProviders = [new AndroidWebAuthenticationProvider()], // the portal's own page, once it has one
             UseWebBilling = true
         });
         options.UpdaterOptions = new AppUpdaterOptions {

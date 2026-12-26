@@ -13,8 +13,8 @@ namespace VpnHood.AppLogic.Abstractions.Accounts;
 public interface IAuthenticationProvider : IDisposable
 {
     /// <summary>
-    /// Gets the IDs of the sign-in methods the app offers, the ones <see cref="SignInOptions.ProviderId"/> may name; the
-    /// well-known ones are in <see cref="AuthProviders"/>.
+    /// Gets the IDs of the sign-in methods the build has by itself, known with no call; the well-known ones are in
+    /// <see cref="AuthProviders"/>. The account backend may have more (<see cref="GetSignInMethods"/>).
     /// </summary>
     IReadOnlyList<string> ProviderIds { get; }
 
@@ -30,6 +30,22 @@ public interface IAuthenticationProvider : IDisposable
     Task<Uri?> GetPasswordResetUrl(CancellationToken cancellationToken);
 
     /// <summary>
+    /// Gets the sign-in methods to offer, asked as the sign-in opens: <see cref="ProviderIds"/> are what the build has by itself,
+    /// and only the account backend can say which of them it takes and what else it has, as a page of its own. The default is
+    /// <see cref="ProviderIds"/> alone.
+    /// </summary>
+    /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
+    /// <returns>A task whose result is the methods, and where an account is made.</returns>
+    /// <exception cref="VpnHood.Net.Toolkit.ApiClients.ApiException">The account backend refused the request.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    Task<SignInMethods> GetSignInMethods(CancellationToken cancellationToken)
+    {
+        return Task.FromResult(new SignInMethods {
+            Methods = ProviderIds.Select(x => new SignInMethod { ProviderId = x }).ToArray()
+        });
+    }
+
+    /// <summary>
     /// The signed-in account's id, or null. Ambient and cheap: it is read straight from the
     /// persisted session, so a device signed in yesterday knows it without any call.
     /// </summary>
@@ -38,8 +54,9 @@ public interface IAuthenticationProvider : IDisposable
     /// <summary>
     /// Gets the signed-in account with its session's credential, read together, or null when nobody is signed in; an
     /// anonymous call simply never asks for one. Async, and hence not a property beside <see cref="UserId" />, as a
-    /// provider may have to work for it: the portal's tries a zero-tap restore of the sign-in where nobody is signed
-    /// in, and where somebody is, registers the restore credential this device still lacks. The portal never renews the
+    /// provider may have to work for it: the portal's completes a sign-in that the system interrupted, or tries a zero-tap
+    /// restore of one, where nobody is signed in, and where somebody is, registers the restore credential this device still
+    /// lacks. The portal never renews the
     /// credential: its sessions have no time limit and last until the backend refuses them
     /// (<see cref="InvalidateAccessToken" />).
     /// </summary>
@@ -73,7 +90,7 @@ public interface IAuthenticationProvider : IDisposable
     /// <param name="accessToken">The token the backend refused.</param>
     void InvalidateAccessToken(string accessToken);
 
-    /// <summary>Signs the person in, or answers the second step of a sign-in that asked for one.</summary>
+    /// <summary>Signs the person in, or goes on with a sign-in that asked for a second step or for a page.</summary>
     /// <param name="uiContext">
     /// The window, or <see langword="null"/> where none is open, as in the desktop service: the password sign-in needs
     /// none.
@@ -85,13 +102,14 @@ public interface IAuthenticationProvider : IDisposable
     /// <paramref name="uiContext"/> is <see langword="null"/>, and the method shows a sheet, as Google's and Apple's do.
     /// </exception>
     /// <exception cref="NotSupportedException">
-    /// The method is not one of <see cref="ProviderIds"/>, or the account's second step is of a kind the app cannot
-    /// answer.
+    /// The method is none of <see cref="GetSignInMethods"/>, or the account's second step is of a kind the app cannot answer.
     /// </exception>
     /// <exception cref="ArgumentException">
     /// The password sign-in's first step lacks the email address or the password.
     /// </exception>
-    /// <exception cref="InvalidOperationException">A second step's code came with no sign-in waiting for one.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// A second step's code, or the wait for a page, came with no sign-in waiting for one.
+    /// </exception>
     /// <exception cref="System.Security.Authentication.AuthenticationException">
     /// The identity provider gave no ID token, as Google's where the device has no Google account.
     /// </exception>

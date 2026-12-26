@@ -48,6 +48,7 @@ internal static class App
             PortalBaseUrl = appConfigs.PortalBaseUri,
             PackageName = context.AppId,
             Storage = context.NoBackupStorage,
+            AuthenticationExternalProviders = [new DesktopWebAuthenticationProvider()], // the portal's own page, once it has one
             UseWebBilling = true
         });
         return options;

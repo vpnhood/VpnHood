@@ -85,6 +85,8 @@
     <ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.Stores.AppStore.Billing\VpnHood.AppLogic.Stores.AppStore.Billing.csproj" />
     <!-- Sign in with Apple (AppleAuthenticationProvider). -->
     <ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.Accounts.Apple.Ios\VpnHood.AppLogic.Accounts.Apple.Ios.csproj" />
+    <!-- the portal's own sign-in page, in the system's browser sheet -->
+    <ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.Accounts.Web.Ios\VpnHood.AppLogic.Accounts.Web.Ios.csproj" />
     <!-- Portal (WHMCS vpnhoodiap) account backend: sign-in sessions, entitlements, purchase verify. -->
     <ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.Portal\VpnHood.AppLogic.Portal.csproj" />
     <!-- Shared client resources: the IP-location db and ConnectAppResources. -->

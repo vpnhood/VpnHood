@@ -113,6 +113,8 @@ src/libs/AppLogic/
 ├── VpnHood.AppLogic.Abstractions/                the contracts the providers implement
 ├── VpnHood.AppLogic.Accounts.Apple.Ios/          Sign in with Apple
 ├── VpnHood.AppLogic.Accounts.Google.Android/     Google sign-in, for a build on any Android store
+├── VpnHood.AppLogic.Accounts.Web.Android/        sign-in on the account backend's own page, in the device's browser
+├── VpnHood.AppLogic.Accounts.Web.Ios/            the same in the system's browser sheet
 ├── VpnHood.AppLogic.Ads.AdMob.Android/
 ├── VpnHood.AppLogic.Api/                         the app's API: its interfaces and DTOs
 ├── VpnHood.AppLogic.Api.HttpClients/             the API over HTTP, for a UI outside the app's process

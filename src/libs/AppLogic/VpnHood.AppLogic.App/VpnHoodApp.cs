@@ -805,6 +805,9 @@ public class VpnHoodApp : Singleton<VpnHoodApp>,
         if (ConnectionState is AppConnectionState.WaitingForAd)
             _ = TryShowAd();
 
+        // back from a page in the browser, where a person signs in or deletes their account
+        _ = AppServices.AccountService?.TryRefreshAfterPage(CancellationToken.None);
+
         // the window's return checks for an update too: a window kept for days with the VPN on all
         // along would get no check otherwise, and a store's screen left for a window in front shows now
         if (AppUiContext.Context is { } uiContext)

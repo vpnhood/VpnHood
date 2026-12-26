@@ -68,6 +68,8 @@
 		<ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.Stores.GooglePlay.Billing\VpnHood.AppLogic.Stores.GooglePlay.Billing.csproj" />
 		<ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.Accounts.Google.Android\VpnHood.AppLogic.Accounts.Google.Android.csproj" />
 		<ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.App.Android\VpnHood.AppLogic.App.Android.csproj" />
+		<!-- the portal's own sign-in page, in the device's browser -->
+		<ProjectReference Include="..\..\..\libs\AppLogic\VpnHood.AppLogic.Accounts.Web.Android\VpnHood.AppLogic.Accounts.Web.Android.csproj" />
 		<!-- the VPN service, which the APK carries beside the app -->
 		<ProjectReference Include="..\..\..\libs\Core\VpnHood.Core.Client.VpnServices.Host.Android\VpnHood.Core.Client.VpnServices.Host.Android.csproj" />
 		<!-- The UI this head runs, which MainActivity is the activity of. -->
@@ -84,6 +86,9 @@
 		<GoogleServicesJson Include="Properties\google-services.json" />
 	</ItemGroup>
 
+	<!-- The address that the sign-in's page leads back to, in the manifest: the same targets a package reference of
+	     VpnHood.AppLogic.Accounts.Web.Android imports. -->
+	<Import Project="..\..\..\libs\AppLogic\VpnHood.AppLogic.Accounts.Web.Android\buildTransitive\VpnHood.AppLogic.Accounts.Web.Android.targets" />
 	<!-- The assets folder - the images, flags, fonts, documents and words every UI draws from - placed the way
 	     this platform reads files: the same targets a package reference of VpnHood.AppUi.Assets.Classic imports. -->
 	<Import Project="..\..\..\libs\AppUi\VpnHood.AppUi.Assets.Classic\buildTransitive\VpnHood.AppUi.Assets.Classic.targets" />

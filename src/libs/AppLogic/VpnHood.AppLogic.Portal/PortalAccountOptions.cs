@@ -22,8 +22,10 @@ public sealed class PortalAccountOptions
     public required Storage Storage { get; init; }
 
     /// <summary>
-    /// Gets the identity providers' own sign-ins, as Google's or Apple's, offered before the portal's own email and
-    /// password. The default is none.
+    /// Gets the sign-ins outside the app's own form, as Google's or Apple's, offered before the portal's own email and password,
+    /// and the portal's own page in the browser (<see cref="AuthProviders.OpenId"/>), with every way in that it has and the
+    /// place to make an account: an extra that shows where the portal has a page, as the app asks the portal when the sign-in
+    /// opens. The default is none.
     /// </summary>
     public IReadOnlyList<IAuthenticationExternalProvider> AuthenticationExternalProviders { get; init; } = [];
 

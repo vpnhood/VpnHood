@@ -46,7 +46,10 @@ public interface IBillingProvider : IDisposable
     /// (neither StoreKit nor Play Billing can list an app's own catalog) and it is not the authority
     /// on it either: the account backend decides what may be sold, this prices and localizes it.
     /// </summary>
-    /// <param name="productIds">The product IDs the account backend gives (<see cref="Accounts.IAccountProvider.GetProductIds" />).</param>
+    /// <param name="productIds">
+    /// The product IDs the account backend gives (<see cref="Accounts.IAccountProvider.GetProductIds" />), each for a whole
+    /// product, or for one of its plans.
+    /// </param>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>A task whose result is the plans the store prices for them.</returns>
     /// <exception cref="VpnHood.Net.Toolkit.ApiClients.ApiException">

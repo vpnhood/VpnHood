@@ -167,6 +167,14 @@ internal class TestAccountProvider : IAccountProvider, IDisposable
             : new AccessCodeInfo { AccessCode = UploadedAccessCode };
     }
 
+    /// <summary>The page where the account is deleted, as of a backend whose sign-in is a page of its own.</summary>
+    public Uri? DeletionUrl { get; set; }
+
+    public Task<Uri?> GetDeletionUrl(CancellationToken cancellationToken)
+    {
+        return Task.FromResult(DeletionUrl);
+    }
+
     /// <summary>Set to make the backend refuse the deletion (the portal's "deletion_blocked").</summary>
     public Exception? DeleteAccountException { get; set; }
 

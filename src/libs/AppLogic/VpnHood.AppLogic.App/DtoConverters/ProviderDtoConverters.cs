@@ -71,7 +71,9 @@ internal static class ProviderDtoConverters
             ProviderId = signInOptions.ProviderId,
             UserName = signInOptions.UserName,
             Password = signInOptions.Password,
-            TwoFactorCode = signInOptions.TwoFactorCode
+            TwoFactorCode = signInOptions.TwoFactorCode,
+            IsSignUp = signInOptions.IsSignUp,
+            PageUrl = signInOptions.PageUrl
         };
     }
 
@@ -79,7 +81,18 @@ internal static class ProviderDtoConverters
     {
         return new SignInResult {
             State = signInResult.State.ToAppDto(),
-            NewBackupCode = signInResult.NewBackupCode
+            NewBackupCode = signInResult.NewBackupCode,
+            PageUrl = signInResult.PageUrl
+        };
+    }
+
+    public static SignInMethods ToAppDto(this ProviderAccounts.SignInMethods signInMethods)
+    {
+        return new SignInMethods {
+            Methods = signInMethods.Methods
+                .Select(x => new SignInMethod { ProviderId = x.ProviderId, IsPageOpenedByUi = x.IsPageOpenedByUi })
+                .ToArray(),
+            SignUpUrl = signInMethods.SignUpUrl
         };
     }
 
@@ -87,7 +100,8 @@ internal static class ProviderDtoConverters
     {
         return state switch {
             ProviderAccounts.SignInState.SignedIn => SignInState.SignedIn,
-            ProviderAccounts.SignInState.TotpRequired => SignInState.TotpRequired
+            ProviderAccounts.SignInState.TotpRequired => SignInState.TotpRequired,
+            ProviderAccounts.SignInState.PageRequired => SignInState.PageRequired
         };
     }
 

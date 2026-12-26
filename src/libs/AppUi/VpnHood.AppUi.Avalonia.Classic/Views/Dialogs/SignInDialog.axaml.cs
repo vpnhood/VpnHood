@@ -1,16 +1,14 @@
 ﻿using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Media;
 using Microsoft.Extensions.Logging;
 using VpnHood.AppUi.Common;
 using VpnHood.AppHosting.Avalonia;
+using VpnHood.AppUi.Avalonia.Classic.Controls;
 using VpnHood.AppUi.Avalonia.Classic.Helpers;
-using VpnHood.AppUi.Avalonia.Classic.Resources;
 using VpnHood.AppLogic.Api.Accounts;
 using VpnHood.Net.Toolkit.ApiClients;
 using VpnHood.Net.Toolkit.Logging;
-using Avalonia;
 
 namespace VpnHood.AppUi.Avalonia.Classic.Views.Dialogs;
 
@@ -18,9 +16,11 @@ public partial class SignInDialog : DialogBase
 {
     private readonly MainView _host;
     private readonly string? _primaryProviderId = VhApp.PrimaryProviderId;
+    private readonly CancellationTokenSource _providerSignInCts = new();
     private bool _isWorking;
     private bool _isPasswordResetAsked;
     private Uri? _passwordResetUrl;
+    private Uri? _signUpUrl;
 
     public SignInDialog(MainView host)
     {
@@ -28,22 +28,8 @@ public partial class SignInDialog : DialogBase
         InitializeComponent();
         var s = Strings.Current;
 
-        // Google and Apple require their own mark and forbid recolouring; any other provider keeps
-        // the app's button
-        PrimaryButton.IsVisible = _primaryProviderId != null;
-        PrimaryText.Text = PrimaryLabel();
-        switch (_primaryProviderId?.ToLowerInvariant()) {
-            case "google":
-                Brand(BrandMarks.Google(), 48, Color.Parse("#FFFFFF"), Color.Parse("#1F1F1F"), Color.Parse("#747775"));
-                break;
-            case "apple":
-                Brand(BrandMarks.Apple(Color.Parse("#000000")), 24, Color.Parse("#FFFFFF"), Color.Parse("#000000"), null);
-                break;
-            default:
-                if (this.TryFindResource("HighlightBrush", out var value) && value is IBrush highlight)
-                    PrimaryButton.Background = highlight;
-                break;
-        }
+        if (_primaryProviderId != null)
+            StartProviders.Children.Add(CreateProviderButton(_primaryProviderId, OnPrimaryClick));
 
         // the email form a step away
         var hasPassword = VhApp.HasPasswordSignIn;
@@ -51,41 +37,27 @@ public partial class SignInDialog : DialogBase
         EmailButton.IsVisible = hasPassword;
         EmailScopeHint.IsVisible = EmailButton.IsVisible;
 
+        PasswordTitle.Text = _primaryProviderId != null ? s.SignInWithEmail : s.SignIn;
         EmailBox.PlaceholderText = s.Email;
         PasswordBox.PlaceholderText = s.Password;
         CodeBox.PlaceholderText = s.TwoFactorCode;
         // a TV types with a remote: its phone can type the same form instead
         PhoneLink.IsVisible = VhApp.IsTvUi;
 
+        // however the dialog goes, nobody waits for a provider's page after it
+        Closed += (_, _) => _providerSignInCts.Cancel();
+        _ = ShowMethodsWhenAvailable(CancellationToken.None);
+
         // with no identity provider to choose, the dialog opens on the form itself
         if (_primaryProviderId == null)
             ShowStep(PasswordStep);
     }
 
-    private void Brand(IEnumerable<Control> mark, double size, Color background, Color foreground, Color? border)
+    private static SignInProviderButton CreateProviderButton(string providerId, EventHandler<RoutedEventArgs> clickHandler)
     {
-        BrandCanvas.Width = size;
-        BrandCanvas.Height = size;
-        foreach (var shape in mark)
-            BrandCanvas.Children.Add(shape);
-        BrandMark.IsVisible = true;
-        PrimaryButton.Background = new SolidColorBrush(background);
-        // the white ring would not show on a white button
-        PrimaryButton.Classes.Set("light", background == Colors.White);
-        PrimaryText.Foreground = new SolidColorBrush(foreground);
-        if (border is { } borderColor) {
-            PrimaryButton.BorderBrush = new SolidColorBrush(borderColor);
-            PrimaryButton.BorderThickness = new Thickness(1);
-        }
-    }
-
-    private string PrimaryLabel()
-    {
-        return _primaryProviderId?.ToLowerInvariant() switch {
-            "google" => Strings.Current.SignInWithGoogle,
-            "apple" => Strings.Current.SignInWithApple,
-            _ => Strings.Current.SignIn
-        };
+        var button = new SignInProviderButton(providerId);
+        button.Click += clickHandler;
+        return button;
     }
 
     // brand names are not translated; an unknown id is capitalized rather than left blank
@@ -103,17 +75,14 @@ public partial class SignInDialog : DialogBase
 
     public override void FocusDefault()
     {
-        if (StartStep.IsVisible) {
-            if (PrimaryButton.IsVisible) PrimaryButton.LandFocus();
-            else if (EmailButton.IsVisible) EmailButton.LandFocus();
-            else StartCancelButton.LandFocus();
-        }
+        if (StartStep.IsVisible) StartProviders.Children[0].LandFocus();
         else if (PasswordStep.IsVisible) {
             // a TV's empty form opens on its phone link: a box would bring the TV's keyboard up at once
             if (PhoneLink.IsVisible && string.IsNullOrEmpty(EmailBox.Text)) PhoneLink.LandFocus();
             else EmailBox.LandFocus();
         }
         else if (ChallengeStep.IsVisible) CodeBox.LandFocus();
+        else if (WebStep.IsVisible) CancelButton.LandFocus();
         else SavedButton.LandFocus();
     }
 
@@ -121,13 +90,49 @@ public partial class SignInDialog : DialogBase
     {
         StartStep.IsVisible = step == StartStep;
         PasswordStep.IsVisible = step == PasswordStep;
+        WebStep.IsVisible = step == WebStep;
         ChallengeStep.IsVisible = step == ChallengeStep;
         BackupStep.IsVisible = step == BackupStep;
+        CancelButton.IsVisible = step != BackupStep;
         PasswordError.IsVisible = false;
         CodeError.IsVisible = false;
+        WebError.IsVisible = false;
+        ShowWebOptions();
         if (step == PasswordStep)
             _ = ShowForgotWhenAvailable(CancellationToken.None);
         FocusDefault();
+    }
+
+    // How the account website lets a person in, asked for once, as the dialog opens on what the build has by itself: the
+    // providers that only its page has, the page itself, and where a new person makes an account.
+    private async Task ShowMethodsWhenAvailable(CancellationToken cancellationToken)
+    {
+        try {
+            var signInMethods = await VhApp.Api.Account.GetSignInMethods(cancellationToken);
+            var providerIds = signInMethods.Methods.Select(x => x.ProviderId).ToArray();
+
+            // the store's button stands alone above "or" till then, and the form with no store's button above all of them
+            var providers = _primaryProviderId != null ? StartProviders : FormProviders;
+            foreach (var providerId in providerIds.Where(x => SignInProviderButton.IsKnown(x) && x != _primaryProviderId))
+                providers.Children.Add(CreateProviderButton(providerId, OnProviderClick));
+
+            FormProviders.IsVisible = FormProviders.Children.OfType<SignInProviderButton>().Any();
+            WebButton.IsVisible = providerIds.Contains(AuthProviders.OpenId);
+
+            // the page that can't answer the app here is still where an account is made
+            _signUpUrl = signInMethods.SignUpUrl;
+            SignUpButton.IsVisible = _signUpUrl != null && (WebButton.IsVisible || MainView.IsExternalLinkUsable);
+            ShowWebOptions();
+        }
+        catch (Exception ex) {
+            // the build's own ways stay
+            VhLogger.Instance.LogWarning(ex, "Could not get the account website's sign-in methods.");
+        }
+    }
+
+    private void ShowWebOptions()
+    {
+        WebOptions.IsVisible = (WebButton.IsVisible || SignUpButton.IsVisible) && (StartStep.IsVisible || PasswordStep.IsVisible);
     }
 
     // The one place the account website appears: asked once, when the password form first shows,
@@ -158,6 +163,42 @@ public partial class SignInDialog : DialogBase
             catch (Exception ex) {
                 await _host.ProcessError(ex, CancellationToken.None);
             }
+        }
+        catch (Exception ex) {
+            await this.ReportError(ex, CancellationToken.None);
+        }
+    }
+
+    private async void OnProviderClick(object? sender, RoutedEventArgs e)
+    {
+        try {
+            if (sender is SignInProviderButton button)
+                await SignInWithProvider(button.ProviderId, isSignUp: false);
+        }
+        catch (Exception ex) {
+            await this.ReportError(ex, CancellationToken.None);
+        }
+    }
+
+    private async void OnWebClick(object? sender, RoutedEventArgs e)
+    {
+        try {
+            await SignInWithProvider(AuthProviders.OpenId, isSignUp: false);
+        }
+        catch (Exception ex) {
+            await this.ReportError(ex, CancellationToken.None);
+        }
+    }
+
+    // A new account is signed in at once where the page can answer the app. Elsewhere, as on a TV, it is made on the phone,
+    // and its email and password are typed here
+    private async void OnSignUpClick(object? sender, RoutedEventArgs e)
+    {
+        try {
+            if (WebButton.IsVisible)
+                await SignInWithProvider(AuthProviders.OpenId, isSignUp: true);
+            else if (_signUpUrl is { } url)
+                await _host.OpenLink(url, Strings.Current.CreateAccount, CancellationToken.None);
         }
         catch (Exception ex) {
             await this.ReportError(ex, CancellationToken.None);
@@ -247,10 +288,34 @@ public partial class SignInDialog : DialogBase
         }
     }
 
+    // The dialog stays until the page has answered: whoever closes the page is back at the choice
+    private async Task SignInWithProvider(string providerId, bool isSignUp)
+    {
+        Control step = StartStep.IsVisible ? StartStep : PasswordStep;
+        ShowStep(WebStep);
+        try {
+            await _host.ViewModel.SignInWithProvider(providerId, isSignUp, _providerSignInCts.Token);
+            Close(true);
+        }
+        catch (Exception ex) {
+            // closed meanwhile, which ended the wait
+            if (_providerSignInCts.IsCancellationRequested)
+                return;
+
+            ShowStep(step);
+            if (ErrorMessages.For(ex, AppErrors.Context) is ErrorMessage.Ignored)
+                return;
+
+            WebError.Text = MessageFor(ex);
+            WebError.IsVisible = true;
+        }
+    }
+
     private async Task SubmitPassword(CancellationToken cancellationToken)
     {
         _isWorking = true;
         SubmitPasswordButton.IsEnabled = false;
+        WebOptions.IsEnabled = false;
         try {
             var result = await _host.ViewModel.SignInWithPassword(EmailBox.Text?.Trim() ?? "", PasswordBox.Text ?? "",
                 cancellationToken);
@@ -268,6 +333,7 @@ public partial class SignInDialog : DialogBase
         }
         finally {
             _isWorking = false;
+            WebOptions.IsEnabled = true;
             OnFieldChanged(null, null!);
         }
     }
@@ -319,6 +385,9 @@ public partial class SignInDialog : DialogBase
             "invalid_code" => s.SignInWrongCode,
             "invalid_challenge" => s.SignInChallengeExpired,
             "unsupported_two_factor" => s.SignInUnsupportedTwoFactor,
+            "password_change_required" => s.SignInPasswordChangeRequired,
+            "account_deletion_pending" => s.SignInDeletionPending,
+            "web_sign_in_required" => s.SignInWebRequired,
             "no_account" => _primaryProviderId != null ? s.SignInNoAccountWithProvider(PrimaryProviderName()) : s.SignInNoAccount,
             "account_ambiguous" => s.SignInAccountAmbiguous,
             _ => ex.Message

@@ -46,6 +46,9 @@ VpnHood's packages do the rest. The template has a head for each build:
 | `src/VpnApp.Linux.Web` | Linux, from your website, as on Windows. Its VPN runs in `src/VpnApp.Linux.VpnHost` |
 
 Sign-in and purchases need your portal (`PortalBaseUri` in `appsettings.json`); without it the app has no account.
+Your customers sign in in the app itself, with their email and password, on every platform. Where the portal has a sign-in
+page of its own, as a VpnHood! SELLER shop has, every head offers it too, in the device's browser, with a place to make an
+account; a TV shows the page's address to open on a phone. The app asks the portal for all of it, so there is nothing to set.
 What every head says the same way - your settings, your premium tier, your files - is in `src/VpnApp`, which each of
 them references. [How a VpnHood app starts](app-startup.md) shows what a head writes.
 

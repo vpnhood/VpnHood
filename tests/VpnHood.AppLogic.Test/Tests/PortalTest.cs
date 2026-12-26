@@ -769,16 +769,15 @@ public class PortalTest
     [TestMethod]
     public async Task GetProductIds_asks_the_portal_for_the_store_products()
     {
-        // the portal answers products, not plans: it has already collapsed the base plans of one
-        // product, because the store enumerates those itself and the app cannot act on them
-        _portal.Enqueue("GET /billing/products", new[] { "premium", "premium_plus" });
+        // a whole product, and one plan of another: each goes to the store as the portal names it
+        _portal.Enqueue("GET /billing/products", new[] { "premium", "premium_plus:monthly" });
 
         using var authenticationProvider = CreateAuthenticationProvider();
         using var accountProvider = new PortalAccountProvider(authenticationProvider, new TestBillingProvider(),
             _portal.BaseUrl, PackageName);
 
         var productIds = await accountProvider.GetProductIds(TestCt);
-        CollectionAssert.AreEqual(new[] { "premium", "premium_plus" }, productIds.ToArray());
+        CollectionAssert.AreEqual(new[] { "premium", "premium_plus:monthly" }, productIds.ToArray());
 
         // the catalog is public: it is read without a session, and the app+store select the rows
         var request = _portal.Requests.Single(x => x.Route == "GET /billing/products");
@@ -1195,9 +1194,8 @@ public class PortalTest
         Assert.IsNotNull(accountProvider);
         CollectionAssert.AreEqual(new[] { AuthProviders.Password },
             accountProvider.AuthenticationProvider.ProviderIds.ToArray());
-        await Assert.ThrowsAsync<Exception>(() => accountProvider.AuthenticationProvider.SignIn(new TestUiContext(),
-            new SignInOptions { ProviderId = AuthProviders.Google }, TestCt));
-        Assert.IsEmpty(_portal.Requests);
+        await Assert.ThrowsExactlyAsync<NotSupportedException>(() => SignInWithGoogle(accountProvider.AuthenticationProvider));
+        Assert.IsFalse(_portal.Requests.Any(x => x.Route == SignInRoute));
     }
 
     [TestMethod]
@@ -1488,33 +1486,68 @@ public class PortalTest
         Assert.IsEmpty(_portal.Requests.Where(x => x.Route == RestoreOptionsRoute));
     }
 
-    // A sign-out that could not take the device's credentials from a sign-in under way gives up at its limit, having
-    // changed nothing
+    // A sign-out that could not take the device's credentials from a sign-in that the portal is slow to answer gives up at its
+    // limit, having changed nothing
     [TestMethod]
     public async Task A_sign_out_that_cannot_take_the_credentials_throws_its_own_timeout_and_changes_nothing()
     {
-        var externalProvider = new TestAuthenticationExternalProvider("google-id-token");
         using var authenticationProvider = CreateProviderWithLimits(restoreCredentialProvider: null,
-            limit: TimeSpan.FromSeconds(1), externalProvider);
+            limit: TimeSpan.FromSeconds(1));
 
         _portal.Enqueue(SignInRoute, SignInData("token-a"));
         await SignInWithGoogle(authenticationProvider);
 
-        // another sign-in's sheet keeps the credentials
-        externalProvider.SignInGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var signInCancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(TestCt);
-        var signIn = authenticationProvider.SignIn(new TestUiContext(),
-            new SignInOptions { ProviderId = AuthProviders.Google }, signInCancellationTokenSource.Token);
+        // another sign-in keeps the credentials while the portal is asked
+        var isAsked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _portal.Enqueue(SignInRoute, SignInData("token-b", OtherUid), delay: TimeSpan.FromSeconds(3));
+        _portal.RequestRecorded = request => {
+            if (request.Route == SignInRoute)
+                isAsked.TrySetResult();
+        };
 
-        await externalProvider.SignInHeld.Task.WaitAsync(TestCt);
+        var signIn = SignInWithGoogle(authenticationProvider);
+        await isAsked.Task.WaitAsync(TestCt);
 
         await Assert.ThrowsExactlyAsync<TimeoutException>(() =>
             authenticationProvider.SignOut(new TestUiContext(), TestCt));
 
         Assert.AreEqual(ExternalUid.ToString(), authenticationProvider.UserId);
         Assert.IsEmpty(_portal.Requests.Where(x => x.Route == SignOutRoute));
-        await signInCancellationTokenSource.CancelAsync();
-        await Assert.ThrowsAsync<OperationCanceledException>(() => signIn);
+        await signIn;
+        Assert.AreEqual(OtherUid.ToString(), authenticationProvider.UserId);
+    }
+
+    // A sign-in that waited for its person, who may take half an hour on a page, kept every other one waiting, and a sign-out
+    // timed out behind it
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task A_sign_in_that_waits_for_its_person_ends_as_a_sign_out_or_another_one_begins(bool isSignOut)
+    {
+        var externalProvider = new TestAuthenticationExternalProvider("google-id-token");
+        using var authenticationProvider = CreateProviderWithLimits(restoreCredentialProvider: null,
+            limit: TimeSpan.FromSeconds(30), externalProvider);
+
+        _portal.Enqueue(SignInRoute, SignInData("token-a"));
+        await SignInWithGoogle(authenticationProvider);
+
+        externalProvider.SignInGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var waiting = SignInWithGoogle(authenticationProvider);
+        await externalProvider.SignInHeld.Task.WaitAsync(TestCt);
+
+        if (isSignOut) {
+            _portal.Enqueue(SignOutRoute, TestPortalServer.NoContent);
+            await authenticationProvider.SignOut(new TestUiContext(), TestCt).WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+        }
+        else {
+            _portal.Enqueue(SignInRoute, SignInData("token-b", OtherUid));
+            await authenticationProvider.SignIn(new TestUiContext(), new SignInOptions {
+                ProviderId = AuthProviders.Password, UserName = "buyer@example.com", Password = "the-password"
+            }, TestCt).WaitAsync(TimeSpan.FromSeconds(10), TestCt);
+        }
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() => waiting);
+        Assert.AreEqual(isSignOut ? null : OtherUid.ToString(), authenticationProvider.UserId);
     }
 
     // A sheet the platform never answered held the device's credentials until the process ended: every later sign-in
@@ -1525,12 +1558,12 @@ public class PortalTest
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var externalProvider = new TestAuthenticationExternalProvider("google-id-token") {
             SignInGate = gate,
-            IsCancelIgnored = true
+            IsCancelIgnored = true,
+            SignInTimeout = TimeSpan.FromSeconds(1)
         };
 
         using var authenticationProvider = new PortalAuthenticationProvider(
-            new Storage(new FileSystemStorageProvider(), _storageFolder), _portal.BaseUrl, PackageName,
-            [externalProvider]) { ExternalSignInTimeout = TimeSpan.FromSeconds(1) };
+            new Storage(new FileSystemStorageProvider(), _storageFolder), _portal.BaseUrl, PackageName, [externalProvider]);
 
         // a hang ends as a cancel, never as the timeout asserted
         using var guardCancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(TestCt);

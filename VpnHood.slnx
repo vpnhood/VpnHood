@@ -80,6 +80,8 @@
       <Build Solution="Debug|*" Project="false" />
     </Project>
     <Project Path="src/libs/AppLogic/VpnHood.AppLogic.Accounts.Google.Android/VpnHood.AppLogic.Accounts.Google.Android.csproj" />
+    <Project Path="src/libs/AppLogic/VpnHood.AppLogic.Accounts.Web.Android/VpnHood.AppLogic.Accounts.Web.Android.csproj" />
+    <Project Path="src/libs/AppLogic/VpnHood.AppLogic.Accounts.Web.Ios/VpnHood.AppLogic.Accounts.Web.Ios.csproj" />
   </Folder>
   <Folder Name="/src/libs/AppLogic/Ads/">
     <Project Path="src/libs/AppLogic/VpnHood.AppLogic.Ads.AdMob.Android/VpnHood.AppLogic.Ads.AdMob.Android.csproj" />

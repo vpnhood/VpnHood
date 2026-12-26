@@ -24,6 +24,13 @@ public static class AuthProviders
     public const string Microsoft = "microsoft";
 
     /// <summary>
+    /// The ID of the sign-in on the account backend's own page, in a browser (OpenID Connect), with every way to sign in that
+    /// the page offers. It is an extra beside the app's own sign-in, where the backend has such a page
+    /// (IAuthenticationProvider.GetSignInMethods).
+    /// </summary>
+    public const string OpenId = "openid";
+
+    /// <summary>
     /// The account website's own email + password, checked by the backend against its client login
     /// (no external IdP involved). Sign-in only: the backend never creates an account for this
     /// method. May require a second step — see SignInResult.State.

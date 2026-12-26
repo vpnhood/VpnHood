@@ -41,4 +41,8 @@ internal class GatedAccountApi(IAccountApi inner) : IAccountApi
 
     public Task<Uri?> GetPasswordResetUrl(CancellationToken cancellationToken) =>
         inner.GetPasswordResetUrl(cancellationToken);
+
+    public Task<SignInMethods> GetSignInMethods(CancellationToken cancellationToken) => inner.GetSignInMethods(cancellationToken);
+
+    public Task<Uri?> GetDeletionUrl(CancellationToken cancellationToken) => inner.GetDeletionUrl(cancellationToken);
 }

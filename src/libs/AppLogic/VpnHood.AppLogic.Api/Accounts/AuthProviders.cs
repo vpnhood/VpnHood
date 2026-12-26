@@ -18,6 +18,12 @@ public static class AuthProviders
     /// <summary>The ID of the sign-in with Microsoft.</summary>
     public const string Microsoft = "microsoft";
 
+    /// <summary>
+    /// The ID of the sign-in on the account backend's own page, in the device's browser (OpenID Connect), with every way to
+    /// sign in that the page offers.
+    /// </summary>
+    public const string OpenId = "openid";
+
     /// <summary>The ID of the sign-in with the account website's email address and password.</summary>
     /// <remarks>
     /// It signs in only, never creating an account, and may need a second step (<see cref="SignInResult.State"/>).

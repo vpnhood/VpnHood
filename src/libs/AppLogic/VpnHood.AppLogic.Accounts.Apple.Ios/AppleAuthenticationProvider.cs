@@ -5,6 +5,7 @@ using UIKit;
 using VpnHood.AppLogic.Abstractions.Accounts;
 using VpnHood.Core.Client.Abstractions.Exceptions;
 using VpnHood.Core.Client.Devices.Ios.Extensions;
+using VpnHood.Core.Client.Devices.Ios.Utils;
 using VpnHood.Core.Client.Devices.Abstractions.UiContexts;
 using VpnHood.Core.Common.Exceptions;
 
@@ -24,23 +25,16 @@ public class AppleAuthenticationProvider : IAuthenticationExternalProvider
     /// <inheritdoc/>
     /// <remarks>
     /// It asks for the email address too, and gives Apple's identity token, a JWS the portal verifies against Apple's
-    /// published keys. Apple has no silent sign-in: a silent one needs the app in front.
+    /// published keys.
     /// </remarks>
     /// <exception cref="System.Security.Authentication.AuthenticationException">
     /// Apple's sign-in failed, or gave no identity token.
     /// </exception>
-    public async Task<string> SignIn(IUiContext? uiContext, bool isSilentLogin, CancellationToken cancellationToken)
+    public async Task<string> SignIn(IUiContext? uiContext, ExternalSignInOptions signInOptions, CancellationToken cancellationToken)
     {
         // the sheet shows over the window
         if (uiContext is null)
             throw new UiContextNotAvailableException();
-
-        // Apple has no silent token mint; an interactive-capable session is required.
-        // (The system sheet completes without input when the Apple ID session is warm,
-        // so "silent" renewals still work in practice — they just must not START from
-        // the background.)
-        if (isSilentLogin && !await uiContext.IsActive().ConfigureAwait(false))
-            throw new InvalidOperationException("Silent Apple sign-in needs the app in the foreground.");
 
         var provider = new ASAuthorizationAppleIdProvider();
         var request = provider.CreateRequest();
@@ -51,8 +45,9 @@ public class AppleAuthenticationProvider : IAuthenticationExternalProvider
             Delegate = handler,
             PresentationContextProvider = handler
         };
-        controller.PerformRequests();
 
+        // a caller that has asked its backend first comes on any thread
+        await IosUtils.RunOnUiThread(controller.PerformRequests).ConfigureAwait(false);
         var credential = await handler.Completion.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
 
         // The controller holds its delegate and presentation provider weakly, and nothing else

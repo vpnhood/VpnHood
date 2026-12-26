@@ -115,6 +115,34 @@ public static class Format
         return currencySymbol + amount.ToString("0.##", CultureInfo.CurrentCulture);
     }
 
+    /// <summary>Writes how long a plan runs, as "1 Month", "3 Months" or "1 Year".</summary>
+    /// <param name="months">The months it runs (<see cref="PlanPeriod.FindMonths"/>).</param>
+    /// <returns>The words.</returns>
+    /// <exception cref="InvalidOperationException">The words have not been loaded (<see cref="Strings.InitAsync"/>).</exception>
+    public static string PlanLength(int months)
+    {
+        return months switch {
+            1 => Strings.Current._1Month,
+            6 => Strings.Current._6Months,
+            12 => Strings.Current._1Year,
+            _ => Strings.Current.XMonths(months)
+        };
+    }
+
+    /// <summary>Writes what a plan's price is for, to stand behind it, as "/month", "/3 months" or "/year".</summary>
+    /// <param name="months">The months that the price is for (<see cref="PlanPeriod.FindMonths"/>).</param>
+    /// <returns>The words.</returns>
+    /// <exception cref="InvalidOperationException">The words have not been loaded (<see cref="Strings.InitAsync"/>).</exception>
+    public static string PricePeriod(int months)
+    {
+        return months switch {
+            1 => Strings.Current.PerMonth,
+            6 => Strings.Current.Per6Months,
+            12 => Strings.Current.PerYear,
+            _ => Strings.Current.PerXMonths(months)
+        };
+    }
+
     /// <summary>Writes a code in groups of four, joined by dashes, as a premium code is shown.</summary>
     /// <param name="code">The code.</param>
     /// <returns>The grouped code.</returns>

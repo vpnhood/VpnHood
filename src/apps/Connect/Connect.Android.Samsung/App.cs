@@ -1,6 +1,7 @@
 ﻿using Android.Runtime;
 using VpnHood.AppLogic.Tracking.Firebase.Android;
 using VpnHood.AppLogic.Accounts.Google.Android;
+using VpnHood.AppLogic.Accounts.Web.Android;
 using VpnHood.AppLogic.Ads.AdMob.Android;
 using VpnHood.AppLogic.App;
 using VpnHood.AppLogic.App.Android.Constants;
@@ -61,7 +62,10 @@ public class App(IntPtr javaReference, JniHandleOwnership transfer)
             PortalBaseUrl = appConfigs.PortalBaseUri,
             PackageName = context.AppId,
             Storage = context.NoBackupStorage,
-            AuthenticationExternalProviders = [new GoogleAuthenticationProvider(appConfigs.GoogleSignInClientId)],
+            AuthenticationExternalProviders = [
+                new GoogleAuthenticationProvider(appConfigs.GoogleSignInClientId),
+                new AndroidWebAuthenticationProvider() // the portal's own page, once it has one
+            ],
             RestoreCredentialProvider = new GoogleRestoreCredentialProvider(),
             BillingProvider = new GalaxyStoreBillingProvider(isTestMode: AppConstants.IsDebugMode),
             IgnoreSslVerification = AppConstants.IsDebugMode // a development portal's certificate

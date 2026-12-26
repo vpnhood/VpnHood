@@ -18,11 +18,6 @@ namespace VpnHood.AppUi.Avalonia.Classic.Views;
 
 public partial class PurchaseSubscriptionView : UserControl, IPage, IDisposable
 {
-    // the store's periods (GooglePlayBillingSubscriptionPeriods)
-    private const string OneMonth = "P1M";
-    private const string SixMonths = "P6M";
-    private const string OneYear = "P1Y";
-
     private readonly MainView _host;
     private readonly Guid? _vpnProfileId;
     private readonly List<(SubscriptionPlan Plan, ChoiceButton Button)> _planButtons = [];
@@ -247,7 +242,7 @@ public partial class PurchaseSubscriptionView : UserControl, IPage, IDisposable
     // PurchaseByStore: the monthly plan is the base the others are discounted against
     private void ShowPlans(IReadOnlyList<SubscriptionPlan> plans)
     {
-        var oneMonth = plans.FirstOrDefault(x => x.Period == OneMonth);
+        var oneMonth = plans.FirstOrDefault(x => PlanPeriod.FindMonths(x.Period) == 1);
         _basePrice = oneMonth?.BasePrice ?? 0;
         _selectedPlan = oneMonth ?? plans.FirstOrDefault();
 
@@ -319,44 +314,33 @@ public partial class PurchaseSubscriptionView : UserControl, IPage, IDisposable
             button.IsChecked = plan == _selectedPlan;
             button.Classes.Set("selected", button.IsChecked);
         }
-        if (_selectedPlan is { } selected)
+        if (_selectedPlan is { } selected) {
+            // a store's words: a plan that is bought on a page of its own renews as that page says
+            AutoRenewText.IsVisible = CancelText.IsVisible = selected.CheckoutUrl == null;
             AutoRenewText.Text = $"{Strings.Current.AutoRenewAt} {Format.Price(selected.CurrencySymbol, selected.BasePrice)}{PricePeriod(selected.Period)}";
+        }
         PurchaseButton.IsEnabled = _selectedPlan != null;
     }
 
     private static string PlanTitle(string period)
     {
-        return period switch {
-            OneMonth => Strings.Current._1Month,
-            SixMonths => Strings.Current._6Months,
-            OneYear => Strings.Current._1Year,
-            _ => Strings.Current.UnknownError
-        };
+        return PlanPeriod.FindMonths(period) is { } months ? Format.PlanLength(months) : Strings.Current.UnknownError;
     }
 
     private static string PricePeriod(string period)
     {
-        return period switch {
-            OneMonth => Strings.Current.PerMonth,
-            SixMonths => Strings.Current.Per6Months,
-            OneYear => Strings.Current.PerYear,
-            _ => Strings.Current.UnknownError
-        };
+        return PlanPeriod.FindMonths(period) is { } months ? Format.PricePeriod(months) : Strings.Current.UnknownError;
     }
 
     private double BasePriceOf(string period)
     {
-        return period switch {
-            SixMonths => _basePrice * 6,
-            OneYear => _basePrice * 12,
-            _ => _basePrice
-        };
+        return _basePrice * (PlanPeriod.FindMonths(period) ?? 1);
     }
 
     // a plan priced above the monthly base shows no discount, and the monthly base none of its own
     private int DiscountPercent(SubscriptionPlan plan)
     {
-        if (_basePrice <= 0 || (plan.Period == OneMonth && plan.CurrentPrice.Equals(_basePrice)))
+        if (_basePrice <= 0 || (PlanPeriod.FindMonths(plan.Period) == 1 && plan.CurrentPrice.Equals(_basePrice)))
             return 0;
         var basePrice = BasePriceOf(plan.Period);
         return Math.Max(0, (int)Math.Round((basePrice - plan.CurrentPrice) / basePrice * 100));
@@ -380,7 +364,15 @@ public partial class PurchaseSubscriptionView : UserControl, IPage, IDisposable
 
             try {
                 if (VhApp.Account == null) {
-                    await _host.ViewModel.SignIn(onPurchase: true, CancellationToken.None);
+                    // a build whose only sign-in is the portal's password, as the website's, has its form in the dialog
+                    if (VhApp.PrimaryProviderId == null && VhApp.HasPasswordSignIn) {
+                        await _host.ShowDialog(new SignInDialog(_host), CancellationToken.None);
+                        if (VhApp.Account == null)
+                            return;
+                    }
+                    else
+                        await _host.ViewModel.SignIn(onPurchase: true, CancellationToken.None);
+
                     if (IsAccountServed()) {
                         _host.Replace(new AccountView(_host));
                         await _host.ShowError(Strings.Current.HaveActiveSubscription, CancellationToken.None);

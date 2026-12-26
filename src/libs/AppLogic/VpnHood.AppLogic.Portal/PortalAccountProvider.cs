@@ -87,9 +87,8 @@ public class PortalAccountProvider : IAccountProvider, IDisposable
             return null;
         }
 
-        var authenticationProvider = new PortalAuthenticationProvider(options.Storage, portalBaseUrl,
-            options.PackageName, options.AuthenticationExternalProviders, options.RestoreCredentialProvider,
-            options.IgnoreSslVerification);
+        var authenticationProvider = new PortalAuthenticationProvider(options.Storage, portalBaseUrl, options.PackageName,
+            options.AuthenticationExternalProviders, options.RestoreCredentialProvider, options.IgnoreSslVerification);
 
         var billingProvider = options.UseWebBilling
             ? new PortalWebBillingProvider(portalBaseUrl, options.PackageName, options.IgnoreSslVerification,
@@ -198,6 +197,17 @@ public class PortalAccountProvider : IAccountProvider, IDisposable
     {
         var apiClient = new PortalApiClient(_httpClient, _authenticationProvider);
         return apiClient.ReportAccessCodeRejected(accessCode, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The portal names it where a person deletes their account on a page of its own; it is <see langword="null"/> for any
+    /// other portal, which deletes an account by its session.
+    /// </remarks>
+    public async Task<Uri?> GetDeletionUrl(CancellationToken cancellationToken)
+    {
+        var authProviders = await new PortalApiClient(_httpClient).FindAuthProviders(cancellationToken).Vhc();
+        return authProviders?.AccountDeletionUrl;
     }
 
     /// <inheritdoc/>

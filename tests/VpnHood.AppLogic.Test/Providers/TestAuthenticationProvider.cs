@@ -5,7 +5,8 @@ namespace VpnHood.AppLogic.Test.Providers;
 
 internal class TestAuthenticationProvider : IAuthenticationProvider
 {
-    public IReadOnlyList<string> ProviderIds => [AuthProviders.Google];
+    public IReadOnlyList<string> ProviderIds { get; set; } = [AuthProviders.Google];
+
     /// <summary>Set to make the read of the signed-in user fail, as a provider whose store cannot be read.</summary>
     public Exception? UserIdException { get; set; }
 
@@ -48,9 +49,17 @@ internal class TestAuthenticationProvider : IAuthenticationProvider
         return GetSession(cancellationToken);
     }
 
+    /// <summary>
+    /// The user of a sign-in that the system interrupted, and that its person has finished in the browser since, or null for
+    /// none: the next ask for the session completes it.
+    /// </summary>
+    public string? InterruptedUserId { get; set; }
+
     public Task<AuthenticationSession?> GetSession(CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref _getSessionCalls);
+        UserId ??= InterruptedUserId;
+        InterruptedUserId = null;
         return Task.FromResult(UserId is { } userId
             ? new AuthenticationSession { UserId = userId, AccessToken = AccessToken }
             : null);
@@ -61,6 +70,29 @@ internal class TestAuthenticationProvider : IAuthenticationProvider
         return Task.FromResult<Uri?>(null);
     }
 
+    /// <summary>What the backend offers, or null for one that can't be asked, which takes the build's own.</summary>
+    public SignInMethods? SignInMethods { get; set; }
+
+    /// <summary>The answer of the backend's page, which the test completes, cancels or fails, as its person does.</summary>
+    public TaskCompletionSource PageAnswer { get; set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>The page's address, which a UI that opens the page itself is given.</summary>
+    public static Uri PageUrl { get; } = new("https://shop.example/signin/connect/authorize?state=test");
+
+    /// <summary>The sign-ins that were asked for, in their order.</summary>
+    public IReadOnlyList<SignInOptions> SignInCalls => _signInCalls.ToArray();
+    private readonly List<SignInOptions> _signInCalls = [];
+
+    /// <summary>Set to make a sign-in fail, as one that the backend refuses.</summary>
+    public Exception? SignInException { get; set; }
+
+    public Task<SignInMethods> GetSignInMethods(CancellationToken cancellationToken)
+    {
+        return Task.FromResult(SignInMethods ?? new SignInMethods {
+            Methods = ProviderIds.Select(x => new SignInMethod { ProviderId = x }).ToArray()
+        });
+    }
+
     // only the session the backend refused, as the portal's provider does: one signed in since stays
     public void InvalidateAccessToken(string accessToken)
     {
@@ -68,11 +100,24 @@ internal class TestAuthenticationProvider : IAuthenticationProvider
             UserId = null;
     }
 
-    public Task<SignInResult> SignIn(IUiContext? uiContext, SignInOptions signInOptions,
+    public async Task<SignInResult> SignIn(IUiContext? uiContext, SignInOptions signInOptions,
         CancellationToken cancellationToken)
     {
+        _signInCalls.Add(signInOptions);
+        if (!ProviderIds.Contains(signInOptions.ProviderId)) {
+            // the page is the UI's to open first, as on a computer
+            var method = SignInMethods?.Methods.FirstOrDefault(x => x.ProviderId == signInOptions.ProviderId);
+            if (method is { IsPageOpenedByUi: true } && signInOptions.PageUrl == null)
+                return new SignInResult { State = SignInState.PageRequired, PageUrl = PageUrl };
+
+            await PageAnswer.Task.WaitAsync(cancellationToken);
+        }
+
+        if (SignInException != null)
+            throw SignInException;
+
         UserId = NextUserId;
-        return Task.FromResult(new SignInResult { State = SignInState.SignedIn });
+        return new SignInResult { State = SignInState.SignedIn };
     }
 
     public Task SignOut(IUiContext? uiContext, CancellationToken cancellationToken)

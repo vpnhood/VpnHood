@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using VpnHood.AppUi.Common;
 using VpnHood.AppUi.Avalonia.Classic.Helpers;
 using VpnHood.AppUi.Avalonia.Classic.Views.Dialogs;
@@ -15,12 +16,8 @@ namespace VpnHood.AppUi.Avalonia.Classic.Views;
 
 public partial class AccountView : UserControl, IPage
 {
-    // the same periods the purchase page names (GooglePlayBillingSubscriptionPeriods)
-    private const string OneMonth = "P1M";
-    private const string SixMonths = "P6M";
-    private const string OneYear = "P1Y";
-
     private readonly MainView _host;
+    private bool _hasAccount;
 
     public AccountView(MainView host)
     {
@@ -36,11 +33,42 @@ public partial class AccountView : UserControl, IPage
         try {
             await VhApp.LoadAccount(true, cancellationToken);
             _host.ViewModel.Refresh();
-            Fill();
+            if (!LeaveWithAccount())
+                Fill();
         }
         catch (Exception ex) {
             await _host.ProcessError(ex, cancellationToken);
         }
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        VhApp.StateReloaded += VhApp_StateReloaded;
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        VhApp.StateReloaded -= VhApp_StateReloaded;
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    private void VhApp_StateReloaded(object? sender, EventArgs e)
+    {
+        Dispatcher.UIThread.Post(() => LeaveWithAccount());
+    }
+
+    // An account that goes elsewhere, as one deleted on the page of its sign-in, or signed out on a paired phone or by a new
+    // password, takes its page with it
+    private bool LeaveWithAccount()
+    {
+        if (!_hasAccount || VhApp.Account != null)
+            return false;
+
+        if (_host.CurrentPage == this)
+            _host.GoHome();
+
+        return true;
     }
 
     private void Fill()
@@ -48,6 +76,7 @@ public partial class AccountView : UserControl, IPage
         var s = Strings.Current;
         var state = VhApp.State;
         var account = VhApp.Account;
+        _hasAccount = account != null;
         var profile = state.VpnProfile;
         var isPremiumUser = VhApp.IsPremiumUser;
         var isPremiumByAccount = VhApp.IsPremiumByAccount;
@@ -114,12 +143,7 @@ public partial class AccountView : UserControl, IPage
 
     private static string PricePeriod(string? period)
     {
-        return period switch {
-            OneMonth => Strings.Current.PerMonth,
-            SixMonths => Strings.Current.Per6Months,
-            OneYear => Strings.Current.PerYear,
-            _ => ""
-        };
+        return PlanPeriod.FindMonths(period) is { } months ? Format.PricePeriod(months) : "";
     }
 
     // The code behind the eye, and the access it gives
@@ -286,9 +310,18 @@ public partial class AccountView : UserControl, IPage
     private async void OnDeleteClick(object? sender, RoutedEventArgs e)
     {
         try {
-            if (!await _host.ShowDialog(new DeleteAccountDialog(), CancellationToken.None))
+            // One whose sign-in is a page of its own is deleted there: the page says what goes and what stays, and asks. A
+            // subscription at an app store is what that page knows nothing of, so it is said here first.
+            if (await VhApp.Api.Account.GetDeletionUrl(CancellationToken.None) is { } url) {
+                var s = Strings.Current;
+                if (VhApp.Account?.Subscription == null ||
+                    await _host.Confirm(s.DeleteMyAccount, s.DeleteAccountSubscriptionNote, CancellationToken.None))
+                    await _host.OpenLink(url, s.DeleteMyAccount, CancellationToken.None);
                 return;
-            await _host.ViewModel.DeleteAccount(CancellationToken.None);
+            }
+
+            if (await _host.ShowDialog(new DeleteAccountDialog(), CancellationToken.None))
+                await _host.ViewModel.DeleteAccount(CancellationToken.None);
         }
         catch (Exception ex) {
             await _host.ProcessError(ex, CancellationToken.None);

@@ -37,4 +37,14 @@ internal sealed class AccountClient(HttpClient httpClient) : AppApiClientBase(ht
     {
         return HttpGetAsync<Uri?>(BaseUrl + "password-reset-url", null, cancellationToken);
     }
+
+    public Task<SignInMethods> GetSignInMethods(CancellationToken cancellationToken)
+    {
+        return HttpGetAsync<SignInMethods>(BaseUrl + "sign-in-methods", null, cancellationToken);
+    }
+
+    public Task<Uri?> GetDeletionUrl(CancellationToken cancellationToken)
+    {
+        return HttpGetAsync<Uri?>(BaseUrl + "deletion-url", null, cancellationToken);
+    }
 }

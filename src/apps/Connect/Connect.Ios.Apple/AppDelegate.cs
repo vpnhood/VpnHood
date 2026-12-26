@@ -7,6 +7,7 @@ using VpnHood.AppLogic.Api.Accounts;
 using VpnHood.AppLogic.Api.Device;
 using VpnHood.AppLogic.App;
 using VpnHood.AppLogic.Accounts.Apple.Ios;
+using VpnHood.AppLogic.Accounts.Web.Ios;
 using VpnHood.AppLogic.Stores.AppStore;
 using VpnHood.AppLogic.Stores.AppStore.Billing;
 using VpnHood.AppLogic.App.Ios;
@@ -72,7 +73,10 @@ public class AppDelegate : IosAvaloniaAppDelegate<ClassicAvaloniaApp>
             PortalBaseUrl = appConfigs.PortalBaseUri,
             PackageName = context.AppId,
             Storage = context.NoBackupStorage,
-            AuthenticationExternalProviders = [new AppleAuthenticationProvider()],
+            AuthenticationExternalProviders = [
+                new AppleAuthenticationProvider(),
+                new IosWebAuthenticationProvider() // the portal's own page, once it has one
+            ],
             BillingProvider = new AppStoreBillingProvider(),
             IgnoreSslVerification = AppConstants.IsDebugMode // a development portal's certificate
         });

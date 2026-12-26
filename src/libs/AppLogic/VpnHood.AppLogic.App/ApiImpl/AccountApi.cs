@@ -39,9 +39,6 @@ internal sealed class AccountApi(VpnHoodApp app) : IAccountApi
 
     public async Task<SignInResult> SignIn(SignInOptions signInOptions, CancellationToken cancellationToken)
     {
-        if (!AccountService.AuthenticationService.ProviderIds.Contains(signInOptions.ProviderId))
-            throw new NotSupportedException($"Sign-in provider is not supported. ProviderId: {signInOptions.ProviderId}");
-
         // the window this process has, if any: the desktop service never has one, and a provider
         // that needs one says so
         var result = await AccountService.AuthenticationService
@@ -52,6 +49,17 @@ internal sealed class AccountApi(VpnHoodApp app) : IAccountApi
     public async Task SignOut(CancellationToken cancellationToken)
     {
         await AccountService.AuthenticationService.SignOut(AppUiContext.Context, cancellationToken).Vhc();
+    }
+
+    public async Task<SignInMethods> GetSignInMethods(CancellationToken cancellationToken)
+    {
+        var signInMethods = await AccountService.AuthenticationService.GetSignInMethods(cancellationToken).Vhc();
+        return signInMethods.ToAppDto();
+    }
+
+    public async Task<Uri?> GetDeletionUrl(CancellationToken cancellationToken)
+    {
+        return await AccountService.GetDeletionUrl(cancellationToken).Vhc();
     }
 
     public async Task Delete(CancellationToken cancellationToken)

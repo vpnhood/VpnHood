@@ -3,6 +3,9 @@
 * Update: With Always On, the home page and Settings tell you when your disconnect has paused it #windows #linux
 * Update: A new version is told in one line at the top of the home page, not in a big panel. Press the line for the details
 * Fix: On the home page, a notice such as the Kill Switch's no longer covers the badges and Go Premium
+* Fix: In the app from our website, buying Premium while you are signed out asks you to sign in, where it showed an error #connect #nostore
+* Fix: In the app from our website, the plans no longer tell you to cancel in a store's settings #connect #nostore
+* Fix: In Arabic and Persian, the Google and Apple logos on the sign-in buttons are no longer mirrored #connect
 
 # v9.1.909
 

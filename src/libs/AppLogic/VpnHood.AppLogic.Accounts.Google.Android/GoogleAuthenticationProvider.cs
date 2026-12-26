@@ -27,37 +27,34 @@ public class GoogleAuthenticationProvider(string? googleSignInClientId) : IAuthe
 
     /// <inheritdoc/>
     /// <remarks>
-    /// It first asks for a Google ID credential, which is picked without the person where
-    /// <paramref name="isSilentLogin"/> is <see langword="true"/> and the device allows it; where the device offers none
-    /// and the sign-in is not silent, it shows the "Sign in with Google" sheet.
+    /// It first asks for a Google ID credential, and shows the "Sign in with Google" sheet where the device offers none. The
+    /// client ID that the account backend tells comes before the build's own.
     /// </remarks>
     /// <exception cref="System.Security.Authentication.AuthenticationException">
     /// The device has no Google account, or Google's sign-in failed.
     /// </exception>
-    /// <exception cref="AndroidX.Credentials.Exceptions.NoCredentialException">
-    /// The sign-in is silent, and the device offers no credential.
-    /// </exception>
     /// <exception cref="VpnHood.Net.Toolkit.ApiClients.ApiException">The Credential Manager failed.</exception>
     /// <exception cref="InvalidOperationException">
-    /// The build has no client ID, the activity has no main executor, or the Credential Manager gave no response, or one
+    /// There is no client ID, the activity has no main executor, or the Credential Manager gave no response, or one
     /// of another type.
     /// </exception>
-    public async Task<string> SignIn(IUiContext? uiContext, bool isSilentLogin,
+    public async Task<string> SignIn(IUiContext? uiContext, ExternalSignInOptions signInOptions,
         CancellationToken cancellationToken)
     {
-        var serverClientId = googleSignInClientId ??
-                             throw new InvalidOperationException("The build has no Google sign-in client ID.");
+        var serverClientId = signInOptions.ClientId ?? googleSignInClientId ??
+                             throw new InvalidOperationException("There is no Google sign-in client ID.");
+
         var appUiContext = (AndroidUiContext)(uiContext ?? throw new UiContextNotAvailableException());
         using var partialActivityScope = AppUiContext.CreatePartialIntentScope();
         using var credentialManager = GoogleCredentialManager.Create(appUiContext.Activity);
         var nonce = Guid.NewGuid().ToString();
 
-        // Try GetGoogleIdOption first (supports silent/auto-select login)
+        // the bottom sheet first, with the accounts of the device
         try {
             using var googleIdOption = new GetGoogleIdOption.Builder()
                 .SetFilterByAuthorizedAccounts(false)
                 .SetServerClientId(serverClientId)
-                .SetAutoSelectEnabled(isSilentLogin)
+                .SetAutoSelectEnabled(false)
                 .SetNonce(nonce)
                 .Build();
 
@@ -67,7 +64,7 @@ public class GoogleAuthenticationProvider(string? googleSignInClientId) : IAuthe
                 .ConfigureAwait(false);
             return GetIdTokenFromCredentialResponse(credentialResponse);
         }
-        catch (NoCredentialException) when (!isSilentLogin) {
+        catch (NoCredentialException) {
             // Use GetSignInWithGoogleOption as fallback to show the interactive sign-in UI
             return await SignInWithGoogle(appUiContext, credentialManager, serverClientId, nonce, cancellationToken)
                 .ConfigureAwait(false);

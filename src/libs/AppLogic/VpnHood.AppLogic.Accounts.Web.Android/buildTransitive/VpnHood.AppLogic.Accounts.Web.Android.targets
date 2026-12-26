@@ -1,0 +1,11 @@
+<Project>
+	<!-- The scheme of the address that the sign-in's page leads back to, for the app's manifest (WebCallbackActivity): the
+	     app's id in lower case, as a browser writes any scheme, and with a hyphen for each underscore, which none may hold.
+	     AndroidWebAuthenticationProvider makes the same of the package's name. In a target, as the app's id may come from another
+	     package's targets, read after these. An app that takes the project, not the package, imports this file. -->
+	<Target Name="VhSetWebSignInScheme" BeforeTargets="PrepareForBuild" Condition="'$(AndroidApplication)' == 'true'">
+		<PropertyGroup>
+			<AndroidManifestPlaceholders>$(AndroidManifestPlaceholders);vhWebSignInScheme=$(ApplicationId.ToLowerInvariant().Replace('_', '-'))</AndroidManifestPlaceholders>
+		</PropertyGroup>
+	</Target>
+</Project>

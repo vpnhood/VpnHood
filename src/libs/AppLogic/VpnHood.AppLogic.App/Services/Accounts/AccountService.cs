@@ -18,6 +18,9 @@ internal class AccountService
     // every single read while the portal is down.
     private static readonly TimeSpan RefreshRetryInterval = TimeSpan.FromMinutes(5);
 
+    // how long a person may take on the page where they delete their account (TryRefreshAfterPage)
+    private static readonly TimeSpan DeletionPageInterval = TimeSpan.FromHours(1);
+
     // how long a sign-in or sign-out waits for another's change of session (BeginSessionChange)
     private static readonly TimeSpan SessionChangeWaitTimeout = TimeSpan.FromSeconds(30);
 
@@ -37,6 +40,7 @@ internal class AccountService
     private readonly AsyncLock _fileLock = new();
     private Account? _account;
     private DateTime _lastRefreshAttemptTime = DateTime.MinValue;
+    private DateTime? _deletionPageTime;
     private readonly AppSettingsService _settingsService;
     private readonly IAccountProvider _accountProvider;
     private readonly VpnProfileService _vpnProfileService;
@@ -224,6 +228,40 @@ internal class AccountService
     private bool IsRetryThrottled()
     {
         return FastDateTime.UtcNow - _lastRefreshAttemptTime < RefreshRetryInterval;
+    }
+
+    /// <summary>The page where the person deletes their account by themselves — see <see cref="IAccountProvider.GetDeletionUrl" />.</summary>
+    internal async Task<Uri?> GetDeletionUrl(CancellationToken cancellationToken)
+    {
+        var url = await _accountProvider.GetDeletionUrl(cancellationToken).Vhc();
+        _deletionPageTime = url != null ? FastDateTime.UtcNow : null;
+        return url;
+    }
+
+    /// <summary>
+    /// The app is in front again, and its person may come from a page in the browser, of which nothing tells this device. One
+    /// may have answered a sign-in that no call waits for, which the read below completes, and asks the portal nothing
+    /// otherwise. Where they were shown the page to delete their account they may have done so: the portal is asked each time
+    /// for an hour, or until the account is gone. Best-effort.
+    /// </summary>
+    internal async Task TryRefreshAfterPage(CancellationToken cancellationToken)
+    {
+        var isDeletionPageShown = _deletionPageTime is { } deletionPageTime &&
+                                  FastDateTime.UtcNow - deletionPageTime <= DeletionPageInterval;
+
+        if (AuthenticationService.UserId != null && !isDeletionPageShown)
+            return;
+
+        try {
+            if (await GetAccount(useCache: false, isFreshRequired: false, cancellationToken).Vhc() == null)
+                _deletionPageTime = null;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+            throw;
+        }
+        catch (Exception ex) {
+            VhLogger.Instance.LogWarning(ex, "Could not read the account after a page in the browser.");
+        }
     }
 
     /// <summary>

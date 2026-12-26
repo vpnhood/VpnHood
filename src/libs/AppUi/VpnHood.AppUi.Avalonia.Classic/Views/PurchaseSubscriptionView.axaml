@@ -83,7 +83,7 @@
             </ScrollViewer>
             <StackPanel x:Name="PlanNotes" Spacing="4" Margin="16,8,0,8" Opacity="0.5">
               <TextBlock x:Name="AutoRenewText" Classes="body-small" TextWrapping="Wrap" />
-              <TextBlock Classes="body-small" TextWrapping="Wrap" Text="{Binding CancelAnytimeInStore, Source={x:Static res:Strings.Current}}" />
+              <TextBlock x:Name="CancelText" Classes="body-small" TextWrapping="Wrap" Text="{Binding CancelAnytimeInStore, Source={x:Static res:Strings.Current}}" />
               <!-- links, but white as the notes are -->
               <StackPanel x:Name="LinksRow" Orientation="Horizontal" Spacing="4">
                 <Button x:Name="TermsLink" Classes="text-highlight" Foreground="{StaticResource WhiteBrush}" Padding="0" Click="OnTermsClick">

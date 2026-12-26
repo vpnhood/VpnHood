@@ -37,6 +37,9 @@ internal class TestBillingProvider : IBillingProvider
     /// <summary>The page each plan is bought on, as the web store's, or null for a purchase in the app.</summary>
     public Uri? PlanCheckoutUrl { get; set; }
 
+    /// <summary>What the store sells beside its month, as a shop's other lengths.</summary>
+    public IReadOnlyList<SubscriptionPlan> MorePlans { get; set; } = [];
+
     public int PricingCount { get; private set; }
 
     public async Task<IReadOnlyList<SubscriptionPlan>> GetSubscriptionPlans(IReadOnlyList<string> productIds,
@@ -61,7 +64,8 @@ internal class TestBillingProvider : IBillingProvider
                 CurrencySymbol = PlanCurrencySymbol,
                 CurrencyCode = PlanCurrencyCode,
                 CheckoutUrl = PlanCheckoutUrl
-            }
+            },
+            .. MorePlans
         ];
     }
 

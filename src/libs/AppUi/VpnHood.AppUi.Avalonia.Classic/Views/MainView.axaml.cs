@@ -986,16 +986,16 @@ public partial class MainView : UserControl
     // where it names one (a sandboxed app's, AvaloniaUiHosting.Shell), else through Avalonia's launcher.
     public async Task OpenLink(Uri url, string title, CancellationToken cancellationToken)
     {
-        if (VhApp.IsTvUi) {
+        if (VhApp.IsTvUi || !await TryOpenInBrowser(url, cancellationToken))
             await ShowDialog(new OpenOnPhoneDialog(url, title), cancellationToken);
-            return;
-        }
+    }
 
-        var isOpened = AvaloniaUiHosting.Shell is { } shell
+    // in this device's own browser, for a page that answers on this device alone, so no phone can take its place
+    public async Task<bool> TryOpenInBrowser(Uri url, CancellationToken cancellationToken)
+    {
+        return AvaloniaUiHosting.Shell is { } shell
             ? await shell.OpenLink(url, cancellationToken)
             : _topLevel?.Launcher is { } launcher && await launcher.LaunchUriAsync(url).WaitAsync(cancellationToken);
-        if (!isOpened)
-            await ShowDialog(new OpenOnPhoneDialog(url, title), cancellationToken);
     }
 
     // whether a link can get anywhere from this device (VpnHoodApp.isExternalLinkUsable)

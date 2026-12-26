@@ -5,22 +5,17 @@
                     xmlns:hosting="using:VpnHood.AppHosting.Avalonia"
                     x:Class="VpnHood.AppUi.Avalonia.Classic.Views.Dialogs.SignInDialog">
   <!-- The store's sign-in as the one prominent button, the portal's own
-       email and password beneath it - which a TV offers to type on the phone - then the second
-       factor in here, and the new backup code shown exactly once. -->
+       email and password beneath it - which a TV offers to type on the phone - with the ways in of the
+       portal's own page, where it has one; then the second factor in here, and the new backup code
+       shown exactly once. -->
   <Border Classes="dialog" MaxWidth="420">
     <StackPanel Spacing="12">
 
       <!-- step 1: the chooser -->
       <StackPanel x:Name="StartStep" Spacing="12">
         <TextBlock Classes="dialog-title" Text="{Binding SignIn, Source={x:Static res:Strings.Current}}" />
-        <Button x:Name="PrimaryButton" Classes="pill block" Height="44" Click="OnPrimaryClick">
-          <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center">
-            <Viewbox x:Name="BrandMark" Width="18" Height="18" IsVisible="False" VerticalAlignment="Center">
-              <Canvas x:Name="BrandCanvas" />
-            </Viewbox>
-            <TextBlock x:Name="PrimaryText" VerticalAlignment="Center" />
-          </StackPanel>
-        </Button>
+        <!-- the store's own button, then the account website's others (SignInProviderButton) -->
+        <StackPanel x:Name="StartProviders" Spacing="12" />
         <Grid x:Name="OrRow" ColumnDefinitions="*,Auto,*" IsVisible="False">
           <Border Classes="divider" VerticalAlignment="Center" />
           <TextBlock Grid.Column="1" Classes="body-small disabled" Margin="12,0" Text="{Binding Or, Source={x:Static res:Strings.Current}}" />
@@ -34,13 +29,11 @@
         </Button>
         <TextBlock x:Name="EmailScopeHint" Classes="body-small disabled" TextWrapping="Wrap" TextAlignment="Center" IsVisible="False"
                    Text="{Binding SignInEmailScopeHint, Source={x:Static res:Strings.Current}}" />
-        <Button x:Name="StartCancelButton" Classes="btn-text" HorizontalAlignment="Right" Click="OnCancelClick"
-                Content="{Binding Cancel, Source={x:Static res:Strings.Current}}" />
       </StackPanel>
 
       <!-- step 2: the account website's own email and password -->
       <StackPanel x:Name="PasswordStep" Spacing="10" IsVisible="False">
-        <TextBlock Classes="dialog-title" Text="{Binding SignInWithEmail, Source={x:Static res:Strings.Current}}" />
+        <TextBlock x:Name="PasswordTitle" Classes="dialog-title" />
         <TextBlock Classes="dialog-text" Text="{Binding SignInWithEmailDesc, Source={x:Static res:Strings.Current}}" />
         <!-- a TV's phone way first: the form opens on it (FocusDefault), so the TV's keyboard comes up only
              once the remote moves down into a box. Under the boxes the keyboard covered it, and Up from it
@@ -61,9 +54,34 @@
         <Button x:Name="ForgotButton" Classes="text-highlight" HorizontalAlignment="Left" Padding="0" Click="OnForgotClick" IsVisible="False">
           <TextBlock Classes="body-small highlight" TextWrapping="Wrap" Text="{Binding ForgotPassword, Source={x:Static res:Strings.Current}}" />
         </Button>
-        <!-- a remote's Up from Cancel goes to the password, past the Forgot link: Avalonia's XY focus
-             prefers what spans Cancel's column. Down from the password reaches it. -->
-        <Button Classes="btn-text" HorizontalAlignment="Right" Click="OnCancelClick" Content="{Binding Cancel, Source={x:Static res:Strings.Current}}" />
+      </StackPanel>
+
+      <!-- beneath either of them, once the account website has named a sign-in page of its own: its providers, where the
+           dialog has no chooser, the page itself, and where a new person makes an account -->
+      <StackPanel x:Name="WebOptions" Spacing="12" IsVisible="False">
+        <StackPanel x:Name="FormProviders" Spacing="12" IsVisible="False">
+          <Grid ColumnDefinitions="*,Auto,*">
+            <Border Classes="divider" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="1" Classes="body-small disabled" Margin="12,0" Text="{Binding Or, Source={x:Static res:Strings.Current}}" />
+            <Border Grid.Column="2" Classes="divider" VerticalAlignment="Center" />
+          </Grid>
+        </StackPanel>
+        <WrapPanel ItemSpacing="20" LineSpacing="8">
+          <Button x:Name="SignUpButton" Classes="text-highlight" Padding="0" Click="OnSignUpClick" IsVisible="False">
+            <TextBlock Classes="body-small highlight" TextWrapping="Wrap" Text="{Binding CreateAccount, Source={x:Static res:Strings.Current}}" />
+          </Button>
+          <Button x:Name="WebButton" Classes="text-highlight" Padding="0" Click="OnWebClick" IsVisible="False">
+            <TextBlock Classes="body-small highlight" TextWrapping="Wrap" Text="{Binding SignInOnWeb, Source={x:Static res:Strings.Current}}" />
+          </Button>
+        </WrapPanel>
+        <TextBlock x:Name="WebError" Classes="body-medium error-text" TextWrapping="Wrap" IsVisible="False" />
+      </StackPanel>
+
+      <!-- the wait for the account website's page, which a phone shows over the app and a computer in its browser -->
+      <StackPanel x:Name="WebStep" Spacing="10" IsVisible="False">
+        <TextBlock Classes="dialog-title" Text="{Binding ContinueInBrowserTitle, Source={x:Static res:Strings.Current}}" />
+        <TextBlock Classes="dialog-text" Text="{Binding ContinueInBrowserDesc, Source={x:Static res:Strings.Current}}" />
+        <TextBlock Classes="spinner" FontSize="22" Text="{x:Static res:Mdi.Loading}" HorizontalAlignment="Center" />
       </StackPanel>
 
       <!-- step 3: the second factor -->
@@ -77,7 +95,6 @@
                 Click="OnSubmitCodeClick" Content="{Binding Confirm, Source={x:Static res:Strings.Current}}" />
         <TextBlock x:Name="CodeError" Classes="body-medium error-text" TextWrapping="Wrap" IsVisible="False" />
         <TextBlock Classes="body-small disabled" TextWrapping="Wrap" Text="{Binding TwoFactorBackupHint, Source={x:Static res:Strings.Current}}" />
-        <Button Classes="btn-text" HorizontalAlignment="Right" Click="OnCancelClick" Content="{Binding Cancel, Source={x:Static res:Strings.Current}}" />
       </StackPanel>
 
       <!-- step 4: the replacement backup code, shown once -->
@@ -88,6 +105,11 @@
         <Button x:Name="SavedButton" Classes="btn-main" HorizontalAlignment="Right" Click="OnSavedClick"
                 Content="{Binding ISavedIt, Source={x:Static res:Strings.Current}}" />
       </StackPanel>
+
+      <!-- every step's way out but the backup code's, which is shown once. A remote's Up from it goes to the password, past
+           the links: Avalonia's XY focus prefers what spans Cancel's column. Down from the password reaches them. -->
+      <Button x:Name="CancelButton" Classes="btn-text" HorizontalAlignment="Right" Click="OnCancelClick"
+              Content="{Binding Cancel, Source={x:Static res:Strings.Current}}" />
 
     </StackPanel>
   </Border>

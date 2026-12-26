@@ -1,10 +1,10 @@
 # VpnHood Website - Privacy Policy
 
-*Effective: 2026-11-17.*
+*Effective: 2026-12-25.*
 
 **OmegaHood LLC** ("we", "us", or "our") is the controller of the data described in this policy. This policy applies to our website, **www.vpnhood.com**. Our apps, our VPN servers and our account website (account.vpnhood.com) have their own policies, listed on our [Legal](https://www.vpnhood.com/legal/) page.
 
-The website has no accounts and no forms, and we never sell your data.
+The website has no accounts, and we never sell your data.
 
 ## What the Website Collects
 
@@ -12,6 +12,7 @@ The website has no accounts and no forms, and we never sell your data.
 - **Delivery and security** — the providers that host and deliver the website process your IP address and the details of each request, such as the page and the time, to serve the website and protect it from abuse.
 - **Your country, for a regional notice** — some pages ask the provider that delivers the website which country your IP address belongs to, to decide whether to show a notice meant for visitors from that country. The answer stays in your browser; we do not store it.
 - **Your preferences** — the language and colour theme you choose are remembered in your browser's local storage. They stay on your device.
+- **The contact form** — your email address, your message, and your name if you give it. We keep them to answer you and to look back on earlier requests.
 
 When you write to one of the email addresses on the website, we keep your message and your email address to answer you and to look back on earlier requests.
 
@@ -37,7 +38,7 @@ Where data-protection law requires a legal basis, we rely on:
 
 ## How Long We Keep Data
 
-Google Analytics keeps the data for up to 14 months. We keep emails for as long as we need them to answer you and to look back on earlier requests.
+Google Analytics keeps the data for up to 14 months. We keep emails and the messages sent through the contact form for as long as we need them to answer you and to look back on earlier requests.
 
 ## International Transfers
 

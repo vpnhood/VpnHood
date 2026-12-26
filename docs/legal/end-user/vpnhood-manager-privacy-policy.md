@@ -1,12 +1,12 @@
 # VpnHood! MANAGER - Privacy Policy
 
-*Effective: 2026-12-25.*
+*Effective: 2026-12-26.*
 
-**PLEASE NOTE:** This privacy policy applies just to "VpnHood! MANAGER". To see the privacy policies of our other products, visit the following page: https://www.vpnhood.com/legal/  
+**OmegaHood LLC** ("we", "us", or "our") is the controller of the data of the people who use **VpnHood! MANAGER**, the console where you run your own VPN servers and give out access keys. This page says what we collect about you, what we use it for, who gets it and how long we keep it. Our other products have [privacy policies of their own](https://www.vpnhood.com/legal/).  
 
-This page informs website visitors regarding our policies on the collection, use, and disclosure of Personal Information. If anyone decides to use our service, the VpnHood website, and the VpnHood! MANAGER.  
+The people who connect to your VPN servers are your clients, not ours. You decide what is recorded about them, and you need a privacy policy of your own for them. We keep the records about them that this page names on your behalf.  
 
-If you choose to use our service, you agree to the collection and use of information under this policy. The Personal Information that we collect is used for providing and improving the service and preventing unlawful activities. We will not use or share your information with anyone except as described in this Privacy Policy.  
+We use your data to provide VpnHood! MANAGER, to take payments, to answer you, and to protect the service from abuse and unlawful use.  
 
 ## Definitions
 
@@ -32,7 +32,13 @@ If you choose to use our service, you agree to the collection and use of informa
 
 ## Support
 
-**Your questions and our answers.** We keep what you write on your project's Support page, with the files you attach, and what we answer. In your project, whoever may ask us reads them too.  
+**Your questions and our answers.** We keep what you write on your project's Support page, or in answer to our emails, with the files you attach, and what we answer. In your project, whoever may ask us reads them too. We email a receipt and each answer, with its words and its files, to whoever of you wrote, in the language you use the pages in, which we keep for that.  
+
+**Emails.** An email leaves our service: it is encrypted on its way only where the other side's mail service supports that, and its copy in a mailbox can't be taken back. Send no password, key or other secret by email.  
+
+## Analytics
+
+The console uses Google Analytics to learn how its pages are used: the pages you view, the VpnHood! CLOUD servers you pick, and your approximate location, device, browser and language. Google Analytics sets cookies in your browser so it can recognise a returning visit; they hold a random identifier, not your name or email address. You can block or delete cookies in your browser's settings, or install Google's [opt-out add-on](https://tools.google.com/dlpage/gaoptout). The console works the same without them.  
 
 ## VpnHood Server IP
 
@@ -52,16 +58,14 @@ You can order a VpnHood Server from us so we manage your servers. You can config
 
 ## Client Activity
 
-We strive to maintain the privacy of you and your clients as much as possible. You can also have some control over your client's privacy. Depending on the hosting you choose, you may need to track your client's activity to resolve notice(s) of copyright infringement under the Digital Millennium Copyright Act (DMCA).  
+**What VpnHood! MANAGER keeps.** For each connection of a client: the access key and the device, by an identifier of the app's and not by a person's name, the version of the app, the country, the server, when it began and ended, and how much data went through. Never which websites or addresses a client visits. It keeps this for 6 months, whatever you choose below.  
 
-We have made every effort to minimize your client's tracking and offer various options. You may not like it, but unfortunately, depending on the law of the country where your VpnHood Server is hosted, it may be mandatory to save some tracks to resolve infringement notices.  
+**What your servers record** is your choice. VpnHood Servers delete their log files after 30 days by default, but you can change it on your VpnHood Server. Your hosting company may ask you to answer complaints, such as those about copyright. Read your agreement with it, and the law where your server is, before you turn on any logging, and tell your clients what you record.  
 
-The access server cannot track your user's activities, but VpnHood Servers can do so, just like any other VPN service. VpnHood Servers delete their log files after 30 days by default, but you can change it on your VpnHood Server.  
-
-You can choose one of the following options for your clients' Activities, and you are responsible for your client's privacy policy.  
+You can choose one of the following options for your servers.  
 
 - **No tracking**  
-  You can configure your server not to track anything about user activities and disable or redact all users' IP activity.  
+  You can configure your server to record nothing about what your clients do, and to leave out or redact their IP addresses.  
 
 - **Local Port Tracking**  
   You can configure your VpnHood Server just to track the local port opened by your client. In that case, you can trace the user using a device ID or user account for Notices of Claimed Infringement; however, the VpnHood Servers do not store any information about client IPs.  
@@ -72,9 +76,14 @@ You can choose one of the following options for your clients' Activities, and yo
 - **Full IP tracking**  
   You can configure your VpnHood Server to log destination endpoints (IP and port), as well as your client endpoints associated with the client ID.  
 
-## Your Data
+## Who Receives Your Data
 
-We do not sell any data of you and your clients. We share none of it with any third party, except what a payment needs, as described under Payments.  
+We do not sell any data of you and your clients. We share it with nobody but:  
+
+- **the people of your project**, as described above;  
+- **the payment services**, as described under Payments;  
+- **service providers** that host our servers and database, deliver and protect the pages, deliver and receive our emails, tell us how the console is used, and keep our encrypted backups. They process the data only for the purposes described on this page; and  
+- **authorities**, where the law requires it of us.  
 
 ## How Long We Keep Data
 
@@ -84,14 +93,39 @@ We do not sell any data of you and your clients. We share none of it with any th
 - **What you delete:** access keys, servers, server farms, certificates and profiles you delete are removed 6 months later.  
 - **Unused free projects:** a free project that was never used is deleted 6 months after it was created. A free project that has had no activity for a year gets one email to its people, and is deleted 30 days later unless someone uses it in the meantime. Paid projects are never deleted this way.  
 - **Support:** your questions and our answers, for as long as the project exists; the files in them, for 6 months after the question was closed.  
+- **Emails:** one that we received, for up to 14 days; one that we sent, for 30 days, and that it was sent, for a year. The copies in the mailboxes of those who got them stay there.  
+- **Analytics:** Google Analytics keeps its data for up to 14 months after your last visit.  
 - **Deleted projects:** when you delete a project, we remove it and everything in it 30 days later.  
 - **Invoices:** for as long as we must keep records of our sales, also after the project or your account is deleted.  
 - **Your account:** if you have no project and have not signed in for a year, we delete your account.  
 
 ## Delete Your Account
 
-You can request to delete your account and data from the Manager database. Deleted data stays in our backups for up to 14 days.  
+To delete your account and its data, write to us from its email address (see **Contact Us** below). Deleted data stays in our backups for up to 14 days.  
+
+## Why We Process Data
+
+Where data-protection law requires a legal basis, we rely on:  
+
+- **contract**, to provide the service you ask for: your account, your projects, your servers, and your payments;  
+- **legitimate interests** in securing accounts and the service, preventing abuse, answering the messages you send us, and learning how the console is used; and  
+- **the law**, for the records of our sales that we must keep.  
+
+## International Transfers
+
+We are based in the United States, and our providers may process data in the United States and other countries. Where required, transfers from the European Economic Area, United Kingdom, or Switzerland use a recognized safeguard, such as an adequacy decision or approved standard contractual clauses.  
+
+## Your Privacy Rights
+
+Depending on where you live, you may ask to access, correct, delete, restrict, or receive a copy of your personal data, or object to certain processing. You may also complain to your local data-protection authority. To exercise a right, contact us below; we may need to verify your request. If you use somebody else's VPN, ask them about the records that they keep.  
 
 ## Changes to This Privacy Policy
 
-We reserve the right to update our Privacy Policy from time to time. Therefore, we recommend that you review this page periodically for any updates. We will notify you of any changes by posting the new Privacy Policy on this page. These changes are effective immediately after they are posted on this page.  
+We may update this policy from time to time; the current version is always on this page. We tell you of an important change before it takes effect, by email or in the console.  
+
+## Contact Us
+
+Questions or privacy requests:  
+
+- Mailing address: 8605 Santa Monica Blvd #281050, West Hollywood, CA 90069, USA  
+- Email: **[legal@vpnhood.com](mailto:legal@vpnhood.com)**  

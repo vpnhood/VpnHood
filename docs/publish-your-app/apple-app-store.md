@@ -215,22 +215,21 @@ one blocks the submission until answered:
 announces itself: the version simply refuses to enter review, and the only error — in the console
 and over the API alike — is *"this resource cannot be reviewed, please check associated errors"*,
 which names nothing. If a submission is blocked with nothing obviously missing, check those three
-first, in that order. All three bit this project's own first submission.
+first, in that order.
 
 ### Both documents have to be reachable from inside the app
 
 A reviewer will not go looking on your store listing. App Review **3.1.2** wants the **Terms of Use
 (EULA)** and the **Privacy Policy** openable from the purchase screen itself, at the moment money is
-asked for. This project's own CONNECT app was rejected on that point with a listing that already
-carried both links, so treat the two fields above as necessary and not sufficient.
+asked for. An app is rejected on that point even when its listing carries both links, so treat the two
+fields above as necessary and not sufficient.
 
 Both addresses are settings, not code — `PrivacyPolicy` and `TermsOfUse` under `Links` in your app
 settings ([deployment](../cicd/deployment.md)). Leave one empty and the app simply shows no link for
 it, which for the Privacy Policy is a rejection. The App Store build is the one exception: without
 `TermsOfUse` it links Apple's standard EULA, the agreement a buyer there accepts unless you register
 your own in App Information above. Your terms, once set, have to be that registered agreement or,
-while Apple's stays, name it as the licence of a copy from the App Store, as this project's own
-terms do.
+while Apple's stays, name it as the licence of a copy from the App Store.
 
 ---
 
@@ -385,19 +384,16 @@ release notes are left out too.
 and stops the review under 2.1.0, *App Completeness*, until you answer: what user information the app
 collects using the VPN, for what purposes, and whether it is shared with third parties, and where it is
 stored. Apple wants the answers as a reply in App Store Connect and in the version's App Review
-Information. VpnHood! CLIENT's iPhone version got these questions in August 2026, and its first Apple TV
-version got them again in November, under the same app record. Each platform's version is reviewed on its
-own, and an answer given for one does not carry over. Put the answers in each version's review notes
-before you submit: VpnHood! CONNECT's first Apple TV version had them there from the start, with its
-business model, and passed its first review in November 2026 with no questions. For an app built on
-this code, which sends no analytics on Apple devices, the answers follow from
+Information. Each platform's version is reviewed on its own, and an answer given for one does not carry
+over, even under the same app record. Put the answers, with your business model, in each version's review
+notes before you submit, and the review need not stop for them. For an app built on this code, which sends no analytics on Apple devices, the answers follow from
 [App Store privacy](../legal/developer/APP_STORE_PRIVACY.md). The notes hold 4,000 characters, and a
 VpnHood access key can take 3,000 of them. If the answers and the key don't fit together, link the key
 from a page the reviewer can open; don't shorten the answers.
 
-**An app that takes access keys gets business-model questions.** After the VPN questions, the iPhone
-version was held under 3.1.1, read as "the app uses a server key to unlock a feature". Then came 2.1(b),
-with questions about who pays, where, and what the website's premium unlocks. What cleared it:
+**An app that takes access keys gets business-model questions.** After the VPN questions, a reviewer may
+hold it under 3.1.1, reading it as "the app uses a server key to unlock a feature", and then ask under
+2.1(b) who pays, where, and what the website's premium unlocks. What to answer:
 
 - an access key is a server's connection configuration, made by whoever runs that server, like a VPN
   profile in any other VPN client;

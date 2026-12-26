@@ -28,7 +28,9 @@ with none of the record.
 
 **Russia.** Since mid-2024 Apple has been removing VPN apps from the Russia storefront at
 Roskomnadzor's demand under the 2017 VPN law (providers must filter the state blocklist to stay
-legal — which defeats the app's purpose). As with China, the choice is not *whether* the app is
+legal — which defeats the app's purpose). Apple's
+[transparency report for 2025](https://www.apple.com/legal/app-store/transparency/2025/) counts 1,213
+apps of all kinds removed there at the state's demand, more than in any other country. As with China, the choice is not *whether* the app is
 available there, it is *who* removes it and what paper trail that creates.
 
 **UAE.** A judgment call, decided differently: Apple does not purge VPNs from the UAE storefront,
@@ -80,6 +82,12 @@ Other territories worth a look before launch, same logic at lower intensity: Bel
 Turkmenistan (Russia-style state hostility to VPNs), Oman (licensing regime like the UAE's), and
 any storefront where a fork's operator has personal legal exposure. Google Play has the same
 country-availability control; apply the same reasoning there.
+
+**India's** CERT-In has had VPN providers register their customers' names, addresses and IP addresses since
+2022, and keep them for five years after they leave
+([the directions, point v](https://www.cert-in.org.in/PDF/CERT-In_Directions_70B_28.04.2022.pdf)). A provider that
+promises to keep nothing cannot do both. In January 2025 its Ministry of Home Affairs had
+[several VPN apps taken out of Apple's and Google's stores there](https://techcrunch.com/2025/01/02/cloudflares-vpn-app-among-half-dozen-pulled-from-indian-app-stores/).
 
 ## Keep in sync
 

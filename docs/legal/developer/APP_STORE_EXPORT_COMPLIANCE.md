@@ -43,8 +43,7 @@ submission."*
 - Every upload is then rejected with error **90592** ("Invalid Export Compliance Code … key value
   [] doesn't match"), *before* the build reaches App Store Connect — so there is nothing in the
   console to click, and the error sends you hunting for a code that does not exist.
-- This exact misconfiguration silently blocked every Client iOS upload from 2026-07-06 to
-  2026-07-31 and took many hours to diagnose. The plists carry comments so nobody "fixes" the
+- Nothing says why, so it is hard to diagnose. The plists carry comments so nobody "fixes" the
   `false` back to `true`; this section is the long form of those comments.
 
 Deleting the key entirely also works for uploading, but then **every build** asks the compliance
@@ -110,6 +109,5 @@ Cover-email template:
 
 With the App Store Connect API (same key CI uses): per-build state is on `/v1/builds`
 (`usesNonExemptEncryption` — with the plist key set it reads `False` automatically). Note that
-`/v1/appEncryptionDeclarations` does **not** show questionnaire entries created in the console UI
-(verified 2026-07-30: it returned zero while the record clearly existed) — don't let an empty
-response mislead you.
+`/v1/appEncryptionDeclarations` does **not** show questionnaire entries created in the console UI: it
+returns zero while the record exists — don't let an empty response mislead you.

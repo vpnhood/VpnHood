@@ -15,6 +15,10 @@ Register at **Microsoft Partner Center** for apps and games, as a **company**. M
 company — its legal name, address and usually a D‑U‑N‑S number — before you can publish. The name you
 register is the publisher name the Store shows under your app.
 
+Sign up with a work account of the company, not with somebody's personal Microsoft account. The tax and
+payout pages belong to whoever opened the account, and only Microsoft's support can move them later
+(step 6, **Microsoft's fee**).
+
 ---
 
 ## 2. Reserve the app's name
@@ -83,9 +87,9 @@ production servers, the code included. Remove it afterwards.
    - **Support info:** your account's contact details, which the listing shows as the EU Digital
      Services Act requires. They must work. Because the app asks for `networkingVpnProvider`, also
      choose **Use different details for this app** and enter your support email and website there,
-     even if they are the account's. That is the field Microsoft's certification team named when it
-     refused this project's CLIENT app for lacking "a valid support contact or a developer website
-     URL", while the account's details already held both (step 7).
+     even if they are the account's. That is the field Microsoft's certification team reads: without it,
+     it refuses the app for lacking "a valid support contact or a developer website URL", even where the
+     account's details hold both (step 7).
    - **Product declarations:** untick **"Windows can include this product's data in automatic backups
      to OneDrive"**, on by default: the app's data holds its access keys. **"This product allows users to make
      purchases, but does not use the Microsoft Store commerce system"** follows how the app sells (step 6):
@@ -121,14 +125,12 @@ production servers, the code included. Remove it afterwards.
    support email; what the plug-in does with it; and that in an AppContainer it is the app's only way
    to provide a VPN.
    - **No GitHub link.** The reviewers want a working support contact or a developer website in the
-     reason itself, and a GitHub link counts as neither. This project's own CLIENT app was refused
-     under Store Policies 10.6.3 for a reason whose only link was its GitHub repository, with a
-     listing that already showed the account's website and support email. The reason alone is not
-     enough either: rewritten to name the company, the website and the support email, it was
-     refused again in the same words. Set the app's own support info too (step 2).
-   - **Asked once per account.** After Microsoft approved the capability for this project's CLIENT,
-     its Connect showed neither the Packages page's warning nor this box. Explain the capability in
-     the notes for certification all the same (step 7).
+     reason itself, and a GitHub link counts as neither: a reason whose only link is a repository is
+     refused under Store Policies 10.6.3, whatever the listing shows. The reason alone is not enough
+     either: set the app's own support info too (step 2).
+   - **Asked once per account.** Once Microsoft has approved the capability for one app, the account's
+     next app may show neither the Packages page's warning nor this box. Explain the capability in the
+     notes for certification all the same (step 7).
 7. **Additional Testing Information** (under **Supplemental info**): the notes for certification —
    how a tester gets premium and connects: **Go Premium**, **I have a Premium Code**, the code,
    **Activate** — and a premium code from your billing portal under **Credentials**, never in the
@@ -136,8 +138,8 @@ production servers, the code included. Remove it afterwards.
    your access policy grants a trial, say so: a tester who skips the code sees it.
    Open the notes with who publishes the app (the company, its address, website and support email,
    the privacy policy and terms, the app's pages on other stores) and why it needs
-   `networkingVpnProvider`. With that and the app's own support info (step 2), this project's CLIENT
-   passed on its third try, the same package that was refused twice.
+   `networkingVpnProvider`. The reviewers judge the capability by this and by the
+   app's own support info (step 2).
 
 Then **Submit for certification** on the product's page.
 
@@ -197,8 +199,7 @@ Either way:
    product's page (**View report**). The draft stays: fix what the report names and **Resubmit for
    certification**; a fix outside the package needs no new build. A refused capability is reconsidered
    only on new or expanded information in its reason: the same text is refused again.
-   A resubmission with a restricted capability can sit in certification well past the three days:
-   VpnHood! CLIENT's did. Partner Center sends no mail about it, so check the product's page. To ask,
+   A resubmission with a restricted capability can sit in certification well past the three days. Partner Center sends no mail about it, so check the product's page. To ask,
    open a support request: the product page's **Contact Support** goes to Microsoft's support site.
    There, choose **Windows Developer Center** › **App Management**, and in the request name the product
    and its Store ID, say when it was resubmitted, and give the earlier report's id. The free
@@ -206,9 +207,8 @@ Either way:
    during business hours.
    For a refusal, write to `reportapp@microsoft.com`, the address the product's page gives for
    certification questions, and name the app's Store ID and your Seller ID (**Account settings** ›
-   **Legal info**), or the first reply only asks for them. CLIENT's answer came three business days
-   later and named the field the reviewers check (step 2, Support info). Its support request was
-   answered after two weeks, when the app had already passed.
+   **Legal info**), or the first reply only asks for them. Ask which field the reviewers find missing.
+   This is the quicker way: a support request can take weeks.
 2. **The publish waits for you** (step 5, Submission options): once certified, **Publish now** on the
    product's page releases it.
 3. **Usage data asks first.** Microsoft wants the person's opt-in, in the app, before personal

@@ -167,7 +167,7 @@ The bundle is 15.4 MB zipped and 15.4 MB on the wire: 73 files, 50.8 MB unpacked
 
 ## What not to do
 
-Every one of these has cost us a release cycle, and every one of them fails **silently** — green
+Every one of these can cost a release cycle, and every one of them fails **silently** — green
 build, working app, wrong result.
 
 1. **Never `EmbeddedResource` for data.** Android keeps one assembly store per CPU architecture, so

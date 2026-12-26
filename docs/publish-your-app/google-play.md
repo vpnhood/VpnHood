@@ -180,8 +180,9 @@ different. In Play Console → **Android developer verification → Register pac
 1. Enter the website build's package name and a friendly name.
 2. **Select key.** If the website build is already out there, Google lists the signing key it has
    seen on it — pick that one. It must be the key your pipeline signs the website build with.
-3. **Sign and upload an APK** to prove you hold that key. Google shows a short snippet for your
-   account. Put it in a file named `adi-registration.properties` in the `assets` folder of any app
+3. **Sign and upload an APK** to prove you hold that key. Google asks for it only when phones have an app
+   of that name already: [register the name before you hand the build out](https://support.google.com/android-developer-console/answer/16640821),
+   and the key's SHA-256 fingerprint is enough. Google shows a short snippet for your account. Put it in a file named `adi-registration.properties` in the `assets` folder of any app
    with the same package name — an empty app is fine — build it in release mode, sign it with that
    key, and upload it. Only the public half of the key reaches Google, and this APK is never
    published.
@@ -246,6 +247,9 @@ reviews a listing change together with a release, as one submission, and a listi
 the release in review for days. So publish the listing by hand, once the release is live (its new
 version shows on your store page), and never while a release is in review. You return to the console
 only when Google asks you to re-confirm a declaration, or when you change something that needs review.
+
+**Send nothing while a version is in review.** An upload takes the place of the version under review and
+starts its wait again.
 
 One recurring chore: Google raises the minimum Android version it accepts every year. When that
 happens the pipeline needs a settings change — not something you can fix in the console.

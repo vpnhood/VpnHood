@@ -46,8 +46,11 @@ Work through it in order. Come back to [start here](README.md) when you are done
    (software publishers: 7372, *Prepackaged software*). The website is locked there: the info icon
    beside *Company Website* opens D&B's update form, *Open Web Form*. D&B refuses a website that does
    not belong to the company, so have the site name your company, as your terms and privacy policy
-   do. Each change takes D&B up to seven business days, and a pending one blocks further edits. Let
-   the person Samsung will show as your representative do the verifying: D&B may record whoever
+   do. Each change takes D&B up to seven business days, and a pending one blocks further edits.
+   D&B may call the number in the record to check a change, and closes the request when nobody answers. For
+   the website it also wants an outside source that ties it to your company: name your app's pages in other
+   stores in the form. A change that hangs past its promised date does not move by itself: open a case with
+   D&B's customer service that day. Let the person Samsung will show as your representative do the verifying: D&B may record whoever
    verifies on its file of your company.
 4. **Commercial seller status**: *Request Commercial Seller* on your profile. It is required for
    free apps too, and until it is approved, *Add New App* refuses Android apps. Samsung copies the

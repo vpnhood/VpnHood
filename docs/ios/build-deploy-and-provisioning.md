@@ -168,7 +168,7 @@ At [developer.apple.com](https://developer.apple.com) (OmegaHood LLC, team `6KKW
 ## Enable in-app purchase (Connect-style apps; white-label/fork checklist)
 Everything a branded app needs so StoreKit purchases reach the account portal (WHMCS `vpnhoodiap`) and
 come back as provisioned subscriptions. Substitute your own bundle id, team and portal host throughout.
-Learned the hard way on 2026-08-23 — the quirks called out below are all real.
+The quirks called out below are all real.
 
 ### 1. App Store Connect — products
 - Create the auto-renewable subscriptions (one subscription group). The **product id IS the plan+cycle**

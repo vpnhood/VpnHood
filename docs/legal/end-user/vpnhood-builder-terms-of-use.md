@@ -26,12 +26,21 @@ You must be at least 18 years old. If you use the Service for a business, you co
 - **It sends a version to a store when you tell it to.** For the stores where the Service offers it, you may give it a key that lets it into your account there. When you press Publish, it sends that version to that store with your key, as you have set it: to testers, to everyone, or as a draft. It does so in your name, and you are the one who submits the app.
 - **It hands out what you publish.** You may publish a version of an app that no store gives out. We then hand it out from an address of ours, to the people who download it and to the installed apps (see "Publishing and Updates").
 - **It makes and shows your legal texts.** If you want that, the Service makes a license agreement and a privacy policy for your app, and shows them on a page (see "Your App's Legal Texts").
-- **Some of it is on request.** What everyone may build, and what we turn on for an account when it asks, is shown in the Service. We may accept or refuse such a request, and set limits, such as how many apps an account may have and how often it may build.
-- **What it costs.** What the Service offers without a price is free for now, and that may change. Before we ask a price for something we tell you what it is, and you pay only what you have agreed to.
+- **Some of it is free, and some takes the paid plan.** See "The Free Plan and the Paid Plan". Other things we may do for you on request, and we may accept or refuse such a request. We may set limits, such as how many apps an account may have and how often it may build.
 - **Keep a copy.** A built file is kept for up to 14 days, and a newer version's file may take its place before that. A version that you publish stays at its address until later ones have taken its place. The Service is no archive: download what you need in time, and keep a copy of your own.
 - **The stores decide for themselves.** A store may refuse, delay or remove an app or an update, change its rules, or close an account. We do not promise that a store takes your app or keeps it, nor how long that takes.
 - **When we publish for you.** Where we have agreed to publish your app or an update of it, in a store or in the Service, we do that for you and in your name, with the keys you give us. You stay its publisher, with all the duties that come with that.
 - **When we sign your app for Windows.** If you ask us to, we sign the files that the Service built of your app with our own certificate, and Windows then names OmegaHood LLC as their signer. That says who built and signed the files, and nothing else: you stay the publisher. We may refuse it, or stop it for later versions, at any time. Where we can, we tell you in good time, so that you can sign with a certificate of your own.
+
+## The Free Plan and the Paid Plan
+
+Every app begins on the free plan, and you may move an app to the paid plan. The Service shows you what each plan covers, and what the paid plan costs, in US dollars, before you pay.
+
+- **Payment.** The paid plan is for one app. You pay for it a month at a time, in advance.
+- **Renewal.** The plan does not renew by itself. The next month is yours to pay, or to leave.
+- **When the paid plan ends.** The app goes back to the free plan. The versions that you published stay where they are, and the app keeps working as these terms describe. The Service builds and publishes no new version of what takes the paid plan until you pay again.
+- **Refunds.** Stopping, or deleting an app, does not refund the month already paid. If a payment went wrong, write to us (see "Contact Us"), and we will put it right. These terms do not limit any right to a refund or to withdraw from a purchase that the law of your country gives you.
+- **Price changes.** A new price applies to later months, never to one you have paid. What is free may get a price later, and we tell you before it does: you pay only what you have agreed to.
 
 ## You Are the Publisher
 

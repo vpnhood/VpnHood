@@ -1,3 +1,7 @@
+# Latest
+
+* Fix: On a Linux machine with neither iptables nor nftables, as some hosting companies' images come, the installer adds iptables, so the server's VPN adapter starts. Before, the server ran without it, by TCP forwarding alone, and VpnHood! MANAGER showed only "The OS tracks no connections here" under OS Errors. A server already installed is fixed by its next update #linux
+
 # v9.1.908
 
 * Update: The server counts its users' traffic with what the network adds to carry it: the encryption, the packet headers and the machine's own small traffic, as hosting companies and mobile carriers count it. It adds a fixed 12%, so your reports come close to your hosting company's own count, and an access key's traffic limit is used up that much sooner. Until all servers of a farm have this version, the others count without it

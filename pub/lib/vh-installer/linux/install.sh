@@ -460,6 +460,37 @@ if ! icu_found; then
 	fi
 fi
 
+# iptables, by which the server's VPN adapter translates its users' traffic, or by nft where there is none. Some
+# hosting companies' images have neither: the adapter cannot start there, and the server runs without it, by TCP
+# forwarding alone. An update run installs it too, so an installed server gets its adapter back at the restart
+# below. Looked for in the sbin folders as well, which a root shell opened by su may leave out of its PATH. Not in a
+# container, whose image brings what its server runs on.
+function nat_tool_found() {
+	local PATH="$PATH:/usr/sbin:/sbin";
+	command -v iptables >/dev/null 2>&1 || command -v nft >/dev/null 2>&1;
+}
+function install_iptables() {
+	if command -v apt-get >/dev/null 2>&1; then
+		DEBIAN_FRONTEND=noninteractive apt-get update -qq;
+		DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+			-o DPkg::Lock::Timeout=300 iptables;
+	elif command -v dnf >/dev/null 2>&1; then
+		dnf install -y -q iptables-nft;
+	elif command -v zypper >/dev/null 2>&1; then
+		ZYPP_LOCK_TIMEOUT=300 zypper --non-interactive --quiet install iptables;
+	elif command -v pacman >/dev/null 2>&1; then
+		pacman -S --noconfirm --needed iptables;
+	fi
+}
+if [ "$container" != "y" ] && ! nat_tool_found; then
+	echo "Installing iptables, which $productName's VPN adapter needs...";
+	install_iptables;
+	if ! nat_tool_found; then
+		echo "WARNING: Could not install iptables. Without it $productName runs without its VPN adapter.";
+		echo "WARNING: Install it with your package manager, then restart $productName.";
+	fi
+fi
+
 # The shared files are replaced by rename, never rewritten in place: the vhupdate running this script
 # is still reading its own file, as bash reads a script as it goes. publish.json, which switches the
 # version, goes last.

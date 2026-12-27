@@ -11,8 +11,8 @@ Report it privately, never in a public issue or discussion:
 - By email: [support@vpnhood.com](mailto:support@vpnhood.com), with "Security" in the subject.
 
 Say what is affected (an app and its platform, VpnHood! SERVER, a NuGet package), its version, and how to reproduce
-the problem. We reply to every report, keep you informed while we work on it, and credit you in the advisory if you
-wish.
+the problem. We reply to every report, keep you informed while we work on it, and, if you wish, credit you in the
+advisory and on our [hall of fame](https://www.vpnhood.com/hall-of-fame/). We don't run a paid bug bounty.
 
 ## Supported versions
 

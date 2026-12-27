@@ -1,4 +1,4 @@
-# Latest
+# v9.1.910
 
 * Fix: On a Linux machine with neither iptables nor nftables, as some hosting companies' images come, the installer adds iptables, so the server's VPN adapter starts. Before, the server ran without it, by TCP forwarding alone, and VpnHood! MANAGER showed only "The OS tracks no connections here" under OS Errors. A server already installed is fixed by its next update #linux
 

@@ -107,6 +107,12 @@ public partial class MainView : UserControl
         // skips zero-tap sign-in restoration, so a person on a restored phone would sign in again by hand
         if (features.IsAccountSupported)
             Dispatcher.UIThread.Post(() => _ = LoadAccount(CancellationToken.None));
+
+        // the browser is back from the page of a sign-in: the dialog that had left for it goes on
+        if (AvaloniaUiHosting.ReturnedUrl is { } returnedUrl) {
+            AvaloniaUiHosting.ReturnedUrl = null;
+            Dispatcher.UIThread.Post(() => _ = ShowDialog(new SignInDialog(this, returnedUrl), CancellationToken.None));
+        }
     }
 
     private async Task LoadAccount(CancellationToken cancellationToken)
@@ -998,6 +1004,7 @@ public partial class MainView : UserControl
             : _topLevel?.Launcher is { } launcher && await launcher.LaunchUriAsync(url).WaitAsync(cancellationToken);
     }
 
-    // whether a link can get anywhere from this device (VpnHoodApp.isExternalLinkUsable)
-    public static bool IsExternalLinkUsable => VhApp.Intents.IsWebBrowserSupported || VhApp.IsTvUi;
+    // Whether a link can get anywhere from here: the device's browser, a TV's code for a phone to scan, or the browser that this
+    // very page is in, whatever the device has
+    public static bool IsExternalLinkUsable => VhApp.Intents.IsWebBrowserSupported || VhApp.IsTvUi || VhApp.IsRemote;
 }

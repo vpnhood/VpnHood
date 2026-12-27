@@ -1,5 +1,6 @@
 using System.Buffers.Text;
 using System.Globalization;
+using System.Net;
 using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Text;
@@ -54,9 +55,18 @@ internal sealed class OpenIdCodeFlow(OpenIdCodeFlowState flowState)
 
     /// <summary>The page's address, for this sign-in.</summary>
     /// <param name="signInOptions">What the person chose: the page itself, one of its identity providers, or a new account.</param>
+    /// <param name="deviceAddress">
+    /// Where this device is in its network, as <c>192.168.1.23:51234</c>, for a page in the browser of another one, or
+    /// <see langword="null"/>.
+    /// </param>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
-    public async Task<Uri> CreatePageUri(ExternalSignInOptions signInOptions, CancellationToken cancellationToken)
+    public async Task<Uri> CreatePageUri(ExternalSignInOptions signInOptions, string? deviceAddress,
+        CancellationToken cancellationToken)
     {
+        // a device's verifier goes there too (GetDeviceProof)
+        if (deviceAddress != null && !flowState.CallbackUrl.StartsWith($"{flowState.Issuer.TrimEnd('/')}/", StringComparison.Ordinal))
+            throw new AuthenticationException("The sign-in's address for a device is another issuer's.");
+
         // both addresses are looked at first: a person never signs in at an issuer whose code could not be redeemed
         var configuration = await GetConfiguration(cancellationToken).Vhc();
         var endpoint = GetEndpoint(configuration, "authorization_endpoint");
@@ -86,6 +96,9 @@ internal sealed class OpenIdCodeFlow(OpenIdCodeFlowState flowState)
         if (signInOptions.IsSignUp)
             parameters["prompt"] = "create";
 
+        if (deviceAddress != null)
+            parameters["device"] = deviceAddress;
+
         // an endpoint may have a query of its own, which stays
         var query = string.Join('&', parameters.Select(x => $"{x.Key}={Uri.EscapeDataString(x.Value)}"));
         return new UriBuilder(endpoint) { Query = endpoint.Query.Length > 1 ? $"{endpoint.Query}&{query}" : query }.Uri;
@@ -110,6 +123,39 @@ internal sealed class OpenIdCodeFlow(OpenIdCodeFlowState flowState)
         var idToken = await Redeem(GetEndpoint(configuration, "token_endpoint"), code, cancellationToken).Vhc();
         ThrowIfOfAnother(idToken);
         return idToken;
+    }
+
+    /// <summary>
+    /// The ID token of a sign-in in the browser of another device, which brings no answer here: the issuer keeps it for whoever
+    /// has the verifier, and takes the sign-in's own state in the place of a code. It keeps none for a person who said no.
+    /// </summary>
+    public async Task<string> RedeemOnDevice(CancellationToken cancellationToken)
+    {
+        var configuration = await GetConfiguration(cancellationToken).Vhc();
+        var idToken = await Redeem(GetEndpoint(configuration, "token_endpoint"), flowState.State, cancellationToken).Vhc();
+        ThrowIfOfAnother(idToken);
+        return idToken;
+    }
+
+    /// <summary>
+    /// What a browser on another device goes on with at the page, for the challenge that it brought here: that it is at this device,
+    /// which alone has the verifier.
+    /// </summary>
+    public async Task<string> GetDeviceProof(string challenge, CancellationToken cancellationToken)
+    {
+        using var content = new FormUrlEncodedContent(new Dictionary<string, string> {
+            ["challenge"] = challenge,
+            ["code_verifier"] = flowState.Verifier
+        });
+
+        using var response = await HttpClient
+            .PostAsync(CreateSecureUri($"{flowState.CallbackUrl}/proof"), content, cancellationToken).Vhc();
+
+        if (!response.IsSuccessStatusCode)
+            throw new AuthenticationException($"The browser could not go on with the sign-in. StatusCode: {(int)response.StatusCode}");
+
+        var answer = await ReadJson(response, cancellationToken).Vhc();
+        return answer.GetProperty("device_proof").GetString() ?? throw new AuthenticationException("The sign-in's page gave no proof.");
     }
 
     private async Task<JsonElement> GetConfiguration(CancellationToken cancellationToken)
@@ -162,11 +208,23 @@ internal sealed class OpenIdCodeFlow(OpenIdCodeFlowState flowState)
         });
 
         using var response = await HttpClient.PostAsync(endpoint, content, cancellationToken).Vhc();
+        if (code == flowState.State && await IsNothingThere(response, cancellationToken).Vhc())
+            throw new UserCanceledException("The person did not let the app know their account.");
+
         if (!response.IsSuccessStatusCode)
             throw new AuthenticationException($"The sign-in could not be completed. StatusCode: {(int)response.StatusCode}");
 
         var answer = await ReadJson(response, cancellationToken).Vhc();
         return answer.GetProperty("id_token").GetString() ?? throw new AuthenticationException("The sign-in gave no ID token.");
+    }
+
+    // what the issuer says to a device whose person said no, and else only to one that comes too late
+    private static async Task<bool> IsNothingThere(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        return response.StatusCode == HttpStatusCode.BadRequest &&
+               response.Content.Headers.ContentType?.MediaType == "application/json" &&
+               (await ReadJson(response, cancellationToken).Vhc()).TryGetProperty("error", out var error) &&
+               error.GetString() == "invalid_grant";
     }
 
     // Its signature and its times are the portal's to check, which has the issuer's keys and a clock that is right. That it

@@ -22,4 +22,10 @@ internal class PortalAuthProvider
     /// back to the app, in their language.
     /// </summary>
     public Uri? SignedInUrl { get; init; }
+
+    /// <summary>
+    /// The page's redirect address for a device that is signed in with the browser of another one, as a TV with a paired phone's
+    /// (<see cref="Authentication.RemotePageProvider"/>), or <see langword="null"/> where the page has no way for that.
+    /// </summary>
+    public Uri? DeviceRedirectUrl { get; init; }
 }

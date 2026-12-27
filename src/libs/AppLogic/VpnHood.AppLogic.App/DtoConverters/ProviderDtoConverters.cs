@@ -73,7 +73,8 @@ internal static class ProviderDtoConverters
             Password = signInOptions.Password,
             TwoFactorCode = signInOptions.TwoFactorCode,
             IsSignUp = signInOptions.IsSignUp,
-            PageUrl = signInOptions.PageUrl
+            PageUrl = signInOptions.PageUrl,
+            ReturnUrl = signInOptions.ReturnUrl
         };
     }
 
@@ -89,11 +90,15 @@ internal static class ProviderDtoConverters
     public static SignInMethods ToAppDto(this ProviderAccounts.SignInMethods signInMethods)
     {
         return new SignInMethods {
-            Methods = signInMethods.Methods
-                .Select(x => new SignInMethod { ProviderId = x.ProviderId, IsPageOpenedByUi = x.IsPageOpenedByUi })
-                .ToArray(),
+            Methods = signInMethods.Methods.Select(x => x.ToAppDto()).ToArray(),
+            RemoteMethods = signInMethods.RemoteMethods.Select(x => x.ToAppDto()).ToArray(),
             SignUpUrl = signInMethods.SignUpUrl
         };
+    }
+
+    private static SignInMethod ToAppDto(this ProviderAccounts.SignInMethod signInMethod)
+    {
+        return new SignInMethod { ProviderId = signInMethod.ProviderId, IsPageOpenedByUi = signInMethod.IsPageOpenedByUi };
     }
 
     public static SignInState ToAppDto(this ProviderAccounts.SignInState state)

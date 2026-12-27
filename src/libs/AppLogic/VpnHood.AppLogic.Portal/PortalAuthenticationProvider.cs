@@ -265,13 +265,24 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
         var ownIds = ProviderIds.Where(x => IsOwnTaken(x, authProviders)).ToArray();
         var methods = ownIds.Select(x => new SignInMethod { ProviderId = x }).ToList();
 
-        if (authProviders?.Find(AuthProviders.OpenId) is { } page && FindExternalProvider(AuthProviders.OpenId) is { } pageProvider)
-            methods.AddRange(page.IdentityProviders
-                .Append(AuthProviders.OpenId)
+        var page = authProviders?.Find(AuthProviders.OpenId);
+        var pageIds = page?.IdentityProviders.Append(AuthProviders.OpenId).ToArray() ?? [];
+        if (FindExternalProvider(AuthProviders.OpenId) is { } pageProvider)
+            methods.AddRange(pageIds
                 .Except(ownIds)
                 .Select(x => new SignInMethod { ProviderId = x, IsPageOpenedByUi = pageProvider.IsPageOpenedByUi }));
 
-        return new SignInMethods { Methods = methods, SignUpUrl = authProviders?.SignUpUrl };
+        var signInMethods = new SignInMethods { Methods = methods, SignUpUrl = authProviders?.SignUpUrl };
+        if (page?.DeviceRedirectUrl == null)
+            return signInMethods;
+
+        // whoever is at another device's browser has their accounts there, also where this device has a sheet of the same provider
+        return signInMethods with {
+            RemoteMethods = ownIds.Except(pageIds)
+                .Select(x => new SignInMethod { ProviderId = x })
+                .Concat(pageIds.Select(x => new SignInMethod { ProviderId = x, IsPageOpenedByUi = true }))
+                .ToArray()
+        };
     }
 
     // whether the build signs a person in that way by itself, and the portal takes it
@@ -323,8 +334,12 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
     private async Task<SignInResult> ContinueSignInOnPage(Uri pageUrl, IUiContext? uiContext, CancellationToken cancellationToken)
     {
         using var credentialLock = await _credentialLock.LockAsync(cancellationToken).Vhc();
-        if (_externalSignIn is not { } externalSignIn || externalSignIn.PageUrl != pageUrl)
+        if (_externalSignIn is not { } externalSignIn || !externalSignIn.IsOf(pageUrl))
             throw new InvalidOperationException("The sign-in on that page is over.");
+
+        // the browser of another device brought a question of the page's here, and goes on there with the answer
+        if (await externalSignIn.TakeReturn(pageUrl, cancellationToken).Vhc() is { } nextUrl)
+            return new SignInResult { State = SignInState.PageRequired, PageUrl = nextUrl };
 
         return await WaitForExternalSignIn(externalSignIn, PageWaitTimeout, uiContext, cancellationToken).Vhc();
     }
@@ -349,7 +364,7 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
     }
 
     // By the build's own provider for what the person chose, where the portal takes it, else by the portal's page, where that has
-    // it.
+    // it; and for a person at the browser of another device by the page first, in that browser.
     private PortalExternalSignIn CreateExternalSignIn(PortalAuthProviders? authProviders, IUiContext? uiContext,
         SignInOptions signInOptions)
     {
@@ -357,6 +372,8 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
         var isOwn = IsOwnTaken(providerId, authProviders);
         var page = authProviders?.Find(AuthProviders.OpenId);
         var isOnPage = page != null && (providerId == AuthProviders.OpenId || page.IdentityProviders.Contains(providerId));
+        if (isOnPage && signInOptions.ReturnUrl is { } returnUrl && page?.DeviceRedirectUrl is { } deviceRedirectUrl)
+            return new PortalExternalSignIn(new RemotePageProvider(deviceRedirectUrl, returnUrl), uiContext, signInOptions, page);
 
         var provider = isOwn ? FindExternalProvider(providerId) : isOnPage ? FindExternalProvider(AuthProviders.OpenId) : null;
         if (provider == null)

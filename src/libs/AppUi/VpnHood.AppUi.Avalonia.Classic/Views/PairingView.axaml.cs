@@ -23,6 +23,10 @@ public partial class PairingView : UserControl, IPage, IDisposable
     private bool _isRefreshFailing;
     private bool _disposed;
 
+    // what the page was opened for, and who was signed in then: a sign-in from the phone shows in its place (ShowHint)
+    private readonly string? _hint;
+    private readonly string? _userId = VhApp.Account?.UserId;
+
     // the start's failure, shown until the host has an address: one that bound nothing binds by itself once it can
     private string? _startError;
 
@@ -34,14 +38,14 @@ public partial class PairingView : UserControl, IPage, IDisposable
     public PairingView(MainView host, string? hint = null)
     {
         _host = host;
+        _hint = hint;
         InitializeComponent();
         _timer = new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background,
             (_, _) => _ = Refresh(CancellationToken.None));
         RemoteAccessDescText.Text = Strings.Current.RemoteAccessDesc(VhApp.Descriptor.AppName);
         LocalNetworkText.Text = Strings.Current.RemoteAccessLocalNetworkNotAllowed(VhApp.Descriptor.AppName);
         AddressText.Text = Strings.Current.RemoteAccessStarting;
-        HintText.Text = hint;
-        HintText.IsVisible = hint != null;
+        ShowHint();
     }
 
     public void FocusDefault()
@@ -126,9 +130,20 @@ public partial class PairingView : UserControl, IPage, IDisposable
         AddressText.Text = url == null
             ? _startError ?? Strings.Current.RemoteAccessStarting
             : string.Join("\n", state.Urls.Select(x => x.AbsoluteUri));
+        ShowHint();
         ConnectedText.Text = state.ConnectedDevices.Length == 0
             ? Strings.Current.RemoteAccessNoDevice
             : Strings.Current.RemoteAccessConnectedFrom(string.Join(", ", state.ConnectedDevices.Select(x => x.ToString())));
+    }
+
+    // where to do it on the phone, and then whose account the phone put on this device
+    private void ShowHint()
+    {
+        HintText.Text = VhApp.Account is { Email: { } email } account && account.UserId != _userId
+            ? Strings.Current.SignedInAsX(email)
+            : _hint;
+
+        HintText.IsVisible = HintText.Text != null;
     }
 
     // the system's question, or the app's settings page where it no longer asks; the page shows the address once the

@@ -1,17 +1,22 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using VpnHood.AppHosting.Avalonia;
 using VpnHood.AppLogic.Abstractions.Accounts;
+using VpnHood.AppLogic.Api.WebHost;
 using VpnHood.AppLogic.App.Utils;
+using VpnHood.AppLogic.Test;
 using VpnHood.AppLogic.Test.Providers;
 using VpnHood.AppUi.Avalonia.Classic.Controls;
 using VpnHood.AppUi.Avalonia.Classic.Views;
 using VpnHood.AppUi.Avalonia.Classic.Views.Dialogs;
 using VpnHood.AppUi.Common;
 using VpnHood.AppUi.Test.Providers;
+using ApiSignInOptions = VpnHood.AppLogic.Api.Accounts.SignInOptions;
 
 namespace VpnHood.AppUi.Test.Tests;
 
@@ -160,7 +165,169 @@ public class SignInDialogTest : UiTestBase
         });
     }
 
-    // A TV has no browser for the page: an account is made on the phone, by the address in a QR code, and the password that
+    // A TV leads with what needs no typing: its store's own sign-in, where it has one, and its phone, with the same page as every
+    // other device has. The form is a step away
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public Task A_TV_leads_with_its_phone(bool hasGoogle)
+    {
+        return RunUi(async () => {
+            var host = await StartSignIn(CreateTvMethods(hasGoogle), hasGoogle, isTv: true);
+            var dialog = await OpenDialog(host);
+            await SettleUntil(() => dialog.SignUpButton.IsVisible, "No account can be made.");
+            Assert.IsTrue(dialog.StartStep.IsVisible);
+            Assert.IsTrue(dialog.PhoneButton.IsVisible);
+            Assert.AreEqual(!hasGoogle, dialog.PhoneButton.Classes.Contains("btn-main"));
+            Assert.AreEqual(hasGoogle, dialog.PhoneButton.Classes.Contains("btn-secondary"));
+
+            // the ring is on the first of them
+            var first = hasGoogle ? dialog.StartProviders.Children.Single() : dialog.PhoneButton;
+            Assert.IsTrue(first.IsKeyboardFocusWithin, "The remote's ring is elsewhere.");
+
+            Click(dialog.EmailButton);
+            Assert.IsTrue(dialog.PasswordStep.IsVisible);
+            Assert.IsTrue(dialog.EmailBox.IsFocused);
+        });
+    }
+
+    // with nothing but the remote's arrows
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public Task A_TVs_remote_reaches_every_way(bool hasGoogle)
+    {
+        return RunUi(async () => {
+            var host = await StartSignIn(CreateTvMethods(hasGoogle), hasGoogle, isTv: true);
+            var dialog = await OpenDialog(host);
+            await SettleUntil(() => dialog.SignUpButton.IsVisible, "No account can be made.");
+            var window = TopLevel.GetTopLevel(dialog) ?? throw new InvalidOperationException("The dialog is not shown.");
+            Control[] ways = hasGoogle
+                ? [dialog.StartProviders.Children.Single(), dialog.PhoneButton, dialog.EmailButton, dialog.SignUpButton, dialog.CancelButton]
+                : [dialog.PhoneButton, dialog.EmailButton, dialog.SignUpButton, dialog.CancelButton];
+
+            foreach (var (index, way) in ways.Index()) {
+                Assert.IsTrue(way.IsKeyboardFocusWithin, $"The ring is not on {way.Name ?? "the store's button"}, the way {index}.");
+                window.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+                Settle();
+            }
+        });
+    }
+
+    // both lead to the one code on the TV, whose page on the phone has all the ways in, and where an account is made
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public Task A_TVs_phone_signs_in_and_makes_an_account(bool isSignUp)
+    {
+        return RunUi(async () => {
+            var host = await StartSignIn(CreateTvMethods(), isTv: true);
+            var dialog = await OpenDialog(host);
+            await SettleUntil(() => dialog.SignUpButton.IsVisible, "No account can be made.");
+            Click(isSignUp ? dialog.SignUpButton : dialog.PhoneButton);
+            await SettleUntil(() => dialog.Result.IsCompleted, "The dialog stays.");
+            var pairingView = Assert.IsInstanceOfType<PairingView>(host.CurrentPage);
+            Assert.AreEqual(Strings.Current.RemoteAccessHintSignIn, pairingView.HintText.Text);
+
+            // the TV says at once whose account the phone put on it
+            _accountProvider.Account = new Account { UserId = Guid.Empty.ToString(), Email = "someone@example.com" };
+            await VhApp.Api.Account.SignIn(new ApiSignInOptions { ProviderId = AuthProviders.Password }, TestCt);
+            await SettleUntil(() => pairingView.HintText.Text == Strings.Current.SignedInAsX("someone@example.com"),
+                "The TV does not say who is signed in.");
+        });
+    }
+
+    // Its keyboard would cover the ways in beneath the form: it stays down until the person chose to type
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public Task A_phones_keyboard_waits_for_a_person_who_types(bool hasGoogle)
+    {
+        return RunUi(async () => {
+            var host = await StartSignIn(CreatePhoneMethods(), hasGoogle, isRemote: true);
+            var dialog = await OpenDialog(host);
+            if (hasGoogle)
+                Click(dialog.EmailButton);
+
+            await SettleUntil(() => dialog.PasswordStep.IsKeyboardFocusWithin || dialog.CancelButton.IsFocused, "Nothing has the focus.");
+            Assert.IsTrue(dialog.PasswordStep.IsVisible);
+            Assert.AreEqual(hasGoogle, dialog.EmailBox.IsFocused);
+        });
+    }
+
+    // On the phone that is paired with a TV the page takes the place of the TV's own page, also for the button of the TV's store,
+    // whose sheet would open on the TV
+    [TestMethod]
+    [DataRow("openid")]
+    [DataRow("apple")]
+    [DataRow("google")]
+    public Task A_phones_browser_leaves_for_the_page(string providerId)
+    {
+        return RunUi(async () => {
+            var host = await StartSignIn(CreatePhoneMethods(), hasGoogle: true, isRemote: true);
+            Uri? leftForUrl = null;
+            AvaloniaUiHosting.LeavePage = url => leftForUrl = url;
+            try {
+                var dialog = await OpenDialog(host);
+                await SettleUntil(() => dialog.WebButton.IsVisible, "The page is not offered.");
+                Click(providerId == AuthProviders.OpenId
+                    ? dialog.WebButton
+                    : dialog.StartProviders.Children.OfType<SignInProviderButton>().Single(x => x.ProviderId == providerId));
+
+                await SettleUntil(() => leftForUrl != null, "The browser stays.");
+                Assert.AreEqual(TestAuthenticationProvider.PageUrl, leftForUrl);
+                Assert.AreEqual(providerId, Provider.SignInCalls.Single().ProviderId);
+
+                // till then nothing is said of a page in another window, and the way out stays, as for whoever comes Back
+                Assert.IsTrue(dialog.WebStep.IsVisible);
+                Assert.IsFalse(dialog.WebDescription.IsVisible);
+                Assert.IsFalse(dialog.Result.IsCompleted);
+                Click(dialog.CancelButton);
+                await SettleUntil(() => dialog.Result.IsCompleted, "The dialog stays.");
+            }
+            finally {
+                AvaloniaUiHosting.LeavePage = null;
+            }
+        });
+    }
+
+    // The page leads the browser back to a new page of the UI, which opens the dialog where the one before had left, once: with who
+    // is signed in, or the choice again and what went wrong
+    [TestMethod]
+    [DataRow("signed in")]
+    [DataRow("said no")]
+    [DataRow("failed")]
+    public Task A_phones_browser_that_is_back_goes_on_in_the_dialog(string what)
+    {
+        return RunUi(async () => {
+            var returnedUrl = new Uri("http://192.168.1.23:51234/sign-in-return?state=a-state");
+            AvaloniaUiHosting.ReturnedUrl = returnedUrl;
+            var host = await StartSignIn(CreatePhoneMethods(), isRemote: true);
+            await SettleUntil(() => host.DialogContent.Content is SignInDialog, "The dialog does not open.");
+            Assert.IsNull(AvaloniaUiHosting.ReturnedUrl);
+            var dialog = Assert.IsInstanceOfType<SignInDialog>(host.DialogContent.Content);
+            Assert.IsTrue(dialog.WebStep.IsVisible);
+            await SettleUntil(() => Provider.SignInCalls.Count > 0, "The sign-in does not go on.");
+            Assert.AreEqual((AuthProviders.OpenId, returnedUrl), (Provider.SignInCalls.Single().ProviderId, Provider.SignInCalls.Single().PageUrl));
+
+            if (what == "signed in") {
+                Provider.PageAnswer.SetResult();
+                await SettleUntil(() => dialog.Result.IsCompleted, "The dialog stays after the sign-in.");
+                Assert.IsNotNull(VhApp.Account);
+                return;
+            }
+
+            Provider.PageAnswer.SetException(what == "failed"
+                ? new InvalidOperationException("The page's answer is no good.")
+                : new OperationCanceledException("The person said no."));
+
+            await SettleUntil(() => dialog.PasswordStep.IsVisible, "The dialog does not go back.");
+            Assert.AreEqual(what == "failed" ? "The page's answer is no good." : null, dialog.WebError.IsVisible ? dialog.WebError.Text : null);
+            await SettleUntil(() => dialog.WebButton.IsVisible, "The page is not offered again.");
+        });
+    }
+
+    // Where the page has no way back to a TV, an account is made on the website, by the address in a QR code, and the password that
     // it was given is typed here
     [TestMethod]
     public Task A_TV_shows_where_an_account_is_made()
@@ -199,6 +366,23 @@ public class SignInDialogTest : UiTestBase
         });
     }
 
+    // a TV's own, and its phone's
+    private static SignInMethods CreateTvMethods(bool hasGoogle = false)
+    {
+        return CreateMethods(hasGoogle, isPageOpenedByUi: true) with {
+            Methods = (hasGoogle ? [AuthProviders.Google, AuthProviders.Password] : new[] { AuthProviders.Password })
+                .Select(x => new SignInMethod { ProviderId = x })
+                .ToArray(),
+            RemoteMethods = CreatePhoneMethods().Methods
+        };
+    }
+
+    // what a TV's web host tells the phone: the page has all the providers, whatever the TV has by itself
+    private static SignInMethods CreatePhoneMethods()
+    {
+        return CreateMethods(isPageOpenedByUi: true);
+    }
+
     // the build's own ways, as the account website takes them, then its page's, and the page itself
     private static SignInMethods CreateMethods(bool hasGoogle = false, bool isPageOpenedByUi = false)
     {
@@ -213,11 +397,16 @@ public class SignInDialogTest : UiTestBase
     }
 
     private Task<MainView> StartSignIn(SignInMethods? signInMethods, bool hasGoogle = false, bool isTv = false,
-        string? cultureCode = null)
+        bool isRemote = false, string? cultureCode = null)
     {
         Provider.ProviderIds = hasGoogle ? [AuthProviders.Google, AuthProviders.Password] : [AuthProviders.Password];
         Provider.SignInMethods = signInMethods;
-        var app = CreateApp(x => x.AccountProvider = _accountProvider);
+        var app = CreateApp(x => {
+            x.AccountProvider = _accountProvider;
+            x.WebHostFactory = new VpnHoodAppWebHostFactory();
+            x.WebRootZipAsset = TestAppHelper.CreateWebRootZip("sign-in-dialog-test");
+        });
+
         ImportProfile(app);
         if (isTv)
             app.UserSettings.DebugData1 = DebugCommands.TvMode;
@@ -225,7 +414,7 @@ public class SignInDialogTest : UiTestBase
         if (cultureCode != null)
             app.UserSettings.CultureCode = cultureCode;
 
-        return StartUi();
+        return StartUi(isRemote ? RemoteAppApi.CreateApi(app.Api) : null);
     }
 
     private async Task<SignInDialog> OpenDialog(MainView host)

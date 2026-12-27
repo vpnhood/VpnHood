@@ -33,7 +33,7 @@ public sealed class DesktopWebAuthenticationProvider : IAuthenticationExternalPr
     {
         using var pageListener = new LoopbackPageListener();
         var flow = OpenIdCodeFlow.Create(signInOptions, pageListener.CallbackUri);
-        var pageUri = await flow.CreatePageUri(signInOptions, cancellationToken).Vhc();
+        var pageUri = await flow.CreatePageUri(signInOptions, deviceAddress: null, cancellationToken).Vhc();
         pageListener.Start(flow.IsAnswer, signInOptions.SignedInUrl);
         signInOptions.OpenPage(pageUri);
 

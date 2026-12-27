@@ -13,7 +13,9 @@ namespace VpnHood.AppLogic.Portal.Authentication;
 internal sealed class PortalExternalSignIn : IDisposable
 {
     private readonly CancellationTokenSource _abandonCts = new();
+    private readonly CancellationToken _abandonToken;
     private readonly TaskCompletionSource<Uri> _pageUrl = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly RemotePageProvider? _remotePage;
     private bool _disposed;
 
     // The provider begins as it is first waited for: whoever may end the sign-in knows of it before its person sees anything
@@ -36,7 +38,8 @@ internal sealed class PortalExternalSignIn : IDisposable
         PortalAuthProvider? settings)
     {
         ProviderId = provider.ProviderId;
-        var abandonToken = _abandonCts.Token;
+        _remotePage = provider as RemotePageProvider;
+        _abandonToken = _abandonCts.Token;
         _idToken = new Lazy<Task<string>>(() => SignIn(provider, uiContext, new ExternalSignInOptions {
             ProviderId = signInOptions.ProviderId,
             IsSignUp = signInOptions.IsSignUp,
@@ -45,7 +48,29 @@ internal sealed class PortalExternalSignIn : IDisposable
             Scope = settings?.Scope,
             SignedInUrl = settings?.SignedInUrl,
             OpenPage = pageUrl => _pageUrl.TrySetResult(pageUrl)
-        }, abandonToken));
+        }, _abandonToken));
+    }
+
+    /// <summary>
+    /// Whether a call that goes on with a sign-in means this one: by its page, or by the address that the browser of another device
+    /// came back to.
+    /// </summary>
+    public bool IsOf(Uri pageUrl)
+    {
+        return PageUrl == pageUrl || _remotePage?.IsReturn(pageUrl) == true;
+    }
+
+    /// <summary>
+    /// Takes the address that the browser of another device came back to, and gives where it goes on to; <see langword="null"/>
+    /// where there is nothing more for a browser to do, as in any other sign-in.
+    /// </summary>
+    public async Task<Uri?> TakeReturn(Uri pageUrl, CancellationToken cancellationToken)
+    {
+        if (_remotePage?.IsReturn(pageUrl) != true)
+            return null;
+
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _abandonToken);
+        return await _remotePage.TakeReturn(pageUrl, linkedCts.Token).Vhc();
     }
 
     /// <summary>

@@ -1169,19 +1169,26 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     }
 
     // Another provider's than the store's, which the dialog waits for: the account website's page, or an identity provider's
-    // sign-in by way of it. The cancel ends the sign-in.
-    public async Task SignInWithProvider(string providerId, bool isSignUp, CancellationToken cancellationToken)
+    // sign-in by way of it; begun here, or by an earlier page of this UI's that had left for that one. The cancel ends the sign-in.
+    public async Task SignInWithProvider(SignInOptions signInOptions, CancellationToken cancellationToken)
     {
         var host = Host ?? throw new InvalidOperationException("The main view is not attached.");
-        await SignInOutsideForm(host, new SignInOptions { ProviderId = providerId, IsSignUp = isSignUp }, cancellationToken);
+        await SignInOutsideForm(host, signInOptions, cancellationToken);
         await AfterSignedIn(false, cancellationToken);
     }
 
     // The app has its provider's sheet or page over itself, and answers once it is done; but on a computer the page opens in
     // the browser from here, and each wait for it lasts a minute (SignInState.PageRequired), by the address of this very page.
+    // In the browser of another device, as a paired phone's, the page takes this one's place, and leads back to a new one
+    // (AvaloniaUiHosting.ReturnedUrl).
     private static async Task SignInOutsideForm(MainView host, SignInOptions signInOptions, CancellationToken cancellationToken)
     {
         var result = await VhApp.Api.Account.SignIn(signInOptions, cancellationToken);
+        if (result.PageUrl != null && VhApp.IsRemote && AvaloniaUiHosting.LeavePage is { } leavePage) {
+            leavePage(result.PageUrl);
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+        }
+
         if (result.PageUrl is { } pageUrl && !await host.TryOpenInBrowser(pageUrl, cancellationToken))
             throw new Exception(Strings.Current.BrowserNotOpenedMsg);
 

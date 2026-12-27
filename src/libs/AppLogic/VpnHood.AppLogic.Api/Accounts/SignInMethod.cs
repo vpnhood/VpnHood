@@ -10,8 +10,9 @@ public record SignInMethod
     public required string ProviderId { get; init; }
 
     /// <summary>
-    /// Gets a value indicating whether the UI opens its page (<see cref="SignInState.PageRequired"/>), which answers on the app's
-    /// own device: the app's web host offers it to no UI elsewhere. The default is <see langword="false"/>.
+    /// Gets a value indicating whether the UI opens its page (<see cref="SignInState.PageRequired"/>), in the browser of the app's own
+    /// device, or, as one of <see cref="SignInMethods.RemoteMethods"/>, in the browser that the UI is in. The default is
+    /// <see langword="false"/>.
     /// </summary>
     public bool IsPageOpenedByUi { get; init; }
 }

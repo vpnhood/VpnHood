@@ -72,7 +72,7 @@ public abstract class WebAuthenticationProvider(Storage? storage) : IAuthenticat
     public async Task<string> SignIn(IUiContext? uiContext, ExternalSignInOptions signInOptions, CancellationToken cancellationToken)
     {
         var flow = OpenIdCodeFlow.Create(signInOptions, CallbackUri);
-        var pageUri = await flow.CreatePageUri(signInOptions, cancellationToken).Vhc();
+        var pageUri = await flow.CreatePageUri(signInOptions, deviceAddress: null, cancellationToken).Vhc();
 
         // until the page is done with: a process that ends meanwhile leaves it for the next
         storage?.Write(FlowFileName, JsonSerializer.Serialize(flow.FlowState));

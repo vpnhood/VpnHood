@@ -7,6 +7,7 @@ using VpnHood.AppHosting.Avalonia;
 using VpnHood.AppUi.Avalonia.Classic.Controls;
 using VpnHood.AppUi.Avalonia.Classic.Helpers;
 using VpnHood.AppLogic.Api.Accounts;
+using VpnHood.AppLogic.Api.App;
 using VpnHood.Net.Toolkit.ApiClients;
 using VpnHood.Net.Toolkit.Logging;
 
@@ -17,40 +18,53 @@ public partial class SignInDialog : DialogBase
     private readonly MainView _host;
     private readonly string? _primaryProviderId = VhApp.PrimaryProviderId;
     private readonly CancellationTokenSource _providerSignInCts = new();
+    private readonly bool _hasChoice; // whether it opens on what needs no typing, the form a step away
     private bool _isWorking;
     private bool _isPasswordResetAsked;
+    private bool _isPrimaryOnPage; // where this UI opens the page, as in the browser of a TV's phone
+    private bool _isSignUpOnPhone; // a TV's
     private Uri? _passwordResetUrl;
     private Uri? _signUpUrl;
 
-    public SignInDialog(MainView host)
+    // returnedUrl: the address by which the page of a sign-in led the browser back here, which this dialog goes on with
+    public SignInDialog(MainView host, Uri? returnedUrl = null)
     {
         _host = host;
         InitializeComponent();
         var s = Strings.Current;
 
+        StartProviders.IsVisible = _primaryProviderId != null;
         if (_primaryProviderId != null)
             StartProviders.Children.Add(CreateProviderButton(_primaryProviderId, OnPrimaryClick));
 
+        // a TV types with a remote: its phone can do all of it instead
+        PhoneButton.IsVisible = VhApp.IsTvUi;
+        PhoneButton.Classes.Add(_primaryProviderId != null ? "btn-secondary" : "btn-main");
+
         // the email form a step away
+        _hasChoice = _primaryProviderId != null || VhApp.IsTvUi;
         var hasPassword = VhApp.HasPasswordSignIn;
-        OrRow.IsVisible = _primaryProviderId != null && hasPassword;
+        OrRow.IsVisible = _hasChoice && hasPassword;
         EmailButton.IsVisible = hasPassword;
         EmailScopeHint.IsVisible = EmailButton.IsVisible;
 
-        PasswordTitle.Text = _primaryProviderId != null ? s.SignInWithEmail : s.SignIn;
+        PasswordTitle.Text = _hasChoice ? s.SignInWithEmail : s.SignIn;
         EmailBox.PlaceholderText = s.Email;
         PasswordBox.PlaceholderText = s.Password;
         CodeBox.PlaceholderText = s.TwoFactorCode;
-        // a TV types with a remote: its phone can type the same form instead
-        PhoneLink.IsVisible = VhApp.IsTvUi;
+        WebTitle.Text = VhApp.IsRemote ? s.SignIn : s.ContinueInBrowserTitle;
+        WebDescription.IsVisible = !VhApp.IsRemote;
 
         // however the dialog goes, nobody waits for a provider's page after it
         Closed += (_, _) => _providerSignInCts.Cancel();
         _ = ShowMethodsWhenAvailable(CancellationToken.None);
 
-        // with no identity provider to choose, the dialog opens on the form itself
-        if (_primaryProviderId == null)
+        // with nothing to choose, the dialog opens on the form itself
+        if (!_hasChoice)
             ShowStep(PasswordStep);
+
+        if (returnedUrl != null)
+            _ = SignInWithProvider(new SignInOptions { ProviderId = AuthProviders.OpenId, PageUrl = returnedUrl });
     }
 
     private static SignInProviderButton CreateProviderButton(string providerId, EventHandler<RoutedEventArgs> clickHandler)
@@ -75,11 +89,12 @@ public partial class SignInDialog : DialogBase
 
     public override void FocusDefault()
     {
-        if (StartStep.IsVisible) StartProviders.Children[0].LandFocus();
+        if (StartStep.IsVisible) (StartProviders.Children.FirstOrDefault() ?? PhoneButton).LandFocus();
         else if (PasswordStep.IsVisible) {
-            // a TV's empty form opens on its phone link: a box would bring the TV's keyboard up at once
-            if (PhoneLink.IsVisible && string.IsNullOrEmpty(EmailBox.Text)) PhoneLink.LandFocus();
-            else EmailBox.LandFocus();
+            // A phone's keyboard would come up over the ways in beneath the form, for a person who hasn't said yet that they want
+            // to type. A browser on another device is most often a phone's
+            var isOnPhone = VhApp.IsRemote || VhApp.Descriptor.OsType is AppOsType.Android or AppOsType.Ios;
+            (isOnPhone && !_hasChoice ? (Control)CancelButton : EmailBox).LandFocus();
         }
         else if (ChallengeStep.IsVisible) CodeBox.LandFocus();
         else if (WebStep.IsVisible) CancelButton.LandFocus();
@@ -118,9 +133,11 @@ public partial class SignInDialog : DialogBase
 
             FormProviders.IsVisible = FormProviders.Children.OfType<SignInProviderButton>().Any();
             WebButton.IsVisible = providerIds.Contains(AuthProviders.OpenId);
+            _isPrimaryOnPage = signInMethods.Methods.Any(x => x.ProviderId == _primaryProviderId && x.IsPageOpenedByUi);
 
             // the page that can't answer the app here is still where an account is made
             _signUpUrl = signInMethods.SignUpUrl;
+            _isSignUpOnPhone = VhApp.IsTvUi && signInMethods.RemoteMethods.Any(x => x.ProviderId == AuthProviders.OpenId);
             SignUpButton.IsVisible = _signUpUrl != null && (WebButton.IsVisible || MainView.IsExternalLinkUsable);
             ShowWebOptions();
         }
@@ -156,6 +173,11 @@ public partial class SignInDialog : DialogBase
     private async void OnPrimaryClick(object? sender, RoutedEventArgs e)
     {
         try {
+            if (_isPrimaryOnPage && _primaryProviderId != null) {
+                await SignInWithProvider(new SignInOptions { ProviderId = _primaryProviderId });
+                return;
+            }
+
             Close();
             try {
                 await _host.ViewModel.SignIn(onPurchase: false, CancellationToken.None);
@@ -173,7 +195,7 @@ public partial class SignInDialog : DialogBase
     {
         try {
             if (sender is SignInProviderButton button)
-                await SignInWithProvider(button.ProviderId, isSignUp: false);
+                await SignInWithProvider(new SignInOptions { ProviderId = button.ProviderId });
         }
         catch (Exception ex) {
             await this.ReportError(ex, CancellationToken.None);
@@ -183,20 +205,22 @@ public partial class SignInDialog : DialogBase
     private async void OnWebClick(object? sender, RoutedEventArgs e)
     {
         try {
-            await SignInWithProvider(AuthProviders.OpenId, isSignUp: false);
+            await SignInWithProvider(new SignInOptions { ProviderId = AuthProviders.OpenId });
         }
         catch (Exception ex) {
             await this.ReportError(ex, CancellationToken.None);
         }
     }
 
-    // A new account is signed in at once where the page can answer the app. Elsewhere, as on a TV, it is made on the phone,
-    // and its email and password are typed here
+    // A new account is signed in at once where the page can answer the app, as in the browser of a TV's phone. Where it can't,
+    // the account is made on the website, and its email and password are typed here
     private async void OnSignUpClick(object? sender, RoutedEventArgs e)
     {
         try {
             if (WebButton.IsVisible)
-                await SignInWithProvider(AuthProviders.OpenId, isSignUp: true);
+                await SignInWithProvider(new SignInOptions { ProviderId = AuthProviders.OpenId, IsSignUp = true });
+            else if (_isSignUpOnPhone)
+                ShowPairing();
             else if (_signUpUrl is { } url)
                 await _host.OpenLink(url, Strings.Current.CreateAccount, CancellationToken.None);
         }
@@ -205,8 +229,13 @@ public partial class SignInDialog : DialogBase
         }
     }
 
-    // the phone is the TV's keyboard: the pairing page takes this dialog's place
     private void OnPhoneClick(object? sender, RoutedEventArgs e)
+    {
+        ShowPairing();
+    }
+
+    // the phone does it all, for the TV: the pairing page takes this dialog's place
+    private void ShowPairing()
     {
         Close();
         _host.Navigate(new PairingView(_host, Strings.Current.RemoteAccessHintSignIn));
@@ -289,12 +318,12 @@ public partial class SignInDialog : DialogBase
     }
 
     // The dialog stays until the page has answered: whoever closes the page is back at the choice
-    private async Task SignInWithProvider(string providerId, bool isSignUp)
+    private async Task SignInWithProvider(SignInOptions signInOptions)
     {
         Control step = StartStep.IsVisible ? StartStep : PasswordStep;
         ShowStep(WebStep);
         try {
-            await _host.ViewModel.SignInWithProvider(providerId, isSignUp, _providerSignInCts.Token);
+            await _host.ViewModel.SignInWithProvider(signInOptions, _providerSignInCts.Token);
             Close(true);
         }
         catch (Exception ex) {

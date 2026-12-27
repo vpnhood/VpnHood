@@ -31,7 +31,15 @@ public record SignInOptions
 
     /// <summary>
     /// Gets the page that is open for the sign-in that this call goes on with, as its first call's result named it
-    /// (<see cref="SignInResult.PageUrl"/>): the call waits for the page's answer. <see langword="null"/> begins a new sign-in.
+    /// (<see cref="SignInResult.PageUrl"/>): the call waits for the page's answer. For a sign-in with a <see cref="ReturnUrl"/> it
+    /// is the address that the browser came back to. <see langword="null"/> begins a new sign-in.
     /// </summary>
     public Uri? PageUrl { get; init; }
+
+    /// <summary>
+    /// Gets the UI's own page, for a UI in the browser of another device, as a paired phone's: a page that the sign-in needs opens in
+    /// that very browser (<see cref="SignInState.PageRequired"/>), and leads back to an address beside this one. The default is
+    /// <see langword="null"/>, for a UI on the app's own device.
+    /// </summary>
+    public Uri? ReturnUrl { get; init; }
 }

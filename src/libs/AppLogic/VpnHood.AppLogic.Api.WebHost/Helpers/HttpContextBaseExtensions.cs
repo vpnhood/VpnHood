@@ -3,7 +3,9 @@ using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using VpnHood.Net.Toolkit.Extensions;
+using VpnHood.Net.Toolkit.Logging;
 using WatsonWebserver.Core;
 
 namespace VpnHood.AppLogic.Api.WebHost.Helpers;
@@ -84,37 +86,39 @@ internal static class HttpContextBaseExtensions
             }
         }
 
-        public async Task SendNoContent()
+        public Task SendNoContent()
         {
-            ctx.Response.StatusCode = (int)HttpStatusCode.NoContent;
-            await ctx.Response.Send(ctx.Token).Vhc();
+            return ctx.SendStatus(HttpStatusCode.NoContent);
         }
 
         public Task SendNotFound()
         {
-            ctx.Response.StatusCode = (int)HttpStatusCode.NotFound;
-            return ctx.Response.Send(ctx.Token);
+            return ctx.SendStatus(HttpStatusCode.NotFound);
         }
 
-        public async Task SendPlainText(string text, int statusCode = 200)
+        // an answer without a body, as a redirect
+        public Task SendStatus(HttpStatusCode statusCode)
+        {
+            ctx.Response.StatusCode = (int)statusCode;
+            return WaitForSend(ctx, ctx.Response.Send(ctx.Token));
+        }
+
+        public Task SendPlainText(string text, int statusCode = 200)
         {
             ctx.Response.StatusCode = statusCode;
             ctx.Response.ContentType = "text/plain";
-            await ctx.Response.Send(text, ctx.Token).Vhc();
+            return WaitForSend(ctx, ctx.Response.Send(text, ctx.Token));
         }
 
-        public async Task SendJson(object? data, int statusCode = 200)
+        public Task SendJson(object? data, int statusCode = 200)
         {
-            if (data is null) {
-                ctx.Response.StatusCode = (int)HttpStatusCode.NoContent;
-                await ctx.Response.Send(ctx.Token).Vhc();
-                return;
-            }
+            if (data is null)
+                return ctx.SendNoContent();
 
             var json = JsonSerializer.Serialize(data, JsonOptions);
             ctx.Response.StatusCode = statusCode;
             ctx.Response.ContentType = "application/json";
-            await ctx.Response.Send(json, ctx.Token).Vhc();
+            return WaitForSend(ctx, ctx.Response.Send(json, ctx.Token));
         }
 
         public T ReadJson<T>()
@@ -156,6 +160,18 @@ internal static class HttpContextBaseExtensions
             catch (Exception ex) {
                 throw new InvalidOperationException($"Error reading JSON for {typeof(T).Name}: {ex.Message}", ex);
             }
+        }
+    }
+
+    // Whoever asked may be gone before the answer, as a window whose person gave up a sign-in. The web server learns of it only as it
+    // writes, and closes the connection itself: no failure of the app's.
+    private static async Task WaitForSend(HttpContextBase ctx, Task send)
+    {
+        try {
+            await send.Vhc();
+        }
+        catch (IOException ex) {
+            VhLogger.Instance.LogDebug(ex, "The caller was gone before its answer. Path: {Path}", ctx.Request.Url.RawWithoutQuery);
         }
     }
 

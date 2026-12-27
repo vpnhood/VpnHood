@@ -578,6 +578,9 @@ public class WebServerTest : TestAppBase
         await remote.EnsureStarted(TestCt);
         await AssertEqualsWait("127.0.0.1", () => UrlHosts(remote), "The host did not take the LAN.");
 
+        // a debug app starts the host by itself too, whose read may come last, and would be the one held
+        await AssertEqualsWait(2, () => lan.ReadCount, "The app did not start the host.");
+
         // a watchdog's tick, whose read is held while the LAN moves to B and a start binds it
         var staleRead = lan.HoldNextRead();
         var tick = remote.WatchdogTick(TestCt);

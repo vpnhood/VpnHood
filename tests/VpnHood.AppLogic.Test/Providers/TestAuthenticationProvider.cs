@@ -79,6 +79,11 @@ internal class TestAuthenticationProvider : IAuthenticationProvider
     /// <summary>The page's address, which a UI that opens the page itself is given.</summary>
     public static Uri PageUrl { get; } = new("https://shop.example/signin/connect/authorize?state=test");
 
+    /// <summary>
+    /// The page with the app's answer to what it asked by a browser of another device, or null where the app has no answer.
+    /// </summary>
+    public Uri? AnsweredPageUrl { get; set; }
+
     /// <summary>The sign-ins that were asked for, in their order.</summary>
     public IReadOnlyList<SignInOptions> SignInCalls => _signInCalls.ToArray();
     private readonly List<SignInOptions> _signInCalls = [];
@@ -104,10 +109,16 @@ internal class TestAuthenticationProvider : IAuthenticationProvider
         CancellationToken cancellationToken)
     {
         _signInCalls.Add(signInOptions);
-        if (!ProviderIds.Contains(signInOptions.ProviderId)) {
+        var methods = signInOptions.ReturnUrl != null ? SignInMethods?.RemoteMethods : SignInMethods?.Methods;
+        var isPageOpenedByUi = methods?.Any(x => x.ProviderId == signInOptions.ProviderId && x.IsPageOpenedByUi) == true;
+        if (isPageOpenedByUi || !ProviderIds.Contains(signInOptions.ProviderId)) {
+            if (signInOptions.PageUrl?.Query.Contains("challenge=") == true)
+                return AnsweredPageUrl != null
+                    ? new SignInResult { State = SignInState.PageRequired, PageUrl = AnsweredPageUrl }
+                    : throw new InvalidOperationException("The sign-in on that page is over.");
+
             // the page is the UI's to open first, as on a computer
-            var method = SignInMethods?.Methods.FirstOrDefault(x => x.ProviderId == signInOptions.ProviderId);
-            if (method is { IsPageOpenedByUi: true } && signInOptions.PageUrl == null)
+            if (isPageOpenedByUi && signInOptions.PageUrl == null)
                 return new SignInResult { State = SignInState.PageRequired, PageUrl = PageUrl };
 
             await PageAnswer.Task.WaitAsync(cancellationToken);

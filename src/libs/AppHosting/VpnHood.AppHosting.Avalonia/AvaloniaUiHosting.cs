@@ -101,6 +101,18 @@ public static class AvaloniaUiHosting
     public static Action? ReloadPage { get; set; }
 
     /// <summary>
+    /// Gets or sets how a browser page leaves for another page, in its own tab, which leads back to a new page of the UI, as a
+    /// sign-in's does; the browser host names it, and it is <see langword="null"/> anywhere else.
+    /// </summary>
+    public static Action<Uri>? LeavePage { get; set; }
+
+    /// <summary>
+    /// Gets or sets the address by which the page that the UI had left for (<see cref="LeavePage"/>) led the browser back, until
+    /// the UI goes on from there; the browser host names it, and it is <see langword="null"/> for a page opened in any other way.
+    /// </summary>
+    public static Uri? ReturnedUrl { get; set; }
+
+    /// <summary>
     /// Gets or sets whether the system has a proxy that its apps take while the VPN is on, rather than the VPN, which the
     /// UI tells the person of in a session; a desktop host names it where the system keeps such a proxy (Windows), and
     /// it is <see langword="null"/> anywhere else.

@@ -34,3 +34,18 @@ export function copy(text) {
 export function reload() {
     globalThis.location.reload();
 }
+
+// Another page in the place of this one, whose tab comes back to a new one of ours, also by a step back: the browser may show
+// this one again as it was left, waiting for that page.
+export function leave(url) {
+    globalThis.addEventListener('pageshow', event => {
+        if (event.persisted)
+            globalThis.location.reload();
+    });
+    globalThis.location.assign(url);
+}
+
+// The address without what came after "#", once that is taken: this page loaded again would take it a second time.
+export function clearFragment() {
+    globalThis.history.replaceState(null, '', globalThis.location.pathname + globalThis.location.search);
+}

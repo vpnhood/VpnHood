@@ -4,10 +4,9 @@
                     xmlns:dialogs="using:VpnHood.AppUi.Avalonia.Classic.Views.Dialogs"
                     xmlns:hosting="using:VpnHood.AppHosting.Avalonia"
                     x:Class="VpnHood.AppUi.Avalonia.Classic.Views.Dialogs.SignInDialog">
-  <!-- The store's sign-in as the one prominent button, the portal's own
-       email and password beneath it - which a TV offers to type on the phone - with the ways in of the
-       portal's own page, where it has one; then the second factor in here, and the new backup code
-       shown exactly once. -->
+  <!-- The store's sign-in as the one prominent button, on a TV with its paired phone's beside it, the portal's
+       own email and password beneath them, with the ways in of the portal's own page, where it has one; then the
+       second factor in here, and the new backup code shown exactly once. -->
   <Border Classes="dialog" MaxWidth="420">
     <StackPanel Spacing="12">
 
@@ -16,6 +15,13 @@
         <TextBlock Classes="dialog-title" Text="{Binding SignIn, Source={x:Static res:Strings.Current}}" />
         <!-- the store's own button, then the account website's others (SignInProviderButton) -->
         <StackPanel x:Name="StartProviders" Spacing="12" />
+        <!-- a TV's: the phone types, or signs in in its own browser. Prominent where it is the first of the ways -->
+        <Button x:Name="PhoneButton" Classes="block" Height="44" Click="OnPhoneClick" IsVisible="False">
+          <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+            <TextBlock Classes="mdi" FontSize="18" Text="{x:Static res:Mdi.Cellphone}" VerticalAlignment="Center" />
+            <TextBlock Text="{Binding SignInOnYourPhone, Source={x:Static res:Strings.Current}}" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
         <Grid x:Name="OrRow" ColumnDefinitions="*,Auto,*" IsVisible="False">
           <Border Classes="divider" VerticalAlignment="Center" />
           <TextBlock Grid.Column="1" Classes="body-small disabled" Margin="12,0" Text="{Binding Or, Source={x:Static res:Strings.Current}}" />
@@ -35,12 +41,6 @@
       <StackPanel x:Name="PasswordStep" Spacing="10" IsVisible="False">
         <TextBlock x:Name="PasswordTitle" Classes="dialog-title" />
         <TextBlock Classes="dialog-text" Text="{Binding SignInWithEmailDesc, Source={x:Static res:Strings.Current}}" />
-        <!-- a TV's phone way first: the form opens on it (FocusDefault), so the TV's keyboard comes up only
-             once the remote moves down into a box. Under the boxes the keyboard covered it, and Up from it
-             went to the password, past the email. -->
-        <Button x:Name="PhoneLink" Classes="text-highlight" HorizontalAlignment="Left" Padding="0" Click="OnPhoneClick" IsVisible="False">
-          <TextBlock Classes="body-small highlight" TextWrapping="Wrap" Text="{Binding SignInTypeOnYourPhone, Source={x:Static res:Strings.Current}}" />
-        </Button>
         <!-- told to the on-screen keyboard: an email layout, and a password it neither suggests
              nor learns; on a paired phone, the phone's own boxes, which its password manager fills -->
         <TextBox x:Name="EmailBox" Classes="outlined" TextInputOptions.ContentType="Email" TextChanged="OnFieldChanged"
@@ -77,10 +77,11 @@
         <TextBlock x:Name="WebError" Classes="body-medium error-text" TextWrapping="Wrap" IsVisible="False" />
       </StackPanel>
 
-      <!-- the wait for the account website's page, which a phone shows over the app and a computer in its browser -->
+      <!-- the wait for the account website's page, which a phone shows over the app and a computer in its browser; and before
+           and after the page that takes this one's place in the browser of another device, with nothing more to say -->
       <StackPanel x:Name="WebStep" Spacing="10" IsVisible="False">
-        <TextBlock Classes="dialog-title" Text="{Binding ContinueInBrowserTitle, Source={x:Static res:Strings.Current}}" />
-        <TextBlock Classes="dialog-text" Text="{Binding ContinueInBrowserDesc, Source={x:Static res:Strings.Current}}" />
+        <TextBlock x:Name="WebTitle" Classes="dialog-title" />
+        <TextBlock x:Name="WebDescription" Classes="dialog-text" Text="{Binding ContinueInBrowserDesc, Source={x:Static res:Strings.Current}}" />
         <TextBlock Classes="spinner" FontSize="22" Text="{x:Static res:Mdi.Loading}" HorizontalAlignment="Center" />
       </StackPanel>
 

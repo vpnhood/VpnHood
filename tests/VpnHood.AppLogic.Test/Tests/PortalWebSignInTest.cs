@@ -372,6 +372,140 @@ public class PortalWebSignInTest
         Assert.AreEqual(UserId.ToString(), accountProvider.AuthenticationProvider.UserId);
     }
 
+    // A TV has no browser for the page. Its person's phone, which shows the TV's own UI, opens the page in the phone's browser. That
+    // brings the TV a question of the page's first, and at last that it is back, never an answer: the TV gets that from the issuer.
+    [TestMethod]
+    [DataRow("openid", null)]
+    [DataRow("google", "google", DisplayName = "Also where the TV has a sheet of Google's by itself")]
+    public async Task TV_is_signed_in_with_its_phones_browser(string providerId, string? hint)
+    {
+        using var portal = CreateDevicePortal(isGoogleTaken: true);
+        var googleProvider = new TestAuthenticationExternalProvider("google-id-token");
+        using var accountProvider = CreateAccountProvider([googleProvider], portal.BaseUrl);
+        var authenticationProvider = accountProvider.AuthenticationProvider;
+        var pageUrl = await OpenPageOnPhone(authenticationProvider, providerId);
+        var parameters = HttpUtility.ParseQueryString(pageUrl.Query);
+        Assert.AreEqual((_issuer.DeviceRedirectUrl, "192.168.1.23:51234", hint),
+            (parameters["redirect_uri"], parameters["device"], parameters["idp_hint"]));
+
+        // the browser goes on with the answer to the very page that it came from
+        var answered = await SignInOnPhone(authenticationProvider, $"?state={GetState(pageUrl)}&challenge={_issuer.CreateDeviceChallenge(pageUrl)}");
+        Assert.AreEqual(SignInState.PageRequired, answered.State);
+        Assert.StartsWith($"{pageUrl.AbsoluteUri}&device_proof=", answered.PageUrl?.AbsoluteUri ?? "");
+        Assert.AreEqual("a proof/+=", HttpUtility.ParseQueryString(answered.PageUrl?.Query ?? "")["device_proof"]);
+
+        _issuer.KeepDeviceCode(pageUrl);
+        Assert.AreEqual(SignInState.SignedIn, (await SignInOnPhone(authenticationProvider, $"?state={GetState(pageUrl)}")).State);
+        Assert.AreEqual(UserId.ToString(), authenticationProvider.UserId);
+        Assert.AreEqual("openid", portal.Requests.Single(x => x.Route == SignInRoute).Body.GetProperty("provider").GetString());
+        Assert.AreEqual((GetState(pageUrl), _issuer.DeviceRedirectUrl), (_issuer.LastTokenRequest["code"], _issuer.LastTokenRequest["redirect_uri"]));
+        Assert.DoesNotContain(_issuer.LastTokenRequest["code_verifier"], pageUrl.AbsoluteUri);
+        Assert.AreEqual(0, googleProvider.SignInCalls);
+
+        // once: the browser that comes back again finds no sign-in
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => SignInOnPhone(authenticationProvider, $"?state={GetState(pageUrl)}"));
+    }
+
+    // Whoever says no on the page is back at the TV's own with nobody signed in, and that is no error to tell them about, as any other
+    // refusal is
+    [TestMethod]
+    [DataRow(null, typeof(UserCanceledException))]
+    [DataRow("invalid_client", typeof(AuthenticationException))]
+    public async Task Person_who_says_no_on_the_phone_signs_nobody_in(string? tokenError, Type exceptionType)
+    {
+        _issuer.TokenError = tokenError;
+        using var portal = CreateDevicePortal();
+        using var accountProvider = CreateAccountProvider([], portal.BaseUrl);
+        var pageUrl = await OpenPageOnPhone(accountProvider.AuthenticationProvider);
+        var exception = await Assert.ThrowsAsync<Exception>(() =>
+            SignInOnPhone(accountProvider.AuthenticationProvider, $"?state={GetState(pageUrl)}"));
+
+        Assert.IsInstanceOfType(exception, exceptionType);
+        Assert.IsNull(accountProvider.AuthenticationProvider.UserId);
+        Assert.IsFalse(portal.Requests.Any(x => x.Route == SignInRoute));
+    }
+
+    // The page's own address has the sign-in's word too, and is none that the browser came back to: whoever asks by it waits for the
+    // person, who isn't done yet
+    [TestMethod]
+    public async Task Page_itself_is_no_return()
+    {
+        using var portal = CreateDevicePortal();
+        using var authenticationProvider = CreateAuthenticationProvider(portal.BaseUrl, []);
+        var pageUrl = await OpenPageOnPhone(authenticationProvider);
+        Assert.AreEqual(SignInState.PageRequired, (await authenticationProvider.SignIn(uiContext: null, PageIsOpen(pageUrl), TestCt)).State);
+
+        _issuer.KeepDeviceCode(pageUrl);
+        Assert.AreEqual(SignInState.SignedIn, (await SignInOnPhone(authenticationProvider, $"?state={GetState(pageUrl)}")).State);
+    }
+
+    // a sign-out ends the sign-in that the issuer is asked for just then, and waits for no answer
+    [TestMethod]
+    public async Task Sign_out_never_waits_for_the_answer_to_the_page()
+    {
+        _issuer.ProofGate = new TaskCompletionSource();
+        using var portal = CreateDevicePortal();
+        using var accountProvider = CreateAccountProvider([], portal.BaseUrl);
+        var pageUrl = await OpenPageOnPhone(accountProvider.AuthenticationProvider);
+        var answer = SignInOnPhone(accountProvider.AuthenticationProvider, $"?state={GetState(pageUrl)}&challenge={_issuer.CreateDeviceChallenge(pageUrl)}");
+        await _issuer.ProofHeld.Task.WaitAsync(TestCt);
+        await accountProvider.AuthenticationProvider.SignOut(uiContext: null, TestCt).WaitAsync(TimeSpan.FromSeconds(5), TestCt);
+        await Assert.ThrowsAsync<OperationCanceledException>(() => answer);
+        _issuer.ProofGate.SetResult();
+    }
+
+    // the TV brings its secret to the issuer alone, whatever the portal calls the address for that
+    [TestMethod]
+    public async Task Address_of_another_issuer_gets_nothing()
+    {
+        using var portal = CreateDevicePortal(isGoogleTaken: false, "https://evil.example.com/connect/device");
+        using var accountProvider = CreateAccountProvider([], portal.BaseUrl);
+        await Assert.ThrowsExactlyAsync<AuthenticationException>(() => OpenPageOnPhone(accountProvider.AuthenticationProvider));
+    }
+
+    // Anybody may lead the phone's browser to the TV with anything in the address: what is none of the sign-in's ends nothing. Nor
+    // does a question that the page never asked get an answer.
+    [TestMethod]
+    [DataRow("?state=another", typeof(InvalidOperationException))]
+    [DataRow("", typeof(InvalidOperationException))]
+    [DataRow("?state={state}&challenge=another", typeof(AuthenticationException))]
+    public async Task Return_of_another_sign_in_ends_nothing(string query, Type exceptionType)
+    {
+        using var portal = CreateDevicePortal();
+        using var accountProvider = CreateAccountProvider([], portal.BaseUrl);
+        var pageUrl = await OpenPageOnPhone(accountProvider.AuthenticationProvider);
+        var exception = await Assert.ThrowsAsync<Exception>(() =>
+            SignInOnPhone(accountProvider.AuthenticationProvider, query.Replace("{state}", GetState(pageUrl))));
+
+        Assert.IsInstanceOfType(exception, exceptionType);
+        _issuer.KeepDeviceCode(pageUrl);
+        Assert.AreEqual(SignInState.SignedIn,
+            (await SignInOnPhone(accountProvider.AuthenticationProvider, $"?state={GetState(pageUrl)}")).State);
+    }
+
+    // The phone is offered every way of the page's, in its own browser, and the TV's own beside them, which opens on the TV: Google
+    // alone where the page has no way back to a TV.
+    [TestMethod]
+    [DataRow(true, "password", "google,apple,openid")]
+    [DataRow(false, "google,password", "")]
+    public async Task Phone_is_offered_the_pages_ways_in_its_own_browser(bool hasDevicePage, string expectedOnTv, string expectedOnPhone)
+    {
+        using var portal = CreateDevicePortal(isGoogleTaken: true, hasDevicePage ? _issuer.DeviceRedirectUrl : null);
+        var googleProvider = new TestAuthenticationExternalProvider("google-id-token");
+        using var accountProvider = CreateAccountProvider([googleProvider], portal.BaseUrl);
+        var signInMethods = await accountProvider.AuthenticationProvider.GetSignInMethods(TestCt);
+        Assert.AreEqual("google,password", FormatIds(signInMethods));
+
+        var remoteMethods = signInMethods.RemoteMethods.ToLookup(x => x.IsPageOpenedByUi, x => x.ProviderId);
+        Assert.AreEqual((expectedOnTv, expectedOnPhone), (string.Join(',', remoteMethods[false]), string.Join(',', remoteMethods[true])));
+
+        if (hasDevicePage)
+            return;
+
+        await accountProvider.AuthenticationProvider.SignIn(new TestWindowUiContext(), OnPhone(AuthProviders.Google), TestCt);
+        Assert.AreEqual(1, googleProvider.SignInCalls);
+    }
+
     // On a computer the window opens the page in any browser, and the page answers at a port of the computer's own.
     [TestMethod]
     public async Task Computers_browser_brings_the_answer_to_the_app()
@@ -381,10 +515,7 @@ public class PortalWebSignInTest
         Assert.AreEqual("password,google,apple,openid", FormatIds(signInMethods));
 
         // the page answers on this computer: a paired phone's UI is offered the form alone
-        Assert.AreEqual("google,apple,openid", FormatIds(signInMethods with {
-            Methods = signInMethods.Methods.Where(x => x.IsPageOpenedByUi).ToArray()
-        }));
-
+        Assert.AreEqual("password", string.Join(',', signInMethods.RemoteMethods.Select(x => x.ProviderId)));
 
         Initialize(); // the portal answers once more
         var pageUrl = await OpenPage(authenticationProvider);
@@ -569,6 +700,46 @@ public class PortalWebSignInTest
         return new Uri($"{TestWebAuthenticationProvider.Callback}?{SayYes(pageProvider.OpenedUri ?? throw new InvalidOperationException("No page was opened."))}");
     }
 
+    // a portal whose page has a way back to a TV
+    private TestPortalServer CreateDevicePortal(bool isGoogleTaken = false)
+    {
+        return CreateDevicePortal(isGoogleTaken, _issuer.DeviceRedirectUrl);
+    }
+
+    private TestPortalServer CreateDevicePortal(bool isGoogleTaken, string? deviceRedirectUrl)
+    {
+        var portal = new TestPortalServer();
+        for (var i = 0; i < 2; i++)
+            portal.Enqueue(ProvidersRoute, CreateProviders(isGoogleTaken, deviceRedirectUrl));
+
+        portal.Enqueue(SignInRoute, new { accessToken = "session-token-1", userId = UserId.ToString() });
+        return portal;
+    }
+
+    // what the TV's web host adds for a browser of another device
+    private static SignInOptions OnPhone(string providerId, string? returnQuery = null)
+    {
+        var uiUrl = new Uri("http://192.168.1.23:51234/");
+        return new SignInOptions {
+            ProviderId = providerId,
+            ReturnUrl = uiUrl,
+            PageUrl = returnQuery != null ? new Uri(uiUrl, $"/sign-in-return{returnQuery}") : null
+        };
+    }
+
+    private async Task<Uri> OpenPageOnPhone(IAuthenticationProvider authenticationProvider, string providerId = AuthProviders.OpenId)
+    {
+        var result = await authenticationProvider.SignIn(uiContext: null, OnPhone(providerId), TestCt);
+        Assert.AreEqual(SignInState.PageRequired, result.State);
+        return result.PageUrl ?? throw new InvalidOperationException("The phone gets no page to open.");
+    }
+
+    // the phone's browser is back, with this in its address
+    private Task<SignInResult> SignInOnPhone(IAuthenticationProvider authenticationProvider, string returnQuery)
+    {
+        return authenticationProvider.SignIn(uiContext: null, OnPhone(AuthProviders.OpenId, returnQuery), TestCt);
+    }
+
     // the call that goes on with the sign-in of an open page
     private static SignInOptions PageIsOpen(Uri pageUrl)
     {
@@ -610,8 +781,14 @@ public class PortalWebSignInTest
     // The app of a computer, whose window opens the page in the person's browser.
     private PortalAuthenticationProvider CreateComputersProvider()
     {
-        return new PortalAuthenticationProvider(new Storage(new FileSystemStorageProvider(), _storageFolder), _portal.BaseUrl,
-            "com.example.shop", [new DesktopWebAuthenticationProvider()]) { PageWaitTimeout = TimeSpan.FromMilliseconds(300) };
+        return CreateAuthenticationProvider(_portal.BaseUrl, [new DesktopWebAuthenticationProvider()]);
+    }
+
+    // one that waits for a page no longer than a test can
+    private PortalAuthenticationProvider CreateAuthenticationProvider(Uri portalBaseUrl, IReadOnlyList<IAuthenticationExternalProvider> providers)
+    {
+        return new PortalAuthenticationProvider(new Storage(new FileSystemStorageProvider(), _storageFolder), portalBaseUrl,
+            "com.example.shop", providers) { PageWaitTimeout = TimeSpan.FromMilliseconds(300) };
     }
 
     private async Task<Uri> OpenPage(PortalAuthenticationProvider authenticationProvider)
@@ -656,12 +833,13 @@ public class PortalWebSignInTest
     }
 
     // what the portal says of its ways in; "google" among them for the build's own
-    private object CreateProviders(bool isGoogleTaken)
+    private object CreateProviders(bool isGoogleTaken, string? deviceRedirectUrl = null)
     {
         var providers = new List<object> {
             new {
                 id = "openid", issuer = _issuer.Issuer, clientId = "app", scope = "openid email",
-                identityProviders = new[] { "google", "apple" }, signedInUrl = SignedInUrl
+                identityProviders = new[] { "google", "apple" }, signedInUrl = SignedInUrl,
+                deviceRedirectUrl
             },
             new { id = "password" }
         };

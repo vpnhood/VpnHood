@@ -6,6 +6,7 @@
 * Fix: In the app from our website, buying Premium while you are signed out asks you to sign in, where it showed an error #connect #nostore
 * Fix: In the app from our website, the plans no longer tell you to cancel in a store's settings #connect #nostore
 * Fix: In Arabic and Persian, the Google and Apple logos on the sign-in buttons are no longer mirrored #connect
+* Update: On Android TV and Apple TV, Sign in on your phone comes first, so you need not type with the remote #android #ios #connect
 
 # v9.1.909
 

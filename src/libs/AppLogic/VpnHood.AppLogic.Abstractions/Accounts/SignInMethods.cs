@@ -10,6 +10,7 @@ public record SignInMethods
     /// Gets the sign-in methods for a UI in the browser of another device, as a paired phone's. The pages of the account backend open
     /// in that browser and come back to the UI, where the backend has a way for that; the device's own sheets open on the device. The
     /// default is <see cref="Methods"/> without those whose page answers on the device alone.
+    /// The two lists are independent: a method may be in one alone, or work differently in each.
     /// </summary>
     public IReadOnlyList<SignInMethod> RemoteMethods {
         get => field ?? Methods.Where(x => !x.IsPageOpenedByUi).ToArray();

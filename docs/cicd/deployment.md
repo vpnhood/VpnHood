@@ -258,6 +258,9 @@ The NSIS script itself carries no signer. To enable it under **your own organiza
   ```
 
   Locally, the same file is read from `.user/vendors/azure/azure_signing_target.json`.
+- `CODE_SIGNING` — a **repository variable** of the repo whose workflow runs. Set to `off`, it builds the Windows
+  apps and the NuGet packages unsigned on purpose, with the pair still in place: for the days when the signing
+  account is suspended or its certificate revoked. Delete it to sign again.
 
 Do not reuse a third-party/previous signer — the published identity comes from the
 certificate profile, so verify it resolves to **your** organization before shipping.

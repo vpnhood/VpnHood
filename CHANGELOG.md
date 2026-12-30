@@ -8,6 +8,11 @@
 * Fix: In Arabic and Persian, the Google and Apple logos on the sign-in buttons are no longer mirrored #connect
 * Update: On Android TV and Apple TV, Sign in on your phone comes first, so you need not type with the remote #android #ios #connect
 
+# v9.1.911
+
+* Fix: The Windows app from our website installs again, where Windows could refuse 9.1.909 #windows #nostore
+* Update: For now, the Windows app from our website has no digital signature, so Windows may warn you before you install it. Choose More info, then Run anyway #windows #nostore
+
 # v9.1.909
 
 * Update: The app says what data it uses and asks you to agree, once, as our website's version does #android #connect #store

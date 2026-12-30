@@ -1,5 +1,10 @@
 # Latest
 
+* Fix: The Windows app from our website installs again, where Windows could refuse 9.1.909 #windows #nostore
+* Update: For now, the Windows app from our website has no digital signature, so Windows may warn you before you install it. Choose More info, then Run anyway #windows #nostore
+
+# v9.1.909
+
 * Update: The app says what data it uses and asks you to agree, once, as our website's version does #android #connect #store
 * Fix: A button that opens a menu no longer closes the app, and a long press in a text box offers Paste again #android #store
 * Fix: On Android 11 and earlier, the status bar and the navigation bar no longer turn black when you close the app with Back and open it again #android #nostore

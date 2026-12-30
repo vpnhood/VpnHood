@@ -38,8 +38,10 @@ jobs:
       # releases and in-app update breaks with nothing going red.
       VH_PUBLISH_REPO: ${{ inputs.app != 'connect' && (vars.VH_PUBLISH_REPO || github.repository) || '' }}
       VH_CONNECT_PUBLISH_REPO: ${{ inputs.app == 'connect' && (vars.VH_CONNECT_PUBLISH_REPO || vars.VH_PUBLISH_REPO || github.repository) || '' }}
-      AZURE_SIGNING_CREDENTIAL: ${{ secrets.AZURE_SIGNING_CREDENTIAL }}
-      AZURE_SIGNING_TARGET: ${{ vars.AZURE_SIGNING_TARGET || secrets.AZURE_SIGNING_TARGET }}
+      # CODE_SIGNING=off, a variable of the calling repository, builds unsigned on purpose while the signing
+      # account is out of service; the pair stays in place for the day it is back.
+      AZURE_SIGNING_CREDENTIAL: ${{ vars.CODE_SIGNING != 'off' && secrets.AZURE_SIGNING_CREDENTIAL || '' }}
+      AZURE_SIGNING_TARGET: ${{ vars.CODE_SIGNING != 'off' && (vars.AZURE_SIGNING_TARGET || secrets.AZURE_SIGNING_TARGET) || '' }}
       # Connect embeds a default server access key. Keys are per-entitlement: Windows has no ads, so it
       # uses the 'premium' key shared by every ad-free distribution. Empty/unused for the client.
       ACCESS_KEY_PREMIUM: ${{ secrets.ACCESS_KEY_PREMIUM }}

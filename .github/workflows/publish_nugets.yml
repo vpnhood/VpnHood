@@ -41,8 +41,10 @@ jobs:
       # Authenticode signing of the packaged assemblies (SignFiles.ps1) — the same optional
       # all-or-nothing pair as the Windows app build: both present -> signed, both absent ->
       # unsigned (fork-friendly), exactly one -> the publish FAILS.
-      AZURE_SIGNING_CREDENTIAL: ${{ secrets.AZURE_SIGNING_CREDENTIAL }}
-      AZURE_SIGNING_TARGET: ${{ vars.AZURE_SIGNING_TARGET || secrets.AZURE_SIGNING_TARGET }}
+      # CODE_SIGNING=off, a variable of the calling repository, builds unsigned on purpose while the signing
+      # account is out of service; the pair stays in place for the day it is back.
+      AZURE_SIGNING_CREDENTIAL: ${{ vars.CODE_SIGNING != 'off' && secrets.AZURE_SIGNING_CREDENTIAL || '' }}
+      AZURE_SIGNING_TARGET: ${{ vars.CODE_SIGNING != 'off' && (vars.AZURE_SIGNING_TARGET || secrets.AZURE_SIGNING_TARGET) || '' }}
     steps:
       - uses: actions/checkout@v7
         with: { ref: "${{ github.event.inputs.ref || github.ref_name }}" }

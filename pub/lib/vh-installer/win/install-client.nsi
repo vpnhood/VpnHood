@@ -119,6 +119,9 @@ Var JunctionError
 Var SetupMutex
 Var AutoUpdateChoice
 Var CloseExtraArgs
+Var IsVersionCurrent
+Var IsVersionUnpacked
+Var IsServiceStopped
 
 ; One setup at a time - the app's updater runs one silently, a person one by hand: beside another, each would close
 ; what the other runs and write over its files. A silent one waits for the other; a person is asked to. A setup that
@@ -143,44 +146,6 @@ Function TakeSetupMutex
 	${Loop}
 FunctionEnd
 
-; The processor the app's .NET needs, or nothing goes in: SSE3, SSSE3, SSE4.1, SSE4.2 and POPCNT (x86-64-v2). Without
-; them .NET stops as the app starts, before any of its code runs, which this setup would learn only at the service's
-; registration, with the version before already replaced. CPUID lists them, run by a few bytes of code here: Windows
-; has no flag for POPCNT. Only on an x64 machine: ARM64 runs the app emulated, on what its emulator offers x64 apps,
-; which this x86 setup's own CPUID does not show.
-Function RequireProcessor
-	${IfNot} ${IsNativeAMD64}
-		Return
-	${EndIf}
-
-	; push ebx; mov eax, 1; cpuid; mov eax, ecx; pop ebx; ret - leaf 1's ECX, and EBX, which CPUID writes, kept for the
-	; caller. Written first, then made executable: never both at once.
-	StrCpy $2 0
-	System::Call 'kernel32::VirtualAlloc(p 0, p 12, i 0x3000, i 0x04) p .r0 ?e' ; MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE
-	Pop $3
-	${If} $0 <> 0
-		System::Call '*$0(&i1 0x53, &i1 0xB8, &i1 1, &i1 0, &i1 0, &i1 0, &i1 0x0F, &i1 0xA2, &i1 0x89, &i1 0xC8, &i1 0x5B, &i1 0xC3)'
-		System::Call 'kernel32::VirtualProtect(p r0, p 12, i 0x20, *i .r1) i .r2 ?e' ; PAGE_EXECUTE_READ
-		Pop $3
-	${EndIf}
-	${If} $2 = 0
-		MessageBox MB_ICONSTOP "${PRODUCT_NAME} could not check this computer's processor (error $3)." /SD IDOK
-		SetErrorLevel 1
-		Abort
-	${EndIf}
-	System::Call 'kernel32::FlushInstructionCache(p -1, p r0, p 12)'
-	System::Call '::$0() i .r1'
-	System::Call 'kernel32::VirtualFree(p r0, p 0, i 0x8000)' ; MEM_RELEASE
-
-	; SSE3 is ECX's bit 0, SSSE3 9, SSE4.1 19, SSE4.2 20 and POPCNT 23
-	IntOp $1 $1 & 0x980201
-	${If} $1 <> 0x980201
-		MessageBox MB_ICONSTOP "${PRODUCT_NAME} needs a processor with SSE4.2 and POPCNT, which this computer's processor does not have." /SD IDOK
-		SetErrorLevel 1
-		Abort
-	${EndIf}
-FunctionEnd
-
 Function .onInit
 	SetShellVarContext all
 	SetRegView 64
@@ -195,7 +160,6 @@ Function .onInit
 		SetErrorLevel 1
 		Abort
 	${EndIf}
-	Call RequireProcessor
 	Call TakeSetupMutex
 
 	; the updater's task: as told, else as an earlier install left it, else on (install-client-task.ps1)
@@ -426,15 +390,79 @@ Function MakeNewFolder
 	${EndIf}
 FunctionEnd
 
+; The version's own folder, whose command line then runs once, by --version, which touches no data: .NET stops as the
+; app starts, before any of its code runs, on an x64 processor without SSE3, SSSE3, SSE4.1, SSE4.2 and POPCNT
+; (x86-64-v2), and whatever else keeps the app from starting shows here too, as one that never answers. The folder goes
+; again then, unless it is the version in use, which stays. Do not ask the processor by machine code put in memory and
+; run, as this setup once did because Windows has no flag for POPCNT: malware loads its code so, and antivirus programs
+; judge a setup by it.
+Function UnpackVersion
+	SetOutPath "$INSTDIR\${VERSION}"
+	File /r "${SOURCE_DIR}\*.*"
+	!ifdef PUBLISH_INFO_FILE
+		File "/oname=publish.json" "${PUBLISH_INFO_FILE}"
+	!endif
+	SetOutPath "$INSTDIR"
+
+	DetailPrint "Checking that version ${VERSION} starts on this computer..."
+	nsExec::ExecToLog /TIMEOUT=120000 '"$INSTDIR\${VERSION}\${COMMAND_NAME}.exe" --version'
+	Pop $0
+	${If} $0 == 0
+		StrCpy $IsVersionUnpacked 1
+		Return
+	${EndIf}
+
+	; the working folder first, which Windows would not remove; the install's own only when nothing else is in it
+	${If} $IsVersionCurrent != 1
+		SetOutPath "$TEMP"
+		RMDir /r "$INSTDIR\${VERSION}"
+		RMDir "$INSTDIR"
+	${EndIf}
+	; 0x80131506, .NET's own stop: the processor's most likely, though not its alone
+	${If} $0 == -2146233082
+		MessageBox MB_ICONSTOP "${PRODUCT_NAME} ${VERSION} could not start on this computer, so it was not installed. It needs a processor with SSE4.2 and POPCNT, which this computer may not have." /SD IDOK
+	${Else}
+		MessageBox MB_ICONSTOP "${PRODUCT_NAME} ${VERSION} could not start on this computer (result: $0), so it was not installed." /SD IDOK
+	${EndIf}
+	SetErrorLevel 1
+	Abort
+FunctionEnd
+
+; Whether "current" is this version's folder already, as in a repair: a file put in the folder shows through the junction.
+; Installed apps cannot tell: a setup cut off after the switch leaves the version before listed there.
+Function FindIsVersionCurrent
+	StrCpy $IsVersionCurrent 0
+	${IfNot} ${FileExists} "$INSTDIR\${VERSION}\*.*"
+		Return
+	${EndIf}
+	ClearErrors
+	FileOpen $0 "$INSTDIR\${VERSION}\setup.mark" w
+	${If} ${Errors}
+		StrCpy $IsVersionCurrent 1
+		Return
+	${EndIf}
+	FileClose $0
+	${If} ${FileExists} "$INSTDIR\${CURRENT_FOLDER}\setup.mark"
+		StrCpy $IsVersionCurrent 1
+	${EndIf}
+	Delete "$INSTDIR\${VERSION}\setup.mark"
+FunctionEnd
+
 Section "Install"
 	Call OwnAsAdministrators
 
-	!ifdef LEGACY_MSI_UPGRADE_CODE
-		Call RemoveLegacyMsi
-	!endif
-
 	Call MakeNewFolder
 	SetOutPath "$INSTDIR"
+
+	; Tried before anything is stopped or removed, in a folder of its own: what an interrupted setup left there goes first.
+	; The version in use, which a repair writes over, and a folder that would not go wait for the stop below.
+	Call FindIsVersionCurrent
+	${If} $IsVersionCurrent != 1
+		RMDir /r "$INSTDIR\${VERSION}"
+	${EndIf}
+	${IfNot} ${FileExists} "$INSTDIR\${VERSION}\*.*"
+		Call UnpackVersion
+	${EndIf}
 
 	; an install of this app already here: its service stopped and what runs from it closed, so
 	; nothing the setup replaces is in use - closed even where the command is gone, as an uninstall
@@ -443,6 +471,7 @@ Section "Install"
 	; switch would load the new version's assemblies beside its own as it first used each
 	${If} ${FileExists} "$INSTDIR\${COMMAND_NAME}.exe"
 		DetailPrint "Stopping ${INSTANCE_NAME}..."
+		StrCpy $IsServiceStopped 1
 		nsExec::ExecToLog '"$INSTDIR\${COMMAND_NAME}.exe" service stop'
 		Pop $0
 	${EndIf}
@@ -454,13 +483,15 @@ Section "Install"
 	Call CloseProcesses
 	StrCpy $CloseExtraArgs ""
 
-	; the version's own folder, then the root's launchers and the updater over it
-	SetOutPath "$INSTDIR\${VERSION}"
-	File /r "${SOURCE_DIR}\*.*"
-	!ifdef PUBLISH_INFO_FILE
-		File "/oname=publish.json" "${PUBLISH_INFO_FILE}"
+	${If} $IsVersionUnpacked != 1
+		Call UnpackVersion
+	${EndIf}
+
+	!ifdef LEGACY_MSI_UPGRADE_CODE
+		Call RemoveLegacyMsi
 	!endif
-	SetOutPath "$INSTDIR"
+
+	; the root's launchers and the updater over the version's folder
 	File "${LAUNCHERS_DIR}\*.exe"
 	!ifdef PUBLISH_INFO_FILE
 		File "/oname=${UPDATER_NAME}.ps1" "${__FILEDIR__}\install-client-updater.ps1"
@@ -535,10 +566,13 @@ Section "Install"
 SectionEnd
 
 ; An install that failed after it stopped the service leaves none running: the one there is started again, as the
-; Linux install script's exit does, and opens again the windows and trays this closed.
+; Linux install script's exit does, and opens again the windows and trays this closed. One that failed before is no
+; reason to start a service a person stopped.
 Function .onInstFailed
-	nsExec::Exec '"$SYSDIR\sc.exe" start "${INSTANCE_NAME}"'
-	Pop $0
+	${If} $IsServiceStopped == 1
+		nsExec::Exec '"$SYSDIR\sc.exe" start "${INSTANCE_NAME}"'
+		Pop $0
+	${EndIf}
 FunctionEnd
 
 Function un.onInit

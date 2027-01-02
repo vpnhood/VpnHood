@@ -1135,11 +1135,27 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         if (!VhApp.Descriptor.IsAccountSupported)
             throw new InvalidOperationException("Account service is not available.");
         var providerId = VhApp.PrimaryProviderId ?? throw new InvalidOperationException("This build reports no sign-in method.");
+        if (await SignInWithStore(host, providerId, onPurchase, cancellationToken) is not { } dialog)
+            return;
 
+        await host.ShowDialog(dialog, cancellationToken);
+        if (onPurchase && VhApp.Account == null)
+            throw new Exception(Strings.Current.SignInCanceledByUser);
+    }
+
+    // The dialog where the sign-in goes on, or null where nothing is left to do: for the account's second factor, or for the other
+    // ways in, where the account website doesn't take the store's provider from this app.
+    private async Task<SignInDialog?> SignInWithStore(MainView host, string providerId, bool onPurchase,
+        CancellationToken cancellationToken)
+    {
         using var loading = host.LoadingOnDevice();
         try {
-            await SignInOutsideForm(host, new SignInOptions { ProviderId = providerId }, cancellationToken);
+            var result = await SignInOutsideForm(host, new SignInOptions { ProviderId = providerId }, cancellationToken);
+            if (result.State != SignInState.SignedIn)
+                return SignInDialog.CreateForSecondFactor(host);
+
             await AfterSignedIn(onPurchase, cancellationToken);
+            return null;
         }
         catch (Exception ex) {
             // the failure's own name, whether it was thrown here or reported over the API
@@ -1147,8 +1163,10 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             if (name == nameof(TaskCanceledException) || name == nameof(OperationCanceledException)) {
                 if (onPurchase)
                     throw new Exception(Strings.Current.SignInCanceledByUser);
-                return;
+                return null;
             }
+            if (name == nameof(NotSupportedException) && !ex.ToApiError().Data.ContainsKey("Code"))
+                return new SignInDialog(host);
             if (name == "AuthenticationException")
                 throw new Exception(Strings.Current.SignInFailedMsg);
             if (name == nameof(HttpRequestException) && ex.Message.Contains("400"))
@@ -1170,18 +1188,21 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 
     // Another provider's than the store's, which the dialog waits for: the account website's page, or an identity provider's
     // sign-in by way of it; begun here, or by an earlier page of this UI's that had left for that one. The cancel ends the sign-in.
-    public async Task SignInWithProvider(SignInOptions signInOptions, CancellationToken cancellationToken)
+    // A second factor comes back as a challenge, as after a password.
+    public async Task<SignInResult> SignInWithProvider(SignInOptions signInOptions, CancellationToken cancellationToken)
     {
         var host = Host ?? throw new InvalidOperationException("The main view is not attached.");
-        await SignInOutsideForm(host, signInOptions, cancellationToken);
-        await AfterSignedIn(false, cancellationToken);
+        var result = await SignInOutsideForm(host, signInOptions, cancellationToken);
+        if (result.State == SignInState.SignedIn)
+            await AfterSignedIn(false, cancellationToken);
+        return result;
     }
 
     // The app has its provider's sheet or page over itself, and answers once it is done; but on a computer the page opens in
     // the browser from here, and each wait for it lasts a minute (SignInState.PageRequired), by the address of this very page.
     // In the browser of another device, as a paired phone's, the page takes this one's place, and leads back to a new one
     // (AvaloniaUiHosting.ReturnedUrl).
-    private static async Task SignInOutsideForm(MainView host, SignInOptions signInOptions, CancellationToken cancellationToken)
+    private static async Task<SignInResult> SignInOutsideForm(MainView host, SignInOptions signInOptions, CancellationToken cancellationToken)
     {
         var result = await VhApp.Api.Account.SignIn(signInOptions, cancellationToken);
         if (result.PageUrl != null && VhApp.IsRemote && AvaloniaUiHosting.LeavePage is { } leavePage) {
@@ -1194,6 +1215,8 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 
         while (result.State == SignInState.PageRequired)
             result = await VhApp.Api.Account.SignIn(signInOptions with { PageUrl = result.PageUrl }, cancellationToken);
+
+        return result;
     }
 
     public async Task<SignInResult> CompleteSignInChallenge(string code, CancellationToken cancellationToken)

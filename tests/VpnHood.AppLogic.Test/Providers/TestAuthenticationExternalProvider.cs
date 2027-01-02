@@ -9,6 +9,10 @@ internal class TestAuthenticationExternalProvider(string idToken,
 {
     public string ProviderId => providerId;
     public bool IsSupported { get; init; } = true;
+    public bool NeedsClientId { get; init; }
+
+    /// <summary>Set to make the sign-in fail, as Google's in an app that it doesn't know.</summary>
+    public Exception? SignInException { get; init; }
     public int SignInCalls { get; private set; }
     public int SignOutCalls { get; private set; }
 
@@ -55,7 +59,7 @@ internal class TestAuthenticationExternalProvider(string idToken,
             await (IsCancelIgnored ? gate.Task : gate.Task.WaitAsync(cancellationToken));
         }
 
-        return idToken;
+        return SignInException != null ? throw SignInException : idToken;
     }
 
     public Task SignOut(IUiContext? uiContext, CancellationToken cancellationToken)

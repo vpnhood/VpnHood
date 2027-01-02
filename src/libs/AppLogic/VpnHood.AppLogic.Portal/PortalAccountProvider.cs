@@ -206,7 +206,7 @@ public class PortalAccountProvider : IAccountProvider, IDisposable
     /// </remarks>
     public async Task<Uri?> GetDeletionUrl(CancellationToken cancellationToken)
     {
-        var authProviders = await new PortalApiClient(_httpClient).FindAuthProviders(cancellationToken).Vhc();
+        var authProviders = await new PortalApiClient(_httpClient).FindAuthProviders(_packageName, cancellationToken).Vhc();
         return authProviders?.AccountDeletionUrl;
     }
 

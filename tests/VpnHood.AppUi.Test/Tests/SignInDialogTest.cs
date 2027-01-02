@@ -353,6 +353,94 @@ public class SignInDialogTest : UiTestBase
         });
     }
 
+    // Google's or Apple's own sheet is over the app: nobody is told of a browser. The account's second factor is asked for after it,
+    // as after a password, and one that took too long leads back to where the person was
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public Task A_second_factor_comes_after_a_sheet(bool isTooLate)
+    {
+        return RunUi(async () => {
+            var methods = CreateMethods() with {
+                Methods = [
+                    new SignInMethod { ProviderId = AuthProviders.Google }, new SignInMethod { ProviderId = AuthProviders.Password },
+                    new SignInMethod { ProviderId = AuthProviders.OpenId, HasPage = true }
+                ]
+            };
+
+            var host = await StartSignIn(methods);
+            Provider.HasSecondFactor = true;
+            Provider.ProviderIds = [AuthProviders.Password, AuthProviders.Google];
+            var dialog = await OpenDialog(host);
+            await SettleUntil(() => dialog.FormProviders.IsVisible, "Google is not offered.");
+            var isBrowserNamed = false;
+            dialog.WebStep.PropertyChanged += (_, _) => isBrowserNamed |= dialog.WebStep.IsVisible && dialog.WebDescription.IsVisible;
+            Click(dialog.GetVisualDescendants().OfType<SignInProviderButton>().Single());
+            await SettleUntil(() => dialog.ChallengeStep.IsVisible, "The second factor is not asked for.");
+            Assert.IsFalse(isBrowserNamed, "The person is sent to a browser.");
+            Assert.IsNull(VhApp.Account);
+
+            if (isTooLate)
+                Provider.SignInException = new InvalidOperationException("Too late.") { Data = { ["Code"] = "invalid_challenge" } };
+
+            dialog.CodeBox.Text = "123456";
+            Settle();
+            Click(dialog.SubmitCodeButton);
+            if (isTooLate) {
+                await SettleUntil(() => dialog.PasswordStep.IsVisible, "The dialog does not go back.");
+                Assert.IsTrue(dialog.PasswordError.IsVisible || dialog.WebError.IsVisible, "Nobody says why.");
+                return;
+            }
+
+            await SettleUntil(() => dialog.Result.IsCompleted, "The dialog stays after the sign-in.");
+            Assert.IsNotNull(VhApp.Account);
+            Assert.AreEqual("123456", Provider.SignInCalls[1].TwoFactorCode);
+        });
+    }
+
+    // the store's own button, which ends the dialog: the second factor has one of its own
+    [TestMethod]
+    public Task A_second_factor_comes_after_the_stores_button()
+    {
+        return RunUi(async () => {
+            var host = await StartSignIn(CreateMethods(hasGoogle: true), hasGoogle: true);
+            Provider.HasSecondFactor = true;
+            var dialog = await OpenDialog(host);
+            Click(dialog.StartProviders.Children.OfType<SignInProviderButton>().First());
+            await SettleUntil(() => host.DialogContent.Content is SignInDialog { ChallengeStep.IsVisible: true }, "The second factor is not asked for.");
+            var codeDialog = Assert.IsInstanceOfType<SignInDialog>(host.DialogContent.Content);
+            codeDialog.CodeBox.Text = "123456";
+            Settle();
+            Click(codeDialog.SubmitCodeButton);
+            await SettleUntil(() => codeDialog.Result.IsCompleted, "The dialog stays after the sign-in.");
+            Assert.IsNotNull(VhApp.Account);
+        });
+    }
+
+    // the shop takes Google from another app of its, or from none: what is left is the form, with what else the page has
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public Task A_stores_button_that_the_backend_does_not_take_goes(bool isTv)
+    {
+        return RunUi(async () => {
+            var methods = CreateMethods() with {
+                Methods = new[] { AuthProviders.Password, AuthProviders.Apple, AuthProviders.OpenId }
+                    .Select(x => new SignInMethod { ProviderId = x, HasPage = x != AuthProviders.Password })
+                    .ToArray()
+            };
+
+            var host = await StartSignIn(methods, hasGoogle: true, isTv: isTv);
+            var dialog = await OpenDialog(host);
+            await SettleUntil(() => dialog.StartProviders.Children.Count == 0, "The store's button stays.");
+            Assert.AreEqual(isTv, dialog.StartStep.IsVisible);
+            Assert.AreEqual(!isTv, dialog.PasswordStep.IsVisible);
+            await SettleUntil(() => dialog.FormProviders.IsVisible, "Apple is offered nowhere.");
+            Assert.AreEqual(AuthProviders.Apple,
+                dialog.GetVisualDescendants().OfType<SignInProviderButton>().Single(x => x.IsEffectivelyVisible).ProviderId);
+        });
+    }
+
     // a backend without such a page, as WHMCS's, has the dialog as it was
     [TestMethod]
     public Task A_backend_without_a_page_offers_none()
@@ -390,7 +478,7 @@ public class SignInDialogTest : UiTestBase
         IReadOnlyList<string> pageIds = [AuthProviders.Apple, AuthProviders.Google, "example", AuthProviders.OpenId];
         return new SignInMethods {
             Methods = ownIds.Select(x => new SignInMethod { ProviderId = x })
-                .Concat(pageIds.Except(ownIds).Select(x => new SignInMethod { ProviderId = x, IsPageOpenedByUi = isPageOpenedByUi }))
+                .Concat(pageIds.Except(ownIds).Select(x => new SignInMethod { ProviderId = x, HasPage = true, IsPageOpenedByUi = isPageOpenedByUi }))
                 .ToArray(),
             SignUpUrl = SignUpUrl
         };

@@ -12,8 +12,8 @@ namespace VpnHood.AppLogic.Accounts.Google.Android;
 
 /// <summary>Provides the sign-in with Google, through Android's Credential Manager, which gives Google's ID token.</summary>
 /// <param name="googleSignInClientId">
-/// The server's OAuth client ID, which Google issues the ID token for, or <see langword="null"/> where the build has none,
-/// so the sign-in is not offered.
+/// The server's OAuth client ID, which Google issues the ID token for, or <see langword="null"/> where the build has none, so
+/// the sign-in is offered where the account backend tells one.
 /// </param>
 public class GoogleAuthenticationProvider(string? googleSignInClientId) : IAuthenticationExternalProvider
 {
@@ -22,8 +22,8 @@ public class GoogleAuthenticationProvider(string? googleSignInClientId) : IAuthe
     public string ProviderId => AuthProviders.Google;
 
     /// <inheritdoc/>
-    /// <remarks>It is <see langword="false"/> in a build without a client ID.</remarks>
-    public bool IsSupported => googleSignInClientId != null;
+    /// <remarks>It is <see langword="true"/> in a build without a client ID.</remarks>
+    public bool NeedsClientId => googleSignInClientId == null;
 
     /// <inheritdoc/>
     /// <remarks>
@@ -47,7 +47,7 @@ public class GoogleAuthenticationProvider(string? googleSignInClientId) : IAuthe
         var appUiContext = (AndroidUiContext)(uiContext ?? throw new UiContextNotAvailableException());
         using var partialActivityScope = AppUiContext.CreatePartialIntentScope();
         using var credentialManager = GoogleCredentialManager.Create(appUiContext.Activity);
-        var nonce = Guid.NewGuid().ToString();
+        var nonce = signInOptions.Nonce ?? throw new ArgumentException("Google's sign-in needs a nonce.", nameof(signInOptions));
 
         // the bottom sheet first, with the accounts of the device
         try {

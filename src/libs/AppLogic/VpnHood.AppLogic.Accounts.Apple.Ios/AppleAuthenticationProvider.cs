@@ -39,6 +39,7 @@ public class AppleAuthenticationProvider : IAuthenticationExternalProvider
         var provider = new ASAuthorizationAppleIdProvider();
         var request = provider.CreateRequest();
         request.RequestedScopes = [ASAuthorizationScope.Email];
+        request.Nonce = signInOptions.Nonce;
 
         var handler = new AuthorizationHandler();
         var controller = new ASAuthorizationController([request]) {

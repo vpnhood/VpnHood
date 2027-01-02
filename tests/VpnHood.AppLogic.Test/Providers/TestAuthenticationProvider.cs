@@ -91,6 +91,9 @@ internal class TestAuthenticationProvider : IAuthenticationProvider
     /// <summary>Set to make a sign-in fail, as one that the backend refuses.</summary>
     public Exception? SignInException { get; set; }
 
+    /// <summary>Set to have the account ask for a second factor before each sign-in is done.</summary>
+    public bool HasSecondFactor { get; set; }
+
     public Task<SignInMethods> GetSignInMethods(CancellationToken cancellationToken)
     {
         return Task.FromResult(SignInMethods ?? new SignInMethods {
@@ -109,6 +112,9 @@ internal class TestAuthenticationProvider : IAuthenticationProvider
         CancellationToken cancellationToken)
     {
         _signInCalls.Add(signInOptions);
+        if (signInOptions.TwoFactorCode != null)
+            return SignInUser();
+
         var methods = signInOptions.ReturnUrl != null ? SignInMethods?.RemoteMethods : SignInMethods?.Methods;
         var isPageOpenedByUi = methods?.Any(x => x.ProviderId == signInOptions.ProviderId && x.IsPageOpenedByUi) == true;
         if (isPageOpenedByUi || !ProviderIds.Contains(signInOptions.ProviderId)) {
@@ -124,6 +130,11 @@ internal class TestAuthenticationProvider : IAuthenticationProvider
             await PageAnswer.Task.WaitAsync(cancellationToken);
         }
 
+        return HasSecondFactor ? new SignInResult { State = SignInState.TotpRequired } : SignInUser();
+    }
+
+    private SignInResult SignInUser()
+    {
         if (SignInException != null)
             throw SignInException;
 

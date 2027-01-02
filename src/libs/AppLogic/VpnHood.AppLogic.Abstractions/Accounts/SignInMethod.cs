@@ -10,6 +10,12 @@ public record SignInMethod
     public required string ProviderId { get; init; }
 
     /// <summary>
+    /// Gets a value indicating whether the person goes to a page of the account backend's for it, over the app or in a browser. The
+    /// default is <see langword="false"/>, for the app's own form and for a sign-in that the device itself shows, as Google's sheet.
+    /// </summary>
+    public bool HasPage { get; init; }
+
+    /// <summary>
     /// Gets a value indicating whether the app's UI opens its page (<see cref="SignInState.PageRequired"/>): in the browser of this
     /// very device, where alone it answers, or, as one of <see cref="SignInMethods.RemoteMethods"/>, in the browser of another device,
     /// as a paired phone's, that the UI is in. The default is <see langword="false"/>.

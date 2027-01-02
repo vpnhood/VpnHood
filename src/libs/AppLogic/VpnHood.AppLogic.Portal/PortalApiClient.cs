@@ -84,12 +84,15 @@ internal class PortalApiClient : ApiClientBase
         _accessToken = accessToken;
     }
 
-    /// <summary>POST /auth/sessions — sign in with a provider id token; returns the opaque session.</summary>
-    public Task<PortalSignInResponse> CreateSession(string provider, string idToken, string packageName,
+    /// <summary>
+    /// POST /auth/sessions — sign in with a provider id token. Answers the session, or only a Challenge when a second factor is
+    /// due. nonce: what the token of a sign-in on the device has the SHA-256 of; null for the portal's own page.
+    /// </summary>
+    public Task<PortalSignInResponse> CreateSession(string provider, string idToken, string? nonce, string packageName,
         CancellationToken cancellationToken)
     {
         return HttpPostAsync<PortalSignInResponse>("auth/sessions", null,
-            new { provider, idToken, packageName }, cancellationToken);
+            new { provider, idToken, nonce, packageName }, cancellationToken);
     }
 
     /// <summary>
@@ -106,7 +109,7 @@ internal class PortalApiClient : ApiClientBase
     }
 
     /// <summary>
-    /// POST /auth/sessions, the challenge form — completes the password form's second factor with
+    /// POST /auth/sessions, the challenge form — completes the second factor of any form with
     /// the authenticator code or the backup code. A spent backup code comes back rotated
     /// (NewBackupCode, shown once). 401 `invalid_code` while attempts remain; `invalid_challenge`
     /// when the token is expired or spent (start over from the password).
@@ -127,12 +130,14 @@ internal class PortalApiClient : ApiClientBase
     /// <summary>
     /// GET /auth/providers — how the portal's people sign in, with its sign-in page and the pages where one makes an
     /// account and where one deletes theirs; null for a portal that has no such page and no such call, as WHMCS's. It is
-    /// asked each time: a shop may move, and its sign-in with it. Public: no session.
+    /// asked each time: a shop may move, and its sign-in with it. The app says which one it is, as a provider's own sign-in on the
+    /// device is set up for each app. Public: no session.
     /// </summary>
-    public async Task<PortalAuthProviders?> FindAuthProviders(CancellationToken cancellationToken)
+    public async Task<PortalAuthProviders?> FindAuthProviders(string packageName, CancellationToken cancellationToken)
     {
         try {
-            return await HttpGetAsync<PortalAuthProviders>("auth/providers", null, cancellationToken).Vhc();
+            return await HttpGetAsync<PortalAuthProviders>("auth/providers",
+                new Dictionary<string, object?> { ["packageName"] = packageName }, cancellationToken).Vhc();
         }
         catch (ApiException ex) when (ex.StatusCode == (int)HttpStatusCode.NotFound) {
             return null;

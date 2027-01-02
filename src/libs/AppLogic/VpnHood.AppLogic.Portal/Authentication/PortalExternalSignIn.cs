@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using VpnHood.AppLogic.Abstractions.Accounts;
 using VpnHood.AppLogic.Portal.Dto;
 using VpnHood.Core.Client.Devices.Abstractions.UiContexts;
@@ -25,6 +27,15 @@ internal sealed class PortalExternalSignIn : IDisposable
     public string ProviderId { get; }
 
     /// <summary>
+    /// What the portal gets beside the ID token of a sign-in on the device: the token has its SHA-256 alone, so a copy of the token
+    /// signs nobody in. <see langword="null"/> for the portal's page, whose token is good once.
+    /// </summary>
+    public string? Nonce { get; }
+
+    /// <summary>Whether the provider failed, and its person didn't give the sign-in up.</summary>
+    public bool HasFailed => _idToken is { IsValueCreated: true, Value.IsFaulted: true };
+
+    /// <summary>
     /// The page that the UI has to open, or <see langword="null"/>. Its address is no other sign-in's, so a call names the
     /// sign-in by it.
     /// </summary>
@@ -38,12 +49,15 @@ internal sealed class PortalExternalSignIn : IDisposable
         PortalAuthProvider? settings)
     {
         ProviderId = provider.ProviderId;
+        Nonce = ProviderId == AuthProviders.OpenId ? null : RandomNumberGenerator.GetHexString(64, lowercase: true);
         _remotePage = provider as RemotePageProvider;
         _abandonToken = _abandonCts.Token;
         _idToken = new Lazy<Task<string>>(() => SignIn(provider, uiContext, new ExternalSignInOptions {
             ProviderId = signInOptions.ProviderId,
             IsSignUp = signInOptions.IsSignUp,
             ClientId = settings?.ClientId,
+            Nonce = Nonce == null ? null : Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Nonce))),
+            HidesIdentityProviders = ProviderId == AuthProviders.OpenId && settings?.IdentityProviders?.Count == 0,
             Issuer = settings?.Issuer,
             Scope = settings?.Scope,
             SignedInUrl = settings?.SignedInUrl,

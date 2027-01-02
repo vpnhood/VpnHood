@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Authentication;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Web;
@@ -148,6 +149,121 @@ public class PortalWebSignInTest
             Assert.AreEqual("google", pageProvider.GetParameter("idp_hint"));
             Assert.AreEqual(0, googleProvider.SignInCalls);
         }
+    }
+
+    // A shop's app has no client ID of Google's in its build: the shop tells one, for this app alone, and Google's own sheet shows
+    // where it does. The token gets the print of a secret that the portal gets beside it.
+    [TestMethod]
+    public async Task Sheet_that_needs_a_client_shows_where_the_portal_tells_one()
+    {
+        using var portal = new TestPortalServer();
+        foreach (var isGoogleTaken in new[] { false, true, true })
+            portal.Enqueue(ProvidersRoute, CreateProviders(isGoogleTaken));
+
+        portal.Enqueue(SignInRoute, new { accessToken = "session-token-1", userId = UserId.ToString() });
+        var googleProvider = new TestAuthenticationExternalProvider("google-id-token") { NeedsClientId = true };
+        using var accountProvider = CreateAccountProvider([googleProvider, CreatePage(SayYes)], portal.BaseUrl);
+        var authenticationProvider = accountProvider.AuthenticationProvider;
+        Assert.AreEqual(AuthProviders.Password, authenticationProvider.ProviderIds.Single());
+
+        var byPage = await authenticationProvider.GetSignInMethods(TestCt);
+        Assert.AreEqual("password,google,apple,openid", FormatIds(byPage));
+        Assert.IsTrue(byPage.Methods.Single(x => x.ProviderId == AuthProviders.Google).HasPage);
+        Assert.AreEqual("?packageName=com.example.shop", portal.Requests.Single().Query);
+
+        var bySheet = await authenticationProvider.GetSignInMethods(TestCt);
+        Assert.AreEqual("google,password,apple,openid", FormatIds(bySheet));
+        Assert.IsFalse(bySheet.Methods.Single(x => x.ProviderId == AuthProviders.Google).HasPage);
+
+        await SignIn(accountProvider, AuthProviders.Google);
+        var body = portal.Requests.Single(x => x.Route == SignInRoute).Body;
+        Assert.AreEqual("google-client", googleProvider.LastSignInOptions?.ClientId);
+        var nonce = body.GetProperty("nonce").GetString() ?? "";
+        Assert.AreEqual(64, nonce.Length);
+        Assert.AreEqual(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(nonce))), googleProvider.LastSignInOptions?.Nonce);
+    }
+
+    // What Google or Apple don't know of the app is set up where nobody sees that it is wrong: the same press goes on at the page.
+    // Whoever says no is asked nothing more.
+    [TestMethod]
+    [DataRow("the sheet fails", true, true)]
+    [DataRow("the portal refuses the token", true, true)]
+    [DataRow("the portal sends the person to the page", true, true)]
+    [DataRow("the person says no", true, false)]
+    [DataRow("the sheet fails", false, false, DisplayName = "The page has no Google")]
+    public async Task Sheet_that_fails_goes_on_at_the_page(string what, bool hasPageGoogle, bool isOnPage)
+    {
+        using var portal = new TestPortalServer();
+        portal.Enqueue(ProvidersRoute, CreateProviders(isGoogleTaken: true, pageProviderIds: hasPageGoogle ? ["google"] : []));
+        if (what == "the portal refuses the token")
+            portal.Enqueue(SignInRoute, new TestPortalServer.ErrorScript { Code = "invalid_id_token", Detail = "No.", StatusCode = 401 });
+        if (what == "the portal sends the person to the page")
+            portal.Enqueue(SignInRoute, new TestPortalServer.ErrorScript { Code = "web_sign_in_required", Detail = "No.", StatusCode = 403 });
+
+        portal.Enqueue(SignInRoute, new { accessToken = "session-token-1", userId = UserId.ToString() });
+        var googleProvider = new TestAuthenticationExternalProvider("google-id-token") {
+            SignInException = what switch {
+                "the sheet fails" => new AuthenticationException("Google doesn't know the app."),
+                "the person says no" => new UserCanceledException("No."),
+                _ => null
+            }
+        };
+
+        var pageProvider = CreatePage(SayYes);
+        using var accountProvider = CreateAccountProvider([googleProvider, pageProvider], portal.BaseUrl);
+        if (isOnPage) {
+            await SignIn(accountProvider, AuthProviders.Google);
+            Assert.AreEqual("google", pageProvider.GetParameter("idp_hint"));
+            Assert.AreEqual(UserId.ToString(), accountProvider.AuthenticationProvider.UserId);
+            Assert.AreEqual("openid", portal.Requests.Last(x => x.Route == SignInRoute).Body.GetProperty("provider").GetString());
+        }
+        else {
+            var exception = await Assert.ThrowsAsync<Exception>(() => SignIn(accountProvider, AuthProviders.Google));
+            Assert.AreEqual(googleProvider.SignInException, exception);
+            Assert.IsNull(pageProvider.OpenedUri);
+            Assert.IsNull(accountProvider.AuthenticationProvider.UserId);
+        }
+    }
+
+    // an account's second factor comes after Google too, and the session is Google's all the same: the sign-out ends its sheet's
+    [TestMethod]
+    public async Task Second_factor_comes_after_a_provider()
+    {
+        using var portal = new TestPortalServer();
+        portal.Enqueue(ProvidersRoute, CreateProviders(isGoogleTaken: true));
+        portal.Enqueue(SignInRoute, new { challenge = new { token = "challenge-1", type = "totp" } });
+        portal.Enqueue(SignInRoute, new { accessToken = "session-token-1", userId = UserId.ToString() });
+        portal.Enqueue("DELETE /auth/sessions/current", TestPortalServer.NoContent);
+        var googleProvider = new TestAuthenticationExternalProvider("google-id-token");
+        var appleProvider = new TestAuthenticationExternalProvider("apple-id-token", AuthProviders.Apple);
+        using var accountProvider = CreateAccountProvider([googleProvider, appleProvider, CreatePage(SayYes)], portal.BaseUrl);
+        var authenticationProvider = accountProvider.AuthenticationProvider;
+        var first = await authenticationProvider.SignIn(new TestWindowUiContext(), new SignInOptions { ProviderId = AuthProviders.Google }, TestCt);
+        Assert.AreEqual(SignInState.TotpRequired, first.State);
+        Assert.IsNull(authenticationProvider.UserId);
+
+        // the window's box for the code knows of no provider
+        var second = await authenticationProvider.SignIn(uiContext: null,
+            new SignInOptions { ProviderId = AuthProviders.Password, TwoFactorCode = "123456" }, TestCt);
+
+        Assert.AreEqual(SignInState.SignedIn, second.State);
+        Assert.AreEqual(UserId.ToString(), authenticationProvider.UserId);
+        Assert.AreEqual("challenge-1", portal.Requests.Last(x => x.Route == SignInRoute).Body.GetProperty("challengeToken").GetString());
+        await authenticationProvider.SignOut(new TestWindowUiContext(), TestCt);
+        Assert.AreEqual((1, 0), (googleProvider.SignOutCalls, appleProvider.SignOutCalls));
+    }
+
+    // an iPhone's app may show no Google where there is no Apple: the page is asked for neither
+    [TestMethod]
+    public async Task Page_shows_no_provider_where_the_portal_names_none()
+    {
+        using var portal = new TestPortalServer();
+        portal.Enqueue(ProvidersRoute, CreateProviders(isGoogleTaken: false, pageProviderIds: []));
+        portal.Enqueue(SignInRoute, new { accessToken = "session-token-1", userId = UserId.ToString() });
+        var pageProvider = CreatePage(SayYes);
+        using var accountProvider = CreateAccountProvider([pageProvider], portal.BaseUrl);
+        await SignIn(accountProvider);
+        Assert.AreEqual("none", pageProvider.GetParameter("idp_hint"));
     }
 
     // WHMCS has no such page and no such call: the app is as it was there, and deletes an account by itself.
@@ -833,12 +949,12 @@ public class PortalWebSignInTest
     }
 
     // what the portal says of its ways in; "google" among them for the build's own
-    private object CreateProviders(bool isGoogleTaken, string? deviceRedirectUrl = null)
+    private object CreateProviders(bool isGoogleTaken, string? deviceRedirectUrl = null, IReadOnlyList<string>? pageProviderIds = null)
     {
         var providers = new List<object> {
             new {
                 id = "openid", issuer = _issuer.Issuer, clientId = "app", scope = "openid email",
-                identityProviders = new[] { "google", "apple" }, signedInUrl = SignedInUrl,
+                identityProviders = pageProviderIds ?? ["google", "apple"], signedInUrl = SignedInUrl,
                 deviceRedirectUrl
             },
             new { id = "password" }

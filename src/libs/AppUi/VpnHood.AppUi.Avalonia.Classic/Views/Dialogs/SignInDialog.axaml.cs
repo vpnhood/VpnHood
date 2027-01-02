@@ -16,7 +16,7 @@ namespace VpnHood.AppUi.Avalonia.Classic.Views.Dialogs;
 public partial class SignInDialog : DialogBase
 {
     private readonly MainView _host;
-    private readonly string? _primaryProviderId = VhApp.PrimaryProviderId;
+    private string? _primaryProviderId = VhApp.PrimaryProviderId; // the store's; null once the account website doesn't take it
     private readonly CancellationTokenSource _providerSignInCts = new();
     private readonly bool _hasChoice; // whether it opens on what needs no typing, the form a step away
     private bool _isWorking;
@@ -25,12 +25,15 @@ public partial class SignInDialog : DialogBase
     private bool _isSignUpOnPhone; // a TV's
     private Uri? _passwordResetUrl;
     private Uri? _signUpUrl;
+    private IReadOnlyList<string> _pageProviderIds = [AuthProviders.OpenId]; // who are asked on the account website's page
+    private Control _challengeOrigin; // the step that a second factor came of, and that a spent one goes back to
 
     // returnedUrl: the address by which the page of a sign-in led the browser back here, which this dialog goes on with
     public SignInDialog(MainView host, Uri? returnedUrl = null)
     {
         _host = host;
         InitializeComponent();
+        _challengeOrigin = PasswordStep;
         var s = Strings.Current;
 
         StartProviders.IsVisible = _primaryProviderId != null;
@@ -52,8 +55,6 @@ public partial class SignInDialog : DialogBase
         EmailBox.PlaceholderText = s.Email;
         PasswordBox.PlaceholderText = s.Password;
         CodeBox.PlaceholderText = s.TwoFactorCode;
-        WebTitle.Text = VhApp.IsRemote ? s.SignIn : s.ContinueInBrowserTitle;
-        WebDescription.IsVisible = !VhApp.IsRemote;
 
         // however the dialog goes, nobody waits for a provider's page after it
         Closed += (_, _) => _providerSignInCts.Cancel();
@@ -65,6 +66,14 @@ public partial class SignInDialog : DialogBase
 
         if (returnedUrl != null)
             _ = SignInWithProvider(new SignInOptions { ProviderId = AuthProviders.OpenId, PageUrl = returnedUrl });
+    }
+
+    // for a sign-in with the store's provider that passed, and that the account's second factor completes
+    public static SignInDialog CreateForSecondFactor(MainView host)
+    {
+        var dialog = new SignInDialog(host);
+        dialog.ShowChallenge(dialog.StartStep);
+        return dialog;
     }
 
     private static SignInProviderButton CreateProviderButton(string providerId, EventHandler<RoutedEventArgs> clickHandler)
@@ -125,6 +134,9 @@ public partial class SignInDialog : DialogBase
         try {
             var signInMethods = await VhApp.Api.Account.GetSignInMethods(cancellationToken);
             var providerIds = signInMethods.Methods.Select(x => x.ProviderId).ToArray();
+            _pageProviderIds = signInMethods.Methods.Where(x => x.HasPage).Select(x => x.ProviderId).ToArray();
+            if (_primaryProviderId is { } primaryId && !providerIds.Contains(primaryId))
+                DropPrimary();
 
             // the store's button stands alone above "or" till then, and the form with no store's button above all of them
             var providers = _primaryProviderId != null ? StartProviders : FormProviders;
@@ -145,6 +157,17 @@ public partial class SignInDialog : DialogBase
             // the build's own ways stay
             VhLogger.Instance.LogWarning(ex, "Could not get the account website's sign-in methods.");
         }
+    }
+
+    // The account website takes the store's provider from another app, or from none: what is left is the form, a step nearer
+    private void DropPrimary()
+    {
+        _primaryProviderId = null;
+        StartProviders.Children.Clear();
+        StartProviders.IsVisible = false;
+        OrRow.IsVisible = OrRow.IsVisible && VhApp.IsTvUi;
+        if (StartStep.IsVisible && EmailButton.IsVisible && !VhApp.IsTvUi)
+            ShowStep(PasswordStep);
     }
 
     private void ShowWebOptions()
@@ -321,10 +344,18 @@ public partial class SignInDialog : DialogBase
     private async Task SignInWithProvider(SignInOptions signInOptions)
     {
         Control step = StartStep.IsVisible ? StartStep : PasswordStep;
+
+        // the device's own sign-in is over the app, and there is no browser to speak of
+        var hasPage = _pageProviderIds.Contains(signInOptions.ProviderId);
+        WebTitle.Text = VhApp.IsRemote || !hasPage ? Strings.Current.SignIn : Strings.Current.ContinueInBrowserTitle;
+        WebDescription.IsVisible = !VhApp.IsRemote && hasPage;
         ShowStep(WebStep);
         try {
-            await _host.ViewModel.SignInWithProvider(signInOptions, _providerSignInCts.Token);
-            Close(true);
+            var result = await _host.ViewModel.SignInWithProvider(signInOptions, _providerSignInCts.Token);
+            if (result.State == SignInState.SignedIn)
+                Close(true);
+            else
+                ShowChallenge(step);
         }
         catch (Exception ex) {
             // closed meanwhile, which ended the wait
@@ -349,9 +380,7 @@ public partial class SignInDialog : DialogBase
             var result = await _host.ViewModel.SignInWithPassword(EmailBox.Text?.Trim() ?? "", PasswordBox.Text ?? "",
                 cancellationToken);
             if (result.State != SignInState.SignedIn) {
-                // the password is right; nothing is signed in until the second factor answers
-                CodeBox.Text = "";
-                ShowStep(ChallengeStep);
+                ShowChallenge(PasswordStep);
                 return;
             }
             Close(true);
@@ -365,6 +394,14 @@ public partial class SignInDialog : DialogBase
             WebOptions.IsEnabled = true;
             OnFieldChanged(null, null!);
         }
+    }
+
+    // the password is right, or the provider's word; nothing is signed in until the second factor answers
+    private void ShowChallenge(Control origin)
+    {
+        _challengeOrigin = origin;
+        CodeBox.Text = "";
+        ShowStep(ChallengeStep);
     }
 
     private async Task SubmitChallenge(CancellationToken cancellationToken)
@@ -384,12 +421,13 @@ public partial class SignInDialog : DialogBase
         catch (Exception ex) {
             CodeError.Text = MessageFor(ex);
             CodeError.IsVisible = true;
-            // a spent or expired challenge restarts from the password, with the message saying why
+            // a spent or expired challenge restarts from where it came, with the message saying why
             if (CodeOf(ex) == "invalid_challenge") {
                 var message = CodeError.Text;
-                ShowStep(PasswordStep);
-                PasswordError.Text = message;
-                PasswordError.IsVisible = true;
+                var error = _challengeOrigin == PasswordStep ? PasswordError : WebError;
+                ShowStep(_challengeOrigin);
+                error.Text = message;
+                error.IsVisible = true;
             }
         }
         finally {

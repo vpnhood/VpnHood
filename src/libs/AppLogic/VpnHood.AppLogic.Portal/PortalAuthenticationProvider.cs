@@ -1,8 +1,12 @@
-﻿using Microsoft.Extensions.Logging;
+﻿using System.Net;
+using System.Security.Authentication;
+using Microsoft.Extensions.Logging;
 using VpnHood.AppLogic.Abstractions.Accounts;
 using VpnHood.AppLogic.Portal.Authentication;
 using VpnHood.AppLogic.Portal.Dto;
 using VpnHood.Core.Client.Devices.Abstractions.UiContexts;
+using VpnHood.Core.Common.Exceptions;
+using VpnHood.Net.Toolkit.ApiClients;
 using VpnHood.Net.Toolkit.Extensions;
 using VpnHood.Net.Toolkit.Logging;
 using VpnHood.Net.Toolkit.Storages;
@@ -19,6 +23,12 @@ namespace VpnHood.AppLogic.Portal;
 /// </summary>
 public class PortalAuthenticationProvider : IAuthenticationProvider
 {
+    // The portal's words for a provider's token that the sign-in goes on without: the shop's people took the provider from the
+    // app just then, or the account needs something that only the page can ask for
+    private static readonly IReadOnlyList<string> PageCodes = [
+        "unsupported_provider", "web_sign_in_required", "provider_email_unverified", "account_deletion_pending"
+    ];
+
     private bool _disposed;
     private bool _isEnrolTried; // once a run, and once more after a network change: the session with no restore key
     private bool _isNetworkChangeTaken; // this run's asks again have had their one turn
@@ -33,7 +43,7 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
     // sign-out. So a sign-out's clear never takes a successor's key, and an enrolment under way is done, its key known,
     // before a sign-out retires the session's key
     private readonly AsyncLock _credentialLock = new();
-    private PortalSignInChallenge? _pendingChallenge; // under the credential lock
+    private PortalPendingChallenge? _pendingChallenge; // under the credential lock
     private PortalExternalSignIn? _externalSignIn; // the one that goes on, also between two calls; begun under the credential lock
 
     // Each step of a sign-out's own limit, on its own: the wait for a sign-in or enrolment under way, the key's
@@ -57,7 +67,8 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
     /// They are the IDs of the external providers that can sign in here
     /// (<see cref="IAuthenticationExternalProvider.IsSupported"/>), in their order, then
     /// <see cref="AuthProviders.Password"/>, the portal's own email and password sign-in. The portal's own page is none of
-    /// them, as only the portal can say whether it has one (<see cref="GetSignInMethods"/>).
+    /// them, as only the portal can say whether it has one (<see cref="GetSignInMethods"/>), nor is one that has to be told its
+    /// client ID (<see cref="IAuthenticationExternalProvider.NeedsClientId"/>).
     /// </remarks>
     public IReadOnlyList<string> ProviderIds { get; }
 
@@ -103,7 +114,7 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
         _restoreCredentialProvider = restoreCredentialProvider;
         var identityProviders = _authenticationExternalProviders.Where(x => x.ProviderId != AuthProviders.OpenId).ToArray();
         ProviderIds = identityProviders
-            .Where(x => x.IsSupported)
+            .Where(x => x is { IsSupported: true, NeedsClientId: false })
             .Select(x => x.ProviderId)
             .Append(AuthProviders.Password)
             .ToArray();
@@ -113,9 +124,10 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
             throw new ArgumentException("Multiple external providers declare the same sign-in method id.",
                 nameof(authenticationExternalProviders));
 
-        foreach (var identityProvider in identityProviders.Where(x => !x.IsSupported))
-            VhLogger.Instance.LogWarning("The identity provider's sign-in is not offered: it cannot sign in here. " +
-                                         "ProviderId: {ProviderId}", identityProvider.ProviderId);
+        foreach (var identityProvider in identityProviders.Where(x => !ProviderIds.Contains(x.ProviderId)))
+            VhLogger.Instance.LogInformation(
+                "The build can't offer the identity provider's sign-in by itself. ProviderId: {ProviderId}, IsSupported: {IsSupported}",
+                identityProvider.ProviderId, identityProvider.IsSupported);
 
         // Its own client, for its own calls (sign in, revoke, the password-reset page) — never handed out.
         var handler = new HttpClientHandler();
@@ -210,7 +222,7 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
                 if (await externalProvider.ResumeSignIn(cancellationToken).Vhc() is not { } idToken)
                     continue;
 
-                await SignInWithIdToken(externalProvider.ProviderId, idToken, uiContext, cancellationToken).Vhc();
+                await SignInWithIdToken(externalProvider.ProviderId, idToken, nonce: null, uiContext, cancellationToken).Vhc();
                 return _sessionStore.Session;
             }
         }
@@ -261,16 +273,22 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
     /// </remarks>
     public async Task<SignInMethods> GetSignInMethods(CancellationToken cancellationToken)
     {
-        var authProviders = await new PortalApiClient(_httpClient).FindAuthProviders(cancellationToken).Vhc();
-        var ownIds = ProviderIds.Where(x => IsOwnTaken(x, authProviders)).ToArray();
+        var authProviders = await new PortalApiClient(_httpClient).FindAuthProviders(_packageName, cancellationToken).Vhc();
+        var ownIds = _authenticationExternalProviders
+            .Select(x => x.ProviderId)
+            .Where(x => x != AuthProviders.OpenId)
+            .Append(AuthProviders.Password)
+            .Where(x => IsOwnTaken(x, authProviders))
+            .ToArray();
+
         var methods = ownIds.Select(x => new SignInMethod { ProviderId = x }).ToList();
 
         var page = authProviders?.Find(AuthProviders.OpenId);
-        var pageIds = page?.IdentityProviders.Append(AuthProviders.OpenId).ToArray() ?? [];
+        var pageIds = page == null ? [] : (page.IdentityProviders ?? []).Append(AuthProviders.OpenId).ToArray();
         if (FindExternalProvider(AuthProviders.OpenId) is { } pageProvider)
             methods.AddRange(pageIds
                 .Except(ownIds)
-                .Select(x => new SignInMethod { ProviderId = x, IsPageOpenedByUi = pageProvider.IsPageOpenedByUi }));
+                .Select(x => new SignInMethod { ProviderId = x, HasPage = true, IsPageOpenedByUi = pageProvider.IsPageOpenedByUi }));
 
         var signInMethods = new SignInMethods { Methods = methods, SignUpUrl = authProviders?.SignUpUrl };
         if (page?.DeviceRedirectUrl == null)
@@ -280,15 +298,20 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
         return signInMethods with {
             RemoteMethods = ownIds.Except(pageIds)
                 .Select(x => new SignInMethod { ProviderId = x })
-                .Concat(pageIds.Select(x => new SignInMethod { ProviderId = x, IsPageOpenedByUi = true }))
+                .Concat(pageIds.Select(x => new SignInMethod { ProviderId = x, HasPage = true, IsPageOpenedByUi = true }))
                 .ToArray()
         };
     }
 
-    // whether the build signs a person in that way by itself, and the portal takes it
+    // Whether the build signs a person in that way by itself, and the portal takes it: a portal that can't be asked takes what
+    // the build has with no word of the portal's.
     private bool IsOwnTaken(string providerId, PortalAuthProviders? authProviders)
     {
-        return ProviderIds.Contains(providerId) && (authProviders == null || authProviders.Find(providerId) != null);
+        if (authProviders == null)
+            return ProviderIds.Contains(providerId);
+
+        return authProviders.Find(providerId) is { } authProvider &&
+               (ProviderIds.Contains(providerId) || (authProvider.ClientId != null && FindExternalProvider(providerId) != null));
     }
 
     /// <inheritdoc/>
@@ -296,7 +319,9 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
     /// The password sign-in goes to the portal itself. Another method is an external provider's: the build's own for it where
     /// the portal takes that, else the portal's page, where the page has it, as Google's on a computer. The
     /// provider gives an ID token, never silently, for the portal, in the time that it has
-    /// (<see cref="IAuthenticationExternalProvider.SignInTimeout"/>); an answer after that signs nobody in. A sign-in that passes
+    /// (<see cref="IAuthenticationExternalProvider.SignInTimeout"/>); an answer after that signs nobody in. Where the build's own
+    /// fails, or the portal refuses its token, the sign-in goes on at the portal's page, where that has the provider too. A
+    /// sign-in that passes
     /// also tries to register the device's restore credential, which does not fail the sign-in. One sign-in goes on at a time: a
     /// new one, whether it passes or not, or a sign-out ends the one before it, with its open page or its second step, and
     /// waits only for what the portal or the device is asked just then.
@@ -309,6 +334,10 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
     public async Task<SignInResult> SignIn(IUiContext? uiContext, SignInOptions signInOptions,
         CancellationToken cancellationToken)
     {
+        // the second step goes on with the sign-in that waits for it, whichever that is
+        if (!string.IsNullOrEmpty(signInOptions.TwoFactorCode))
+            return await CompleteChallenge(uiContext, signInOptions.TwoFactorCode, cancellationToken).Vhc();
+
         if (signInOptions.ProviderId == AuthProviders.Password)
             return await SignInWithPassword(uiContext, signInOptions, cancellationToken).Vhc();
 
@@ -322,11 +351,34 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
     private async Task<SignInResult> SignInExternal(IUiContext? uiContext, SignInOptions signInOptions,
         CancellationToken cancellationToken)
     {
-        var authProviders = await new PortalApiClient(_httpClient).FindAuthProviders(cancellationToken).Vhc();
+        var authProviders = await new PortalApiClient(_httpClient).FindAuthProviders(_packageName, cancellationToken).Vhc();
         using var credentialLock = await LockCredentialsForNewSignIn(cancellationToken).Vhc();
         var externalSignIn = CreateExternalSignIn(authProviders, uiContext, signInOptions);
         _externalSignIn = externalSignIn;
-        return await WaitForExternalSignIn(externalSignIn, pageWaitTimeout: null, uiContext, cancellationToken).Vhc();
+        try {
+            return await WaitForExternalSignIn(externalSignIn, pageWaitTimeout: null, uiContext, cancellationToken).Vhc();
+        }
+        catch (Exception ex) when (IsRefusedOnDevice(externalSignIn, ex) &&
+                                   FindPage(signInOptions.ProviderId, authProviders) is { } page &&
+                                   FindExternalProvider(AuthProviders.OpenId) is { } pageProvider) {
+            // Its set-up is at the provider, as the key that the app is signed with, and what is wrong there is seen on people's
+            // devices alone: the same press goes on at the page
+            VhLogger.Instance.LogWarning(ex, "The provider's sign-in on the device failed. Going on at the portal's page. ProviderId: {ProviderId}",
+                signInOptions.ProviderId);
+
+            _externalSignIn = new PortalExternalSignIn(pageProvider, uiContext, signInOptions, page);
+            return await WaitForExternalSignIn(_externalSignIn, pageWaitTimeout: null, uiContext, cancellationToken).Vhc();
+        }
+    }
+
+    // whether a provider's own sign-in on the device failed, or the portal refused its token or sends its person to the page, and
+    // nobody gave it up
+    private static bool IsRefusedOnDevice(PortalExternalSignIn externalSignIn, Exception exception)
+    {
+        return externalSignIn.ProviderId != AuthProviders.OpenId &&
+               exception is not (OperationCanceledException or TimeoutException or UiContextNotAvailableException) &&
+               (externalSignIn.HasFailed || exception is ApiException { StatusCode: (int)HttpStatusCode.Unauthorized } ||
+                (exception.Data["Code"] is string code && PageCodes.Contains(code)));
     }
 
     // Where the UI has to open the provider's page, the call that began the sign-in answers with the page, and each that
@@ -360,7 +412,7 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
             return new SignInResult { State = SignInState.PageRequired, PageUrl = externalSignIn.PageUrl };
 
         AbandonExternalSignIn(); // the provider's part is done
-        return await SignInWithIdToken(externalSignIn.ProviderId, idToken, uiContext, cancellationToken).Vhc();
+        return await SignInWithIdToken(externalSignIn.ProviderId, idToken, externalSignIn.Nonce, uiContext, cancellationToken).Vhc();
     }
 
     // By the build's own provider for what the person chose, where the portal takes it, else by the portal's page, where that has
@@ -370,16 +422,22 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
     {
         var providerId = signInOptions.ProviderId;
         var isOwn = IsOwnTaken(providerId, authProviders);
-        var page = authProviders?.Find(AuthProviders.OpenId);
-        var isOnPage = page != null && (providerId == AuthProviders.OpenId || page.IdentityProviders.Contains(providerId));
-        if (isOnPage && signInOptions.ReturnUrl is { } returnUrl && page?.DeviceRedirectUrl is { } deviceRedirectUrl)
+        var page = FindPage(providerId, authProviders);
+        if (signInOptions.ReturnUrl is { } returnUrl && page?.DeviceRedirectUrl is { } deviceRedirectUrl)
             return new PortalExternalSignIn(new RemotePageProvider(deviceRedirectUrl, returnUrl), uiContext, signInOptions, page);
 
-        var provider = isOwn ? FindExternalProvider(providerId) : isOnPage ? FindExternalProvider(AuthProviders.OpenId) : null;
+        var provider = isOwn ? FindExternalProvider(providerId) : page != null ? FindExternalProvider(AuthProviders.OpenId) : null;
         if (provider == null)
             throw new NotSupportedException($"Sign-in provider is not supported. ProviderId: {providerId}");
 
         return new PortalExternalSignIn(provider, uiContext, signInOptions, isOwn ? authProviders?.Find(providerId) : page);
+    }
+
+    // the portal's page, where it has what the person chose
+    private static PortalAuthProvider? FindPage(string providerId, PortalAuthProviders? authProviders)
+    {
+        var page = authProviders?.Find(AuthProviders.OpenId);
+        return providerId == AuthProviders.OpenId || page?.IdentityProviders?.Contains(providerId) == true ? page : null;
     }
 
     // the one that goes on ends first, as it keeps the credentials for as long as its person takes; then whatever waits
@@ -407,60 +465,65 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
             VhInvoker.TryInvoke("forget the sign-in that the system had interrupted", LogLevel.Warning, externalProvider.AbandonSignIn);
     }
 
-    private async Task<SignInResult> SignInWithIdToken(string providerId, string idToken, IUiContext? uiContext,
+    // The wire discriminator tells the portal which IdP's keys verify this idToken. It is the external provider's
+    // self-declared method id, sent VERBATIM — no mapping, no enumeration, so a new provider (first- or third-party) needs no
+    // change here. Unknown ids are the portal's to reject (fail-closed).
+    private async Task<SignInResult> SignInWithIdToken(string providerId, string idToken, string? nonce, IUiContext? uiContext,
         CancellationToken cancellationToken)
     {
-        var session = await SignInToPortal(providerId, idToken, cancellationToken).Vhc();
-        await TryRegisterRestoreCredential(session, uiContext, cancellationToken).Vhc();
-        return new SignInResult { State = SignInState.SignedIn };
+        var response = await new PortalApiClient(_httpClient)
+            .CreateSession(providerId, idToken, nonce, _packageName, cancellationToken).Vhc();
+
+        return await TakeAnswer(response, providerId, uiContext, cancellationToken).Vhc();
     }
 
     /// <summary>
-    /// The portal's own credential form (the account website's email + password) — two calls when
-    /// the account uses a second factor: the first returns the challenge, the repeat carries only
-    /// TwoFactorCode and completes the challenge held here. The portal never creates an account for
+    /// The portal's own credential form (the account website's email + password). The portal never creates an account for
     /// this method, and its 401 is one answer for unknown email and wrong password alike.
     /// </summary>
     private async Task<SignInResult> SignInWithPassword(IUiContext? uiContext, SignInOptions signInOptions,
         CancellationToken cancellationToken)
     {
-        // a second step goes on with the sign-in that waits for it
-        using var credentialLock = string.IsNullOrEmpty(signInOptions.TwoFactorCode)
-            ? await LockCredentialsForNewSignIn(cancellationToken).Vhc()
-            : await _credentialLock.LockAsync(cancellationToken).Vhc();
+        using var credentialLock = await LockCredentialsForNewSignIn(cancellationToken).Vhc();
+        if (string.IsNullOrEmpty(signInOptions.UserName) || string.IsNullOrEmpty(signInOptions.Password))
+            throw new ArgumentException("The password sign-in needs the email and the password.", nameof(signInOptions));
 
-        var apiClient = new PortalApiClient(_httpClient);
-        PortalSignInResponse response;
+        var response = await new PortalApiClient(_httpClient).CreateSessionWithPassword(signInOptions.UserName,
+            signInOptions.Password, _packageName, cancellationToken).Vhc();
 
-        if (!string.IsNullOrEmpty(signInOptions.TwoFactorCode)) {
-            var pendingChallenge = _pendingChallenge
-                ?? throw new InvalidOperationException("There is no sign-in challenge to complete.");
-            response = await apiClient.CompleteSessionChallenge(pendingChallenge.Token,
-                signInOptions.TwoFactorCode, _packageName, cancellationToken).Vhc();
-        }
-        else {
-            if (string.IsNullOrEmpty(signInOptions.UserName) || string.IsNullOrEmpty(signInOptions.Password))
-                throw new ArgumentException("The password sign-in needs the email and the password.",
-                    nameof(signInOptions));
+        return await TakeAnswer(response, AuthProviders.Password, uiContext, cancellationToken).Vhc();
+    }
 
-            response = await apiClient.CreateSessionWithPassword(signInOptions.UserName,
-                signInOptions.Password, _packageName, cancellationToken).Vhc();
-        }
+    // the second step of the sign-in that waits for one, by the password or by a provider: its call carries the code alone
+    private async Task<SignInResult> CompleteChallenge(IUiContext? uiContext, string code, CancellationToken cancellationToken)
+    {
+        using var credentialLock = await _credentialLock.LockAsync(cancellationToken).Vhc();
+        var pendingChallenge = _pendingChallenge
+            ?? throw new InvalidOperationException("There is no sign-in challenge to complete.");
 
-        // the password was right but a second factor is due: hold the challenge, sign nothing in.
-        // A kind this build cannot prompt for is refused here — holding it would strand the person
-        // on a dialog that can only ask the wrong question.
+        var response = await new PortalApiClient(_httpClient)
+            .CompleteSessionChallenge(pendingChallenge.Challenge.Token, code, _packageName, cancellationToken).Vhc();
+
+        return await TakeAnswer(response, pendingChallenge.ProviderId, uiContext, cancellationToken).Vhc();
+    }
+
+    // The portal's answer to any of the forms, under the credential lock: the session, or a second factor that is due, whose
+    // challenge is held and nothing signed in. A kind this build cannot prompt for is refused here — holding it would strand
+    // the person on a dialog that can only ask the wrong question.
+    private async Task<SignInResult> TakeAnswer(PortalSignInResponse response, string providerId, IUiContext? uiContext,
+        CancellationToken cancellationToken)
+    {
         if (response.Challenge != null) {
             var state = response.Challenge.Type switch {
                 PortalSignInChallenge.TypeTotp => SignInState.TotpRequired,
                 _ => throw UnsupportedTwoFactor(response.Challenge.Type)
             };
-            _pendingChallenge = response.Challenge;
+            _pendingChallenge = new PortalPendingChallenge { Challenge = response.Challenge, ProviderId = providerId };
             return new SignInResult { State = state };
         }
 
         _pendingChallenge = null;
-        var session = _sessionStore.Install(response, AuthProviders.Password);
+        var session = _sessionStore.Install(response, providerId);
         await TryRegisterRestoreCredential(session, uiContext, cancellationToken).Vhc();
         return new SignInResult {
             State = SignInState.SignedIn,
@@ -596,17 +659,6 @@ public class PortalAuthenticationProvider : IAuthenticationProvider
                     externalProvider.ProviderId);
             }
         }
-    }
-
-    private async Task<PortalSession> SignInToPortal(string providerId, string idToken, CancellationToken cancellationToken)
-    {
-        // The wire discriminator tells the portal which IdP's keys verify this idToken. It is the
-        // external provider's self-declared method id, sent VERBATIM — no mapping, no enumeration, so
-        // a new provider (first- or third-party) needs no change here. Unknown ids are the portal's
-        // to reject (fail-closed).
-        var apiClient = new PortalApiClient(_httpClient);
-        var response = await apiClient.CreateSession(providerId, idToken, _packageName, cancellationToken).Vhc();
-        return _sessionStore.Install(response, providerId);
     }
 
     // Opportunistic enrolment for a session from before zero-tap restoration: a device that is already signed in never

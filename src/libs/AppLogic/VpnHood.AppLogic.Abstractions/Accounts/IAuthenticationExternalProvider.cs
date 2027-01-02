@@ -20,9 +20,15 @@ public interface IAuthenticationExternalProvider : IDisposable
 
     /// <summary>
     /// Gets a value indicating whether the provider can sign a person in here: the portal's sign-in does not offer one
-    /// that cannot, as Google's in a build without its client ID. The default is <see langword="true"/>.
+    /// that cannot, as a page where the device has no browser. The default is <see langword="true"/>.
     /// </summary>
     public bool IsSupported => true;
+
+    /// <summary>
+    /// Gets a value indicating whether the provider has to be told its client ID (<see cref="ExternalSignInOptions.ClientId"/>), as
+    /// Google's in a build without one: it is offered where the account backend tells it. The default is <see langword="false"/>.
+    /// </summary>
+    public bool NeedsClientId => false;
 
     /// <summary>
     /// Gets a value indicating whether the app's UI has to open the provider's page
@@ -46,7 +52,8 @@ public interface IAuthenticationExternalProvider : IDisposable
     /// <paramref name="uiContext"/> is <see langword="null"/>, and the provider shows a sheet.
     /// </exception>
     /// <exception cref="System.Security.Authentication.AuthenticationException">
-    /// The identity provider gave no ID token, as Google's where the device has no Google account.
+    /// The identity provider gave no ID token, as Google's where the device has no Google account. The portal's sign-in then goes on
+    /// at the account backend's page, where that has the provider too.
     /// </exception>
     /// <exception cref="OperationCanceledException">
     /// The person canceled the sign-in, or <paramref name="cancellationToken"/> was canceled.

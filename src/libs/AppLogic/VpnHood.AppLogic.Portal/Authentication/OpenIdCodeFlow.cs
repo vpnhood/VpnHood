@@ -92,6 +92,8 @@ internal sealed class OpenIdCodeFlow(OpenIdCodeFlowState flowState)
             parameters["idp_hint"] = signInOptions.ProviderId;
             parameters["prompt"] = "select_account";
         }
+        else if (signInOptions.HidesIdentityProviders)
+            parameters["idp_hint"] = "none";
 
         if (signInOptions.IsSignUp)
             parameters["prompt"] = "create";

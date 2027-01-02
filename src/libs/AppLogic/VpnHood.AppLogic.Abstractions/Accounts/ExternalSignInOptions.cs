@@ -24,6 +24,18 @@ public sealed class ExternalSignInOptions
     public string? ClientId { get; init; }
 
     /// <summary>
+    /// Gets the nonce to ask the identity provider for its ID token with, by which the account backend knows the token as this
+    /// sign-in's own, or <see langword="null"/> for a provider that makes its own, as the backend's page.
+    /// </summary>
+    public string? Nonce { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether such a page shows none of the identity providers it has, as an app of the App Store may not
+    /// have Google's sign-in where there is none of Apple's. The default is <see langword="false"/>.
+    /// </summary>
+    public bool HidesIdentityProviders { get; init; }
+
+    /// <summary>
     /// Gets the issuer of a provider that is an OpenID Connect page, exactly as its ID tokens name it, or <see langword="null"/>.
     /// </summary>
     public string? Issuer { get; init; }

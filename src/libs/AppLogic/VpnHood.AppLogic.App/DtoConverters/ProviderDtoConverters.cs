@@ -98,7 +98,11 @@ internal static class ProviderDtoConverters
 
     private static SignInMethod ToAppDto(this ProviderAccounts.SignInMethod signInMethod)
     {
-        return new SignInMethod { ProviderId = signInMethod.ProviderId, IsPageOpenedByUi = signInMethod.IsPageOpenedByUi };
+        return new SignInMethod {
+            ProviderId = signInMethod.ProviderId,
+            HasPage = signInMethod.HasPage,
+            IsPageOpenedByUi = signInMethod.IsPageOpenedByUi
+        };
     }
 
     public static SignInState ToAppDto(this ProviderAccounts.SignInState state)

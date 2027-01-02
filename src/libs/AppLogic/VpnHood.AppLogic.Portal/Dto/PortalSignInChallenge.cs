@@ -1,7 +1,7 @@
 namespace VpnHood.AppLogic.Portal.Dto;
 
 /// <summary>
-/// The password form's second-factor challenge (`challenge` in the 200 answer). The token is not a
+/// A sign-in's second-factor challenge, after a password or a provider (`challenge` in the 200 answer). The token is not a
 /// session: single-use, minutes long, a small attempt budget, and it can do nothing but complete
 /// its own challenge.
 /// </summary>

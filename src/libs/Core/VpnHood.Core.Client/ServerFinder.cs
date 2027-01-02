@@ -23,7 +23,7 @@ namespace VpnHood.Core.Client;
 
 internal class ServerFinder(
     ISocketFactory socketFactory,
-    byte[] farmSecret,
+    byte[] fleetSecret,
     string? serverLocation,
     TimeSpan serverQueryTimeout,
     EndPointStrategy endPointStrategy,
@@ -54,8 +54,8 @@ internal class ServerFinder(
     private VpnEndPoint CreateVpnEndPoint(IPEndPoint endPoint, ServerToken serverToken, bool isByHostName)
     {
         var vpnEndPoint = new VpnEndPoint(endPoint, serverToken.HostName, serverToken.CertificateHash, serverToken.PathBase);
-        // Redirects stay in the access key's farm, even when they name another certificate's host.
-        _serverSecrets[vpnEndPoint] = serverToken.Secret ?? farmSecret;
+        // Redirects stay in the access key's fleet, even when they name another certificate's host.
+        _serverSecrets[vpnEndPoint] = serverToken.Secret ?? fleetSecret;
         if (isByHostName)
             _byHostName[vpnEndPoint] = true;
 
@@ -139,7 +139,7 @@ internal class ServerFinder(
 
         // before any lookup: after a VPN host's crash, the dead connection's routes let only this server through
         if (connectedServer != null) {
-            _serverSecrets[connectedServer] = farmSecret;
+            _serverSecrets[connectedServer] = fleetSecret;
             var connectedServerStatus = new HostStatus { VpnEndPoint = connectedServer };
             await VerifyHostStatus(connectedServerStatus, serverQueryTimeout, cancellationToken).Vhc();
             if (connectedServerStatus.Available == true)

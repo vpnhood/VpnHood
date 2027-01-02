@@ -136,7 +136,7 @@ internal class RequestSender(ConnectorService connectorService, ClientRequestSig
             if (!requestSigner.TryCorrectClock(ex.ServerTime, clockCorrectionVersion))
                 throw;
             // Both POST and the upgrade arrive here. A second 401 escapes this catch, so a bad
-            // farm key cannot create an authentication retry loop or a protocol downgrade.
+            // fleet key cannot create an authentication retry loop or a protocol downgrade.
             return await SendRequest<T>(request, requestId, requestCode, onAttempt,
                 callerCancellationToken, cancellationToken).Vhc();
         }

@@ -249,7 +249,7 @@ internal class ServerHost : IAsyncDisposable
                     if (request.Method != "GET")
                         return null;
 
-                    // Protocol 15 has proven the farm key before this 101. The older-protocol exception
+                    // Protocol 15 has proven the fleet key before this 101. The older-protocol exception
                     // is controlled by the configured minimum, not by an IP remembered from a prior hello.
                     var useStandardMasking = ServerInitialStreamPadding.UsesStandardMasking(protocolVersion, headers);
                     var response = HttpResponseBuilder.WebSocketUpgrade(webSocketKey);

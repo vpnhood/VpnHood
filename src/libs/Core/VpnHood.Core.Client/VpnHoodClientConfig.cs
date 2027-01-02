@@ -16,7 +16,7 @@ public class VpnHoodClientConfig
     // 12: fix server WebSocketNoHandshake 2026/02
     // 13: server QUIC 2026/05; no client sent it
     // 14: UDP with the server-reply bit and the freshness mark; older peers get no UDP 2026/10
-    // 15: prove the farm key in every HTTP request head; upgrade servers before these clients.
+    // 15: prove the fleet key in every HTTP request head; upgrade servers before these clients.
     internal static int MaxProtocolVersion => 15;
 
     /// <summary>Gets the oldest protocol version the client takes a session on: 8.</summary>

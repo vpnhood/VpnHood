@@ -230,7 +230,7 @@ public class ReverseProxyTest : TestBase
         }, TestCt);
 
         var payload = BuildHelloPayload(token);
-        var secret = token.ServerToken.Secret ?? throw new InvalidOperationException("The token has no farm secret.");
+        var secret = token.ServerToken.Secret ?? throw new InvalidOperationException("The token has no fleet secret.");
         var proof = new RequestProof(secret).Create(RequestProof.ProtocolVersion, DateTimeOffset.UtcNow);
         var header =
             $"POST /{Guid.NewGuid()} HTTP/1.1\r\n" +

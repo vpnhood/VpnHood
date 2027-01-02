@@ -90,7 +90,7 @@ We do not sell any data of you and your clients. We share it with nobody but:
 - **Usage history:** your clients' traffic and sessions, for 6 months.  
 - **Server status history:** 3 months.  
 - **Client devices:** a device that has not connected for 6 months is deleted, with its usage on your access keys.  
-- **What you delete:** access keys, servers, server farms, certificates and profiles you delete are removed 6 months later.  
+- **What you delete:** access keys, servers, server fleets, certificates and profiles you delete are removed 6 months later.  
 - **Unused free projects:** a free project that was never used is deleted 6 months after it was created. A free project that has had no activity for a year gets one email to its people, and is deleted 30 days later unless someone uses it in the meantime. Paid projects are never deleted this way.  
 - **Support:** your questions and our answers, for as long as the project exists; the files in them, for 6 months after the question was closed.  
 - **Emails:** one that we received, for up to 14 days; one that we sent, for 30 days, and that it was sent, for a year. The copies in the mailboxes of those who got them stay there.  

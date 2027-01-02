@@ -144,7 +144,7 @@ public partial class RequestAuthorizationTest : TestBase
     }
 
     [TestMethod]
-    public async Task Discovery_keeps_each_farms_key_out_of_saved_endpoints()
+    public async Task Discovery_keeps_each_fleets_key_out_of_saved_endpoints()
     {
         var secret1 = RandomNumberGenerator.GetBytes(16);
         var secret2 = RandomNumberGenerator.GetBytes(16);

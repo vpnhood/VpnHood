@@ -9,16 +9,16 @@ namespace VpnHood.Core.Client.ConnectorServices;
 // first, and asked 15 again once it refuses that.
 internal static class ServerProtocolMemory
 {
-    private static readonly ConcurrentDictionary<(IPEndPoint EndPoint, string Farm), bool> IsLegacyByServer = new();
+    private static readonly ConcurrentDictionary<(IPEndPoint EndPoint, string Fleet), bool> IsLegacyByServer = new();
 
     // null: not asked yet in this process
-    public static bool? IsLegacy(IPEndPoint endPoint, byte[] farmSecret) =>
-        IsLegacyByServer.TryGetValue(GetKey(endPoint, farmSecret), out var isLegacy) ? isLegacy : null;
+    public static bool? IsLegacy(IPEndPoint endPoint, byte[] fleetSecret) =>
+        IsLegacyByServer.TryGetValue(GetKey(endPoint, fleetSecret), out var isLegacy) ? isLegacy : null;
 
-    public static void Record(IPEndPoint endPoint, byte[] farmSecret, bool isLegacy) =>
-        IsLegacyByServer[GetKey(endPoint, farmSecret)] = isLegacy;
+    public static void Record(IPEndPoint endPoint, byte[] fleetSecret, bool isLegacy) =>
+        IsLegacyByServer[GetKey(endPoint, fleetSecret)] = isLegacy;
 
-    // a server is its endpoint in its farm: an address another farm's server takes over starts unknown
-    private static (IPEndPoint, string) GetKey(IPEndPoint endPoint, byte[] farmSecret) =>
-        (endPoint, Convert.ToHexString(SHA256.HashData(farmSecret)));
+    // a server is its endpoint in its fleet: an address another fleet's server takes over starts unknown
+    private static (IPEndPoint, string) GetKey(IPEndPoint endPoint, byte[] fleetSecret) =>
+        (endPoint, Convert.ToHexString(SHA256.HashData(fleetSecret)));
 }

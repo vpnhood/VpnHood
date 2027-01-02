@@ -50,7 +50,7 @@ public class HelloResponse : SessionResponse
     public int ProtocolVersion { get; set; }
 
     /// <summary>
-    /// Gets or sets the server farm's secret, for a client below HTTP protocol 15, as older clients had it from here, or
+    /// Gets or sets the server fleet's secret, for a client below HTTP protocol 15, as older clients had it from here, or
     /// <see langword="null"/>, which is not written.
     /// </summary>
     // Compatibility (2026-10): only pre-v15 clients obtain this from hello; v15 uses its access key.

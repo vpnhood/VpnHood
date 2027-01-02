@@ -66,7 +66,7 @@ goes through each layer and the contracts between them.
 - **Standalone or managed:** a server keeps its access keys in files, or asks an access manager of your own over
   HTTP.
 - **Keeps its machine patched:** with `-osupdate`, the operating system installs its security fixes every night and
-  restarts when a fix needs it, each server at a time of its own, so the servers of a farm seldom restart together.
+  restarts when a fix needs it, each server at a time of its own, so the servers of a fleet seldom restart together.
 - **Steady sessions:** connected devices stay connected through a restart of the server or its machine.
 - **Looks like a web server:** to anyone without an access key, it answers as an ordinary web server would, and the
   name on its certificate follows no pattern that a network could match.

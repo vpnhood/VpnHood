@@ -37,7 +37,7 @@ internal sealed class ReferenceServer : IAsyncDisposable
         HttpEndPoint = httpEndPoint;
     }
 
-    public static async Task<ReferenceServer> Start(X509Certificate2 certificate, int redirectPort, byte[] farmSecret,
+    public static async Task<ReferenceServer> Start(X509Certificate2 certificate, int redirectPort, byte[] fleetSecret,
         CancellationToken cancellationToken)
     {
         var tlsEndPoint = VhUtils.GetFreeTcpEndPoint(IPAddress.Loopback);
@@ -56,10 +56,10 @@ internal sealed class ReferenceServer : IAsyncDisposable
         builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             .AddJwtBearer(options => {
                 options.IncludeErrorDetails = false;
-                // The same farm-derived key accepts a proof through every proxy route. Host is
+                // The same fleet-derived key accepts a proof through every proxy route. Host is
                 // deliberately neither an audience nor a claim; proxies may send their origin's name.
                 options.TokenValidationParameters = new TokenValidationParameters {
-                    IssuerSigningKey = new SymmetricSecurityKey(RequestProof.DeriveSigningKey(farmSecret)),
+                    IssuerSigningKey = new SymmetricSecurityKey(RequestProof.DeriveSigningKey(fleetSecret)),
                     ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
                     ClockSkew = RequestProof.ClockTolerance,
                     ValidateIssuer = false,

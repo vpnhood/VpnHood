@@ -5,14 +5,14 @@ using System.Text.Json;
 namespace VpnHood.Core.Tunneling.ProbeResistance;
 
 /// <summary>
-/// Provides the proof that a request's client holds the server farm's secret, which the server asks for before it
+/// Provides the proof that a request's client holds the server fleet's secret, which the server asks for before it
 /// takes an HTTP body or a WebSocket upgrade: a JSON Web Token, signed with HS256 by a key derived from the secret.
 /// </summary>
-/// <param name="farmSecret">The server farm's secret, which the access key carries; at least 16 bytes.</param>
+/// <param name="fleetSecret">The server fleet's secret, which the access key carries; at least 16 bytes.</param>
 /// <remarks>TCP and QUIC share it, and it runs only when a stream opens, never for the stream's packets.</remarks>
-/// <exception cref="ArgumentNullException"><paramref name="farmSecret"/> is <see langword="null"/>.</exception>
-/// <exception cref="ArgumentException"><paramref name="farmSecret"/> is shorter than 16 bytes.</exception>
-public sealed class RequestProof(byte[] farmSecret)
+/// <exception cref="ArgumentNullException"><paramref name="fleetSecret"/> is <see langword="null"/>.</exception>
+/// <exception cref="ArgumentException"><paramref name="fleetSecret"/> is shorter than 16 bytes.</exception>
+public sealed class RequestProof(byte[] fleetSecret)
 {
     /// <summary>The HTTP protocol version a proof is for: 15.</summary>
     public const int ProtocolVersion = 15;
@@ -26,17 +26,17 @@ public sealed class RequestProof(byte[] farmSecret)
     public static readonly TimeSpan ClockTolerance = TimeSpan.FromSeconds(30);
     private const int MaxTokenLength = 2048;
     private const string Header = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9";
-    private readonly byte[] _signingKey = DeriveSigningKey(farmSecret);
+    private readonly byte[] _signingKey = DeriveSigningKey(fleetSecret);
 
-    internal static byte[] DeriveSigningKey(byte[] farmSecret)
+    internal static byte[] DeriveSigningKey(byte[] fleetSecret)
     {
-        ArgumentNullException.ThrowIfNull(farmSecret);
-        if (farmSecret.Length < 16)
-            throw new ArgumentException("The farm secret must contain at least 16 bytes.", nameof(farmSecret));
+        ArgumentNullException.ThrowIfNull(fleetSecret);
+        if (fleetSecret.Length < 16)
+            throw new ArgumentException("The fleet secret must contain at least 16 bytes.", nameof(fleetSecret));
 
-        // The farm's existing AES key is 16 bytes. JWT validators require a 32-byte HS256 key;
-        // derivation also keeps this use separate from encryption with that same farm secret.
-        return HKDF.DeriveKey(HashAlgorithmName.SHA256, farmSecret, 32,
+        // The fleet's existing AES key is 16 bytes. JWT validators require a 32-byte HS256 key;
+        // derivation also keeps this use separate from encryption with that same fleet secret.
+        return HKDF.DeriveKey(HashAlgorithmName.SHA256, fleetSecret, 32,
             info: "VpnHood.Protocol15.RequestProof.HS256"u8.ToArray());
     }
 
@@ -52,7 +52,7 @@ public sealed class RequestProof(byte[] farmSecret)
         if (protocolVersion != ProtocolVersion)
             throw new ArgumentOutOfRangeException(nameof(protocolVersion));
         var issuedAt = now.ToUnixTimeSeconds();
-        // The farm key authorizes every route to the farm. A reverse proxy may rewrite Host.
+        // The fleet key authorizes every route to the fleet. A reverse proxy may rewrite Host.
         var payload = JsonSerializer.SerializeToUtf8Bytes(new {
             purpose = Purpose,
             version = protocolVersion,

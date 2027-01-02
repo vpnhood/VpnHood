@@ -422,7 +422,7 @@ public class QuicRequestRecoveryTest : TestBase
     }
 
     [TestMethod]
-    public async Task A_wrong_farm_key_is_not_fixed_by_switching_application_requests_to_tcp()
+    public async Task A_wrong_fleet_key_is_not_fixed_by_switching_application_requests_to_tcp()
     {
         RequireQuic();
         await using var server = await TestHelper.CreateServer();
@@ -442,7 +442,7 @@ public class QuicRequestRecoveryTest : TestBase
         Assert.AreEqual(2, sockets.TcpCount, "Only the clock probe may use TCP after the failed QUIC request.");
         Assert.AreEqual(2, sockets.QuicStreamCount, "Each application request gets one QUIC attempt.");
         Assert.IsTrue(sender.ConnectorService.UseQuic);
-        Assert.AreEqual(0L, wrongSigner.ClockCorrectionVersion, "An accurate clock cannot repair a wrong farm key.");
+        Assert.AreEqual(0L, wrongSigner.ClockCorrectionVersion, "An accurate clock cannot repair a wrong fleet key.");
         Assert.HasCount(1, server.SessionManager.Sessions);
     }
 
@@ -453,7 +453,7 @@ public class QuicRequestRecoveryTest : TestBase
     }
 
     internal static ClientRequestSigner CreateSigner(Token token) => new(
-        token.ServerToken.Secret ?? throw new InvalidOperationException("The token has no farm secret."));
+        token.ServerToken.Secret ?? throw new InvalidOperationException("The token has no fleet secret."));
 
     internal static ConnectorService CreateConnector(VpnHoodServer server, Token token, ClientRequestSigner signer,
         TestSocketFactory sockets, bool useWebSocket)

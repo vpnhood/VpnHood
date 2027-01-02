@@ -1,6 +1,6 @@
 # Protocol 15 request authentication
 
-Protocol 15 proves possession of the farm secret before the server classifies a tunnel request,
+Protocol 15 proves possession of the fleet secret before the server classifies a tunnel request,
 reads its body, or accepts a WebSocket upgrade. TCP and QUIC use the same
 `ClientRequestAuthenticator` proof check. Rejected TCP proofs return through the ordinary web front;
 authentication failures add no error details to its 401 response. On QUIC, rejected input goes through
@@ -11,14 +11,14 @@ the HTTP/3 front. It never receives a plaintext HTTP/1 authentication response.
 `RequestProof` is shared by client and server. It creates an HS256 JWT in the `Authorization:
 Bearer` header, with exactly four claims: `purpose = vpnhood-request`, `version = 15`, `iat`
 (issued-at time), and `exp` (expiration five minutes later). Verification allows 30 seconds of clock
-skew. The proof authorizes the farm through its signing key; it contains no hostname or key identifier.
+skew. The proof authorizes the fleet through its signing key; it contains no hostname or key identifier.
 A reverse proxy must preserve Authorization, but may replace the public HTTP Host with its origin's
 name. This supports CloudFront routes using `AllViewerExceptHostHeader`; the origin certificate can
 match the origin hostname rather than the viewer's `cloudfront.net` name. TLS certificate validation
 on the client and proxy remains unchanged.
 
 The signing key is 32 bytes derived using HKDF-SHA256, empty salt, and UTF-8 info
-`VpnHood.Protocol15.RequestProof.HS256`. The input is the existing farm secret from
+`VpnHood.Protocol15.RequestProof.HS256`. The input is the existing fleet secret from
 `ServerToken.Secret`. Its length is unchanged because the access-key encryption format also
 uses it. The Kestrel reference derives the same signing key without a hostname audience check. Its
 positive controls accept valid proofs and reject expired proofs with either the original or a rewritten
@@ -44,9 +44,9 @@ Date; no correction number crosses the transport, and the signing key stays in t
 The operating-system clock never changes, and only the hello may change the HTTP protocol after a
 401, as "Rollout and compatibility" says. Other HTTP headers and any binary body remain available to callers of `HttpUtils.ReadResponse`.
 
-Redirects stay in the access key's farm. A redirect token without a `Secret` uses the key's
+Redirects stay in the access key's fleet. A redirect token without a `Secret` uses the key's
 `ServerToken.Secret`, even when its hostname differs. A saved server after a crash is tried with
-that same farm secret before discovery. ServerCheck returns 401 even for a valid proof, so a 401
+that same fleet secret before discovery. ServerCheck returns 401 even for a valid proof, so a 401
 means the endpoint is reachable. If the saved server refuses the subsequent hello, that connect
 fails; closing the client deletes the saved endpoint, so the next connect searches normally.
 
@@ -61,11 +61,11 @@ current source under a new package version. Compatibility with HTTP versions 8â€
 1. Servers and apps update in either order. A protocol-15 app sends HTTP 15 with its proof. A
    server older than 15 answers that with a 401, which the app cannot tell from a refused proof, so
    its hello tries the legacy HTTP once: no proof, and version 8 until the hello agrees on a binary
-   version, then that one below 15. The app remembers, per server and farm and for its process,
+   version, then that one below 15. The app remembers, per server and fleet and for its process,
    which way worked. A server that took 15 is never asked the legacy way again, so no 401 talks the
    app down from the proof there; one that took only the legacy way is asked that way first, and 15
    again once it refuses that. A legacy session carries no proof and no padding, gets the hello's
-   farm secret as older apps do, and a QUIC port only from a server older than 15.
+   fleet secret as older apps do, and a QUIC port only from a server older than 15.
 2. Update users' apps. The server's default minimum stays at 8 during rollout, allowing older
    clients' existing unauthenticated HTTP entry path. With a minimum below 15, the gate admits
    HTTP versions 8â€“14 without a proof; after checking the key, the hello checks the negotiated
@@ -76,7 +76,7 @@ current source under a new package version. Compatibility with HTTP versions 8â€
    401 with no update message. Setting 15 too soon disconnects older clients.
 4. Protocol 14 and older are supported until April 2027: update all apps and servers by then.
    While its minimum is below 15, a server logs a warning at each configuration. MANAGER shows one
-   on the server profile's page, and on the project's overview, until dismissed, while a farm with
+   on the server profile's page, and on the project's overview, until dismissed, while a fleet with
    a running server uses such a profile.
 
 HTTP authentication version and binary session version are separate. A protocol-15 HTTP client
@@ -130,8 +130,8 @@ web frontends is separate future work; proxy support must be verified for the ch
 ## Scope and verification
 
 Omitting `ServerSecret` removes a redundant secret from the ordinary hello; it does **not** promise
-that a TLS-terminating proxy can never see a farm secret. Existing access-key updates in
-`AccessKey` and farm redirects in `RedirectServerTokens` can carry secrets. Protecting that key
+that a TLS-terminating proxy can never see a fleet secret. Existing access-key updates in
+`AccessKey` and fleet redirects in `RedirectServerTokens` can carry secrets. Protecting that key
 distribution requires its own protocol design. Do not describe JWT expiry as limiting a proxy
 that has received a long-lived key through those paths.
 

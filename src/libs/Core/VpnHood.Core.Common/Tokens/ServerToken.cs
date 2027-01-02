@@ -8,8 +8,8 @@ using VpnHood.Net.Toolkit.Utils;
 namespace VpnHood.Core.Common.Tokens;
 
 /// <summary>
-/// Represents a server token: how a client finds the servers of a farm or a standalone server, and trusts them.
-/// MANAGER calls a farm's its farm token.
+/// Represents a server token: how a client finds the servers of a fleet or a standalone server, and trusts them.
+/// MANAGER calls a fleet's its fleet token.
 /// </summary>
 /// <remarks>
 /// It travels inside an access key, and, encrypted (<see cref="Encrypt"/>), at its update URLs, from which a client
@@ -45,7 +45,7 @@ public class ServerToken
     public required bool IsValidHostName { get; set; }
 
     /// <summary>
-    /// Gets or sets the farm's secret: the AES key of the token at its update URLs, from which the client also derives
+    /// Gets or sets the fleet's secret: the AES key of the token at its update URLs, from which the client also derives
     /// the key that signs its proofs to the servers. A client of this version refuses an access key whose server token
     /// has none.
     /// </summary>
@@ -173,7 +173,7 @@ public class ServerToken
     }
 
     /// <summary>Decrypts a token that <see cref="Encrypt"/> made.</summary>
-    /// <param name="serverSecret">The farm's secret.</param>
+    /// <param name="serverSecret">The fleet's secret.</param>
     /// <param name="base64">The encrypted token: the Base64 of the IV, a dot, and the Base64 of the encrypted JSON.</param>
     /// <returns>The token.</returns>
     /// <exception cref="FormatException">

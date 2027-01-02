@@ -217,7 +217,7 @@ public class VpnHoodClient : IDisposable, IAsyncDisposable
     /// <exception cref="System.Text.Json.JsonException">The access key's JSON is not valid.</exception>
     /// <exception cref="InvalidDataException">The access key's JSON is <c>null</c>.</exception>
     /// <exception cref="OverflowException">A duration in the access key is out of range.</exception>
-    /// <exception cref="InvalidOperationException">The access key has no farm secret.</exception>
+    /// <exception cref="InvalidOperationException">The access key has no fleet secret.</exception>
     public VpnHoodClient(
         IVpnAdapter vpnAdapter,
         IClientSocketFactory socketFactory,
@@ -305,7 +305,7 @@ public class VpnHoodClient : IDisposable, IAsyncDisposable
 
         // server finder
         _serverFinder = new ServerFinder(socketFactory,
-            farmSecret: Token.ServerToken.Secret ?? throw new InvalidOperationException("The access key has no farm secret."),
+            fleetSecret: Token.ServerToken.Secret ?? throw new InvalidOperationException("The access key has no fleet secret."),
             serverLocation: options.ServerLocation,
             serverQueryTimeout: options.Transport.ServerQueryTimeout,
             endPointStrategy: options.EndPointStrategy,

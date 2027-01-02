@@ -64,7 +64,7 @@ in the same process on a phone, and over HTTP on a desktop.
    location the person chose, the plan, and the profile's premium code if it has one. The server asks its access
    manager, which answers in one of three ways:
    - **A session:** its id and key, what the server carries, and whether the session needs an ad first.
-   - **A redirect:** the session belongs on other servers, as in a farm with servers in many locations. The engine
+   - **A redirect:** the session belongs on other servers, as in a fleet with servers in many locations. The engine
      checks them in the order given, takes the first that answers, and sends its hello there. A second redirect is
      an error.
    - **A refusal:** an error code, [below](#when-a-connect-fails).

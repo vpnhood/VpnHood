@@ -13,7 +13,7 @@ public class RequestProofTest
     private static readonly DateTimeOffset Now = new(2030, 1, 2, 3, 4, 5, TimeSpan.Zero);
 
     [TestMethod]
-    public void Proof_is_bound_to_farm_and_version_without_a_host_or_key_identifier()
+    public void Proof_is_bound_to_fleet_and_version_without_a_host_or_key_identifier()
     {
         var proof = new RequestProof(Secret);
         var token = proof.Create(15, Now);

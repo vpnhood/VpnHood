@@ -35,7 +35,7 @@ public partial class WebFrontTest
             RequestId = UniqueIdFactory.Create(), ClientInfo = clientInfo, TokenId = token.TokenId,
             EncryptedClientId = VhUtils.EncryptClientId(clientInfo.ClientId, token.Secret)
         };
-        var secret = token.ServerToken.Secret ?? throw new InvalidOperationException("Missing farm secret.");
+        var secret = token.ServerToken.Secret ?? throw new InvalidOperationException("Missing fleet secret.");
         var proof = httpVersion >= 15 ? new RequestProof(secret).Create(httpVersion, DateTimeOffset.UtcNow) : null;
         var body = StreamUtils.ObjectToJsonBuffer(hello);
         using var helloSocket = new TcpClient();

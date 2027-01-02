@@ -31,7 +31,7 @@ internal static class ClientRequestAuthenticator
             return false;
 
         // A proxy may replace the public Host with its origin hostname. Possession of the
-        // shared farm key authorizes the request regardless of the route used to reach it.
+        // shared fleet key authorizes the request regardless of the route used to reach it.
         return proof.Verify(authorization.Parameter, protocolVersion, DateTimeOffset.UtcNow);
     }
 }

@@ -16,13 +16,13 @@ namespace VpnHood.Test.KestrelParity.Servers;
 // Separate ports avoid routing tricks in the client; no HTTP-01 listener or external service is needed.
 internal sealed class Http3ParityServers(
     VpnHoodServer server, WebApplication reference, X509Certificate2 certificate,
-    IPEndPoint referenceEndPoint, string hostName, byte[] farmSecret) : IAsyncDisposable
+    IPEndPoint referenceEndPoint, string hostName, byte[] fleetSecret) : IAsyncDisposable
 {
     public IPEndPoint OurEndPoint => server.ServerHost.QuicEndPoints.Single();
     public IPEndPoint ReferenceEndPoint => referenceEndPoint;
     public X509Certificate2 Certificate => certificate;
     public string HostName => hostName;
-    public byte[] FarmSecret => farmSecret;
+    public byte[] FleetSecret => fleetSecret;
 
     public static async Task<Http3ParityServers> Start(string storagePath, CancellationToken cancellationToken)
     {
@@ -46,7 +46,7 @@ internal sealed class Http3ParityServers(
             var accessToken = await accessManager.AccessTokenService.Create(cancellationToken,
                 tokenName: "http3-parity", maxClientCount: 1);
             var token = accessManager.GetToken(accessToken).ServerToken;
-            var farmSecret = token.Secret ?? throw new InvalidOperationException("The test token has no farm secret.");
+            var fleetSecret = token.Secret ?? throw new InvalidOperationException("The test token has no fleet secret.");
             await server.Start(cancellationToken);
             Assert.HasCount(1, server.ServerHost.QuicEndPoints);
             var certificate = X509CertificateLoader.LoadPkcs12FromFile(
@@ -54,7 +54,7 @@ internal sealed class Http3ParityServers(
             try {
                 var reference = await StartReference(certificate, referenceEndPoint, null, cancellationToken);
                 return new Http3ParityServers(server, reference, certificate, referenceEndPoint, token.HostName,
-                    farmSecret);
+                    fleetSecret);
             }
             catch {
                 certificate.Dispose();

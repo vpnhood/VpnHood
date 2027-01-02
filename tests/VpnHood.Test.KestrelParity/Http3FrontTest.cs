@@ -375,7 +375,7 @@ public partial class Http3FrontTest
         using var request = CreateHttp3Request(Servers.OurEndPoint, method, "/probe");
         request.Headers.TryAddWithoutValidation("X-ProtocolVersion", "15");
         request.Headers.TryAddWithoutValidation("Authorization",
-            "Bearer " + new RequestProof(Servers.FarmSecret).Create(15, DateTimeOffset.UtcNow));
+            "Bearer " + new RequestProof(Servers.FleetSecret).Create(15, DateTimeOffset.UtcNow));
         using var response = await client.SendAsync(request, TestContext.CancellationToken);
         Assert.AreEqual(HttpVersion.Version30, response.Version);
         Assert.AreEqual(HttpStatusCode.Unauthorized, response.StatusCode);
@@ -587,7 +587,7 @@ public partial class Http3FrontTest
 
     private static string BuildHead(string method, string proofKind, int contentLength = 1024, string? hostName = null)
     {
-        var proof = new RequestProof(Servers.FarmSecret);
+        var proof = new RequestProof(Servers.FleetSecret);
         var now = DateTimeOffset.UtcNow;
         var token = proofKind switch {
             "missing" or "legacy" => null,

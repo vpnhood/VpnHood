@@ -2,9 +2,9 @@ using VpnHood.Core.Tunneling.ProbeResistance;
 
 namespace VpnHood.Core.Client.ConnectorServices;
 
-internal sealed class ClientRequestSigner(byte[] farmSecret)
+internal sealed class ClientRequestSigner(byte[] fleetSecret)
 {
-    private readonly RequestProof _requestProof = new(farmSecret);
+    private readonly RequestProof _requestProof = new(fleetSecret);
     private readonly Lock _proofLock = new();
     private string? _proofToken;
     private long _proofCreatedTick;

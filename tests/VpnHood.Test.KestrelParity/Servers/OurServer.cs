@@ -25,16 +25,16 @@ internal sealed class OurServer : IAsyncDisposable
 
     // the certificate both servers present, so their handshakes compare
     public string CertificatePath { get; }
-    public byte[] FarmSecret { get; }
+    public byte[] FleetSecret { get; }
 
     private OurServer(VpnHoodServer server, IPEndPoint tlsEndPoint, string hostName, string certificatePath,
-        byte[] farmSecret)
+        byte[] fleetSecret)
     {
         _server = server;
         TlsEndPoint = tlsEndPoint;
         HostName = hostName;
         CertificatePath = certificatePath;
-        FarmSecret = farmSecret;
+        FleetSecret = fleetSecret;
     }
 
     public static async Task<OurServer> Start(string storagePath, CancellationToken cancellationToken)

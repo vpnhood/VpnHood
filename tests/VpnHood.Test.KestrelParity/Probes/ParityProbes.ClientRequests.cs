@@ -10,7 +10,7 @@ internal static partial class ParityProbes
     private static readonly Guid PathId = Guid.Parse("2b9a7a4e-5c1d-4d0e-9f3a-6c2e8b1d7f40");
     private static readonly Guid ConnectionId = Guid.Parse("7d3e1c2a-0b4f-4e6d-8a9b-1f2e3d4c5b6a");
 
-    // Requests in a client's form must prove the farm key before any upgrade or body read.
+    // Requests in a client's form must prove the fleet key before any upgrade or body read.
     private static IReadOnlyList<Probe> ClientRequests()
     {
         // made once, so both servers get the same token

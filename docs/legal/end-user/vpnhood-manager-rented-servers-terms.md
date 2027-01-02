@@ -78,7 +78,7 @@ guarantee that we can keep a server, its machine, its network or its IP address.
 
 - **We may move your server.** If something goes wrong with a server or with its hosting company, such as a company that fails,
   closes its business, changes its terms or no longer accepts VPN servers, we can move your server to another machine, within
-  the place you chose where we can. It may be down for a while, and its IP address may change. Give your server farm a Farm
+  the place you chose where we can. It may be down for a while, and its IP address may change. Give your server fleet a Fleet
   Token URL, so your users' apps can find the new address by themselves. Some users may still need a new access key, and we are
   not responsible for access keys that stop working because an address changed.
 

@@ -141,7 +141,7 @@ public class ServerFinderTest : TestBase
     }
 
     [TestMethod]
-    public async Task Redirect_without_secrets_uses_the_access_keys_farm_for_another_host()
+    public async Task Redirect_without_secrets_uses_the_access_keys_fleet_for_another_host()
     {
         var storageFolder = TestHelper.CreateAccessManagerWorkingDir();
         using var entryAccessManager = await TestHelper.CreateAccessManager(storagePath: storageFolder);
@@ -157,7 +157,7 @@ public class ServerFinderTest : TestBase
         redirectedToken.HostPort = redirectedServer.ServerHost.TcpEndPoints.First().Port;
         Assert.AreNotEqual(token.ServerToken.HostName, redirectedToken.HostName);
 
-        // A domain-only redirect has no farm token, and one failed certificate's name must not discard the others.
+        // A domain-only redirect has no fleet token, and one failed certificate's name must not discard the others.
         var unavailableToken = JsonUtils.JsonClone(redirectedToken);
         unavailableToken.HostName = "unavailable-redirect.invalid";
         entryAccessManager.RedirectServerTokens = [unavailableToken, redirectedToken];
@@ -227,7 +227,7 @@ public class ServerFinderTest : TestBase
         var workingFolder = Path.Combine(TestHelper.WorkingPath, Guid.NewGuid().ToString());
         var connectedServerFile = new ConnectedServerFile(Path.Combine(workingFolder, "connected-servers"), token.TokenId);
 
-        // The probe proves reachability; the hello fails because the saved endpoint belongs to another farm.
+        // The probe proves reachability; the hello fails because the saved endpoint belongs to another fleet.
         await WriteCrashRecord(workingFolder, token.TokenId,
             new VpnEndPoint(savedServer.ServerHost.TcpEndPoints.First(), token.ServerToken.HostName,
                 savedToken.CertificateHash, token.ServerToken.PathBase));

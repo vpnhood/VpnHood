@@ -86,7 +86,7 @@ function undo_files() {
 	systemctl try-restart apt-daily-upgrade.timer "${name}OsUpdates.timer" 2>/dev/null;
 }
 
-# The time, picked once in 02:00-04:29 on the machine's clock, so a farm's servers seldom restart together
+# The time, picked once in 02:00-04:29 on the machine's clock, so a fleet's servers seldom restart together
 function run_time() {
 	local runTime minute;
 	runTime=$(grep -hsoE '^OnCalendar=\*-\*-\* ([01][0-9]|2[0-3]):[0-5][0-9]$' "$aptTimer" "$dnfTimer" |

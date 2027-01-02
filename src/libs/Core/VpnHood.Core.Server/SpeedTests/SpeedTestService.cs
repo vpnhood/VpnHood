@@ -39,7 +39,7 @@ internal class SpeedTestService
     private int _transferCount;
     private long _transferredBytes;
 
-    // An empty key turns the speed test off, as a local file may for its farm's. A key that breaks the rule leaves it
+    // An empty key turns the speed test off, as a local file may for its fleet's. A key that breaks the rule leaves it
     // off, not the server; how long a key is past the rule's 4 characters, and so how guessable, is its operator's
     // choice. While it is on, the key the server's secret gives opens it too, as an app makes it from its access key
     public void Configure(string? key, byte[] serverSecret)

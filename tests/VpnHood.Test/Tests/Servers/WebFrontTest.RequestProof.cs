@@ -69,7 +69,7 @@ public partial class WebFrontTest
         await using var server = await TestHelper.CreateServer(accessManager);
         var token = await TestHelper.CreateAccessToken(server);
         var proof = httpVersion == 15
-            ? new RequestProof(token.ServerToken.Secret ?? throw new InvalidOperationException("The token has no farm secret."))
+            ? new RequestProof(token.ServerToken.Secret ?? throw new InvalidOperationException("The token has no fleet secret."))
                 .Create(15, DateTimeOffset.UtcNow)
             : null;
 
@@ -83,7 +83,7 @@ public partial class WebFrontTest
     {
         await using var server = await TestHelper.CreateServer();
         var token = await TestHelper.CreateAccessToken(server);
-        var secret = token.ServerToken.Secret ?? throw new InvalidOperationException("The token has no farm secret.");
+        var secret = token.ServerToken.Secret ?? throw new InvalidOperationException("The token has no fleet secret.");
         var proof = new RequestProof(secret).Create(15, DateTimeOffset.UtcNow);
         const string originHost = "origin.example.com";
         Assert.AreNotEqual(originHost, token.ServerToken.HostName);
@@ -104,7 +104,7 @@ public partial class WebFrontTest
     [DataRow(15, 8, false)]
     [DataRow(14, 14, true)]
     [DataRow(8, 8, true)]
-    public async Task Protocol15_hello_omits_the_farm_secret_even_for_an_older_binary_session(
+    public async Task Protocol15_hello_omits_the_fleet_secret_even_for_an_older_binary_session(
         int httpVersion, int binaryVersion, bool sendsSecret)
     {
         using var accessManager = await TestHelper.CreateAccessManager();
@@ -184,7 +184,7 @@ public partial class WebFrontTest
             "malformed" => "not-a-jwt",
             "invalid-signature" => new RequestProof(RandomNumberGenerator.GetBytes(16))
                 .Create(15, now),
-            // Signed with the real farm key, so this reaches expiry validation, not just signature rejection.
+            // Signed with the real fleet key, so this reaches expiry validation, not just signature rejection.
             "expired" => proof.Create(15, now.AddMinutes(-10)),
             _ => throw new ArgumentOutOfRangeException(nameof(failure))
         };

@@ -25,7 +25,7 @@ public partial class RequestAuthorizationTest
         await using var client = await TestHelper.CreateClient(clientOptions:
             TestHelper.CreateClientOptions(token, channelProtocol: ChannelProtocol.Udp));
         var session = (ClientSession)client.RequiredSession;
-        Assert.IsTrue(ServerProtocolMemory.IsLegacy(session.VpnEndPoint.TcpEndPoint, GetFarmSecret(token)));
+        Assert.IsTrue(ServerProtocolMemory.IsLegacy(session.VpnEndPoint.TcpEndPoint, GetFleetSecret(token)));
         await TestHelper.Test_Https();
 
         // Padding rides on HTTP 15's masking: none, though the server's options ask for it.
@@ -53,14 +53,14 @@ public partial class RequestAuthorizationTest
         var token = await TestHelper.CreateAccessToken(server);
         await using var client = await TestHelper.CreateClient(clientOptions: TestHelper.CreateClientOptions(token));
         var endPoint = ((ClientSession)client.RequiredSession).VpnEndPoint.TcpEndPoint;
-        Assert.IsFalse(ServerProtocolMemory.IsLegacy(endPoint, GetFarmSecret(token)));
+        Assert.IsFalse(ServerProtocolMemory.IsLegacy(endPoint, GetFleetSecret(token)));
 
         // The same server now answers 15 with a 401, as could anything that ends its TLS; the app keeps the proof.
         server.ServerHost.MaxHttpProtocolVersion = 14;
         await using var client2 = await TestHelper.CreateClient(clientOptions: TestHelper.CreateClientOptions(token),
             autoConnect: false);
         await Assert.ThrowsAsync<Exception>(() => client2.Connect(TestCt));
-        Assert.IsFalse(ServerProtocolMemory.IsLegacy(endPoint, GetFarmSecret(token)));
+        Assert.IsFalse(ServerProtocolMemory.IsLegacy(endPoint, GetFleetSecret(token)));
     }
 
     [TestMethod]
@@ -71,17 +71,17 @@ public partial class RequestAuthorizationTest
         var token = await TestHelper.CreateAccessToken(server);
         await using var client = await TestHelper.CreateClient(clientOptions: TestHelper.CreateClientOptions(token));
         var endPoint = ((ClientSession)client.RequiredSession).VpnEndPoint.TcpEndPoint;
-        Assert.IsTrue(ServerProtocolMemory.IsLegacy(endPoint, GetFarmSecret(token)));
+        Assert.IsTrue(ServerProtocolMemory.IsLegacy(endPoint, GetFleetSecret(token)));
         await client.DisposeAsync(); // the traffic below must be the second client's
 
         // Updated, and set to refuse the apps before 15.
         server.ServerHost.MaxHttpProtocolVersion = ServerHost.MaxProtocolVersion;
         server.SessionManager.SessionOptions.MinClientProtocolVersion = 15;
         await using var client2 = await TestHelper.CreateClient(clientOptions: TestHelper.CreateClientOptions(token));
-        Assert.IsFalse(ServerProtocolMemory.IsLegacy(endPoint, GetFarmSecret(token)));
+        Assert.IsFalse(ServerProtocolMemory.IsLegacy(endPoint, GetFleetSecret(token)));
         await TestHelper.Test_Https();
     }
 
-    private static byte[] GetFarmSecret(Token token) =>
-        token.ServerToken.Secret ?? throw new InvalidOperationException("The test token has no farm secret.");
+    private static byte[] GetFleetSecret(Token token) =>
+        token.ServerToken.Secret ?? throw new InvalidOperationException("The test token has no fleet secret.");
 }

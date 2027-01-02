@@ -278,7 +278,7 @@ public class ClientAppTest : TestAppBase
         // Update ServerTokenUrl after token creation
         const string newTokenUrl = "http://127.0.0.100:6000";
         accessManager.ServerConfig.ServerTokenUrls = [newTokenUrl];
-        // Updating the URL keeps this farm's key: protocol 15 proves it before hello can return the new URL.
+        // Updating the URL keeps this fleet's key: protocol 15 proves it before hello can return the new URL.
         await accessManager.ClearCache(TestCt);
 
         // create server and app

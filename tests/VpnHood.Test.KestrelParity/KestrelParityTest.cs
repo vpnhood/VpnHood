@@ -43,7 +43,7 @@ public class KestrelParityTest
         _ourServer = await OurServer.Start(StoragePath, testContext.CancellationToken);
         _certificate = X509CertificateLoader.LoadPkcs12FromFile(_ourServer.CertificatePath, null);
         _referenceServer = await ReferenceServer.Start(_certificate, _ourServer.TlsEndPoint.Port,
-            _ourServer.FarmSecret, testContext.CancellationToken);
+            _ourServer.FleetSecret, testContext.CancellationToken);
     }
 
     // each step runs whatever the one before it did, so a reference that won't stop can't keep our server on port 80
@@ -90,7 +90,7 @@ public class KestrelParityTest
     {
         var ours = _ourServer ?? throw new InvalidOperationException("Our server did not start.");
         var reference = _referenceServer ?? throw new InvalidOperationException("The reference did not start.");
-        var proof = new RequestProof(ours.FarmSecret);
+        var proof = new RequestProof(ours.FleetSecret);
         var now = DateTimeOffset.UtcNow;
         var valid = proof.Create(15, now);
         var expired = proof.Create(15, now.AddHours(-1));
@@ -144,7 +144,7 @@ public class KestrelParityTest
 
         var reportPath = Path.Combine(RootPath, $"{kind}.txt");
         File.Delete(reportPath + ".progress");
-        var proof = new RequestProof(ourServer.FarmSecret);
+        var proof = new RequestProof(ourServer.FleetSecret);
         var results = await ProbeRunner.Run(probes,
             new ProbeTarget("ref", referenceServer.TlsEndPoint, referenceServer.HttpEndPoint, ourServer.HostName, proof),
             new ProbeTarget("ours", ourServer.TlsEndPoint, ourServer.HttpEndPoint, ourServer.HostName, proof),

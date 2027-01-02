@@ -131,8 +131,8 @@ internal class ClientSessionBuilder(
                 VhLogger.Format(vpnEndPoint.TcpEndPoint));
             setState(ClientState.Connecting);
 
-            var farmSecret = serverFinder.GetServerSecret(vpnEndPoint);
-            var requestSigner = new ClientRequestSigner(farmSecret);
+            var fleetSecret = serverFinder.GetServerSecret(vpnEndPoint);
+            var requestSigner = new ClientRequestSigner(fleetSecret);
             var connectorService = new ConnectorService(
                 new ConnectorServiceOptions {
                     ProxyConnector = proxyConnector,
@@ -171,7 +171,7 @@ internal class ClientSessionBuilder(
                 AllowAnonymousTracker = config.AllowAnonymousTracker
             };
 
-            var requestResult = await SendHello(requestSender, helloRequest, farmSecret, cancellationToken).Vhc();
+            var requestResult = await SendHello(requestSender, helloRequest, fleetSecret, cancellationToken).Vhc();
             _ = requestResult.TryDisposeAsync();
             connectorService.AllowChannelReuse = config.AllowStreamReuse;
 
@@ -453,16 +453,16 @@ internal class ClientSessionBuilder(
     // comes from a server older than 15 as it does from one refusing the proof, so the hello tries the other way
     // once, but not on a server that took 15 before: no 401 talks the app down from the proof there.
     private static async Task<ConnectorRequestResult<HelloResponse>> SendHello(RequestSender requestSender,
-        HelloRequest helloRequest, byte[] farmSecret, CancellationToken cancellationToken)
+        HelloRequest helloRequest, byte[] fleetSecret, CancellationToken cancellationToken)
     {
         var connectorService = requestSender.ConnectorService;
         var endPoint = connectorService.VpnEndPoint.TcpEndPoint;
-        var wasLegacy = ServerProtocolMemory.IsLegacy(endPoint, farmSecret);
+        var wasLegacy = ServerProtocolMemory.IsLegacy(endPoint, fleetSecret);
         if (wasLegacy == true)
             connectorService.UseLegacyProtocol(VpnHoodClientConfig.MinProtocolVersion);
 
         try {
-            return await SendHelloAndRecord(requestSender, helloRequest, farmSecret, cancellationToken).Vhc();
+            return await SendHelloAndRecord(requestSender, helloRequest, fleetSecret, cancellationToken).Vhc();
         }
         catch (RequestAuthorizationException) when (wasLegacy != false) {
             var refusedVersion = connectorService.ProtocolVersion;
@@ -474,15 +474,15 @@ internal class ClientSessionBuilder(
             VhLogger.Instance.LogInformation(GeneralEventId.Session,
                 "The server refused HTTP protocol {RefusedVersion}; trying {ProtocolVersion}. EndPoint: {EndPoint}",
                 refusedVersion, connectorService.ProtocolVersion, VhLogger.Format(endPoint));
-            return await SendHelloAndRecord(requestSender, helloRequest, farmSecret, cancellationToken).Vhc();
+            return await SendHelloAndRecord(requestSender, helloRequest, fleetSecret, cancellationToken).Vhc();
         }
     }
 
     private static async Task<ConnectorRequestResult<HelloResponse>> SendHelloAndRecord(RequestSender requestSender,
-        HelloRequest helloRequest, byte[] farmSecret, CancellationToken cancellationToken)
+        HelloRequest helloRequest, byte[] fleetSecret, CancellationToken cancellationToken)
     {
         var ret = await requestSender.SendRequest<HelloResponse>(helloRequest, cancellationToken).Vhc();
-        ServerProtocolMemory.Record(requestSender.ConnectorService.VpnEndPoint.TcpEndPoint, farmSecret,
+        ServerProtocolMemory.Record(requestSender.ConnectorService.VpnEndPoint.TcpEndPoint, fleetSecret,
             requestSender.ConnectorService.IsLegacyProtocol);
         return ret;
     }

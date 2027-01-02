@@ -1,4 +1,4 @@
-; The Windows setup of a VpnHood desktop app, one script for every app: Publish-WinApp.ps1 compiles
+; The Windows setup of a VpnHood desktop app, one script for every app: New-ClientSetup.ps1 compiles
 ; it with the app's names, its publish output and the install root's two launchers (the build's
 ; VhRootLaunchersDir). Per machine, under Program Files:
 ;
@@ -33,14 +33,14 @@ SetCompressor /SOLID lzma
 !include WordFunc.nsh
 !include FileFunc.nsh
 
-; What Publish-WinApp.ps1 passes (/D<name>=<value>). LEGACY_MSI_UPGRADE_CODE is optional: the MSI an
+; What New-ClientSetup.ps1 passes (/D<name>=<value>). LEGACY_MSI_UPGRADE_CODE is optional: the MSI an
 ; app shipped before this setup, which is removed first. So is WELCOMEFINISHPAGE_BITMAP, the app's
 ; picture for the Welcome and Finish pages (VhAppSetupImage), else NSIS's own. And so is
 ; PUBLISH_INFO_FILE, the release's feed file (<title>-win-x64.json): an app with no update feed, as one its
 ; maker hands out by hand, gets a setup without the updater and its task, and offers no update itself.
 !macro VhRequire NAME
 	!ifndef ${NAME}
-		!error "${NAME} is not defined: Publish-WinApp.ps1 passes it as /D${NAME}=..."
+		!error "${NAME} is not defined: New-ClientSetup.ps1 passes it as /D${NAME}=..."
 	!endif
 !macroend
 !insertmacro VhRequire PRODUCT_NAME    ; the name a person sees: VpnHood! CLIENT
@@ -54,15 +54,17 @@ SetCompressor /SOLID lzma
 !insertmacro VhRequire SOURCE_DIR      ; the publish output: the version's folder
 !insertmacro VhRequire LAUNCHERS_DIR   ; the root's two launchers
 !insertmacro VhRequire OUTPUT_FILE
+!insertmacro VhRequire POWERSHELL      ; the PowerShell that runs the scripts below
 
-; SIGN_SCRIPT (optional, when signing is configured): signs the uninstaller before it is packed. The
-; setup is signed after makensis, but the uninstaller is written from inside it at install time, so
-; only this reaches it; a failure fails the build.
+; The uninstaller is written from inside the setup at install time, so nothing reaches it once makensis is done: it is
+; scanned by Microsoft Defender as it is packed, and then signed where signing is configured (SIGN_SCRIPT, optional). A
+; failure of either fails the build.
+!uninstfinalize '"${POWERSHELL}" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${__FILEDIR__}\Invoke-DefenderScan.ps1" -path "%1"' = 0
 !ifdef SIGN_SCRIPT
-	!uninstfinalize 'pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${SIGN_SCRIPT}" -file "%1"' = 0
+	!uninstfinalize '"${POWERSHELL}" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${SIGN_SCRIPT}" -file "%1"' = 0
 !endif
 
-; the updater's name, without .ps1: the app's own (VhAppUpdaterName), which Publish-WinApp.ps1 passes
+; the updater's name, without .ps1: the app's own (VhAppUpdaterName), which New-ClientSetup.ps1 passes
 !ifdef PUBLISH_INFO_FILE
 	!ifndef UPDATER_NAME
 		!error "UPDATER_NAME is not defined: pass the app's VhAppUpdaterName (/DUPDATER_NAME=...)"

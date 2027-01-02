@@ -188,7 +188,7 @@ the iOS app bundles, `*.Windows.VpnPlugin` the VPN host a Windows package carrie
 each belongs to the platform rather than to a channel, so every channel of a product on that platform
 would reuse the same one. The Windows setup is not a folder of the product's: one NSIS
 script for every app, `pub/lib/vh-installer/win/install-client.nsi`, takes the app's names from its
-identity.
+identity (`New-ClientSetup.ps1`, beside it).
 
 ## `tools/` — what we run ourselves
 

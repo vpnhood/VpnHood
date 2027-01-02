@@ -22,6 +22,18 @@
 		      PackagePath="buildTransitive\VpnHood.AppHosting.Desktop.WindowsTun.targets" />
 	</ItemGroup>
 
+	<!-- What packs an app into its setup, for an app outside this repository: New-ClientSetup.ps1 with what it packs by,
+	     and the scan that goes before it. VhWindowsSetupDir names their folder (buildTransitive/). -->
+	<PropertyGroup>
+		<_SetupDir>..\..\..\..\pub\lib\vh-installer\win\</_SetupDir>
+		<!-- a package's scripts run by themselves only in "tools", and these must not -->
+		<NoWarn>$(NoWarn);NU5110;NU5111</NoWarn>
+	</PropertyGroup>
+	<ItemGroup>
+		<None Include="$(_SetupDir)install-client*;$(_SetupDir)New-ClientSetup.ps1;$(_SetupDir)Invoke-DefenderScan.ps1"
+		      Pack="true" PackagePath="setup\%(Filename)%(Extension)" Visible="false" />
+	</ItemGroup>
+
 	<ItemGroup>
 		<ProjectReference Include="..\VpnHood.AppHosting.Desktop.Daemon\VpnHood.AppHosting.Desktop.Daemon.csproj" />
 		<!-- The app as the service runs it. -->

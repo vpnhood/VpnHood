@@ -42,7 +42,7 @@ VpnHood's packages do the rest. The template has a head for each build:
 | `src/VpnApp.Android.Samsung` | Android, for Galaxy Store: Google's sign-in, and Samsung's billing, updates and reviews |
 | `src/VpnApp.Android.Web` | Android, an APK from your website: your portal's sign-in, checkout in the browser, and updates from your website |
 | `src/VpnApp.Ios.Apple` | iOS and the Apple TV, for the App Store: Sign in with Apple, and the App Store's billing, updates and reviews. Its VPN runs in a head of its own, `src/VpnApp.Ios.Extension` |
-| `src/VpnApp.Windows.Web` | Windows, from your website: your portal's sign-in and checkout in the browser. Its VPN runs in `src/VpnApp.Windows.VpnHost` |
+| `src/VpnApp.Windows.Web` | Windows, from your website: your portal's sign-in, checkout in the browser, and updates from your website. Its `_publish.ps1` makes the setup that your website hands out. Its VPN runs in `src/VpnApp.Windows.VpnHost` |
 | `src/VpnApp.Linux.Web` | Linux, from your website, as on Windows. Its VPN runs in `src/VpnApp.Linux.VpnHost` |
 
 Sign-in and purchases need your portal (`PortalBaseUri` in `appsettings.json`); without it the app has no account.

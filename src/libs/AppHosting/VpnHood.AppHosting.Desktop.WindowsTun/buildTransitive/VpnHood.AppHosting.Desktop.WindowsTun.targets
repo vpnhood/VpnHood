@@ -1,4 +1,10 @@
 <Project>
+	<!-- The package's folder with the scripts that pack a published app into its setup (New-ClientSetup.ps1), for the app's
+	     own publish script. An app in VpnHood's repository has them in pub/lib/vh-installer/win instead. -->
+	<PropertyGroup>
+		<VhWindowsSetupDir Condition="'$(VhWindowsSetupDir)' == ''">$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', 'setup'))</VhWindowsSetupDir>
+	</PropertyGroup>
+
 	<!-- Windows' console launcher: the command's name (VhAppCommandName, the app's identity), vhclient.exe,
 	     beside the window's executable and over the same dll. The window's executable is a GUI program,
 	     so a shell neither waits for it nor gets its output or exit code; this one is the same apphost

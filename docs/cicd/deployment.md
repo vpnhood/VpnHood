@@ -216,12 +216,22 @@ verification commands, Apple failure lore) lives in
 [`tools/StoreListing/README.md`](../../tools/StoreListing/README.md) — read it before changing any of these workflows.
 
 ### Windows client — `publish_app.yml` (via `publish_client.yml` (in `Vpnhood.App.Client`))
-The setup is built with **NSIS** (`pub/lib/vh-installer/win/install-client.nsi`) on a `windows-latest`
-runner, whose image carries `makensis` (else Chocolatey installs it); it needs no license or secret.
+The setup is built with **NSIS** (`pub/lib/vh-installer/win/install-client.nsi`, packed by `New-ClientSetup.ps1` beside it) on a
+`windows-latest` runner, whose image carries `makensis` (else Chocolatey installs it); it needs no license or secret. An app
+outside this repository finds the same scripts in the package `VpnHood.AppHosting.Desktop.WindowsTun`, in the folder that its
+`VhWindowsSetupDir` property names: the app template's `src/VpnApp.Windows.Web/_publish.ps1` shows how.
 
 - **`ACCESS_KEY_PREMIUM`** (Connect only) — the default access key baked into the setup. Windows has no
   ads, so it embeds the 'premium' key shared by every ad-free distribution. The build fails without it
   on a strict publish, so an installer can never ship with an empty server list.
+
+**Microsoft Defender:** `Invoke-DefenderScan.ps1`, in the same folder, scans the app's files and then its setup with the newest
+definitions, in every build, and what it finds stops the build before anything is signed: Microsoft suspends the account that
+signed a file its Defender calls malware, by mistake too. The files are scanned in their folder because Defender does not look
+into a setup. On a PC where another antivirus has Defender's place, the scan is left out with a warning; on a GitHub runner
+that is an error. It needs no account. A clean scan promises nothing for the next day, as the definitions change daily. Microsoft
+checks a file by hand at [its file submission page](https://www.microsoft.com/wdsi/filesubmission), which takes a sign-in: send it a
+setup whose own code changed before it is released, and a file that Defender calls malware by mistake.
 
 **Code signing (optional, `publish_client.yml` (in `Vpnhood.App.Client`)):** signing is **off unless the Azure
 credential and the Trusted Signing target are both present**, in which case the build signs

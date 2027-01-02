@@ -52,16 +52,12 @@ $doPackage = $stage -in @("all", "package");
 # --- Shared values (computed in every stage so each process is self-contained) ---
 $projectFile = (Get-ChildItem -path $projectDir -file -Filter "*.csproj").FullName;
 Assert-PackageTitle $projectFile $appFolder;
-# Both from the app's identity, so as MSBuild evaluates them (Get-ProjectProperty).
-$productName = Get-ProjectProperty $projectFile "Product";
+# From the app's identity, so as MSBuild evaluates it (Get-ProjectProperty), as are the two below.
 $assemblyName = Get-ProjectProperty $projectFile "AssemblyName";
 # the console launcher's name; the build writes it beside the window's exe (VhAppCommandName)
 $commandName = Get-ProjectProperty $projectFile "VhAppCommandName";
 # the VPN host beside the window's exe, which the service starts at each connect (VhAppVpnHostName)
 $vpnHostName = Get-ProjectProperty $projectFile "VhAppVpnHostName";
-# the updater script's name in the install's root, without .ps1 (VhAppUpdaterName), which the app looks for too
-$updaterName = Get-ProjectProperty $projectFile "VhAppUpdaterName";
-if (-not $updaterName) { Throw "The project names no updater (VhAppUpdaterName): '$projectFile'."; }
 $targetFramework = ([Xml] (Get-Content $projectFile)).Project.PropertyGroup.TargetFramework;
 $publishDir = "$projectDir/bin/Publish-$distribution";
 # the install root's two launchers, over current\<app>.dll, which only the setup installs
@@ -104,6 +100,9 @@ if ($doPublish) {
 
 	if ($LASTEXITCODE -gt 0) { Throw "The publish exited with error code: " + $lastexitcode; }
 
+	# Before anything of it is signed, and here rather than in the setup, whose inside Defender does not look at
+	& "$PSScriptRoot/vh-installer/win/Invoke-DefenderScan.ps1" -path $publishDir, $launchersDir, "$PSScriptRoot/vh-installer/win";
+
 	# Sign every published binary before packaging, so the MSI carries signed content. The publish is
 	# self-contained and NOT single-file, so "$assemblyName.exe" is only the apphost stub: all of our own
 	# code lives in the sibling VpnHood*.dll files. Signing the exe alone made the installer look signed
@@ -137,14 +136,6 @@ if ($doPackage) {
 	Write-Host;
 	Write-Host "*** [package] Building the setup for $packageFileTitle ..." -BackgroundColor Blue -ForegroundColor White;
 
-	# makensis: on the PATH, else where the NSIS installer puts it (winget NSIS.NSIS, choco nsis)
-	$makensisFile = (Get-Command "makensis.exe" -ErrorAction SilentlyContinue).Source;
-	if (-not $makensisFile) {
-		$makensisFile = @("${env:ProgramFiles(x86)}\NSIS\makensis.exe", "$env:ProgramFiles\NSIS\makensis.exe") |
-			Where-Object { Test-Path $_ } | Select-Object -First 1;
-	}
-	if (-not $makensisFile) { Throw "Could not locate makensis.exe: install NSIS (winget install NSIS.NSIS)."; }
-
 	# prepare module folders
 	PrepareModuleFolder $moduleDir $moduleDirLatest;
 
@@ -164,41 +155,22 @@ if ($doPackage) {
 	};
 	$json | ConvertTo-Json | Out-File "$module_infoFile" -Encoding ASCII;
 
-	# the app's names and files, as its identity and its publish give them
-	$company = Get-ProjectProperty $projectFile "Company";
-	$copyright = Get-ProjectProperty $projectFile "Copyright";
-	$iconFile = Join-Path $projectDir (Get-ProjectProperty $projectFile "ApplicationIcon");
-	$version4 = (@($versionParam.Split('-')[0].Split('.')) + @("0", "0", "0"))[0..3] -join ".";
-	$setupFile = "$moduleDir/$packageFileTitle-win-x64.exe";
-	$nsisDefines = @(
-		"/DPRODUCT_NAME=$productName",
-		"/DINSTANCE_NAME=$assemblyName",
-		"/DCOMMAND_NAME=$commandName",
-		"/DUPDATER_NAME=$updaterName",
-		"/DVERSION=$versionParam",
-		"/DVERSION4=$version4",
-		"/DCOMPANY=$company",
-		"/DCOPYRIGHT=$copyright",
-		"/DICON=$((Resolve-Path $iconFile).Path)",
-		"/DSOURCE_DIR=$((Resolve-Path $publishDir).Path)",
-		"/DLAUNCHERS_DIR=$((Resolve-Path $launchersDir).Path)",
-		"/DPUBLISH_INFO_FILE=$((Resolve-Path $module_infoFile).Path)",
-		"/DOUTPUT_FILE=$([IO.Path]::GetFullPath($setupFile))"
-	) + @(if ($legacyMsiUpgradeCode) { "/DLEGACY_MSI_UPGRADE_CODE=$legacyMsiUpgradeCode" });
-
-	# the Welcome and Finish pages' picture (VhAppSetupImage, beside the project when not a full path)
-	$setupImage = Get-ProjectProperty $projectFile "VhAppSetupImage";
-	if ($setupImage) {
-		$nsisDefines += "/DWELCOMEFINISHPAGE_BITMAP=$((Resolve-Path ([IO.Path]::Combine($projectDir, $setupImage))).Path)";
-	}
-	# the uninstaller sits inside the setup, so makensis has it signed as it packs it
-	if ($signEnabled) { $nsisDefines += "/DSIGN_SCRIPT=$PSScriptRoot\Sign-File.ps1"; }
-
 	# Build Setup
-	& $makensisFile /V2 /WX @nsisDefines "$PSScriptRoot/vh-installer/win/install-client.nsi";
-	if ($LASTEXITCODE -ne 0) { Throw "makensis failed (exit $LASTEXITCODE)."; }
+	$setupFile = "$moduleDir/$packageFileTitle-win-x64.exe";
+	$setupOptions = @{
+		project = $projectFile;
+		version = $versionParam;
+		sourceDir = $publishDir;
+		launchersDir = $launchersDir;
+		publishInfoFile = $module_infoFile;
+		legacyMsiUpgradeCode = $legacyMsiUpgradeCode;
+		outputFile = $setupFile;
+	};
+	if ($signEnabled) { $setupOptions.signScript = "$PSScriptRoot/Sign-File.ps1"; }
+	& "$PSScriptRoot/vh-installer/win/New-ClientSetup.ps1" @setupOptions;
 
-	# sign the built installer
+	# sign the built installer, once Defender has passed it too
+	& "$PSScriptRoot/vh-installer/win/Invoke-DefenderScan.ps1" -path $setupFile;
 	Invoke-VhSign @("$setupFile");
 
 	# Verify the installer actually carries a signature and surface it explicitly. Signing is optional
